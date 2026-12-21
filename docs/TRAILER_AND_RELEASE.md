@@ -22,7 +22,7 @@ HOLDOUT_TRAILER=street_push,rooftops HOLDOUT_TRAILER_OUT=footage \
 - In the software renderer the game uses 12 to 13 GB of RAM. Film at most 3 shots per run, or it may run out of memory. On a real GPU you can film everything in one run.
 - In camera shots (not first person), scavs only fire when the player stands nearby as a decoy. Shots with gunfire come with a list of the frames where shots are fired, so the gunfire sound can be synced.
 
-### 2. Music (`media/redmarch-war-theme.wav`, `trailer/redmarch-war-theme.mid`)
+### 2. Music (`media/redmarch-war-theme.mp3`, `trailer/redmarch-war-theme.mid`)
 
 The music is an original orchestral cue at 90 BPM in D minor (a bar is 2.667 s). It has 4 intro bars, 4 ostinato bars, 2 build bars with a drop-out on the last beat, 8 full bars, 2 climax bars and a final hit. It's free to use anywhere because no third-party music is involved.
 
