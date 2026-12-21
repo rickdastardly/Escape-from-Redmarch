@@ -1,0 +1,36 @@
+# id | who | text      (who = a cast name in tools/make_voices.py)
+# Intro narration, one line per shot.
+intro_1 | narrator | In twenty thirty-one, Russia crossed the line no one believed it would cross. The war that followed lasted eleven days.
+intro_2 | narrator | The bombs fell on the cities, the ports, the places we thought were safe. What the blasts didn't take, the fallout did.
+intro_3 | narrator | It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot.
+intro_4 | narrator | It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly.
+intro_5 | narrator | You wake in a shelter under the pines. The generator is dead, and the door is open for the first time in years.
+intro_6 | narrator | People still live out here. Some will share their fire. Most will shoot first.
+intro_7 | narrator | Far to the west, past eight territories of ruin, lies the Respite: the last place humanity still calls home.
+intro_8 | narrator | Scavenge what you can. Find the ones worth trusting. Find a way out.
+title | narrator | Escape from Redmarch.
+# People at camps: greetings when you walk up, and when there's nothing for you.
+mara_hello_1 | mara | Back in one piece. Good.
+mara_hello_2 | mara | Sit by the fire a minute. You look half dead.
+mara_hello_3 | mara | Anything I can do for you?
+mara_nothing | mara | Nothing new for you yet. Rest, then go and see what the forest gives up.
+corwin_hello_1 | drifter | Customer! Or a robber. Which is it today?
+corwin_hello_2 | drifter | Back again? Business is slow, so talk.
+corwin_nothing | drifter | Nothing for you right now. Come back when the world's changed a bit.
+# Scav callouts.
+scav_spot_1 | scav1 | Contact! Over there!
+scav_spot_2 | scav2 | There! In the trees!
+scav_spot_3 | scav3 | Got movement!
+scav_reload_1 | scav1 | Reloading!
+scav_reload_2 | scav2 | Cover me, I'm out!
+scav_reload_3 | scav3 | Changing mags!
+scav_hit_1 | scav1 | Argh! I'm hit!
+scav_hit_2 | scav2 | They got me!
+scav_hit_3 | scav3 | I'm hit, I'm hit!
+scav_down_1 | scav2 | Man down!
+scav_down_2 | scav3 | We lost one!
+scav_search_1 | scav1 | Where'd they go?
+scav_search_2 | scav2 | Come out, little rabbit.
+scav_search_3 | scav3 | I know you're out there.
+scav_flank_1 | scav2 | Go round the side!
+scav_flank_2 | scav1 | Flank them, flank them!

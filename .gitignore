@@ -1,0 +1,6 @@
+/target
+/saves
+/footage
+/builds
+*.zip
+__pycache__/

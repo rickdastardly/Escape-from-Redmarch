@@ -1,0 +1,172 @@
+intro_1|8.75|In twenty thirty-one, Russia crossed the line no one believed it would cross. The war that followed lasted eleven days.
+intro_2|8.65|The bombs fell on the cities, the ports, the places we thought were safe. What the blasts didn't take, the fallout did.
+intro_3|8.95|It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot.
+intro_4|6.85|It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly.
+intro_5|8.25|You wake in a shelter under the pines. The generator is dead, and the door is open for the first time in years.
+intro_6|5.65|People still live out here. Some will share their fire. Most will shoot first.
+intro_7|8.35|Far to the west, past eight territories of ruin, lies the Respite: the last place humanity still calls home.
+intro_8|5.35|Scavenge what you can. Find the ones worth trusting. Find a way out.
+title|2.11|Escape from Redmarch.
+mara_hello_1|1.84|Back in one piece. Good.
+mara_hello_2|2.73|Sit by the fire a minute. You look half dead.
+mara_hello_3|1.90|Anything I can do for you?
+mara_nothing|4.15|Nothing new for you yet. Rest, then go and see what the forest gives up.
+corwin_hello_1|3.07|Customer! Or a robber. Which is it today?
+corwin_hello_2|2.73|Back again? Business is slow, so talk.
+corwin_nothing|4.15|Nothing for you right now. Come back when the world's changed a bit.
+scav_spot_1|1.32|Contact! Over there!
+scav_spot_2|1.73|There! In the trees!
+scav_spot_3|1.32|Got movement!
+scav_reload_1|0.86|Reloading!
+scav_reload_2|1.37|Cover me, I'm out!
+scav_reload_3|1.52|Changing mags!
+scav_hit_1|1.11|Argh! I'm hit!
+scav_hit_2|1.20|They got me!
+scav_hit_3|1.65|I'm hit, I'm hit!
+scav_down_1|1.18|Man down!
+scav_down_2|1.30|We lost one!
+scav_search_1|0.95|Where'd they go?
+scav_search_2|1.56|Come out, little rabbit.
+scav_search_3|1.63|I know you're out there.
+scav_flank_1|1.58|Go round the side!
+scav_flank_2|1.32|Flank them, flank them!
+task_hp_m01_brief|9.15|The shelter's air is stale and the generator is dead. You'll want a fire before dark. Take the hatchet and chop some wood.
+task_hp_m01_done|6.95|Warmth, and light. Out past the trees to the north-east, someone else's smoke is rising.
+task_hp_m02_brief|7.95|A thin line of smoke over the lake, north-east of the shelter. Someone keeps a fire there. Go carefully.
+task_hp_m02_done|6.75|Easy. Lower that. You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it.
+task_hp_m03_brief|8.05|If you want to sit by my fire, make yourself useful. I need firewood, and cloth for dressings. Twist plant fibre into cloth if you have to.
+task_hp_m03_done|3.83|Good. You work, you eat. That's the only rule out here worth keeping.
+task_hp_m04_brief|11.65|One of mine has a wound that's turning. I need a proper medkit, and the only place left that might have one is a pharmacy on Market Row, south down the dirt track. Scavs hold that street. Go careful.
+task_hp_m04_done|3.30|That's it. That's the one. He'll keep his leg, thanks to you.
+task_hp_m05_brief|6.55|While I work on him, keep the scavs off the track between here and the street. Thin them out. I don't want them following you home.
+task_hp_m05_done|3.60|Quieter already. You're steadier with that pistol than you look.
+task_hp_m06_brief|10.35|I've had this field radio for years. Dead as a stone. Find me a circuit board and some batteries and I think I can get it talking. Electronics turn up in shops and flats.
+task_hp_m06_done|3.49|Hold on. There. Hear that? Someone's out there, broadcasting.
+task_hp_m07_brief|14.65|This is Kestrel, on the Signal Hill band. If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite. The Ferryman takes the ones who are vouched for. Head west. Stay off the roads. Kestrel out.
+task_hp_m07_done|9.55|The Respite. I thought it was a story they told children. If that convoy's real, you'll need to be ready for the road. You can't go west with a pistol and good intentions.
+task_hp_m08_brief|8.35|You can't sleep at my fire forever. Find a spot with cover and water, and start building. Foundation first, then walls. Press G to build.
+task_hp_m08_done|4.15|Walls. It's a start. Nobody survives out here without four of them.
+task_hp_m09_brief|6.05|Put a sleeping bag down so you wake up somewhere you know, and a box to keep your things in. Scavs don't knock.
+task_hp_m09_done|2.41|Now it's a home. A cold one, but a home.
+task_hp_m10_brief|5.85|You'll want to make your own bullets. Build a workbench. Everything worth having out here gets made on one.
+task_hp_m10_done|4.15|A bench and a pair of hands. That's how the old world got built too.
+task_hp_m11_brief|7.45|Metal parts keep guns firing. Break iron ore out of the rusty outcrops with your pickaxe, then smelt it into parts at your bench.
+task_hp_m11_done|2.54|Look at you. A blacksmith and a scavenger.
+task_hp_m12_brief|5.65|Now turn those parts into rounds. Every bullet you make is one you don't have to take off a corpse.
+task_hp_m12_done|3.38|Good. Keep a stock. You'll burn through them faster than you think.
+task_hp_m13_brief|6.45|My scouts saw scavs moving between the street and a camp in the west woods. Find their camp. Just look, for now.
+task_hp_m13_done|2.45|So that's where they sleep. Good to know.
+task_hp_m14_brief|4.75|That camp is too close. Every raid on us has come from those woods. Clear it.
+task_hp_m14_done|3.81|I heard the shots from here. Thank you. Some of us might sleep tonight.
+task_hp_m15_brief|5.55|They raided our cache last month. Search their crates. Whatever they took of ours, I want it back.
+task_hp_m15_done|3.12|Not much left, but it's ours again. That matters.
+task_hp_m16_brief|7.85|I'm down to my last dressings. Bring me bandages, and a medkit if you can make one at your bench. People out here die of scratches.
+task_hp_m16_done|3.77|You've just saved somebody you'll never meet. That's most of the job.
+task_hp_m17_brief|8.05|There's a drifter called Corwin camped in the clearing east of the dirt track. He trades in rumours as much as goods. Ask him about the road west.
+task_hp_m17_done|6.75|Mara sent you? Then you're probably not here to rob me. Sit. Information isn't free, mind.
+task_hp_m18_brief|7.25|Bring me some cash, the old notes. Nobody spends it, but everybody wants it. Then we'll talk about the road.
+task_hp_m18_done|11.05|The road north runs through Cinderbrook. Scavs took the police station there, and they're holding a mechanic called Renn. Anyone heading west will want a mechanic.
+task_hp_m19_brief|10.05|You won't get through Cinderbrook with that pea-shooter. The scav checkpoint at the east end of Market Row has weapon crates. Help yourself, if you can get near them.
+task_hp_m19_done|3.01|That's more like it. Now you look like trouble.
+task_hp_m20_brief|6.85|That checkpoint taxes everyone who walks Market Row, and the tax is usually your life. Break it.
+task_hp_m20_done|4.15|Ha! Trade will pick up now. I owe you one. Don't tell anyone.
+task_hp_m21_brief|6.05|If you're going north, you go armoured. Find a rig or sew one together. I don't care whose blood is on it.
+task_hp_m21_done|5.65|Better. It won't stop a rifle round, but it'll hold your magazines where your hands can find them.
+task_hp_m22_brief|7.25|Before you go anywhere, learn to look after yourself. Make bandages, then a medkit at your bench. I won't be there to patch you up.
+task_hp_m22_done|3.25|Steady stitches. You'd make a medic, if you lived long enough.
+task_hp_m23_brief|8.65|The road north is long and there's nothing to eat on it. Carry food and water. Canned stew keeps forever. Lake water's safe enough if you've got bottles.
+task_hp_m23_done|4.75|Good. Never leave camp hungry. That's how people end up eating things they shouldn't.
+task_hp_m24_brief|7.25|Scavs have a third camp in the north woods, right where the road to Cinderbrook starts. Scout it before you try to get past.
+task_hp_m24_done|2.77|Bigger than the others? Then they're guarding something.
+task_hp_m25_brief|3.70|Nobody goes north while that camp stands. Take it apart.
+task_hp_m25_done|2.84|The road's open. I never thought I'd say that.
+task_hp_m26_brief|5.35|Search their crates at the north camp. If they're guarding the road, they'll have maps of what's past it.
+task_hp_m26_done|4.45|A map of Cinderbrook, with the police station circled. Corwin was right.
+task_hp_m27_brief|5.85|Raiders hit camps after dark, and they'll know their friends are dead by now. Get through the night with me.
+task_hp_m27_done|3.38|Morning. We're both still here. That's a good night, out here.
+task_hp_m28_brief|7.15|The mechanic Corwin talked about. Renn. Tobias Renn. He taught me half of what I know. If he's alive, get him out. Promise me.
+task_hp_m28_done|2.69|Thank you. Tell him Mara's still keeping the fire.
+task_hp_m29_brief|6.75|Heading out? Then come and see me before you go. I've got something for you, and don't ask where I got it.
+task_hp_m29_done|3.64|Take it. Don't die in Cinderbrook, it's bad for business.
+task_hp_m30_brief|6.85|Go. The road north starts past the north camp and climbs over the ridge. Find Tobi. And come back to us, some day.
+task_hp_m30_done|3.85|Cinderbrook lies beyond the ridge. The road ends here, for now.
+task_hp_s01_brief|3.74|We drink faster than we can boil. Bring me some bottled water.
+task_hp_s01_done|2.13|Clean water. Better than gold.
+task_hp_s02_brief|3.85|The nights are getting colder. More wood, please, and plenty of it.
+task_hp_s02_done|2.22|That'll keep us warm for a few nights.
+task_hp_s03_brief|3.68|Cloth. Anything clean enough to wrap a wound. Five pieces.
+task_hp_s03_done|1.62|These will do nicely.
+task_hp_s04_brief|5.55|Plant fibre makes decent thread if you twist it tight. Pick some from the tall plants by the water.
+task_hp_s04_done|2.01|Enough to stitch a dozen cuts.
+task_hp_s05_brief|5.85|We've more mouths than food. Tins, anything sealed. Shops on Market Row might still have some.
+task_hp_s05_done|2.05|Stew tonight. They'll be glad of it.
+task_hp_s06_brief|4.15|I'd like a stock of bandages, in case something bad walks in at night.
+task_hp_s06_done|2.58|Thank you. I sleep better with a full kit.
+task_hp_s07_brief|4.45|The little one's cough is getting worse. A medkit has what I need. Please.
+task_hp_s07_done|3.23|She'll be all right now. You've a good heart, for a scavenger.
+task_hp_s08_brief|3.77|The fire pit's crumbling. Bring stone and I'll build it back up.
+task_hp_s08_done|1.81|A proper hearth. Lovely.
+task_hp_s09_brief|4.95|We could dig a proper store if we had a pickaxe of our own. Make one, or find one.
+task_hp_s09_done|1.84|Now we can dig. Thank you.
+task_hp_s10_brief|3.68|Our only hatchet is blunter than a spoon. Bring us another.
+task_hp_s10_done|1.54|Sharp. Very nice.
+task_hp_s11_brief|4.35|The radio eats batteries. Bring me more, and we'll keep listening for Kestrel.
+task_hp_s11_done|1.98|We'll hear her the moment she's on.
+task_hp_s12_brief|4.55|Scavs were seen near the lake again. Three of them. Make sure they don't come back.
+task_hp_s12_done|1.90|Thank you. I hate asking.
+task_hp_s13_brief|5.45|There's a second pharmacy on the far side of Market Row. Search it properly, shelves and all.
+task_hp_s13_done|3.09|Anything useful, bring it here. Anything else, keep.
+task_hp_s14_brief|6.35|Edda's going to try the road south. She needs a pack that won't fall apart. Sew a hiking pack, or find one.
+task_hp_s14_done|3.19|She'll carry it with pride. And curse you on every hill.
+task_hp_s15_brief|5.55|My father's watch was taken in a raid. Any watch will do. I just want to hear one ticking again.
+task_hp_s15_done|2.73|Tick, tick. Thank you. That's a sound from before.
+task_hp_s16_brief|4.95|Gold still buys things. Bring me a chain and I'll make it worth your while.
+task_hp_s16_done|2.94|Lovely. Real gold, too. Here's your end.
+task_hp_s17_brief|5.25|I'm buying up old notes. Three hundred, and I'll pay in something you can shoot.
+task_hp_s17_done|1.56|Pleasure doing business.
+task_hp_s18_brief|3.19|Circuit boards. Two of them. Don't ask what for.
+task_hp_s18_done|1.98|I said don't ask. Here.
+task_hp_s19_brief|6.15|Scavs carry intel folders now and then. Orders, maps, lists of names. Bring me one.
+task_hp_s19_done|4.35|Ooh, names. People pay a lot to know whose names are in here.
+task_hp_s20_brief|5.65|The cafe on the near side of Market Row. Nobody's turned it over properly. Do it.
+task_hp_s20_done|3.92|Find anything? Keep it, I just wanted to know it's empty.
+task_hp_s21_brief|4.95|The garage on the near side of Market Row always had good tools. Search it.
+task_hp_s21_done|3.03|Good. Tools are worth more than guns, some days.
+task_hp_s22_brief|5.55|People left in a hurry. Their cars are still full of their lives. Search a few.
+task_hp_s22_done|2.65|Sad business. Profitable, mind.
+task_hp_s23_brief|5.85|There's a camp in the east woods that's been robbing my customers. I'll pay for four of them.
+task_hp_s23_done|3.14|Four fewer thieves. Business is looking up.
+task_hp_s24_brief|4.02|Now that the east camp's quiet, go and see what they were hoarding.
+task_hp_s24_done|2.18|Thieves always have the best stuff.
+task_hp_s25_brief|3.94|Metal parts. Ten. I've got a buyer who builds things.
+task_hp_s25_done|2.39|Shells for parts. Fair trade.
+task_hp_s26_brief|4.45|Nine millimetre sells well. Thirty rounds, and I'll pay in cash.
+task_hp_s26_done|1.73|Cash, as promised.
+task_hp_s27_brief|6.05|The flats on the near side of Market Row. People hid things under floorboards. Go and look.
+task_hp_s27_done|2.24|People always hid the best things.
+task_hp_s28_brief|4.85|Iron ore. Fifteen chunks. A smith up north pays well for it.
+task_hp_s28_done|2.60|Heavy stuff. You've got a strong back.
+task_hp_s29_brief|6.75|A friend of mine needs an AKM. A working one. Bring me one and I'll trade you a good vest.
+task_hp_s29_done|2.73|As promised. Wear it in good health.
+task_hp_s30_brief|5.45|Somebody's been fishing at the far end of the lake. Go and see who. From a distance.
+task_hp_s30_done|2.69|Nobody, eh? Then the fish are mine.
+task_hp_s31_brief|4.55|Winter will come, even here. Build up a proper woodpile.
+task_hp_s31_done|2.67|A woodpile to last a while.
+task_hp_s32_brief|3.90|Stone makes better walls than wood. Start quarrying.
+task_hp_s32_done|2.26|Enough stone for a start.
+task_hp_s33_brief|4.15|The hills are full of iron. Dig it out while it's quiet.
+task_hp_s33_done|2.05|A good haul of ore.
+task_hp_s34_brief|4.35|One room won't hold off a raid. Make the base bigger.
+task_hp_s34_done|2.56|It's starting to look like a fort.
+task_hp_s35_brief|4.55|Open doorways are invitations. Hang some doors.
+task_hp_s35_done|3.17|Doors. Small comfort, big difference.
+task_hp_s36_brief|3.29|You'll want to see them coming. Put in windows.
+task_hp_s36_done|2.31|Now you can see them coming.
+task_hp_s37_brief|4.55|High ground wins fights. Lay floors for a second storey.
+task_hp_s37_done|2.60|The high ground is yours.
+task_hp_s38_brief|5.35|If you can make bullets, you can make the gun. Build a pistol at your bench.
+task_hp_s38_done|3.49|Your own pistol. Made with your own hands.
+task_hp_s39_brief|5.55|A rifle is harder. Twenty-five metal parts and a lot of patience.
+task_hp_s39_done|5.05|A rifle of your own. Redmarch just got a little more dangerous.
+task_hp_s40_brief|5.35|Out here, every night you live through is a victory. Survive three of them.
+task_hp_s40_done|2.89|Three nights. You're getting good at this.

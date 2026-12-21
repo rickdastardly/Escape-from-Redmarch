@@ -1,0 +1,11 @@
+Model Information:
+* title:	AKMN ZENITCO
+* source:	https://sketchfab.com/3d-models/akmn-zenitco-da587952abc9430fb2a2ae731c28daac
+* author:	suspensy (https://sketchfab.com/suspensy)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "AKMN ZENITCO" (https://sketchfab.com/3d-models/akmn-zenitco-da587952abc9430fb2a2ae731c28daac) by suspensy (https://sketchfab.com/suspensy) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

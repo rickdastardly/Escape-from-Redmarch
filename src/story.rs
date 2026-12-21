@@ -1,0 +1,885 @@
+//! Tasks and the people who give them.
+//!
+//! Tasks are data, one file per territory in `assets/tasks/` (compiled in). Each has a giver,
+//! the tasks it needs done first, objectives, an optional person to hand it in to, a closing line
+//! and rewards. Briefings and closing lines are voiced (`task_<id>_brief`, `task_<id>_done`).
+//!
+//! The narrator's and Kestrel's (radio) tasks start by themselves once the tasks before them are
+//! done. Mara's and Corwin's are offered when you talk to them (E). A task with a person as giver
+//! or hand-in is handed in by talking to them; the others complete by themselves.
+
+#![allow(deprecated)]
+
+use crate::{
+    Interact, Interactable, Notify, UiMode, fonts,
+    building::Piece,
+    hud::font,
+    items::{Inventory, Item, ItemId, LootBox},
+    player::{Player, PlayerCamera},
+    sky::DayClock,
+    terrain::Terrain,
+    voice::{self, Say, Speaking},
+    world::WorldAssets,
+};
+use bevy::{prelude::*, text::LetterSpacing};
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+const TERRITORIES: [&str; 1] = [include_str!("../assets/tasks/hollow_pines.ron")];
+
+const INK: Color = Color::srgb(0.9, 0.88, 0.8);
+const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.6);
+const GOLD: Color = Color::srgb(0.93, 0.76, 0.36);
+const DONE: Color = Color::srgb(0.55, 0.78, 0.45);
+
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Main,
+    Side,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub enum Objective {
+    Reach { x: f32, z: f32, r: f32, label: String },
+    /// Carry this many (checked live, not taken).
+    Have { item: ItemId, count: u32 },
+    /// Bring this many to whoever you hand the task in to (taken then).
+    Deliver { item: ItemId, count: u32 },
+    Kill { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, label: String },
+    Build { piece: Piece, count: u32 },
+    Craft { item: ItemId, count: u32 },
+    /// Open containers (crates, cabinets, bodies) you haven't opened before.
+    Search { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, label: String },
+    /// Pick up this many after taking the task (chopping, mining, picking or looting).
+    Gather { item: ItemId, count: u32 },
+    Survive { nights: u32 },
+    /// Talk to the person you hand the task in to.
+    Talk { label: String },
+}
+
+impl Objective {
+    fn target(&self) -> u32 {
+        match self {
+            Objective::Reach { .. } | Objective::Talk { .. } => 1,
+            Objective::Have { count, .. } | Objective::Deliver { count, .. } | Objective::Kill { count, .. } | Objective::Build { count, .. } => *count,
+            Objective::Craft { count, .. } | Objective::Search { count, .. } | Objective::Gather { count, .. } => *count,
+            Objective::Survive { nights } => *nights,
+        }
+    }
+
+    pub fn text(&self, contact: Option<&str>) -> String {
+        let item = |i: &ItemId| i.def().name.to_lowercase();
+        let n = |c: u32, i: &ItemId| if c == 1 { format!("a {}", item(i)) } else { format!("{c} {}", item(i)) };
+        match self {
+            Objective::Reach { label, .. } | Objective::Kill { label, .. } | Objective::Search { label, .. } | Objective::Talk { label } => label.clone(),
+            Objective::Have { item: i, count } => format!("Carry {}", n(*count, i)),
+            Objective::Deliver { item: i, count } => match contact {
+                Some(c) => format!("Bring {} {}", name_of(c), n(*count, i)),
+                None => format!("Bring {}", n(*count, i)),
+            },
+            Objective::Build { piece, count } => if *count == 1 { format!("Build a {}", piece.name().to_lowercase()) } else { format!("Build {count} {}s", piece.name().to_lowercase()) },
+            Objective::Craft { item: i, count } => format!("Craft {}", n(*count, i)),
+            Objective::Gather { item: i, count } => format!("Gather {count} {}", item(i)),
+            Objective::Survive { nights } => if *nights == 1 { "Survive a night".into() } else { format!("Survive {nights} nights") },
+        }
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct TaskDef {
+    pub id: String,
+    pub title: String,
+    pub kind: Kind,
+    pub giver: String,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    pub brief: String,
+    pub objectives: Vec<Objective>,
+    #[serde(default)]
+    pub turn_in: Option<String>,
+    pub done: String,
+    #[serde(default)]
+    pub rewards: Vec<(ItemId, u32)>,
+}
+
+impl TaskDef {
+    /// The person it's handed in to, if any.
+    pub fn contact(&self) -> Option<&str> {
+        let p = self.turn_in.as_deref().unwrap_or(&self.giver);
+        PEOPLE.iter().any(|x| x.id == p).then_some(p)
+    }
+    fn self_starting(&self) -> bool {
+        !PEOPLE.iter().any(|x| x.id == self.giver)
+    }
+}
+
+pub fn parse(src: &str) -> Result<Vec<TaskDef>, ron::error::SpannedError> {
+    ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(src)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Status {
+    #[default]
+    Locked,
+    Available,
+    Active,
+    Done,
+}
+
+/// One task's state, as saved.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct TaskSave {
+    pub id: String,
+    pub status: Status,
+    pub progress: Vec<u32>,
+    pub start_day: u32,
+}
+
+/// Someone you can talk to.
+pub struct Person {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Their camp fire.
+    pub at: Vec2,
+    model: &'static str,
+    greet: &'static [&'static str],
+    nothing: &'static str,
+}
+
+pub static PEOPLE: [Person; 2] = [
+    Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
+    Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
+];
+
+/// Name shown on subtitles and in the log.
+pub fn name_of(who: &str) -> &'static str {
+    match who {
+        "mara" => "Mara",
+        "corwin" => "Corwin",
+        "kestrel" => "Kestrel (radio)",
+        _ => "",
+    }
+}
+
+#[derive(Resource)]
+pub struct Story {
+    pub defs: Vec<TaskDef>,
+    pub status: Vec<Status>,
+    pub progress: Vec<Vec<u32>>,
+    pub start_day: Vec<u32>,
+    /// The task shown on the HUD.
+    pub tracked: Option<usize>,
+    /// The task being offered in the talk window.
+    pub offer: Option<usize>,
+    /// Seconds until the next self-starting task may start (so briefings don't talk over each other).
+    wait: f32,
+    /// Bumped on every change, for the UI.
+    pub rev: u32,
+}
+
+impl Story {
+    fn new() -> Self {
+        let mut defs = Vec::new();
+        for src in TERRITORIES {
+            match parse(src) {
+                Ok(mut d) => defs.append(&mut d),
+                Err(e) => error!("task file: {e}"),
+            }
+        }
+        let n = defs.len();
+        let progress = defs.iter().map(|d| vec![0; d.objectives.len()]).collect();
+        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, wait: 4.0, rev: 0 }
+    }
+
+    pub fn index(&self, id: &str) -> Option<usize> {
+        self.defs.iter().position(|d| d.id == id)
+    }
+
+    pub fn save(&self) -> Vec<TaskSave> {
+        self.defs
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.status[*i] != Status::Locked)
+            .map(|(i, d)| TaskSave { id: d.id.clone(), status: self.status[i], progress: self.progress[i].clone(), start_day: self.start_day[i] })
+            .collect()
+    }
+
+    pub fn load(&mut self, saved: &[TaskSave], tracked: Option<&str>) {
+        for i in 0..self.defs.len() {
+            self.status[i] = Status::Locked;
+            self.progress[i].iter_mut().for_each(|p| *p = 0);
+        }
+        for s in saved {
+            if let Some(i) = self.index(&s.id) {
+                self.status[i] = s.status;
+                self.start_day[i] = s.start_day;
+                for (k, p) in s.progress.iter().enumerate().take(self.progress[i].len()) {
+                    self.progress[i][k] = *p;
+                }
+            }
+        }
+        self.tracked = tracked.and_then(|t| self.index(t)).filter(|i| self.status[*i] == Status::Active);
+        self.offer = None;
+        self.rev += 1;
+    }
+
+    pub fn tracked_id(&self) -> Option<String> {
+        self.tracked.map(|i| self.defs[i].id.clone())
+    }
+
+    /// Is objective `k` of task `i` met right now?
+    pub fn met(&self, i: usize, k: usize, inv: &Inventory, day: u32) -> bool {
+        let o = &self.defs[i].objectives[k];
+        match o {
+            Objective::Have { item, count } | Objective::Deliver { item, count } => carried(inv, *item) >= *count,
+            Objective::Survive { nights } => day.saturating_sub(self.start_day[i]) >= *nights,
+            _ => self.progress[i][k] >= o.target(),
+        }
+    }
+
+    /// Progress to show: (have, need).
+    pub fn count(&self, i: usize, k: usize, inv: &Inventory, day: u32) -> (u32, u32) {
+        let o = &self.defs[i].objectives[k];
+        let have = match o {
+            Objective::Have { item, .. } | Objective::Deliver { item, .. } => carried(inv, *item),
+            Objective::Survive { .. } => day.saturating_sub(self.start_day[i]),
+            _ => self.progress[i][k],
+        };
+        (have.min(o.target()), o.target())
+    }
+
+    /// Everything but talking to the contact is done.
+    pub fn ready(&self, i: usize, inv: &Inventory, day: u32) -> bool {
+        self.status[i] == Status::Active && (0..self.defs[i].objectives.len()).all(|k| matches!(self.defs[i].objectives[k], Objective::Talk { .. }) || self.met(i, k, inv, day))
+    }
+
+    pub fn counts(&self, kind: Kind) -> (usize, usize) {
+        let all = self.defs.iter().filter(|d| d.kind == kind).count();
+        let done = self.defs.iter().enumerate().filter(|(i, d)| d.kind == kind && self.status[*i] == Status::Done).count();
+        (done, all)
+    }
+}
+
+/// How many of `id` the player has: in the grids, equipped, or worn.
+pub fn carried(inv: &Inventory, id: ItemId) -> u32 {
+    let worn = [&inv.rig, &inv.backpack].iter().filter(|w| w.as_ref().is_some_and(|(it, _)| it.id == id)).count() as u32;
+    inv.count(id) + inv.slots.iter().flatten().filter(|i| i.id == id).map(|i| i.count as u32).sum::<u32>() + worn
+}
+
+/// Take `n` of `id`: from the grids first, then equipped slots, then worn gear (whose contents are
+/// left at the player's feet).
+fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
+    let mut left = n - inv.take(id, n);
+    for s in inv.slots.iter_mut() {
+        if left == 0 {
+            break;
+        }
+        if s.as_ref().is_some_and(|i| i.id == id) {
+            *s = None;
+            left -= 1;
+        }
+    }
+    for w in [&mut inv.rig, &mut inv.backpack] {
+        if left > 0 && w.as_ref().is_some_and(|(it, _)| it.id == id) {
+            if let Some((_, g)) = w.take() {
+                spill.extend(g.items.into_iter().map(|p| p.item));
+            }
+            left -= 1;
+        }
+    }
+    inv.dirty = true;
+}
+
+/// Give `n` of `id`, split into stacks; returns what didn't fit.
+fn give(inv: &mut Inventory, id: ItemId, n: u32) -> Vec<Item> {
+    let mut rest = Vec::new();
+    if id.magazine().is_some() {
+        for _ in 0..n {
+            rest.extend(inv.add(Item::loaded(id, 0)));
+        }
+        return rest;
+    }
+    let stack = id.def().stack.max(1) as u32;
+    let mut left = n;
+    while left > 0 {
+        let k = left.min(stack);
+        rest.extend(inv.add(Item::new(id, k as u16)));
+        left -= k;
+    }
+    rest
+}
+
+/// A piece the player built.
+#[derive(Message, Clone, Copy)]
+pub struct Built(pub Piece);
+
+/// Something the player crafted.
+#[derive(Message, Clone, Copy)]
+pub struct Crafted(pub ItemId, pub u32);
+
+/// The player pressed E on someone.
+#[derive(Message, Clone, Copy)]
+pub struct TalkTo(pub Entity);
+
+/// On the talk target (a point at chest height).
+#[derive(Component)]
+pub struct Npc(pub usize);
+
+/// On the person's model root.
+#[derive(Component)]
+struct NpcBody {
+    rigged: bool,
+}
+
+#[derive(Resource)]
+struct NpcAnims {
+    graphs: Vec<(Handle<AnimationGraph>, AnimationNodeIndex)>,
+}
+
+pub struct StoryPlugin;
+
+impl Plugin for StoryPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Story::new())
+            .add_message::<Built>()
+            .add_message::<Crafted>()
+            .add_message::<TalkTo>()
+            .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
+            .add_systems(Update, (track, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
+            .add_systems(Update, rig_people);
+    }
+}
+
+/// `HOLDOUT_DEV_TASKS=id,id` marks those tasks done at start (for testing later tasks).
+fn dev_done(mut story: ResMut<Story>) {
+    let ids = std::env::var("HOLDOUT_DEV_TASKS").unwrap_or_default();
+    for id in ids.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(i) = story.index(id) {
+            story.status[i] = Status::Done;
+        }
+    }
+}
+
+fn started(menu: Res<crate::menu::Menu>) -> bool {
+    menu.started
+}
+
+fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<Terrain>, assets: Res<WorldAssets>, mut meshes: ResMut<Assets<Mesh>>, mut graphs: ResMut<Assets<AnimationGraph>>) {
+    let mut anims = Vec::new();
+    for (i, p) in PEOPLE.iter().enumerate() {
+        let fire = Vec3::new(p.at.x, terrain.height(p.at.x, p.at.y), p.at.y);
+        crate::world::spawn_campfire(&mut commands, &assets, fire, true);
+        // Stand beside the fire, facing the way in from the shelter.
+        let towards = (Vec2::new(0.0, 4.0) - p.at).normalize();
+        let side = Vec2::new(-towards.y, towards.x);
+        let stand = p.at + towards * 1.3 + side * 1.4;
+        let pos = Vec3::new(stand.x, terrain.height(stand.x, stand.y), stand.y);
+        let yaw = (-towards.x).atan2(-towards.y);
+        let tent = p.at - towards * 4.2 - side * 1.5;
+        crate::world::spawn_tent(&mut commands, &assets, &mut meshes, &terrain, Vec3::new(tent.x, 0.0, tent.y), yaw + 0.3);
+        let seat = p.at - side * 1.7;
+        commands.spawn((
+            Mesh3d(assets.log.clone()),
+            MeshMaterial3d(assets.bark_mat.clone()),
+            Transform::from_xyz(seat.x, terrain.height(seat.x, seat.y) + 0.18, seat.y).with_rotation(Quat::from_rotation_y(yaw) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)).with_scale(Vec3::new(0.3, 1.6, 0.3)),
+        ));
+        let body = server.load(GltfAssetLabel::Scene(0).from_asset(p.model));
+        commands
+            .spawn((Name::new(p.name), NpcBody { rigged: false }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
+            .with_children(|c| {
+                // The models face +Z.
+                c.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
+                c.spawn((Npc(i), Transform::from_xyz(0.0, 1.25, 0.0), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Talk to {}", p.name), radius: 0.9 }));
+            });
+        let clip = server.load(GltfAssetLabel::Animation(if p.id == "mara" { 1 } else { 0 }).from_asset(p.model));
+        let (graph, node) = AnimationGraph::from_clip(clip);
+        anims.push((graphs.add(graph), node));
+    }
+    commands.insert_resource(NpcAnims { graphs: anims });
+}
+
+/// Loop each person's idle once their model has loaded.
+fn rig_people(
+    mut commands: Commands,
+    anims: Option<Res<NpcAnims>>,
+    mut players: Query<(Entity, &mut AnimationPlayer), Added<AnimationPlayer>>,
+    parents: Query<&ChildOf>,
+    mut bodies: Query<(&mut NpcBody, &Children)>,
+    npcs: Query<&Npc>,
+) {
+    let Some(anims) = anims else { return };
+    for (pe, mut player) in &mut players {
+        let Some(root) = parents.iter_ancestors(pe).find(|e| bodies.contains(*e)) else { continue };
+        let Ok((mut body, children)) = bodies.get_mut(root) else { continue };
+        let Some(who) = children.iter().find_map(|c| npcs.get(c).ok()).map(|n| n.0) else { continue };
+        let (graph, node) = &anims.graphs[who];
+        commands.entity(pe).insert(AnimationGraphHandle(graph.clone()));
+        player.play(*node).repeat();
+        body.rigged = true;
+    }
+}
+
+/// Objective progress, unlocking, self-starting tasks and self-completing ones.
+#[allow(clippy::too_many_arguments)]
+fn track(
+    time: Res<Time>,
+    mut story: ResMut<Story>,
+    mut inv: ResMut<Inventory>,
+    clock: Res<DayClock>,
+    player: Query<&Transform, With<Player>>,
+    scavs: Query<(Entity, &crate::ai::Scav, &GlobalTransform)>,
+    looting: Res<crate::Looting>,
+    boxes: Query<(&LootBox, &GlobalTransform)>,
+    (mut built, mut crafted): (MessageReader<Built>, MessageReader<Crafted>),
+    (mut dead, mut opened, mut last): (Local<HashSet<Entity>>, Local<HashSet<Entity>>, Local<HashMap<ItemId, u32>>),
+    mut say: MessageWriter<Say>,
+    mut notify: MessageWriter<Notify>,
+    speaking: Res<Speaking>,
+    mut commands: Commands,
+) {
+    let Ok(ptr) = player.single() else { return };
+    let pos = ptr.translation;
+    let day = clock.day;
+    let near = |n: &Option<(f32, f32, f32)>, p: Vec3| n.is_none_or(|(x, z, r)| Vec2::new(p.x - x, p.z - z).length() <= r);
+    // What happened this frame.
+    let mut kills = Vec::new();
+    for (e, s, gt) in &scavs {
+        if s.dead && dead.insert(e) {
+            kills.push(gt.translation());
+        }
+    }
+    let mut searched = Vec::new();
+    if let Some(e) = looting.0 {
+        if let Ok((lb, gt)) = boxes.get(e) {
+            if lb.name != "Dropped items" && opened.insert(e) {
+                searched.push(gt.translation());
+            }
+        }
+    }
+    let builds: Vec<Piece> = built.read().map(|b| b.0).collect();
+    let crafts: Vec<(ItemId, u32)> = crafted.read().map(|c| (c.0, c.1)).collect();
+    let mut gained: HashMap<ItemId, u32> = HashMap::new();
+    let watched: HashSet<ItemId> = (0..story.defs.len())
+        .filter(|i| story.status[*i] == Status::Active)
+        .flat_map(|i| story.defs[i].objectives.iter().filter_map(|o| if let Objective::Gather { item, .. } = o { Some(*item) } else { None }))
+        .collect();
+    for id in &watched {
+        let now = carried(&inv, *id);
+        if let Some(was) = last.get(id) {
+            if now > *was {
+                gained.insert(*id, now - *was);
+            }
+        }
+        last.insert(*id, now);
+    }
+    last.retain(|k, _| watched.contains(k));
+
+    let mut changed = false;
+    for i in 0..story.defs.len() {
+        if story.status[i] != Status::Active {
+            continue;
+        }
+        for k in 0..story.defs[i].objectives.len() {
+            let add = match &story.defs[i].objectives[k] {
+                Objective::Reach { x, z, r, .. } => (Vec2::new(pos.x - x, pos.z - z).length() <= *r) as u32,
+                Objective::Kill { near: n, .. } => kills.iter().filter(|p| near(n, **p)).count() as u32,
+                Objective::Search { near: n, .. } => searched.iter().filter(|p| near(n, **p)).count() as u32,
+                Objective::Build { piece, .. } => builds.iter().filter(|b| *b == piece).count() as u32,
+                Objective::Craft { item, .. } => crafts.iter().filter(|c| c.0 == *item).map(|c| c.1).sum(),
+                Objective::Gather { item, .. } => gained.get(item).copied().unwrap_or(0),
+                _ => 0,
+            };
+            if add > 0 {
+                let target = story.defs[i].objectives[k].target();
+                let p = &mut story.progress[i][k];
+                if *p < target {
+                    *p = (*p + add).min(target);
+                    changed = true;
+                    if *p == target {
+                        notify.write(Notify(format!("Done: {}", story.defs[i].objectives[k].text(story.defs[i].contact()))));
+                    }
+                }
+            }
+        }
+    }
+
+    // Unlock what's now open.
+    for i in 0..story.defs.len() {
+        if story.status[i] == Status::Locked && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
+            story.status[i] = Status::Available;
+            changed = true;
+        }
+    }
+
+    // Tasks without a person to hand in to finish by themselves.
+    story.wait -= time.delta_secs();
+    if story.wait <= 0.0 && speaking.left <= 0.0 {
+        if let Some(i) = (0..story.defs.len()).find(|i| story.defs[*i].contact().is_none() && story.ready(*i, &inv, day)) {
+            let mut spill = Vec::new();
+            finish(&mut story, i, &mut inv, &mut spill, &mut say, &mut notify);
+            drop_spill(&mut commands, pos, spill, &mut notify);
+            for id in watched {
+                last.insert(id, carried(&inv, id));
+            }
+            story.wait = 3.0;
+            changed = true;
+        } else if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Available && story.defs[*i].self_starting()) {
+            start(&mut story, i, day);
+            let who = story.defs[i].giver.clone();
+            say.write(Say::line(format!("task_{}_brief", story.defs[i].id), name_of(&who)));
+            let label = if story.defs[i].kind == Kind::Main { "New task" } else { "New side task" };
+            notify.write(Notify(format!("{label}: {}  (J for the task log)", story.defs[i].title)));
+            story.wait = voice::line(&format!("task_{}_brief", story.defs[i].id)).map(|l| l.0).unwrap_or(4.0) + 2.0;
+            changed = true;
+        }
+    }
+    if changed {
+        story.rev += 1;
+    }
+}
+
+fn start(story: &mut Story, i: usize, day: u32) {
+    story.status[i] = Status::Active;
+    story.start_day[i] = day;
+    story.progress[i].iter_mut().for_each(|p| *p = 0);
+    // Follow the newest main task, or this one if nothing is followed.
+    if story.tracked.is_none() || story.defs[i].kind == Kind::Main {
+        story.tracked = Some(i);
+    }
+}
+
+/// Hand in task `i`: take deliveries, give rewards, play the closing line.
+fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item>, say: &mut MessageWriter<Say>, notify: &mut MessageWriter<Notify>) {
+    let def = story.defs[i].clone();
+    for o in &def.objectives {
+        if let Objective::Deliver { item, count } = o {
+            take(inv, *item, *count, spill);
+        }
+    }
+    let mut got = Vec::new();
+    for (id, n) in &def.rewards {
+        spill.extend(give(inv, *id, *n));
+        got.push(if *n == 1 { id.def().name.to_string() } else { format!("{n} x {}", id.def().name) });
+    }
+    story.status[i] = Status::Done;
+    if story.tracked == Some(i) {
+        story.tracked = (0..story.defs.len()).filter(|j| story.status[*j] == Status::Active).min_by_key(|j| (story.defs[*j].kind != Kind::Main, *j));
+    }
+    let who = def.turn_in.clone().unwrap_or(def.giver.clone());
+    say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+    notify.write(Notify(format!("Task complete: {}", def.title)));
+    if !got.is_empty() {
+        notify.write(Notify(format!("Received: {}", got.join(", "))));
+    }
+}
+
+fn drop_spill(commands: &mut Commands, at: Vec3, spill: Vec<Item>, notify: &mut MessageWriter<Notify>) {
+    if spill.is_empty() {
+        return;
+    }
+    notify.write(Notify("No room for everything: the rest is at your feet".into()));
+    commands.spawn((
+        Name::new("Dropped items"),
+        Transform::from_translation(at + Vec3::Y * 0.1),
+        Visibility::default(),
+        LootBox::open("Dropped items", 6, 6, spill),
+        Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 },
+    ));
+}
+
+/// Pressing E on someone: hand in what's done, else offer a new task, else a greeting.
+#[allow(clippy::too_many_arguments)]
+fn talk(
+    mut msgs: MessageReader<TalkTo>,
+    npcs: Query<&Npc>,
+    mut story: ResMut<Story>,
+    mut inv: ResMut<Inventory>,
+    clock: Res<DayClock>,
+    mut mode: ResMut<UiMode>,
+    mut say: MessageWriter<Say>,
+    mut notify: MessageWriter<Notify>,
+    player: Query<&Transform, With<Player>>,
+    mut commands: Commands,
+) {
+    for m in msgs.read() {
+        let Ok(npc) = npcs.get(m.0) else { continue };
+        let person = &PEOPLE[npc.0];
+        let day = clock.day;
+        // Talking counts for any task that asks for it.
+        for i in 0..story.defs.len() {
+            if story.status[i] == Status::Active && story.defs[i].contact() == Some(person.id) {
+                for k in 0..story.defs[i].objectives.len() {
+                    if matches!(story.defs[i].objectives[k], Objective::Talk { .. }) {
+                        story.progress[i][k] = 1;
+                    }
+                }
+            }
+        }
+        story.rev += 1;
+        if let Some(i) = (0..story.defs.len()).find(|i| story.defs[*i].contact() == Some(person.id) && story.ready(*i, &inv, day)) {
+            let mut spill = Vec::new();
+            finish(&mut story, i, &mut inv, &mut spill, &mut say, &mut notify);
+            let at = player.single().map(|t| t.translation).unwrap_or_default();
+            drop_spill(&mut commands, at, spill, &mut notify);
+            continue;
+        }
+        if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Available && story.defs[*i].giver == person.id) {
+            story.offer = Some(i);
+            *mode = UiMode::Talk;
+            say.write(Say::line(format!("task_{}_brief", story.defs[i].id), person.name));
+            continue;
+        }
+        let waiting = (0..story.defs.len()).any(|i| story.status[i] == Status::Active && story.defs[i].contact() == Some(person.id));
+        let line = if waiting { person.greet[rand::rng().random_range(0..person.greet.len())] } else { person.nothing };
+        say.write(Say::line(line, person.name));
+        if waiting {
+            if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Active && story.defs[*i].contact() == Some(person.id)) {
+                notify.write(Notify(format!("{}: still to do for \"{}\"", person.name, story.defs[i].title)));
+            }
+        }
+    }
+}
+
+#[derive(Component)]
+struct OfferRoot;
+#[derive(Component, Clone, Copy)]
+enum OfferBtn {
+    Accept,
+    Later,
+}
+
+fn offer_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    binds: Res<crate::settings::Binds>,
+    btns: Query<(&Interaction, &OfferBtn), Changed<Interaction>>,
+    mut story: ResMut<Story>,
+    mut mode: ResMut<UiMode>,
+    clock: Res<DayClock>,
+    mut speaking: ResMut<Speaking>,
+    mut commands: Commands,
+    mut notify: MessageWriter<Notify>,
+    mut armed: Local<Option<usize>>,
+) {
+    let Some(i) = story.offer else {
+        *armed = None;
+        return;
+    };
+    if *mode != UiMode::Talk {
+        story.offer = None;
+        return;
+    }
+    // The E that opened the window mustn't also accept it.
+    if *armed != Some(i) {
+        if !binds.pressed(&keys, crate::settings::Action::Interact) {
+            *armed = Some(i);
+        }
+        return;
+    }
+    let mut choice = None;
+    if keys.just_pressed(KeyCode::Enter) || binds.just_pressed(&keys, crate::settings::Action::Interact) {
+        choice = Some(OfferBtn::Accept);
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        choice = Some(OfferBtn::Later);
+    }
+    for (int, b) in &btns {
+        if *int == Interaction::Pressed {
+            choice = Some(*b);
+        }
+    }
+    let Some(c) = choice else { return };
+    if let OfferBtn::Accept = c {
+        start(&mut story, i, clock.day);
+        story.tracked = Some(i);
+        notify.write(Notify(format!("Task accepted: {}", story.defs[i].title)));
+    } else {
+        voice::hush(&mut commands, &mut speaking);
+    }
+    story.offer = None;
+    story.rev += 1;
+    *mode = UiMode::Play;
+}
+
+/// The talk window: who, the briefing, objectives, rewards, accept or not.
+fn offer_ui(mut commands: Commands, story: Res<Story>, roots: Query<Entity, With<OfferRoot>>, mut shown: Local<Option<usize>>) {
+    if *shown == story.offer {
+        return;
+    }
+    *shown = story.offer;
+    for e in &roots {
+        commands.entity(e).despawn();
+    }
+    let Some(i) = story.offer else { return };
+    let d = &story.defs[i];
+    let person = name_of(&d.giver).to_uppercase();
+    commands
+        .spawn((
+            OfferRoot,
+            GlobalZIndex(30),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::End, padding: UiRect::bottom(px(90)), ..default() },
+            BackgroundGradient::from(LinearGradient::to_top(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.75), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 60.0)])),
+        ))
+        .with_children(|r| {
+            r.spawn((Node { width: px(760), flex_direction: FlexDirection::Column, padding: UiRect::all(px(26)), row_gap: px(8), border: UiRect::left(px(3)), ..default() }, BorderColor::all(GOLD), BackgroundColor(Color::srgba(0.03, 0.035, 0.03, 0.9))))
+                .with_children(|p| {
+                    let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+                    p.spawn((Text::new(format!("{person}   /   {tag}")), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
+                    p.spawn((Text::new(d.title.to_uppercase()), fonts::title(40.0), LetterSpacing::Px(2.0), TextColor(INK)));
+                    p.spawn((Text::new(format!("\"{}\"", d.brief)), fonts::regular(18.0), TextColor(INK.with_alpha(0.9)), Node { margin: UiRect::vertical(px(6)), ..default() }));
+                    for o in &d.objectives {
+                        p.spawn((Text::new(format!("-  {}", o.text(d.contact()))), font(16.0), TextColor(INK)));
+                    }
+                    if !d.rewards.is_empty() {
+                        let r: Vec<String> = d.rewards.iter().map(|(id, n)| if *n == 1 { id.def().name.to_string() } else { format!("{n} x {}", id.def().name) }).collect();
+                        p.spawn((Text::new(format!("Reward:  {}", r.join(",  "))), font(15.0), TextColor(GOLD), Node { margin: UiRect::top(px(6)), ..default() }));
+                    }
+                    p.spawn(Node { column_gap: px(12), margin: UiRect::top(px(14)), ..default() }).with_children(|b| {
+                        for (label, which) in [("ACCEPT  (E)", OfferBtn::Accept), ("NOT NOW  (ESC)", OfferBtn::Later)] {
+                            b.spawn((
+                                Interaction::default(),
+                                bevy::ui::FocusPolicy::Block,
+                                which,
+                                Node { padding: UiRect::axes(px(18), px(8)), border: UiRect::all(px(1)), ..default() },
+                                BorderColor::all(if matches!(which, OfferBtn::Accept) { GOLD } else { DIM }),
+                                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)),
+                            ))
+                            .with_child((Text::new(label), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(2.0), TextColor(INK)));
+                        }
+                    });
+                });
+        });
+}
+
+#[derive(Component)]
+struct Tracker;
+
+/// The followed task, under the mini map.
+fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, clock: Res<DayClock>, mode: Res<UiMode>, roots: Query<Entity, With<Tracker>>, mut last: Local<(u32, String)>) {
+    let mut key = String::new();
+    if let Some(i) = story.tracked {
+        let d = &story.defs[i];
+        key.push_str(&d.id);
+        for k in 0..d.objectives.len() {
+            let (a, b) = story.count(i, k, &inv, clock.day);
+            key.push_str(&format!("{a}/{b}"));
+        }
+        key.push_str(&format!("{}", story.ready(i, &inv, clock.day)));
+    }
+    key.push_str(&format!("{:?}", *mode == UiMode::Play || *mode == UiMode::Inventory));
+    if last.0 == story.rev && last.1 == key {
+        return;
+    }
+    *last = (story.rev, key);
+    for e in &roots {
+        commands.entity(e).despawn();
+    }
+    let Some(i) = story.tracked else { return };
+    if !(*mode == UiMode::Play || *mode == UiMode::Inventory) {
+        return;
+    }
+    let d = &story.defs[i];
+    let ready = story.ready(i, &inv, clock.day);
+    commands
+        .spawn((
+            Tracker,
+            Pickable::IGNORE,
+            Node { position_type: PositionType::Absolute, right: px(20), top: px(292), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
+            BackgroundGradient::from(LinearGradient::to_left(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 100.0)])),
+        ))
+        .with_children(|p| {
+            let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+            p.spawn((Text::new(tag), fonts::with(&fonts::TITLE_MEDIUM, 13.0), LetterSpacing::Px(2.5), TextColor(GOLD)));
+            p.spawn((Text::new(d.title.to_uppercase()), fonts::title(24.0), LetterSpacing::Px(1.0), TextColor(INK)));
+            for (k, o) in d.objectives.iter().enumerate() {
+                if matches!(o, Objective::Talk { .. }) && !ready {
+                    continue;
+                }
+                let (a, b) = story.count(i, k, &inv, clock.day);
+                let done = story.met(i, k, &inv, clock.day) && !matches!(o, Objective::Talk { .. });
+                let tail = if b > 1 { format!("  {a}/{b}") } else { String::new() };
+                p.spawn((Text::new(format!("{}  {}{tail}", if done { "+" } else { "-" }, o.text(d.contact()))), font(14.0), TextColor(if done { DONE } else { INK.with_alpha(0.92) })));
+            }
+            if ready {
+                if let Some(c) = d.contact() {
+                    if !d.objectives.iter().any(|o| matches!(o, Objective::Talk { .. })) {
+                        p.spawn((Text::new(format!("-  Go back to {}", name_of(c))), font(14.0), TextColor(GOLD)));
+                    }
+                }
+            }
+        });
+}
+
+#[derive(Component)]
+struct Marker(usize);
+
+/// "!" over someone with a task for you, "?" over someone waiting for a hand-in.
+fn markers(
+    mut commands: Commands,
+    story: Res<Story>,
+    inv: Res<Inventory>,
+    clock: Res<DayClock>,
+    mode: Res<UiMode>,
+    npcs: Query<(&Npc, &GlobalTransform)>,
+    cam: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
+    mut marks: Query<(&Marker, &mut Node, &mut Text, &mut TextColor, &mut Visibility)>,
+    mut made: Local<bool>,
+) {
+    if !*made {
+        *made = true;
+        for i in 0..PEOPLE.len() {
+            commands.spawn((Marker(i), Text::new(""), fonts::title(34.0), TextColor(GOLD), Node { position_type: PositionType::Absolute, ..default() }, Visibility::Hidden, Pickable::IGNORE));
+        }
+        return;
+    }
+    let Ok((camera, cgt)) = cam.single() else { return };
+    for (m, mut node, mut text, mut color, mut vis) in &mut marks {
+        let person = &PEOPLE[m.0];
+        let hand_in = (0..story.defs.len()).any(|i| story.defs[i].contact() == Some(person.id) && story.ready(i, &inv, clock.day));
+        let offer = (0..story.defs.len()).any(|i| story.status[i] == Status::Available && story.defs[i].giver == person.id);
+        let sym = if hand_in { "?" } else if offer { "!" } else { "" };
+        let at = npcs.iter().find(|(n, _)| n.0 == m.0).map(|(_, g)| g.translation() + Vec3::Y * 0.85);
+        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok());
+        let show = *mode == UiMode::Play && !sym.is_empty() && screen.is_some();
+        vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(s) = screen {
+            node.left = px(s.x - 6.0);
+            node.top = px(s.y - 34.0);
+        }
+        if text.0 != sym {
+            text.0 = sym.to_string();
+        }
+        color.0 = if hand_in { DONE } else { GOLD };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_files_parse_and_link() {
+        let mut all = Vec::new();
+        for src in TERRITORIES {
+            all.extend(parse(src).expect("task file parses"));
+        }
+        assert!(all.len() >= 70);
+        let ids: HashSet<&str> = all.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids.len(), all.len(), "task ids are unique");
+        for d in &all {
+            for r in &d.requires {
+                assert!(ids.contains(r.as_str()), "{} needs unknown task {r}", d.id);
+            }
+            assert!(!d.objectives.is_empty(), "{} has objectives", d.id);
+            assert!(["narrator", "kestrel", "mara", "corwin"].contains(&d.giver.as_str()), "{} giver", d.id);
+            assert!(voice::exists(&format!("task_{}_brief", d.id)), "{} brief is voiced", d.id);
+            assert!(voice::exists(&format!("task_{}_done", d.id)), "{} done is voiced", d.id);
+            // Something has to be able to hand in Talk objectives.
+            if d.objectives.iter().any(|o| matches!(o, Objective::Talk { .. })) {
+                assert!(d.contact().is_some(), "{} has a Talk objective but nobody to talk to", d.id);
+            }
+        }
+        // The first task starts by itself.
+        assert!(all.iter().any(|d| d.requires.is_empty() && d.self_starting()));
+    }
+}
