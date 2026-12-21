@@ -76,14 +76,22 @@ Terrain, boulders and ore, campfire stones, building walls and floors, and found
 * Procedural meshes now get box-projected UVs and tangents, so any of them can take a texture.
 * Trees, grass, logs, crates, tents and weapons still use flat colours. Good next candidates: `pine_bark` and `bark_brown_02` for trunks and logs (logs need UVs that don't stretch with their scale), `forest_leaves_02` and `leafy_grass` for a second terrain layer (needs a splat-map shader), `rusty_metal_02` for crates and weapons.
 
+### Windows release builds
+
+* Release builds on Windows use the GUI subsystem (`#![cfg_attr(..., windows_subsystem = "windows")]` in `main.rs`), so no console window opens. `LogPlugin::custom_layer` writes the log to `logs/redmarch.log` next to the exe, and a panic hook writes `logs/crash.txt` with a backtrace. Debug builds keep the console.
+* SmartScreen still warns ("unknown publisher") because the exe isn't code signed. See the build 16 notes in the project thread for the options (Microsoft Store, paid signing).
+
 ### RTX mode (`--features rtx`, F8)
 
 Hardware ray-traced lighting through **Bevy Solari**: direct light, soft shadows and multi-bounce global illumination, replacing shadow maps, SSAO and the environment map. It needs a GPU with hardware ray queries (NVIDIA RTX, AMD RX 6000+, Intel Arc).
 
-* It is on by default when the GPU supports it; F8 toggles it; `HOLDOUT_RTX=0` starts with it off. Without the feature, or on an unsupported GPU, F8 just says so.
+* It starts **off** (Solari has no denoiser); F8 toggles it; `HOLDOUT_RTX=1` starts with it on. Without the feature, or on an unsupported GPU, F8 just says so.
 * Every opaque shadow-casting mesh gets a `RaytracingMesh3d` that points at a stripped copy (Solari needs exactly position, normal, UV and tangent with u32 indices). The visible mesh keeps its vertex colours. Grass, view models and ghosts are left out.
 * Solari ignores point lights, so each campfire gets an invisible emissive sphere only the ray tracer sees.
-* With Solari compiled in, every material renders **deferred**, so the camera always gets the deferred prepass (a missing prepass panicked in `bevy_pbr::prepass`).
+* Renderer swap (build 16): Solari forces every material **deferred**. `RtxPlugin::finish` puts the forward renderer back unless RTX starts on, and `apply_camera` swaps `DefaultOpaqueRendererMethod` on F8 and touches every `StandardMaterial` and `TerrainMaterial` (`iter_mut`), which re-prepares them and re-specialises every mesh. The camera gets the deferred prepass when RTX goes on and keeps it after (harmless with forward materials). Switching off also strips `RaytracingMesh3d`/`SkipRt` and clears the mesh cache, so the BLASes are freed.
+* Ray budget (build 16): `solari::lighting()` uses ReSTIR with 2 primary and 1 secondary light samples, 1 bounce and a 12,000-cell world cache budget (Bevy's defaults are tuned for a desktop 4080 with DLSS-RR). Megan's laptop is an RTX 3070 Laptop GPU.
+* Mesh slabs are capped at 96 MiB (`MeshAllocatorSettings`), because Solari binds each slab whole and lavapipe (and some drivers) cap a binding at 128 MiB. Before that, F8 quit here with a validation error.
+* View models are kept out of the ray traced scene by checking ancestors for `PlayerCamera`/`ViewRoot`/`ViewModel` (glb parts arrive before `no_view_shadows` marks them). `HOLDOUT_RT_STATS=1` logs ray-tracing mesh copies over 5,000 vertices and running totals (lite world: ~1,100 meshes, ~690k vertices).
 * Known limits: no denoiser yet, so it's grainy; distance fog isn't applied in RT mode (the atmosphere's aerial perspective still is); bounce light off vertex-coloured meshes is untinted.
 * **Next:** DLSS Ray Reconstruction (Bevy's `dlss` feature). It needs NVIDIA's DLSS SDK, and in this environment its `bindgen` dependency didn't compile, so it was left out rather than shipped untested.
 

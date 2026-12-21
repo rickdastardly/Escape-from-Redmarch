@@ -55,13 +55,20 @@ impl Plugin for RtxPlugin {
             .get_sub_app(RenderApp)
             .and_then(|r| r.world().get_resource::<RenderDevice>())
             .is_some_and(|d| d.features().contains(bevy::solari::SolariPlugins::required_wgpu_features()));
-        // Solari switches every material to the deferred renderer when it is added. If this GPU
-        // can't ray trace, put the faster forward renderer back.
-        if !supported {
-            app.insert_resource(bevy::pbr::DefaultOpaqueRendererMethod::forward());
-        }
         // Ray tracing starts off (Solari is grainy without a denoiser); F8 or HOLDOUT_RTX=1 turns it on.
         let want = std::env::var("HOLDOUT_RTX").map(|v| v == "1").unwrap_or(false);
+        // Solari switches every material to the deferred renderer when it is added. Use the plain
+        // forward renderer unless ray tracing is on: it's the same picture a card without ray
+        // tracing gets. `apply_camera` swaps renderer when F8 is pressed.
+        if !(supported && want) {
+            app.insert_resource(bevy::pbr::DefaultOpaqueRendererMethod::forward());
+        }
+        // Solari binds each mesh buffer whole, and many GPUs (and drivers) cap a binding at 128 MiB.
+        // Keep the shared vertex buffers under that so the ray tracer never trips the limit.
+        if let Some(mut s) = app.get_sub_app_mut(RenderApp).and_then(|r| r.world_mut().get_resource_mut::<bevy::render::mesh::allocator::MeshAllocatorSettings>()) {
+            s.max_slab_size = 96 * 1024 * 1024;
+            s.large_threshold = 64 * 1024 * 1024;
+        }
         app.insert_resource(RtxState { supported, enabled: supported && want });
         info!("RTX mode: {}", if supported { "available" } else { "not supported by this GPU" });
     }
@@ -90,13 +97,14 @@ fn toggle_rtx(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<RtxState>, mut 
 #[cfg(feature = "rtx")]
 mod solari {
     use super::{FireLight, RtxState};
-    use crate::{player::PlayerCamera, sky::Celestial};
+    use crate::{player::PlayerCamera, sky::Celestial, terrain_mat::TerrainMaterial, weapons::{ViewModel, ViewRoot}};
     use bevy::{
         asset::AssetId,
         camera::CameraMainTextureUsages,
         core_pipeline::prepass::{DeferredPrepass, DepthPrepass, MotionVectorPrepass},
         light::NotShadowCaster,
         mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
+        pbr::DefaultOpaqueRendererMethod,
         platform::collections::HashMap,
         prelude::*,
         render::render_resource::TextureUsages,
@@ -161,8 +169,20 @@ mod solari {
         mut meshes: ResMut<Assets<Mesh>>,
         materials: Res<Assets<StandardMaterial>>,
         q: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, Has<bevy::mesh::skinning::SkinnedMesh>), (Without<RaytracingMesh3d>, Without<NotShadowCaster>, Without<SkipRt>)>,
+        names: Query<&Name>,
+        parents: Query<&ChildOf>,
+        places: Query<&GlobalTransform>,
+        first_person: Query<(), Or<(With<PlayerCamera>, With<ViewRoot>, With<ViewModel>)>>,
+        mut stats: Local<(usize, usize)>,
     ) {
+        let log_stats = std::env::var("HOLDOUT_RT_STATS").is_ok();
         for (e, mesh, mat, skinned) in &q {
+            // Your own gun and arms hang off the camera. Glb parts arrive before their shadow
+            // flag does, so check the family: in the ray traced scene they'd shade the world.
+            if parents.iter_ancestors(e).any(|a| first_person.contains(a)) {
+                commands.entity(e).insert(SkipRt);
+                continue;
+            }
             // Models from the asset server arrive a few frames late; try again once loaded.
             if !skinned && (meshes.get(&mesh.0).is_none() || materials.get(&mat.0).is_none()) {
                 continue;
@@ -174,6 +194,22 @@ mod solari {
                 let id = mesh.0.id();
                 if !cache.map.contains_key(&id) {
                     let copy = meshes.get(&mesh.0).and_then(rt_copy).map(|m| meshes.add(m));
+                    if log_stats && let Some(h) = &copy {
+                        let n = meshes.get(h).map_or(0, |m| m.count_vertices());
+                        stats.0 += 1;
+                        stats.1 += n;
+                        if n > 5000 {
+                            let mut name = names.get(e).map(|n| n.to_string()).unwrap_or_default();
+                            if let Ok(p) = parents.get(e) {
+                                name += &format!(" / parent {}", names.get(p.parent()).map(|n| n.to_string()).unwrap_or_default());
+                            }
+                            let at = places.get(e).map(|t| t.translation()).unwrap_or_default();
+                            info!("RT copy {n} verts: '{name}' at {at:.0}");
+                        }
+                        if stats.0 % 100 == 0 || n > 5000 {
+                            info!("RT totals: {} meshes, {} verts", stats.0, stats.1);
+                        }
+                    }
                     cache.map.insert(id, copy);
                 }
                 cache.map[&id].clone()
@@ -221,28 +257,63 @@ mod solari {
         }
     }
 
-    /// Put Solari on the player camera (or take it off) to match `RtxState`, and swap the
-    /// raster-only effects that ray tracing replaces.
+    /// Ray tracing settings tuned for a laptop RTX card. Bevy's defaults (8 light samples a
+    /// pixel, 3 bounces, 40,000 cache cells a frame) are aimed at a desktop 4080 with DLSS Ray
+    /// Reconstruction; that's roughly 4x the rays. ReSTIR reuses samples between neighbouring pixels and
+    /// frames, so far fewer rays give a cleaner picture.
+    fn lighting() -> SolariLighting {
+        SolariLighting {
+            restir: true,
+            confidence_weight_cap: 12.0,
+            primary_di_samples: 2,
+            secondary_di_samples: 1,
+            max_bounces: 1,
+            world_cache_max_temporal_samples: 48.0,
+            world_cache_direct_light_sample_count: 8,
+            world_cache_max_gi_ray_distance: 30.0,
+            world_cache_cell_updates_soft_target: 12_000,
+            world_cache_position_base_cell_size: 0.25,
+            ..default()
+        }
+    }
+
+    /// Put Solari on the player camera (or take it off) to match `RtxState`. Ray tracing lights the
+    /// deferred G-buffer, so the renderer swaps to deferred while it's on and back to the plain
+    /// forward renderer when it's off. Switching off also drops the ray traced scene, so the GPU
+    /// stops rebuilding it every frame.
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_camera(
         mut commands: Commands,
         state: Res<RtxState>,
-        cam: Query<(Entity, Has<SolariLighting>, Has<DeferredPrepass>), With<PlayerCamera>>,
+        cam: Query<(Entity, Has<SolariLighting>), With<PlayerCamera>>,
         mut sun: Query<&mut DirectionalLight, With<Celestial>>,
+        mut method: ResMut<DefaultOpaqueRendererMethod>,
+        mut std_mats: ResMut<Assets<StandardMaterial>>,
+        mut terrain_mats: ResMut<Assets<TerrainMaterial>>,
+        tagged: Query<Entity, Or<(With<RaytracingMesh3d>, With<SkipRt>)>>,
+        mut cache: ResMut<RtMeshCache>,
     ) {
-        let Ok((e, has, deferred)) = cam.single() else { return };
-        // With Solari compiled in and supported, every material renders deferred, so the camera
-        // needs the deferred prepass even while ray tracing is switched off.
-        if state.supported && !deferred {
-            commands.entity(e).insert((DeferredPrepass, DepthPrepass, MotionVectorPrepass));
-        }
+        let Ok((e, has)) = cam.single() else { return };
         if has == state.enabled {
             return;
         }
         if state.enabled {
-            commands.entity(e).insert((SolariLighting::default(), CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING)));
+            commands.entity(e).insert((DeferredPrepass, DepthPrepass, MotionVectorPrepass, lighting(), CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING)));
+            *method = DefaultOpaqueRendererMethod::deferred();
         } else {
+            // The deferred prepass stays on the camera: harmless with forward materials, and a
+            // material still finishing its deferred setup this frame needs it.
             commands.entity(e).remove::<SolariLighting>();
+            *method = DefaultOpaqueRendererMethod::forward();
+            for t in &tagged {
+                commands.entity(t).remove::<(RaytracingMesh3d, SkipRt)>();
+            }
+            cache.map.clear();
         }
+        // Materials choose forward or deferred when they're prepared; touching them re-prepares
+        // every one (and re-specialises every mesh) with the new renderer.
+        for _ in std_mats.iter_mut() {}
+        for _ in terrain_mats.iter_mut() {}
         // Solari traces its own shadows, so shadow maps would only cost time.
         for mut l in &mut sun {
             l.shadow_maps_enabled = !state.enabled;

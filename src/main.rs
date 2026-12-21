@@ -6,6 +6,10 @@
 //! Built on Bevy. Every system is a plugin, and the simulation state (inventory, structures,
 //! AI) lives in ECS data, so a networking layer can be added later without a rewrite.
 
+// Release builds for Windows open as a game window only, with no console window beside it.
+// The log goes to `logs/redmarch.log` next to the exe instead (see `log_file`).
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 mod ai;
 mod audio;
 mod building;
@@ -102,18 +106,45 @@ pub enum StartupSet {
     Late,
 }
 
+/// `logs/` next to the exe: where the log and any crash report go, since release builds on
+/// Windows have no console to print to.
+fn log_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("logs");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Everything the game logs also goes to `logs/redmarch.log` (started afresh each run).
+fn log_file(_app: &mut App) -> Option<bevy::log::BoxedLayer> {
+    let file = std::fs::File::create(log_dir()?.join("redmarch.log")).ok()?;
+    let layer: bevy::log::BoxedLayer = Box::new(bevy::log::tracing_subscriber::fmt::layer().with_writer(std::sync::Mutex::new(file)).with_ansi(false));
+    Some(layer)
+}
+
 fn main() {
+    // A crash writes its message and where it happened to `logs/crash.txt`, so it can be sent in.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(dir) = log_dir() {
+            let _ = std::fs::write(dir.join("crash.txt"), format!("{info}\n\n{}", std::backtrace::Backtrace::force_capture()));
+        }
+        default_hook(info);
+    }));
     let showcase = std::env::var("HOLDOUT_SHOWCASE").is_ok();
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Escape from Redmarch".into(),
-                resolution: if showcase { (1600u32, 900u32).into() } else { (1600u32, 900u32).into() },
-                present_mode: PresentMode::AutoVsync,
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Escape from Redmarch".into(),
+                        resolution: if showcase { (1600u32, 900u32).into() } else { (1600u32, 900u32).into() },
+                        present_mode: PresentMode::AutoVsync,
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(bevy::log::LogPlugin { custom_layer: log_file, ..default() }),
+        )
         .init_resource::<UiMode>()
         .init_resource::<Looting>()
         .init_resource::<physics::Colliders>()

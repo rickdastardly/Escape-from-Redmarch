@@ -45,6 +45,17 @@ The game was called Holdout until build 13. Newest first. From build 13 the Wind
 
 (Entries are added below as each hourly run finishes.)
 
+### 21 Dec, 7:45 PM: demo build 16, no console window, a cleaner picture and faster RTX
+
+Demo build 16 replaces build 15 in `builds/EscapeFromRedmarch-demo-windows.zip`.
+
+**Fixed**
+- **No more black console window.** The game opens as a game window only. Its log goes to `logs/redmarch.log` next to the exe, and if the game ever crashes the details go to `logs/crash.txt`.
+- **Grainy picture with RTX off.** On a graphics card that can ray trace, the game used to keep the ray tracer's deferred renderer running even with RTX off. Now it uses the plain renderer whenever RTX is off, the same picture every other card gets, and swaps over only while F8 ray tracing is on.
+- **Speckled ground.** The bright pebbles and twigs in the forest-floor and mud textures read as grain at a distance and in motion. Their fine detail is softened and the ground bumps are gentler.
+- **RTX lag.** Ray tracing now casts about a quarter of the rays it did. It uses ReSTIR, which shares light samples between neighbouring pixels and frames, so it stays cleaner on fewer rays. Your own gun and arms are no longer in the ray traced scene. Switching RTX off with F8 now clears the ray traced scene fully, so it stops costing anything.
+- Ray tracing no longer quits on graphics drivers that limit buffer sizes to 128 MB.
+
 ### 21 Dec, 2:30 AM: Thornby, the first generated village, demo build 15
 
 Screenshots: `screenshots/38_thornby_hamlet.png`, `39_map_thornby.png`. Demo build 15 has this and everything in the 11:10 PM entry below; it replaces build 14 in `builds/EscapeFromRedmarch-demo-windows.zip`.
