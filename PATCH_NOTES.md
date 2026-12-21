@@ -45,9 +45,17 @@ The game was called Holdout until build 13. Newest first. From build 13 the Wind
 
 (Entries are added below as each hourly run finishes.)
 
+### 21 Dec, 2:30 AM: Thornby, the first generated village, demo build 15
+
+Screenshots: `screenshots/38_thornby_hamlet.png`, `39_map_thornby.png`. Demo build 15 has this and everything in the 11:10 PM entry below; it replaces build 14 in `builds/EscapeFromRedmarch-demo-windows.zip`.
+
+**New**
+- **Thornby**, a hamlet east of the shelter on the rise towards the eastern hills, with a track back to the clearing. Ten buildings line a lane with a bend in it: cottages, the village shop, and an auto repair garage at the west end. Every building can be searched. Scavs camp in the lane, and it is marked on the M map.
+- **A village generator.** Thornby wasn't laid out by hand. The game builds it from a seed: the lane, which buildings go where, their sizes, walls, roofs and uses. The same seed always makes the same village, and a new seed makes a different one, which is how the hundreds of towns and villages in the story plan can be added without drawing each one.
+
 ### 20 Dec, 11:10 PM: the first village, Ashcombe
 
-Screenshots: `screenshots/36_ashcombe_village.png`, `37_map_ashcombe.png`. Not in a Windows build yet.
+Screenshots: `screenshots/36_ashcombe_village.png`, `37_map_ashcombe.png`. In demo build 15.
 
 **New**
 - **Ashcombe**, the first village in Hollow Pines, west of the shelter along a new dirt track. Six cottages line a muddy lane, one of them the village shop. Every cottage can be entered and looted.
