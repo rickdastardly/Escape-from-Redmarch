@@ -686,5 +686,105 @@
 "task_hp_s40_done": {
 "key": "8fe64edd5388a6e71e3afee67b99984dbbec1c0e",
 "dur": 2.894958
+},
+"sexton_spot_1": {
+"key": "abf2e860fa948cc1bbf398b6a77ed678e4e5b94f",
+"dur": 4.15
+},
+"sexton_spot_2": {
+"key": "ce6ebe464d0ebe8b717f25044ddde72cb7f75605",
+"dur": 3.914958
+},
+"sexton_hit_1": {
+"key": "6fc98686f3a24f9c0358984700b7ef62a0a1d3c1",
+"dur": 2.158167
+},
+"sexton_hit_2": {
+"key": "0a5e6e7e16d657cfe6d1091e41c987e4aef5ab8e",
+"dur": 2.271292
+},
+"sexton_search_1": {
+"key": "b84257ebb55fa2a25d05c0ce84efa371b3b8ea1e",
+"dur": 2.935667
+},
+"sexton_search_2": {
+"key": "934b357e86d202faa2e68fbd88928abb17622fd4",
+"dur": 3.031208
+},
+"task_hp_s41_brief": {
+"key": "27d34c85c66b2450fbb26cfa9c8c0c05ede2b23b",
+"dur": 16.45
+},
+"task_hp_s41_done": {
+"key": "00ce8ca7402f1c9c123186836a94dfcd4c2b990f",
+"dur": 8.55
+},
+"task_hp_s42_brief": {
+"key": "ce83c3d7596b79b3f5c3d477e8f4d4414c8a0742",
+"dur": 13.45
+},
+"task_hp_s42_done": {
+"key": "b96782e7ebc9f141966b724f4a3704ed9338ba98",
+"dur": 8.35
+},
+"task_hp_s43_brief": {
+"key": "590fe66022fed204ea65cf10bb958faeb674e1b1",
+"dur": 17.35
+},
+"task_hp_s43_done": {
+"key": "a89336c305b528a526903093b0ef163282a08e91",
+"dur": 8.15
+},
+"task_hp_s44_brief": {
+"key": "e6670f25370570b433e2a657df721c5c33caa5f0",
+"dur": 14.55
+},
+"task_hp_s44_done": {
+"key": "ad36abab988208479168b1eb8dd5780c8c1d3b78",
+"dur": 7.55
+},
+"trailer_1": {
+"key": "d37cda16485f3520c5963074f499dc02cf6d3869",
+"dur": 4.022
+},
+"trailer_2": {
+"key": "da7b6132a7856cfb44a8b9991f9bf0f9fae50e11",
+"dur": 2.582
+},
+"trailer_3": {
+"key": "6c8d6d2077cf82e68f48da5c84bf41d7c5885edf",
+"dur": 3.051333
+},
+"trailer_4": {
+"key": "ca45f96a4f08b953559ac18a6a31889b3c840e76",
+"dur": 3.094
+},
+"scav_rush_1": {
+"key": "235905937e02eeb284550fa293d54eb915d62dac",
+"dur": 1.686958
+},
+"scav_rush_2": {
+"key": "f040038da50073b0cd1fab543807cf96f8e420df",
+"dur": 1.766875
+},
+"scav_rush_3": {
+"key": "f020e86ebb029305d9b11861845f78810f7e27bb",
+"dur": 1.899333
+},
+"scav_heal_1": {
+"key": "ac37938c437b0c344e20eac46c86f393a2d6f388",
+"dur": 1.963333
+},
+"scav_heal_2": {
+"key": "57260baf30ad53b9de9cb7f7858c0afe94585607",
+"dur": 1.901583
+},
+"scav_pin_1": {
+"key": "47ae690c42f4dc405745b4f8b7a822689e59cbd7",
+"dur": 1.274042
+},
+"scav_pin_2": {
+"key": "f139a42f5ff224c6b25266fec589107d443d5937",
+"dur": 1.43
 }
 }

@@ -93,7 +93,7 @@ fn spawn_subtitle(mut commands: Commands) {
         });
 }
 
-fn play(mut commands: Commands, mut said: MessageReader<Say>, server: Res<AssetServer>, mut speaking: ResMut<Speaking>, time: Res<Time<Real>>, ear: Query<&GlobalTransform, With<bevy::audio::SpatialListener>>) {
+fn play(mut commands: Commands, mut said: MessageReader<Say>, server: Res<AssetServer>, mut speaking: ResMut<Speaking>, time: Res<Time<Real>>, settings: Res<crate::settings::Settings>, ear: Query<&GlobalTransform, With<bevy::audio::SpatialListener>>) {
     speaking.left -= time.delta_secs();
     for s in said.read() {
         let Some((secs, text)) = line(&s.id) else {
@@ -106,7 +106,7 @@ fn play(mut commands: Commands, mut said: MessageReader<Say>, server: Res<AssetS
             // with our own gentle falloff (rodio's inverse square is far too steep).
             let Ok(ear) = ear.single() else { continue };
             let d = at - ear.translation();
-            let vol = 1.4 * (1.0 - d.length() / 80.0).clamp(0.12, 1.0);
+            let vol = 1.4 * settings.mix[3] * (1.0 - d.length() / 80.0).clamp(0.12, 1.0);
             let tr = Transform::from_translation(ear.translation() + d.normalize_or_zero());
             commands.spawn((AudioPlayer::new(clip), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), spatial: true, ..default() }, tr));
             continue;
@@ -116,7 +116,7 @@ fn play(mut commands: Commands, mut said: MessageReader<Say>, server: Res<AssetS
                 ec.despawn();
             }
         }
-        let e = commands.spawn((AudioPlayer::new(clip), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(1.0), ..default() })).id();
+        let e = commands.spawn((AudioPlayer::new(clip), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(settings.mix[3]), ..default() })).id();
         *speaking = Speaking { entity: Some(e), who: s.who, text, left: secs + 0.4 };
     }
 }
@@ -152,7 +152,7 @@ fn subtitle(speaking: Res<Speaking>, menu: Res<crate::menu::Menu>, mut q: Query<
 fn barks(
     time: Res<Time>,
     menu: Res<crate::menu::Menu>,
-    scavs: Query<(Entity, &crate::ai::Scav, &GlobalTransform)>,
+    mut scavs: Query<(Entity, &mut crate::ai::Scav, &GlobalTransform)>,
     mut seen: Local<HashMap<Entity, (crate::ai::Mode, f32, bool)>>,
     mut wait: Local<f32>,
     mut say: MessageWriter<Say>,
@@ -165,9 +165,12 @@ fn barks(
     *wait -= time.delta_secs();
     let mut rng = rand::rng();
     let mut pick: Option<(&'static str, usize, Vec3)> = None;
+    let mut boss = false;
     let mut fallen = Vec::new();
-    for (e, s, gt) in &scavs {
+    for (e, mut s, gt) in &mut scavs {
         let at = gt.translation() + Vec3::Y * 1.6;
+        // (Read first, so a scav with nothing to say isn't marked as changed.)
+        let shout = if s.shout.is_some() { s.shout.take() } else { None };
         let Some((mode, hp, dead)) = seen.insert(e, (s.mode, s.hp, s.dead)) else { continue };
         let line = if s.dead && !dead {
             fallen.push(at);
@@ -181,12 +184,14 @@ fn barks(
         } else if s.mode == Mode::Search && mode == Mode::Engage {
             Some(("scav_search", 3))
         } else {
-            None
+            // The Sexton doesn't explain himself.
+            shout.filter(|_| s.role != crate::ai::Role::Sexton).map(|l| (l, if matches!(l, "scav_reload" | "scav_rush") { 3 } else { 2 }))
         };
         if let Some((l, n)) = line {
             // Getting hit beats everything else.
             if pick.is_none() || l == "scav_hit" {
                 pick = Some((l, n, at));
+                boss = s.role == crate::ai::Role::Sexton;
             }
         }
     }
@@ -194,12 +199,20 @@ fn barks(
     for at in fallen {
         if let Some((_, _, gt)) = scavs.iter().filter(|(_, s, gt)| !s.dead && gt.translation().distance(at) < 45.0).min_by(|a, b| a.2.translation().distance(at).total_cmp(&b.2.translation().distance(at))) {
             pick = Some(("scav_down", 2, gt.translation() + Vec3::Y * 1.6));
+            boss = false;
         }
     }
     seen.retain(|e, _| scavs.contains(*e));
     let Some((line, n, at)) = pick else { return };
+    // The Sexton has his own things to say.
+    let (line, n) = match line {
+        "scav_spot" if boss => ("sexton_spot", 2),
+        "scav_hit" if boss => ("sexton_hit", 2),
+        "scav_search" if boss => ("sexton_search", 2),
+        l => (l, n),
+    };
     // Being hit and losing a mate are always shouted; the rest wait their turn.
-    if *wait > 0.0 && !matches!(line, "scav_hit" | "scav_down") {
+    if *wait > 0.0 && !matches!(line, "scav_hit" | "scav_down" | "sexton_hit" | "sexton_spot") {
         return;
     }
     let id = format!("{line}_{}", rng.random_range(1..=n));
@@ -247,7 +260,7 @@ mod tests {
         let _ = b;
 
         // Every callout the system can pick has a recorded line.
-        for (line, n) in [("scav_spot", 3), ("scav_search", 3), ("scav_hit", 3), ("scav_down", 2)] {
+        for (line, n) in [("scav_spot", 3), ("scav_search", 3), ("scav_hit", 3), ("scav_down", 2), ("scav_reload", 3), ("scav_rush", 3), ("scav_flank", 2), ("scav_heal", 2), ("scav_pin", 2)] {
             for i in 1..=n {
                 assert!(super::line(&format!("{line}_{i}")).is_some(), "{line}_{i} has no recording");
             }

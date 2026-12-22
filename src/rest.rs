@@ -1,0 +1,297 @@
+//! Sleeping. Your own sleeping bag takes you to the morning, or through three hours in the daytime,
+//! while the world runs on: you mend faster than on your feet, you wake hungry and thirsty, and
+//! raiders or footsteps near the bag get you up early.
+
+use crate::{
+    Interact, Interactable, Notify, UiMode,
+    fonts,
+    health::{self, Bleed, Body},
+    player::{Focus, Player, SpawnPoint, Vitals},
+    save::SaveRequest,
+    settings::{Action, Binds, key_name},
+    sky::DayClock,
+};
+use bevy::prelude::*;
+
+/// Hours that pass in a second once you're under.
+const HOURS_A_SECOND: f32 = 1.1;
+/// Going under and coming round, seconds.
+const FADE: f32 = 1.3;
+/// Anyone alive this close keeps you up, or gets you up.
+const TOO_CLOSE: f32 = 45.0;
+const WAKES_YOU: f32 = 26.0;
+/// When a night's sleep ends.
+const MORNING: f32 = 6.5;
+
+#[derive(Resource, Default)]
+pub struct Sleep {
+    /// Hours still to sleep, while asleep.
+    left: f32,
+    /// How dark it is behind your eyelids, 0 to 1.
+    pub dark: f32,
+    t: f32,
+    /// The day of the last raid when you lay down, to notice a new one.
+    raid: u32,
+}
+
+impl Sleep {
+    /// Fast asleep for as long as this is called, for a look at the screen (devview.rs).
+    pub fn hold(&mut self) {
+        (self.left, self.dark, self.t) = (8.0, 1.0, 1.0);
+    }
+}
+
+/// How long you'd sleep if you lay down at `hour`.
+pub fn hours_from(hour: f32) -> f32 {
+    if hour >= 18.0 {
+        24.0 - hour + MORNING
+    } else if hour < MORNING - 1.0 {
+        MORNING - hour
+    } else {
+        3.0
+    }
+}
+
+/// What stops you from sleeping, if anything does.
+fn restless(body: &Body, v: &Vitals, nearest: f32) -> Option<&'static str> {
+    if body.bleeding() != Bleed::None {
+        Some("You're bleeding. See to that first.")
+    } else if nearest < TOO_CLOSE {
+        Some("Someone's out there, too close to sleep.")
+    } else if v.hydration < 12.0 {
+        Some("You're too thirsty to sleep")
+    } else if v.energy < 10.0 {
+        Some("You're too hungry to sleep")
+    } else {
+        None
+    }
+}
+
+/// Whether this is the bag you'd wake up in if you were killed.
+pub fn is_yours(spawn: &SpawnPoint, bag: Vec3) -> bool {
+    spawn.0.distance(bag + Vec3::Y * 0.3) < 0.4
+}
+
+fn labels(clock: Res<DayClock>, spawn: Res<SpawnPoint>, mut q: Query<(&GlobalTransform, &mut Interactable)>) {
+    for (at, mut it) in &mut q {
+        if it.kind != Interact::SleepingBag {
+            continue;
+        }
+        let want = if !is_yours(&spawn, at.translation()) {
+            "Make this your bed (you wake here if you're killed)"
+        } else if hours_from(clock.t * 24.0) > 3.0 {
+            "Sleep until morning"
+        } else {
+            "Rest for three hours"
+        };
+        if it.label != want {
+            it.label = want.into();
+        }
+    }
+}
+
+fn nearest_scav(scavs: &Query<(&Transform, &crate::ai::Scav), Without<Player>>, me: Vec3) -> f32 {
+    scavs.iter().filter(|(_, s)| !s.dead).map(|(t, _)| t.translation.distance(me)).fold(f32::MAX, f32::min)
+}
+
+/// Lying down: E on your own bag.
+pub fn lie_down(
+    keys: Res<ButtonInput<KeyCode>>,
+    binds: Res<Binds>,
+    focus: Res<Focus>,
+    clock: Res<DayClock>,
+    spawn: Res<SpawnPoint>,
+    dir: Res<crate::ai::Director>,
+    (body, v): (Res<Body>, Res<Vitals>),
+    at: Query<&GlobalTransform>,
+    me: Query<&Transform, With<Player>>,
+    scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
+    mut mode: ResMut<UiMode>,
+    mut sleep: ResMut<Sleep>,
+    mut notify: MessageWriter<Notify>,
+) {
+    if *mode != UiMode::Play || !binds.just_pressed(&keys, Action::Interact) {
+        return;
+    }
+    let Some((e, Interact::SleepingBag, _)) = &focus.target else { return };
+    let (Ok(bag), Ok(me)) = (at.get(*e), me.single()) else { return };
+    if !is_yours(&spawn, bag.translation()) {
+        return;
+    }
+    if let Some(why) = restless(&body, &v, nearest_scav(&scavs, me.translation)) {
+        notify.write(Notify(why.into()));
+        return;
+    }
+    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, raid: dir.raided_day };
+    *mode = UiMode::Asleep;
+}
+
+fn asleep(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    binds: Res<Binds>,
+    dir: Res<crate::ai::Director>,
+    me: Query<&Transform, With<Player>>,
+    scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
+    mut mode: ResMut<UiMode>,
+    mut clock: ResMut<DayClock>,
+    mut sleep: ResMut<Sleep>,
+    (mut body, mut v): (ResMut<Body>, ResMut<Vitals>),
+    mut notify: MessageWriter<Notify>,
+    mut save: MessageWriter<SaveRequest>,
+    mut was: Local<bool>,
+) {
+    let dt = time.delta_secs().min(0.25);
+    if *mode != UiMode::Asleep {
+        // Shot dead in your sleep, or a game loaded: the clock mustn't stay fast.
+        if std::mem::take(&mut *was) {
+            clock.speed = 1.0;
+        }
+        sleep.dark = (sleep.dark - dt / FADE).max(0.0);
+        return;
+    }
+    *was = true;
+    sleep.t += dt;
+    sleep.dark = (sleep.dark + dt / FADE).min(1.0);
+    let hours = if sleep.dark >= 1.0 { (HOURS_A_SECOND * dt).min(sleep.left) } else { 0.0 };
+    sleep.left -= hours;
+    // In real seconds, an hour takes half as long at night.
+    let hour = clock.day_length / 24.0 / if clock.is_night() { 2.0 } else { 1.0 };
+    clock.speed = if hours > 0.0 { hours * hour / time.delta_secs().max(1e-4) } else { 1.0 };
+    // What the body does with those hours. In pain it does less.
+    let secs = hours * hour;
+    if secs > 0.0 {
+        let fed = v.energy > 15.0 && v.hydration > 15.0;
+        health::passing(secs, &mut body, &mut v, false);
+        let rest = if body.pain > 40.0 && !body.numb() { 0.5 } else { 2.0 };
+        body.tick(secs * rest, fed);
+    }
+    let me = me.single().map(|t| t.translation).unwrap_or_default();
+    let up = if v.hurt > 0.0 {
+        Some("You're hit!")
+    } else if dir.raided_day != sleep.raid {
+        // (The raid says so itself.)
+        Some("")
+    } else if nearest_scav(&scavs, me) < WAKES_YOU {
+        Some("Footsteps outside. You're wide awake.")
+    } else if sleep.left <= 1e-3 && sleep.dark >= 1.0 {
+        save.write(SaveRequest::Save { auto: true });
+        Some(if v.energy < 30.0 || v.hydration < 30.0 { "You wake up stiff, hungry and thirsty" } else { "You wake up rested" })
+    } else if sleep.t > 0.6 && (binds.just_pressed(&keys, Action::Interact) || keys.just_pressed(KeyCode::Space)) {
+        Some("You get up")
+    } else {
+        None
+    };
+    if let Some(say) = up {
+        if !say.is_empty() {
+            notify.write(Notify(say.into()));
+        }
+        clock.speed = 1.0;
+        *was = false;
+        *mode = UiMode::Play;
+    }
+}
+
+#[derive(Component)]
+struct Lids;
+#[derive(Component)]
+struct Line(u8);
+
+fn setup(mut commands: Commands) {
+    commands
+        .spawn((
+            Lids,
+            crate::menu::KeepShown,
+            GlobalZIndex(40),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, row_gap: px(6), ..default() },
+            BackgroundColor(Color::NONE),
+            Pickable::IGNORE,
+            Visibility::Hidden,
+        ))
+        .with_children(|p| {
+            for (k, size) in [(0, 46.0), (1, 15.0), (2, 13.0)] {
+                p.spawn((Line(k), Text::new(""), if k == 0 { fonts::with(&fonts::TITLE_MEDIUM, size) } else { fonts::regular(size) }, TextColor(Color::NONE), Pickable::IGNORE));
+            }
+        });
+}
+
+fn lids(mode: Res<UiMode>, clock: Res<DayClock>, binds: Res<Binds>, sleep: Res<Sleep>, mut q: Query<(&mut Visibility, &mut BackgroundColor), With<Lids>>, mut lines: Query<(&Line, &mut Text, &mut TextColor)>) {
+    let k = sleep.dark;
+    let show = k > 0.0 && !matches!(*mode, UiMode::Menu | UiMode::Dead);
+    for (mut v, mut bg) in &mut q {
+        v.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+        if show {
+            bg.0 = Color::srgba(0.004, 0.004, 0.006, k * k * (3.0 - 2.0 * k));
+        }
+    }
+    if !show {
+        return;
+    }
+    // The words come once it's nearly dark, and go before the light comes back.
+    let a = ((k - 0.75) / 0.25).clamp(0.0, 1.0);
+    let (h, m) = clock.hhmm();
+    for (l, mut t, mut c) in &mut lines {
+        let (want, col) = match l.0 {
+            0 => (format!("{h:02}:{:02}", m / 10 * 10), Color::srgb(0.86, 0.84, 0.78)),
+            1 => (format!("Day {}", clock.day), Color::srgb(0.62, 0.60, 0.55)),
+            _ => (format!("{} to get up", key_name(binds.key(Action::Interact))), Color::srgb(0.45, 0.44, 0.41)),
+        };
+        c.0 = col.with_alpha(a);
+        if t.0 != want {
+            t.0 = want;
+        }
+    }
+}
+
+pub struct RestPlugin;
+
+impl Plugin for RestPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Sleep>().add_systems(Startup, setup).add_systems(Update, (labels, lie_down.before(crate::player::interact), asleep, lids).chain());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::health::Part;
+
+    #[test]
+    fn you_sleep_to_the_morning_or_take_three_hours() {
+        assert_eq!(hours_from(22.0), 8.5);
+        assert_eq!(hours_from(2.0), 4.5);
+        assert_eq!(hours_from(13.0), 3.0);
+        // Close to morning already: a rest, not a minute's sleep.
+        assert_eq!(hours_from(6.4), 3.0);
+        for h in 0..24 {
+            assert!((1.0..=12.5).contains(&hours_from(h as f32)));
+        }
+    }
+
+    #[test]
+    fn wounds_scavs_and_thirst_keep_you_up() {
+        let (mut body, mut v) = (Body::default(), Vitals::default());
+        assert_eq!(restless(&body, &v, 200.0), None);
+        assert!(restless(&body, &v, 20.0).is_some());
+        v.hydration = 5.0;
+        assert!(restless(&body, &v, 200.0).is_some());
+        v.hydration = 80.0;
+        body.part_mut(Part::LeftLeg).bleed = Bleed::Light;
+        assert!(restless(&body, &v, 200.0).is_some());
+    }
+
+    #[test]
+    fn a_night_mends_more_than_standing_about_but_does_not_replace_a_medkit() {
+        let mut body = Body::default();
+        body.hurt(Part::LeftLeg, 50.0);
+        let mut v = Vitals::default();
+        let before = (body.part(Part::LeftLeg).hp, v.hydration);
+        // Eight and a half night hours of forty seconds each.
+        let secs = 8.5 * 40.0;
+        health::passing(secs, &mut body, &mut v, false);
+        body.tick(secs * 2.0, true);
+        let got = body.part(Part::LeftLeg).hp - before.0;
+        assert!((20.0..45.0).contains(&got), "mended {got}");
+        assert!(before.1 - v.hydration > 10.0);
+    }
+}

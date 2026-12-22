@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use std::collections::HashMap;
 
-const CELL: f32 = 8.0;
+const CELL: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColKind {
@@ -14,7 +14,11 @@ pub enum ColKind {
     Rock,
     Ore,
     Structure,
+    /// Brick and block walls of the old buildings: nothing goes through them.
+    Masonry,
     Prop,
+    /// Stone, steel and sandbags that you built: nothing goes through them, but they can be broken.
+    Rampart,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,6 +63,10 @@ pub struct Colliders {
     free: Vec<usize>,
     cells: HashMap<(i32, i32), Vec<usize>>,
     by_entity: HashMap<Entity, Vec<usize>>,
+    /// What the top of a thing is made of, where its kind doesn't say (ground.rs).
+    made: HashMap<Entity, crate::ground::Ground>,
+    /// Where something solid came, went, opened or shut, in order (nav.rs).
+    changes: Vec<(Vec2, Vec2)>,
 }
 
 fn cell_of(p: Vec2) -> (i32, i32) {
@@ -71,6 +79,8 @@ pub struct RayHit {
     pub normal: Vec3,
     pub entity: Option<Entity>,
     pub kind: Option<ColKind>,
+    /// How far the ray travels inside the shape before coming out the other side.
+    pub thick: f32,
 }
 
 impl Colliders {
@@ -83,6 +93,9 @@ impl Colliders {
             self.items.len() - 1
         };
         let (lo, hi) = c.bounds_xz();
+        if c.solid {
+            self.changes.push((lo, hi));
+        }
         let (a, b) = (cell_of(lo), cell_of(hi));
         for x in a.0..=b.0 {
             for z in a.1..=b.1 {
@@ -92,11 +105,33 @@ impl Colliders {
         self.by_entity.entry(c.entity).or_default().push(id);
     }
 
+    /// Everything solid there is.
+    pub fn all(&self) -> Vec<Collider> {
+        self.items.iter().flatten().filter(|c| c.solid).copied().collect()
+    }
+
+    pub fn changes(&self) -> &[(Vec2, Vec2)] {
+        &self.changes
+    }
+
+    /// Say what something is made of, for feet.
+    pub fn paint(&mut self, e: Entity, made: crate::ground::Ground) {
+        self.made.insert(e, made);
+    }
+
+    pub fn made_of(&self, e: Entity) -> Option<crate::ground::Ground> {
+        self.made.get(&e).copied()
+    }
+
     pub fn remove_entity(&mut self, e: Entity) {
+        self.made.remove(&e);
         let Some(ids) = self.by_entity.remove(&e) else { return };
         for id in ids {
             if let Some(c) = self.items[id].take() {
                 let (lo, hi) = c.bounds_xz();
+                if c.solid {
+                    self.changes.push((lo, hi));
+                }
                 let (a, b) = (cell_of(lo), cell_of(hi));
                 for x in a.0..=b.0 {
                     for z in a.1..=b.1 {
@@ -114,6 +149,9 @@ impl Colliders {
         if let Some(ids) = self.by_entity.get(&e) {
             for &id in ids {
                 if let Some(c) = self.items[id].as_mut() {
+                    if c.solid != solid {
+                        self.changes.push(c.bounds_xz());
+                    }
                     c.solid = solid;
                 }
             }
@@ -133,6 +171,40 @@ impl Colliders {
         ids.sort_unstable();
         ids.dedup();
         ids.into_iter().filter_map(|i| self.items[i]).collect()
+    }
+
+    /// Everything solid within `r` of `p`, a line each, for trying things out in a real place
+    /// without starting the game (`HOLDOUT_WALLS=<file>` in devview.rs, and the tests in ai.rs).
+    pub fn write_down(&self, p: Vec2, r: f32) -> String {
+        let line = |c: &Collider| {
+            let (n, a, b, d, yaw) = match c.shape {
+                Shape::Cyl { r, h } => ("cyl", r, h, 0.0, 0.0),
+                Shape::Box { half, yaw } => ("box", half.x, half.y, half.z, yaw),
+            };
+            format!("{n} {:?} {:.2} {:.2} {:.2} {a:.2} {b:.2} {d:.2} {yaw:.3}\n", c.kind, c.pos.x, c.pos.y, c.pos.z)
+        };
+        self.near(p, r).iter().filter(|c| c.solid && c.pos.xz().distance(p) < r).map(line).collect()
+    }
+
+    #[cfg(test)]
+    pub fn read_back(text: &str) -> Self {
+        let mut all = Self::default();
+        for (n, l) in text.lines().enumerate() {
+            let w: Vec<&str> = l.split(' ').collect();
+            let f = |i: usize| w[i].parse::<f32>().unwrap();
+            let kind = match w[1] {
+                "Tree" => ColKind::Tree,
+                "Rock" => ColKind::Rock,
+                "Ore" => ColKind::Ore,
+                "Structure" => ColKind::Structure,
+                "Masonry" => ColKind::Masonry,
+                "Rampart" => ColKind::Rampart,
+                _ => ColKind::Prop,
+            };
+            let shape = if w[0] == "cyl" { Shape::Cyl { r: f(5), h: f(6) } } else { Shape::Box { half: Vec3::new(f(5), f(6), f(7)), yaw: f(8) } };
+            all.add(Collider { entity: Entity::from_raw_u32(n as u32 + 10_000).unwrap(), pos: Vec3::new(f(2), f(3), f(4)), shape, kind, solid: true });
+        }
+        all
     }
 
     /// Push a vertical capsule (feet at `pos`) out of solid shapes, in the horizontal plane.
@@ -208,44 +280,96 @@ impl Colliders {
         best
     }
 
+    /// Whether a body `height` tall fits standing at `pos`.
+    pub fn room_at(&self, pos: Vec3, radius: f32, height: f32) -> bool {
+        let mut p = pos;
+        !self.resolve(&mut p, radius, height)
+    }
+
+    /// The nearest solid thing along a ray. Walks the grid cell by cell and stops as soon as
+    /// nothing further on could be nearer.
     pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<RayHit> {
         let mut best: Option<RayHit> = None;
-        let mut visited: Vec<usize> = Vec::new();
-        let steps = (max / (CELL * 0.5)).ceil() as i32 + 1;
-        for s in 0..=steps {
-            let p = origin + dir * (s as f32 * CELL * 0.5).min(max);
-            let c0 = cell_of(p.xz());
-            for x in c0.0 - 1..=c0.0 + 1 {
-                for z in c0.1 - 1..=c0.1 + 1 {
-                    let Some(v) = self.cells.get(&(x, z)) else { continue };
-                    for &id in v {
-                        if visited.contains(&id) {
-                            continue;
-                        }
-                        visited.push(id);
-                        let Some(c) = self.items[id] else { continue };
-                        if !c.solid {
-                            continue;
-                        }
-                        if let Some((t, n)) = ray_shape(origin, dir, &c) {
-                            if t <= max && best.as_ref().is_none_or(|b| t < b.dist) {
-                                best = Some(RayHit { dist: t, point: origin + dir * t, normal: n, entity: Some(c.entity), kind: Some(c.kind) });
-                            }
-                        }
+        let flat = dir.xz();
+        let mut cell = cell_of(origin.xz());
+        let last = cell_of((origin + dir * max).xz());
+        // Along the ray: how far to the next cell each way, and how far across a whole one.
+        let step = (flat.x.signum() as i32, flat.y.signum() as i32);
+        let edge = |c: i32, s: i32| (c + (s > 0) as i32) as f32 * CELL;
+        let reach = |e: f32, o: f32, d: f32| if d.abs() < 1e-6 { f32::INFINITY } else { (e - o) / d };
+        let mut next = Vec2::new(reach(edge(cell.0, step.0), origin.x, flat.x), reach(edge(cell.1, step.1), origin.z, flat.y));
+        let across = Vec2::new(reach(CELL, 0.0, flat.x.abs()), reach(CELL, 0.0, flat.y.abs()));
+        for _ in 0..=(last.0 - cell.0).abs() + (last.1 - cell.1).abs() + 1 {
+            for &id in self.cells.get(&cell).into_iter().flatten() {
+                let Some(c) = self.items[id] else { continue };
+                if !c.solid {
+                    continue;
+                }
+                // Nowhere near the line, seen from above.
+                let r = match c.shape {
+                    Shape::Cyl { r, .. } => r,
+                    Shape::Box { half, .. } => half.x.hypot(half.z),
+                };
+                if (c.pos.xz() - origin.xz()).perp_dot(flat).abs() > r * flat.length() + 0.01 && flat.length_squared() > 1e-6 {
+                    continue;
+                }
+                if let Some((t, n, exit)) = ray_shape(origin, dir, &c) {
+                    if t <= max && best.as_ref().is_none_or(|b| t < b.dist) {
+                        best = Some(RayHit { dist: t, point: origin + dir * t, normal: n, entity: Some(c.entity), kind: Some(c.kind), thick: exit - t });
                     }
                 }
             }
-            if let Some(b) = &best {
-                if b.dist < s as f32 * CELL * 0.5 - CELL {
-                    break;
-                }
+            let out = next.min_element();
+            if out > max || best.as_ref().is_some_and(|b| b.dist < out) {
+                break;
+            }
+            if next.x < next.y {
+                cell.0 += step.0;
+                next.x += across.x;
+            } else {
+                cell.1 += step.1;
+                next.y += across.y;
             }
         }
         best
     }
+
+    /// Everything solid that the straight line from `a` to `b` goes through, with how thick it is
+    /// there, for what gets through it (hearing.rs).
+    pub fn crossings(&self, a: Vec3, b: Vec3, mut each: impl FnMut(&Collider, f32)) {
+        let far = a.distance(b);
+        let dir = (b - a).normalize_or_zero();
+        if dir == Vec3::ZERO {
+            return;
+        }
+        let steps = (far / (CELL * 0.75)).ceil() as i32;
+        let mut ids: Vec<usize> = Vec::new();
+        let mut cell = None;
+        for s in 0..=steps {
+            let c = cell_of((a + dir * (s as f32 * CELL * 0.75).min(far)).xz());
+            if cell.replace(c) == Some(c) {
+                continue;
+            }
+            for x in c.0 - 1..=c.0 + 1 {
+                for z in c.1 - 1..=c.1 + 1 {
+                    ids.extend(self.cells.get(&(x, z)).into_iter().flatten());
+                }
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        for c in ids.into_iter().filter_map(|i| self.items[i].as_ref()).filter(|c| c.solid) {
+            if let Some((t, _, exit)) = ray_shape(a, dir, c) {
+                if t < far {
+                    each(c, exit.min(far) - t);
+                }
+            }
+        }
+    }
 }
 
-fn ray_shape(o: Vec3, d: Vec3, c: &Collider) -> Option<(f32, Vec3)> {
+/// Where a ray enters a shape, the normal there, and where it leaves.
+fn ray_shape(o: Vec3, d: Vec3, c: &Collider) -> Option<(f32, Vec3, f32)> {
     match c.shape {
         Shape::Cyl { r, h } => {
             let oc = o.xz() - c.pos.xz();
@@ -270,7 +394,7 @@ fn ray_shape(o: Vec3, d: Vec3, c: &Collider) -> Option<(f32, Vec3)> {
             }
             let p = o + d * t;
             let n = Vec3::new(p.x - c.pos.x, 0.0, p.z - c.pos.z).normalize_or(Vec3::Y);
-            Some((t, n))
+            Some((t, n, (-b + disc.sqrt()) / a))
         }
         Shape::Box { half, yaw } => {
             let inv = Quat::from_rotation_y(-yaw);
@@ -306,7 +430,7 @@ fn ray_shape(o: Vec3, d: Vec3, c: &Collider) -> Option<(f32, Vec3)> {
             }
             let mut n = Vec3::ZERO;
             n[axis] = -ld[axis].signum();
-            Some((tmin, Quat::from_rotation_y(yaw) * n))
+            Some((tmin, Quat::from_rotation_y(yaw) * n, tmax))
         }
     }
 }
@@ -346,4 +470,28 @@ pub fn ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: f32) -> Option<f32> {
     }
     let t = -b - disc.sqrt();
     (t >= 0.0).then_some(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::{Rng, SeedableRng};
+
+    /// The grid finds what looking at every single thing would.
+    #[test]
+    fn rays_hit_what_they_should() {
+        let all = Colliders::read_back(include_str!("../tests/market_row.txt"));
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
+        let mut hits = 0;
+        for i in 0..4000 {
+            let o = Vec3::new(rng.random_range(-70.0..50.0), rng.random_range(0.2..6.0), rng.random_range(75.0..120.0));
+            let d = if i % 10 == 0 { Vec3::NEG_Y } else { Vec3::new(rng.random_range(-1.0..1.0f32), rng.random_range(-0.2..0.2f32), rng.random_range(-1.0..1.0f32)).normalize() };
+            let max = rng.random_range(1.0..70.0);
+            let slow = all.items.iter().flatten().filter_map(|c| ray_shape(o, d, c)).map(|h| h.0).filter(|t| *t <= max).fold(f32::INFINITY, f32::min);
+            let quick = all.raycast(o, d, max).map_or(f32::INFINITY, |h| h.dist);
+            assert!(slow == quick || (slow - quick).abs() < 1e-3, "{o} {d} {max}: {slow} or {quick}");
+            hits += slow.is_finite() as u32;
+        }
+        assert!(hits > 1000, "{hits}");
+    }
 }

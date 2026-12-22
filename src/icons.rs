@@ -25,8 +25,21 @@ icons! {
     CircuitBoard => "circuitboard", IntelFolder => "intelfolder",
     AssaultPack => "assaultpack", FieldRucksack => "fieldrucksack", DuffelBag => "duffelbag",
     TacticalVest => "tacticalvest", PlateCarrier => "platecarrier", ArmorCarrier => "armorcarrier",
+    SteelHelmet => "steelhelmet", CompositeHelmet => "compositehelmet", AssaultHelmet => "assaulthelmet",
     Ammo545 => "ammo545", Ammo12g => "ammo12g", Ammo9x39 => "ammo9x39", Ammo9x18 => "ammo9x18",
-    Ak74m => "ak74m", Aks74u => "aks74u", Mr133 => "mr133", Vss => "vss", Makarov => "makarov",
+    Ak74m => "ak74m", Aks74u => "aks74u", Mr133 => "mr133", Vss => "vss", Slr => "slr", Ammo762x51 => "ammo762x51", RailCover => "railcover", SlrMag30 => "slrmag30", BlackFurniture => "blackfurniture", Makarov => "makarov",
+    Tourniquet => "tourniquet", ClottingGauze => "clottinggauze", Splint => "splint", Painkillers => "painkillers",
+    SurgicalKit => "surgicalkit", SalineDrip => "salinedrip", Adrenaline => "adrenaline",
+    Suppressor762 => "suppressor762", Suppressor545 => "suppressor545", SuppressorPistol => "suppressorpistol",
+    MuzzleBrake => "muzzlebrake", Choke => "choke", RailHandguard => "railhandguard", Foregrip => "foregrip",
+    SideRail => "siderail", RedDot => "reddot", PrismSight => "prismsight", RubberGrip => "rubbergrip",
+    FoldingStock => "foldingstock", PolymerMag => "polymermag", Mag762x45 => "mag762x45", Mag545x45 => "mag545x45",
+    MagAkm => "magakm", Mag545x30 => "mag545", VssMag10 => "vssmag10", SlrMag20 => "slrmag20", PistolMag => "magp38", MakarovMag => "magpm",
+    VssMag20 => "vssmag20", ShellTube => "shelltube", WeaponLight => "weaponlight", LaserSight => "lasersight",
+    FragGrenade => "fraggrenade", SmokeGrenade => "smokegrenade",
+    FuelCan => "fuelcan", ChemistKey => "chemistkey", CrateKey => "cratekey", SafeKey => "safekey",
+    EmptyBottle => "emptybottle", LakeWater => "lakewater", HotStew => "hotstew", PineTea => "pinetea",
+    Ammo762Ap => "ammo762ap", Ammo545Ap => "ammo545ap", Ammo12gSlug => "ammo12gslug",
 }
 
 /// Layers for the character view, rendered by `tools/render_loadout.py` at 320x680 with the
@@ -38,11 +51,23 @@ macro_rules! loadout {
 }
 
 loadout! {
-    "base", "primary", "secondary", "sidearm", "hatchet", "pickaxe",
+    "base", "basebare", "steelhelmet", "compositehelmet", "assaulthelmet", "primary", "secondary", "sidearm", "hatchet", "pickaxe",
     "hikingpack", "assaultpack", "raidpack", "fieldrucksack", "duffelbag",
     "chestrig", "tacticalvest", "platecarrier", "armorcarrier",
 }
 
+/// Skills and level badges (tools/skill_icons.py), 160 px, light on nothing.
+macro_rules! emblems {
+    ($($name:literal),* $(,)?) => {
+        const EMBLEM_PNGS: &[(&str, &[u8])] = &[$(($name, include_bytes!(concat!("../assets/icons/skills/", $name, ".png")))),*];
+    };
+}
+
+emblems! {
+    "armour", "awareness", "badge0", "badge1", "badge2", "badge3", "badge4", "badge5", "badge6", "badge7", "bartering", "building", "crafting", "endurance", "grit", "guncare", "handling", "m_ak74m", "m_aks74u", "m_makarov", "m_mr133", "m_pistol", "m_rifle", "m_slr", "m_vss", "magazines", "marksmanship", "medicine", "melee", "metabolism", "recoil", "scavenging", "stealth", "strength", "throwing", "vitality",
+}
+
+static EMBLEMS: OnceLock<HashMap<&'static str, Handle<Image>>> = OnceLock::new();
 static ICONS: OnceLock<HashMap<ItemId, Handle<Image>>> = OnceLock::new();
 static LOADOUT: OnceLock<HashMap<&'static str, Handle<Image>>> = OnceLock::new();
 
@@ -63,11 +88,24 @@ pub fn worn_layer(id: ItemId) -> Option<&'static str> {
         ItemId::TacticalVest => "tacticalvest",
         ItemId::PlateCarrier => "platecarrier",
         ItemId::ArmorCarrier => "armorcarrier",
+        ItemId::SteelHelmet => "steelhelmet",
+        ItemId::CompositeHelmet => "compositehelmet",
+        ItemId::AssaultHelmet => "assaulthelmet",
         _ => return None,
     })
 }
 
+/// The picture of a skill or a badge, by name.
+pub fn skill(name: &str) -> Option<Handle<Image>> {
+    EMBLEMS.get().and_then(|m| m.get(name).cloned())
+}
+
 /// The picture for an item, once `load_icons` has run.
+/// Every item there is (each has a picture).
+pub fn every_item() -> Vec<ItemId> {
+    ICON_PNGS.iter().map(|(id, _)| *id).collect()
+}
+
 pub fn icon(id: ItemId) -> Option<Handle<Image>> {
     ICONS.get().and_then(|m| m.get(&id).cloned())
 }
@@ -93,6 +131,16 @@ pub fn load_icons(mut images: ResMut<Assets<Image>>) {
         }
     }
     let _ = LOADOUT.set(layers);
+    let mut emblems = HashMap::new();
+    for (name, bytes) in EMBLEM_PNGS {
+        match Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD) {
+            Ok(img) => {
+                emblems.insert(*name, images.add(img));
+            }
+            Err(e) => warn!("skill picture {name}: {e}"),
+        }
+    }
+    let _ = EMBLEMS.set(emblems);
 }
 
 #[cfg(test)]
@@ -114,7 +162,7 @@ mod tests {
             let img = Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD).unwrap();
             assert_eq!((img.width(), img.height()), (320, 680), "{name}");
         }
-        for id in [ItemId::HikingPack, ItemId::AssaultPack, ItemId::RaidPack, ItemId::FieldRucksack, ItemId::DuffelBag, ItemId::ChestRig, ItemId::TacticalVest, ItemId::PlateCarrier, ItemId::ArmorCarrier] {
+        for id in [ItemId::HikingPack, ItemId::AssaultPack, ItemId::RaidPack, ItemId::FieldRucksack, ItemId::DuffelBag, ItemId::ChestRig, ItemId::TacticalVest, ItemId::PlateCarrier, ItemId::ArmorCarrier, ItemId::SteelHelmet, ItemId::CompositeHelmet, ItemId::AssaultHelmet] {
             let name = worn_layer(id).unwrap();
             assert!(LOADOUT_PNGS.iter().any(|(n, _)| *n == name), "{name}");
         }

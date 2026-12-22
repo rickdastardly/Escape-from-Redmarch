@@ -1,160 +1,304 @@
 # Escape from Redmarch patch notes
 
-The game was called Holdout until build 13. Newest first. From build 13 the Windows build is `builds/EscapeFromRedmarch-demo-windows.zip` (earlier builds were `builds/Holdout-demo-windows.zip`).
+Newest first. Each overnight run adds an entry here. The Windows build is three zips in `builds/` since demo build 18: `EscapeFromRedmarch-demo-windows.zip`, `EscapeFromRedmarch-4K-textures.zip` (unchanged since build 17) and `EscapeFromRedmarch-vehicles-and-walls.zip`. Unzip all of them into the same place.
 
 ---
 
-## Demo build 2 (20 Dec, 2:16 AM)
+### 22 Dec, night: a new mini map and scavs that fight smarter, demo build 27
 
-### New
-- **Front end.** An intro card, a main menu over the live world (Continue / New game / Settings / Quit), a loading screen with tips, and a pause menu on Esc (Resume / Save / Settings / Quit). The world pauses while a menu is open.
-- **Settings window.**
-  - Graphics: display mode (windowed, borderless, fullscreen), resolution, VSync, shadow quality, ambient occlusion + TAA, ray tracing, field of view and brightness.
-  - Controls: mouse sensitivity, master volume, Left Ctrl also crouches, and every key can be rebound (click it, press the new key).
-  - Settings are saved to `saves/settings.ron`.
-- **The high street.** The first lootable area, about 90 m from the spawn clearing at the end of a dirt track (south, down on the mini map). Scavs hold it.
-  - 13 buildings (shops, pharmacies, flats, garages, cafés) with searchable shelves, cabinets and boxes.
-  - Pharmacies have medical loot and garages have parts and tools.
-  - Covered cars, bins, hydrants, utility boxes and street lights.
-  - A scav checkpoint with weapon crates at the east end.
-- **Mini map** (top right). Terrain relief, the street, the track, hostiles within 110 m (red), your base once you build one (blue), and your heading.
-- **Getting shot.** A heavier recorded body-hit thud, red markers round the crosshair pointing to the shooter, and a bullet crack when rounds fly past.
-- **Scav tactics.** Scavs pick cover (trees, rocks, walls) relative to you, run to it, crouch, and aim down their sights before firing. They push forward if they lose sight of you.
-- **Safe spawn.** No scavs within 45 m of the spawn for the first 2 minutes, and wanderers spawn well away from it.
-- **Starting kit.** Hatchet, pickaxe and pistol.
+Screenshots: `screenshots/100_*.png` onwards.
 
-### Improved
-- **Scav models.** Eight Microsoft Rocketbox characters with 2k body and head textures: three soldiers and five scav outfits (tracksuit, hoodie, work jacket and wellies, flannel shirt, cap and jeans).
-- **Ground textures.**
-  - Four 2k ambientCG layers blended in a custom shader: grass, forest floor, mossy rock and gravel dirt.
-  - Anti-tiling is applied, and steep slopes get triplanar rock.
-  - The old rock layer looked like a brick wall, so it was replaced.
-- **Footsteps.** Recorded steps for grass, leaf litter, stone/concrete and wood, picked by what's underfoot. Scavs make footsteps too.
-- **Gunshots.** A heavier blast, mechanical clicks and a forest echo with reflections.
-- **Clear image.** Ray tracing (which caused the grain) is now off by default and can be turned on in Settings.
+**The map**
 
-### Fixed
-- Aiming down the rifle sights put your eye inside the receiver. It is now set for a proper cheek weld.
+- **Drawn from the world itself.** The blurry picture is gone. Every building on Market Row and in the villages is a floor plan with its doorways, windows and shelves, so you can see the way in before you go. Roads, tracks, wrecks, boulders, the lake, height lines and every tree are where they really are, and your own base is drawn on it as you build, rooms, doorways, stairs and boxes.
+- **A new mini map.** Round, with a compass on its rim, and it turns with you so that what's ahead is at the top. It shows which way you're looking and how much of that you can see, the name of wherever you are, and your bearing.
+- **Three zooms** on Z, and it moves in closer by itself when you're inside a building.
+- **Scavs show once you've seen or heard them**, not through walls. Their mark points the way they're facing, says if they're on a floor above or below you, and fades nine seconds after you lose track of them. A shot you hear but can't see shows as a burst where it came from, and only roughly if it was a long way off.
+- **Marks that matter stay on the rim** when they're out of range, with how far it is: your task, your base, a supply drop, and marks of your own.
+- **The M screen shows the same map.** Roll the wheel to go in, drag to move about, and click to put up a mark or take one down (up to five, saved with your game). Point anywhere to read its name and how far it is.
+- **Yours to set up**, on the GAME page: off, small, medium or large, round or square, turning with you or north always at the top, and which scavs it shows (none, seen or heard, or everyone near, as it used to be).
 
-### Known issues
-- The menu screens haven't been checked in a render yet.
+**Scavs**
 
----
+- **They use what's there.** Corners of buildings, cars, crates, trees and rocks. They stay out of sight, lean or step out to shoot, and get back behind it before you've answered. Low things they kneel behind and stand up to shoot over.
+- **They move under fire, one place at a time**, never two in the same spot, and never by running straight past you. Get round the side of one and he looks for somewhere better.
+- **They talk, and it means something.** One who sees you shouts, and those near enough to hear come looking. They call out when they're empty, when they're coming round the side, and when they're hit.
+- **Your reload is their chance.** Change magazines close to them, or clear a jam, or press rounds in by hand, and one or two may come at you while your gun's in pieces.
+- **Keeping your head down.** With friends about, one of them shoots at where you last were while the others move.
+- **Wounds.** A badly hurt scav falls back, gets behind something and dresses it. Once.
+- **They look for you properly.** They search a few places round where you were last seen, stop and look about, and only then give up.
+- **They know their way about.** They walk round corners and through doorways to get to you, where they used to push against the wall in between. Close your base up properly and raiders still have to break in.
+- **Their backpacks sit on their backs**, with the straps over their shoulders. They used to hang in the air behind.
+- **A running scav keeps his rifle in both hands.** It used to trail along behind him.
 
-## Overnight runs
+**Settings**
 
-(Entries are added below as each hourly run finishes.)
+- **A GAME page.** Scavs can be easier, normal or harder. On easier they see and shoot worse and don't work together. The mini map's settings are there too, and you can turn off the red marks that show where hits come from.
+- **Aim and crouch by pressing once** instead of holding, on the CONTROLS page.
 
-### 21 Dec, 7:45 PM: demo build 16, no console window, a cleaner picture and faster RTX
+**Under the hood**
 
-Demo build 16 replaces build 15 in `builds/EscapeFromRedmarch-demo-windows.zip`.
+- Working out what's in the way of a bullet, a look or a sound is quicker, most of all in towns.
+
+### 22 Dec, evening: skills, levels, real magazines, weight and sound, demo build 26
+
+Screenshots: `screenshots/96_*.png` onwards.
+
+**Skills and levels**
+
+- **Twenty skills and eight weapon masteries**, each with its own picture: from Strength, Endurance and Stealth to Magazine drills, Medicine and Bartering, and one mastery for each gun. They go up by doing the thing, never by spending points. Every rank gives a little, and the tenth gives something of its own.
+- **Fifty levels.** Experience comes from scavs, searching, building, tasks and staying alive. Better levels open better goods with the traders and a better kit when you get back up after dying. You keep both skills and level when you die.
+- **A new screen for them** in the journal, with your badge, what's still to come, and your life so far.
+
+**Real magazines**
+
+- **Magazines are things you carry now.** Press rounds into them in the inventory, one at a time, and a reload swaps one for another. What was left in the old one stays in it.
+- **Caught with none loaded?** Reload, and you press loose rounds into the gun's own magazine by hand, in the open, until you stop or it's full. You can hear every one.
+- Scavs drop magazines, Corwin sells them, and guns from an older save each get a loaded spare.
+
+**Movement**
+
+- **Weight is in everything.** How much you carry changes how quickly you get going, stop and turn, how fast you tire and how loud your steps are.
+- **Crouch as low as you like.** Hold crouch and turn the mouse wheel, and you stay at that height until you tap crouch again.
+- **The ground matters.** Mud slows you, and it and wet grass hold your boots worse than tarmac, and each surface sounds different to you and to the scavs.
+
+**Guns**
+
+- **Every movement of the gun is worked out live**, with nothing pre-recorded: it trails behind when you turn, sways as you breathe, jolts with your steps, drives back into your shoulder when you fire, and settles.
+- **Walls push the barrel back.** Stand too close to one and the gun tucks in, then tips up, and you can't fire until there's room.
+- **Bullets leave from the muzzle**, not from your eye, so check that the barrel is clear of the windowsill as well as the sight.
+- **Ergonomics.** Every gun and part has a number for how easily it handles. It sets how fast you aim, how much the gun sways and how quickly you tire holding it up. It's on the modding bench.
+
+**Sound**
+
+- **248 recorded sounds** in place of the old set: real gunshots near and far, magazines, bolts, footsteps on nine surfaces, cloth and buckles, grenades, fire and the generator. All free recordings, credited on the F1 screen.
+- **Walls and distance.** A shot behind a building is a dull thump, one across the valley arrives late, and your own rings if you fire it indoors.
+- **Your kit rattles.** The more you carry, the more of it you hear on each step.
+- **A SOUND page in the settings**, with a slider each for gunfire, your own gear and footsteps, the world, and voices. Each plays you a sample as you move it.
+
+### 22 Dec, afternoon: supply drops, a gun rack and better trees, demo build 25
+
+Screenshots: `screenshots/90_*.png` onwards.
+
+- **Supply drops.** Every other day, from the second, an aircraft goes over above the cloud, and a crate comes down under a parachute somewhere near you with orange smoke pouring off it. What's inside is new: a rifle that has never been fired and rounds for it, armour, medicine and two gun parts. It's marked on both maps while the smoke lasts.
+- **Scavs see the smoke too.** A few of them set out for it from the far side as it lands, so get there first, or wait and take it off them.
+- **A new job from Mara** about where the crates come from.
+- **A gun rack** for your base. It holds four long guns and shows them on the wall with every part you've fitted.
+- **Tree trunks** have real bark now, with ridges, knots and moss, and roots that spread into the ground. They used to be smooth posts, and it showed most in lamplight.
+- **Puddles** no longer reflect bright sky through shop windows and doorways. They show the dark room.
+- Floodlights glare more when you look into them at dusk.
+
+### 22 Dec, afternoon: locks, keys, power, sleep and an eighth gun, demo build 24
+
+Screenshots: `screenshots/80_*.png` onwards.
+
+- **An eighth gun: the L1A1.** The old British service rifle, in walnut and blued steel, with a ring sight and a 20-round magazine. It fires one full-power 7.62x51 round at a time, further, flatter and harder than anything else here, and it kicks for it. You work the handle on the left when it's run dry. Look for it in military crates and with the traders, or make the rounds at a workbench.
+- **Three parts for it**: a railed top cover that takes the red dot or the 4x sight, black synthetic furniture, and a 30-round magazine. It takes the 7.62 suppressor, the light and the laser as well.
+- **Locks and keys.** The medicine cabinets in chemists' shops and the scavs' gun crates on Market Row are locked now, and the grocers have iron safes behind the counter, with money, gold and worse in them. Three keys open them. They turn up in tills, desks, tool chests and dead men's pockets, and they don't wear out.
+- **Or break in.** Take a hatchet or a pickaxe to a lock and it gives after a few blows. The whole street hears it, and some of what's inside gets smashed. A safe only gives to a pickaxe, and it takes a while.
+- **Chopping and mining make a noise too**, though not as far.
+- **Power for your base.** Four new things to build:
+  - A **generator** that runs on petrol. A jerrycan lasts about a night. They turn up in garages and workshops, and Mara sells them.
+  - **Floodlights** that throw a wide beam across the ground in front of them, and glare if you look into them.
+  - A **radio set** that listens to the scavs. By eight in the evening it tells you if a raid is coming, from which side and how many, and raiders show at the edge of your mini map while it has power.
+  - A **can alarm**: tins on a string that rattle when a scav walks through. It needs no power.
+- A running generator can be heard. Expect one more raider if yours is on when they make up their minds.
+- **Sleep.** Press E on your own sleeping bag to sleep until half past six, or to rest for three hours in the daytime. You mend faster than on your feet and wake up hungry and thirsty. You can't sleep while you're bleeding or with a scav nearby, and raiders or footsteps get you up early. The game saves when you wake.
+- **Quick slots.** Keys 6 to 9 use medicine, food or drink straight from your bags, with a strip at the bottom of the screen that shows what's on each and how many you have left. To change one, point at something in the inventory and press the key. They're saved with your game.
+- **Clearer prompts.** What you can pick up, open or use now shows its key on a plate under the crosshair, readable against any background.
+- Sandbags, stakes, generators and sleeping bags lie with the slope they're built on.
+- Two new jobs: one from Mara about the chemist's, one from Corwin about what the Sexton was saving.
+
+### 22 Dec, afternoon: the Sexton, demo build 23
+
+Screenshots: `screenshots/78_*.png` onwards.
+
+- **The Sexton.** From the second day, someone runs Market Row: hood, face guard, heavy plates, a suppressed AK-74M, and two guards who keep close. They walk the middle of the road and take a lot of stopping, so aim low or bring rounds that go through plate. What the Sexton carries is worth it. Kill them and somebody else takes the name two days later. Shown in amber on the mini map.
+- **A new job from Corwin** about it, once you've met them.
+- **The hatchet** has a dark finish worn at the edges and a ground cutting edge, instead of plain grey.
+- **Parked cars sit on the road.** The ground under them is dark now, where puddles used to mirror the sky and make them look as if they floated.
+- The grey brick on Market Row is calmer, so it no longer flickers from across the street.
+- Splints are smooth instead of faceted.
+
+### 22 Dec, midday: helmets, clothes and hands at work, demo build 22
+
+Screenshots: `screenshots/71_*.png` onwards.
+
+- **Hands at work.** Treating a wound happens in front of you now. Your left arm comes up and gauze goes on turn by turn. A tourniquet is strapped on and twisted tight, splints go on before the bandage, adrenaline is a jab, and a drip bag is held up while it runs.
+- **Eating and drinking take a moment**, about three seconds, with the bottle or tin in your hand. You can walk while you do it. Run, fire or reload and you put it away without wasting it.
+- **Helmets.** Three of them, with their own slot beside your rig: an old steel one that turns pistol rounds and buckshot, a light composite one, and a heavy assault helmet that stops most rifle rounds while it lasts. They wear out and can be mended at a workbench. You'll find them in military crates and on scavs.
+- **You can see what scavs are wearing.** Helmets, vests and backpacks show on them now, and they do what they look like they do: aim for the face or legs of someone in plates, and expect more loot from someone with a pack. Strip a body and the gear comes off it.
+- **New clothes.** No more US flags, name tapes and grey digital camouflage. Your jacket is field green, the soldiers wear brown and slate, and everyone else's clothes are faded, stained and muddy to the knee. The assault pack is plain green to match.
+- **Look over your gun.** Press I to turn it over in your hands and see both sides, with everything you've fitted to it.
+- **Hills and landings.** Going uphill is slower and takes more breath, and a gentle way down helps you along. Your knees give when you land, and it takes the run out of you, so hopping about is no faster than running.
+- **Pinned down.** Rounds snapping past your head shake your aim and narrow your view until they stop. Getting low, or resting your gun on something, settles you about twice as fast. It works on scavs too, as before.
+
+### 22 Dec, late morning: how guns feel, demo build 21
+
+Screenshots: `screenshots/67_*.png` onwards.
+
+- **Real reloads.** You see your left hand let go, rock the magazine out, fetch another and seat it. If the gun ran dry it then reaches over and racks the bolt, so a dry reload takes a little longer. Pistols drop the empty magazine and the slide snaps shut on the new one. The shotgun is fed one shell at a time.
+- **Moving parts.** Bolts and slides cycle with every shot and lock open when the gun is empty, if the real one does. The shotgun's pump is worked by hand between shots.
+- **Checking and clearing.** Looking at how many rounds are left tips the magazine into view, and clearing a jam works the bolt.
+- **Rest your gun.** Aim over a windowsill, a firing slit, sandbags or a low wall while standing still, and the gun settles onto it: much less sway, about a third less recoil, and your arms last longer. Leaning on a corner or a tree helps too, about half as much. Lying down always counts. The weapon readout says "Gun rested, steady".
+- **Spent cases.** Every gun throws out its own empties: lacquered steel for the rifles, brass for the pistols, red shells when you work the pump. They spin, bounce off walls and floors, and lie where they land.
+- **Bullet holes.** Stone chips, wood splinters and metal gets a punched hole with a bent lip. They stay on what you hit: a door carries its holes when it swings.
+- **Dust and smoke.** Rounds knock dust out of whatever they hit, in its own colour, and smoke curls off the muzzle after a burst. Broken stone and wood splinters replace the little cubes that used to fly off.
+- The AKS-74U isn't nearly black any more, so you can see its shape.
+
+### 22 Dec, morning: base building, demo build 20
+
+Screenshots: `screenshots/62_*.png` onwards.
+
+**Building**
+- Every piece is built from separate parts now, instead of flat boxes: weatherboarded walls with the frame showing inside, corner posts, floorboards on joists, a braced door with strap hinges, a workbench with tools on it, a proper storage chest and bedroll.
+- Six new things to build:
+  - **Firing slit**: a wall with a gap at eye height. You can shoot out, and there's little to shoot at.
+  - **Stairs** up to your roof.
+  - **Sandbags** that stop every bullet. They go on the ground or on the roof.
+  - **Stakes** that keep raiders off a wall and hurt the ones who push through.
+  - **Lantern** on a post. Press E to light it or put it out.
+  - **Rain barrel**: about a bottle of clean water every three minutes, up to six.
+- **Stone and steel.** In build mode, look at a wall and press U to rebuild it in stone, then steel. Doors go straight to steel. Bullets go through timber but not through stone or steel, and each is much harder to break down.
+- **Mending.** Look at something that's been damaged and press U. It costs less than building it again.
+- The build menu says what each piece is for, and what mending or rebuilding the one in front of you would take.
+- Walls turn their boarded side outwards by themselves. R turns them round.
+- A doorway above the ground gets its own steps down to it.
+- If a foundation goes, what stood on it falls too.
+
+**Movement**
+- Going up and down steps is smooth instead of jumping from one to the next.
+
+### 22 Dec, overnight: guns you can build, wounds, a new inventory, trading and a new intro, demo build 19
+
+Screenshots: `screenshots/48_*.png` onwards.
+
+**Modular guns**
+- Nineteen parts to find, buy and craft: suppressors, a muzzle brake, a choke, railed handguard, foregrip, side rail, red dot, 4x prism sight, grips, stocks, bigger magazines, a shell tube, weapon light and laser. They fit all seven guns, each where it really goes, and scavs carry them too.
+- New modding screen (K, or Modify in the inventory). Turn the gun with the mouse, pick a slot, and see what each part does to recoil, handling, noise and the rest before you fit it. It turns the gun to show the slot you pick, and it works anywhere, even lying down or facing a wall.
+- The 4x sight has a proper scope view, with marks for the drop at 200 to 500 metres. L switches the light or laser.
+
+**Shooting**
+- Bullets are real: they take time to arrive, drop, slow down, and go through wood and thin metal but not brick. Page Up and Page Down set the sights for distance.
+- Armour stops some rounds and not others, and wears out. New armour-piercing rounds and shotgun slugs.
+- Recoil climbs and wanders, then settles back part of the way. Your arms tire while you aim. Hold Shift to hold your breath.
+- Worn guns jam. T clears it (or checks the magazine).
+- The AK-74M and other dark guns are lighter, so you can see the metal and polymer instead of a black shape.
+
+**Grenades**
+- Frag grenades: hold V and let go to throw, further the longer you hold. They bounce, roll and go off after 3.6 seconds. Walls and cars stop the pieces.
+- Smoke grenades (N) hide a street's width for about 25 seconds. Scavs can't see through it, and neither can you.
+- Some scavs carry frags, and throw one over your cover if you sit behind it too long. A marker shows where it landed, and they'll run from yours.
+
+**Wounds and medicine**
+- You're hit in one of seven body parts, each with its own health. Wounds bleed lightly or heavily, bones break, and pain blurs your aim.
+- Seven new items: tourniquet, clotting gauze, splint, painkillers, surgical kit, saline drip and adrenaline. Click a body part in the inventory to treat it with the right thing, or press F for your worst wound. Treatment takes time.
+
+**Food and water**
+- Fires are for cooking now: any campfire, or a burning drum. Heat a tin of stew, or fill an empty bottle at the lake and boil it, plain or as pine needle tea. Hot food and drink ease pain.
+- Lake water straight from the bottle gives you cramps.
+
+**Movement**
+- Lean with Q and E, go prone with X, climb over walls and through windows with Space, and set your walking pace with the mouse wheel. Slower is quieter.
+- Weight changes how fast you get going and stop.
+- Hold Alt to look round without turning your body or your gun.
+
+**Scavs**
+- They carry their guns properly in both hands, idle, walking and running, and drop them when they fall. The gun stays on the ground by the body until you take it.
+- Four different falls instead of one, and bodies don't all lie the same way.
+- Being hit rocks them and spoils their aim. They have magazines to empty and reload, some work round to your side while the others keep shooting, and scavs nearby come to the sound of a fight.
+- At night, your torch gives you away from 75 metres.
+
+**Skills**
+- Eight skills that improve by doing: endurance, strength, marksmanship, recoil control, weapon handling, field medicine, quiet movement and scavenging. Ten ranks each, shown on a new Skills tab beside the map and tasks (M or J). You keep them when you die.
+
+**Dying**
+- You go down where you stand, and the screen tells you what killed you and from how far, how long you lasted and how many you put down.
+
+**Inventory**
+- Full screen. Your character and wounds on the left, bags in the middle, and what you're searching or can craft on the right.
+- Sort buttons, the cells an item would fill light up as you drag it, and hovering over a gun lights up the rounds and parts that fit it.
+- Crafting is picture cards in groups, with what you can make first. Shift-click makes five.
+- Guns and plates show their wear. Mend them at a workbench.
+- The whole interface now scales to your screen.
+
+**Trading**
+- Mara buys and sells medicine, food, cloth and packs. Corwin deals in guns, rounds, parts and tools. They want old banknotes, their stock changes every morning, and prices get better the more tasks you do for them.
+
+**Intro, menu and shelter**
+- A new intro, cut to the narration: the street at dusk, the bombs, dawn on the lake, waking in the shelter, campfires at night.
+- The main menu shows your last game: where you were, how you were doing and what you were wearing. New Game warns you before it replaces a save.
+- The pause menu lists every key. Settings have quality presets and say what each option does.
+- The shelter is a real room now, with a bunk, a desk, a lantern and a few supplies on the shelves. You wake up in it.
+
+**The world**
+- Real-looking fire with flames, embers, sparks and smoke, in campfires and in burning oil drums on Market Row.
+- Mara and Corwin have proper camps with canvas tents and bedrolls.
+- Dusk really gets dark now, and there's less mist in the way morning and evening.
+- The hills round the valley are covered in fir forest, and their rock faces no longer look pleated.
+
+
+### 22 Dec, 2:30 AM: proper pistol grip, demo build 18.1
+
+Screenshots: `screenshots/46_pistol_grip_build18_1.png` (in the game) and `47_pistol_grip_side.png` (from the side).
 
 **Fixed**
-- **No more black console window.** The game opens as a game window only. Its log goes to `logs/redmarch.log` next to the exe, and if the game ever crashes the details go to `logs/crash.txt`.
-- **Grainy picture with RTX off.** On a graphics card that can ray trace, the game used to keep the ray tracer's deferred renderer running even with RTX off. Now it uses the plain renderer whenever RTX is off, the same picture every other card gets, and swaps over only while F8 ray tracing is on.
-- **Speckled ground.** The bright pebbles and twigs in the forest-floor and mud textures read as grain at a distance and in motion. Their fine detail is softened and the ground bumps are gentler.
-- **RTX lag.** Ray tracing now casts about a quarter of the rays it did. It uses ReSTIR, which shares light samples between neighbouring pixels and frames, so it stays cleaner on fewer rays. Your own gun and arms are no longer in the ray traced scene. Switching RTX off with F8 now clears the ray traced scene fully, so it stops costing anything.
-- Ray tracing no longer quits on graphics drivers that limit buffer sizes to 128 MB.
+- Both pistols are now held in a real two-handed grip. The right hand sits high round the grip with a finger at the trigger, the left wraps over it under the trigger guard, and both thumbs point forward. In build 18 the left hand was up by the barrel.
 
-### 21 Dec, 2:30 AM: Thornby, the first generated village, demo build 15
+### 22 Dec, early hours: vehicles, ground, roads, walls and hands, demo build 18
 
-Screenshots: `screenshots/38_thornby_hamlet.png`, `39_map_thornby.png`. Demo build 15 has this and everything in the 11:10 PM entry below; it replaces build 14 in `builds/EscapeFromRedmarch-demo-windows.zip`.
+Screenshots: `screenshots/40_market_row_build18.png` to `45_pickup_build18.png`.
 
-**New**
-- **Thornby**, a hamlet east of the shelter on the rise towards the eastern hills, with a track back to the clearing. Ten buildings line a lane with a bend in it: cottages, the village shop, and an auto repair garage at the west end. Every building can be searched. Scavs camp in the lane, and it is marked on the M map.
-- **A village generator.** Thornby wasn't laid out by hand. The game builds it from a seed: the lane, which buildings go where, their sizes, walls, roofs and uses. The same seed always makes the same village, and a new seed makes a different one, which is how the hundreds of towns and villages in the story plan can be added without drawing each one.
+**Hands**
+- New gloved hands, fitted to every weapon one at a time. Fingers wrap round the grip and the handguard instead of passing through them, and the two hands no longer run into each other.
+- The hatchet and pickaxe sit a little higher, so you can see your hand on the handle.
 
-### 20 Dec, 11:10 PM: the first village, Ashcombe
+**Vehicles**
+- Ten different scanned wrecks replace the five covered cars: saloons, a BMW, a Fiat, a pickup, two vans, a crash and two burnt-out shells. They're parked along Market Row, in both villages and beside the dirt tracks, and you can search all of them.
+- Searchable skips behind the shops.
 
-Screenshots: `screenshots/36_ashcombe_village.png`, `37_map_ashcombe.png`. In demo build 15.
+**Ground**
+- New ground everywhere, from eight scanned surfaces: grass, leaf litter, rock, churned mud, trodden dirt, tyre tracks, weeds and stony track. They meet along their own bumps instead of fading into each other.
+- Dirt tracks and village lanes have real wheel ruts, mud, puddles standing in the ruts, weeds down the middle and ragged edges. A stony lane turns into dirt over a few metres instead of at a line.
+- Meadows have weedy stretches, fallen leaves, dry grass and bare scrapes, with more grass along the paths.
 
-**New**
-- **Ashcombe**, the first village in Hollow Pines, west of the shelter along a new dirt track. Six cottages line a muddy lane, one of them the village shop. Every cottage can be entered and looted.
-- Cottages are built with the same kit as Market Row, so no two match: brick or render walls, slate or tile pitched roofs with chimneys, painted front doors, and low garden walls with a gate.
-- Scavs camp in the lane. Ashcombe is marked on the M map.
+**Roads and pavements**
+- The road has been dug up and patched, cracked and sealed with tar. Its paint is worn, and dirt has washed into the gutters.
+- Kerbs are separate stones, some sunk or knocked. Pavements are laid in concrete flags. There are manholes, inspection covers and drains.
 
-**Improved**
-- **Muzzle flashes** are now bright star-shaped bursts with side flames, for your guns and for scavs. Before, scav guns had no flash and yours could be missed between frames.
-- **Campfires** have real-looking flames instead of a pale cone.
-
-### 20 Dec, 8:57 PM: Market Row rebuilt with the building kit, demo build 14
-
-Market Row no longer looks like one building copied down the street. Screenshots: `screenshots/33_market_row_street.png`, `34_market_row_roofs.png`, `35_market_row_aerial.png`. Demo build 14 has this; it replaces build 13 in `builds/EscapeFromRedmarch-demo-windows.zip`.
-
-**New**
-- **Building kit, first pass.** Each building on Market Row now gets its own look:
-  - Walls are one of seven bricks (red, large red, red with pale mortar, dark brown, yellow stock, blue-painted, and the old brick), or plaster or smooth stucco in ten colours. The kit hands them out in turn, so next-door buildings never match.
-  - Three in five buildings have a pitched roof of grey slate, clay tiles or mossy tiles, with gable ends, ridge tiles and a chimney stack with pots. The rest keep flat roofs behind a parapet.
-  - Each shop has its own fascia paint (black, bottle green, oxblood, navy, cream or teal), and each building its own window frames (white, cream, black, brown or green).
-  - Some shops have roller shutters over their windows, some pulled all the way down and some stuck half way.
-- All the new textures are free Poly Haven scans (CC0), credited in CREDITS.md.
-- The story plan now lists the eight cities and about 240 towns, and how each territory will look different.
-
-**Changed**
-- Roofs are matte, like the road, so they don't sparkle in the sun. Two textures that looked speckled from the air were left out.
-
-**Known issues**
-- Only Market Row uses the kit so far. The shelter, the cabin and the scav camps are unchanged.
-
-### 20 Dec, 8:18 PM: Escape from Redmarch, story, tasks, map, cinematic intro, demo build 13
-
-The game is now called **Escape from Redmarch**. Screenshots: `screenshots/27_intro_shots.png`, `28_main_menu.png`, `29_loading.png`, `30_mara_task_offer.png`, `31_task_log.png`, `32_map.png`. Story plan: the story design document "Escape from Redmarch: story, map and tasks". Demo build 13 has all of this. The zip and exe have new names: `builds/EscapeFromRedmarch-demo-windows.zip`, `EscapeFromRedmarch.exe`.
-
-**New**
-- **Cinematic intro.** A narrated opening of about 80 seconds, with letterbox bars and subtitles:
-  - It covers the war in 2031, Redmarch, 2063, the shelter you wake in, a scav camp, and the road west to the Respite.
-  - It ends on the ESCAPE FROM REDMARCH title card.
-  - Eight camera shots move slowly through the real game world, with fades between them.
-  - Any key skips it.
-- **Cinematic main menu.** Slow camera shots loop behind the menu: the shelter, Market Row, the lake, the forest from above and a scav camp. The menu has the new title and the tagline "2063. Thirty years after the war."
-- **Loading screen.** It drifts over Hollow Pines from the air. It shows the territory name ("Territory 1 of 8"), a one-line description, rotating tips (20 of them, each held long enough to read), and a thin progress bar.
-- **Voices.** 172 spoken lines, made offline with Kokoro TTS (free, Apache 2.0). They cover:
-  - the narrator
-  - Mara
-  - Corwin
-  - Kestrel on the radio, with a radio filter
-  - scav callouts
-  
-  Every line has a subtitle. No noise is added.
-- **Tasks.** 70 tasks in Hollow Pines: 30 main and 40 side. This is the first of the eight territories, out of about 600 tasks planned.
-  - The narrator's and Kestrel's tasks start by themselves.
-  - Mara and Corwin offer theirs when you talk to them (E). An offer shows a window with the briefing (spoken), the objectives and the reward, with Accept (E) or Not now (Esc).
-  - Objectives include:
-    - going somewhere
-    - carrying or bringing items
-    - killing scavs (anywhere, or at a place)
-    - searching containers
-    - building
-    - crafting
-    - gathering
-    - surviving nights
-    - talking to someone
-  - You hand tasks in by talking to the person. Rewards go into your inventory; anything that doesn't fit is left at your feet.
-  - **"!"** floats over someone with a task for you, and **"?"** over someone waiting for a hand-in.
-  - The task you're following shows under the mini map with live progress.
-  - Task progress is saved. Older saves load fine and start from the first task.
-- **People.** Two survivors have camps, each with a fire, a tent and a log seat:
-  - **Mara Voss**, north-east of the shelter, towards the lake.
-  - **Corwin**, the trader, south-east of the shelter.
-- **The shelter.** You now wake at a concrete bunker entrance in the clearing. Its steel door stands open and a dead generator sits beside it. You start facing the dirt track.
-- **Task log (J).** It lists main, side, offered and finished tasks. Click one to read it, and use "Follow on HUD" to track it. It also counts main and side tasks done.
-- **Map of Redmarch (M).**
-  - Hollow Pines in detail: relief, the shelter, Market Row, the lake, the scav camps, Mara's and Corwin's camps, where your followed task wants you, and you.
-  - Beside it, the eight territories, from Hollow Pines out to Westgate and the Respite beyond.
-- **Scav callouts.** Scavs shout when they spot you, when they lose you, when they're hit, and when one of their own goes down nearby. Each callout comes from where that scav is, so you can hear which way the shout came from. Only one plays at a time.
-- **New typeface.** Menus, HUD and titles use Barlow and Barlow Condensed (free, SIL Open Font Licence) instead of the old code-style font.
-
-**Changed**
-- The rifle modding bench moved from M to **K**. If an old settings file had the bench on M, it moves to K.
-- The F1 help lists J (task log), M (map) and "E interact / talk".
+**Walls**
+- Five new scanned plasters: painted, stained, mouldy, rough ochre, and fallen off the brick underneath. Seven paint colours on top, so neighbouring buildings don't match.
 
 **Fixed**
-- A stray patch of lake water could show on low ground east of the shelter. The lake surface was a big square whose corner reached that ground; it's now a disc that stops at the shore.
+- The big black bar on the building was a plain black lamp post. The posts are now weathered power poles with lamps and cables. The other near-black trim (pipes, window frames, plinths) has been lightened too.
+
+### 21 Dec, evening: photoreal materials, overcast sky and a new camera, demo build 17
+
+Screenshots: `screenshots/30_photoreal_market_row.png`, `31_photoreal_night.png` and `32_photoreal_village.png`.
+
+**New**
+- **4K scanned walls, roads and pavements.** Market Row and both villages now use the new 4K texture library: six kinds of real brick, bare cast concrete, cracked paving, damaged concrete yards and wet tarmac.
+- **Relief.** Brick joints, chipped concrete and ground cracks have real depth and shift as you walk past. It fades out with distance, so it costs little.
+- **No more repeating patterns.** A soft wear layer placed in world space runs across everything: soot, faded patches, rain streaks down the walls, damp ground and puddles. Brick courses now line up across a whole building. Brick walls also shuffle their bricks in patches, so the same odd brick doesn't come round every metre.
+- **Overcast sky.** A real photographed cloudy sky lights the whole world. You can switch back to the clear sky in Settings.
+- **Reflections.** Puddles and wet tarmac reflect the buildings and street lights around them.
+- **Ambient occlusion.** Soft contact shading in corners and under props is back, rebuilt so it doesn't flicker.
+- **Fog with depth.** Mist sits between the buildings and thickens at dawn and dusk.
+- **Loading bar.** It now also waits for the shaders, so you don't start in a half-drawn street the first time you play.
+- **Settings.** New graphics rows: Textures (4K, 2K or 1K, used from the next start), Overcast sky, Ambient occlusion, Reflections and Volumetric fog.
+
+**No film grain**
+- Bevy's own ambient occlusion, reflections and fog all use random noise. The game patches them to use fixed patterns with no randomness. Two frames taken half a minute apart from the same spot match, apart from things that really moved.
+
+**Fixed**
+- Hard contour lines across clouds and pale walls, which were there in every earlier build.
+- Shaded walls and the bases of buildings no longer turn pure black. You can see detail in the shadows now.
+- Cloudy nights are cold and dark instead of looking like a dim grey day.
+- Small puddles further down the street no longer glitter. Puddles mirror things within about 40 m and show the sky beyond that.
 
 **Known issues**
-- Only Hollow Pines is playable. The other seven territories are on the map but can't be reached yet.
-- Mara and Corwin stand at their fires and loop an idle; they don't walk around yet.
-
+- This was checked in a software renderer, so the frame rate on a real graphics card still needs a look. If it's slow, turn off Reflections and Volumetric fog first, then set Textures to 2K.
+- Ray tracing (F8) shows the new textures without the relief or wear.
 
 ### 20 Dec, 4:00 PM: film grain removed, demo build 12
 
@@ -485,3 +629,38 @@ New Windows build in `builds/`. Also confirmed in a render: aiming down the rifl
 
 **Fixed**
 - **Grain on the street.** The road's gritty asphalt texture and its bump map caught sky reflections, which sparkled like film grain at a distance. The road is now smooth, matte asphalt and the pavements are matte concrete with no bump maps. There is no grain effect anywhere in the game, and none will be added.
+
+### 20 Dec, 2:16 AM: demo build 2
+
+#### New
+- **Front end.** An intro card, a main menu over the live world (Continue / New game / Settings / Quit), a loading screen with tips, and a pause menu on Esc (Resume / Save / Settings / Quit). The world pauses while a menu is open.
+- **Settings window.**
+  - Graphics: display mode (windowed, borderless, fullscreen), resolution, VSync, shadow quality, ambient occlusion + TAA, ray tracing, field of view and brightness.
+  - Controls: mouse sensitivity, master volume, Left Ctrl also crouches, and every key can be rebound (click it, press the new key).
+  - Settings are saved to `saves/settings.ron`.
+- **The high street.** The first lootable area, about 90 m from the spawn clearing at the end of a dirt track (south, down on the mini map). Scavs hold it.
+  - 13 buildings (shops, pharmacies, flats, garages, cafés) with searchable shelves, cabinets and boxes.
+  - Pharmacies have medical loot and garages have parts and tools.
+  - Covered cars, bins, hydrants, utility boxes and street lights.
+  - A scav checkpoint with weapon crates at the east end.
+- **Mini map** (top right). Terrain relief, the street, the track, hostiles within 110 m (red), your base once you build one (blue), and your heading.
+- **Getting shot.** A heavier recorded body-hit thud, red markers round the crosshair pointing to the shooter, and a bullet crack when rounds fly past.
+- **Scav tactics.** Scavs pick cover (trees, rocks, walls) relative to you, run to it, crouch, and aim down their sights before firing. They push forward if they lose sight of you.
+- **Safe spawn.** No scavs within 45 m of the spawn for the first 2 minutes, and wanderers spawn well away from it.
+- **Starting kit.** Hatchet, pickaxe and pistol.
+
+#### Improved
+- **Scav models.** Eight Microsoft Rocketbox characters with 2k body and head textures: three soldiers and five scav outfits (tracksuit, hoodie, work jacket and wellies, flannel shirt, cap and jeans).
+- **Ground textures.**
+  - Four 2k ambientCG layers blended in a custom shader: grass, forest floor, mossy rock and gravel dirt.
+  - Anti-tiling is applied, and steep slopes get triplanar rock.
+  - The old rock layer looked like a brick wall, so it was replaced.
+- **Footsteps.** Recorded steps for grass, leaf litter, stone/concrete and wood, picked by what's underfoot. Scavs make footsteps too.
+- **Gunshots.** A heavier blast, mechanical clicks and a forest echo with reflections.
+- **Clear image.** Ray tracing (which caused the grain) is now off by default and can be turned on in Settings.
+
+#### Fixed
+- Aiming down the rifle sights put your eye inside the receiver. It is now set for a proper cheek weld.
+
+#### Known issues
+- The menu screens haven't been checked in a render yet.

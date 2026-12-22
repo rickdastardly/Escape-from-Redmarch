@@ -1,19 +1,23 @@
-//! Weapons and tools held in first person: view models, ADS, recoil, magazines, reloads,
-//! hitscan ballistics, melee harvesting, and the visual effects that go with them.
+//! Weapons and tools held in first person: view models, handling and recoil, magazines, reloads,
+//! stoppages, melee harvesting, and the visual effects that go with them. Bullets themselves fly
+//! in ballistics.rs.
 
 use crate::{
     audio::{Sfx, SfxKind},
     Notify, UiMode, WorldRng,
     ai::{Scav, hit_scav},
+    deeds::Deed,
+    mags,
     items::{Inventory, Item, ItemId},
-    physics::{ColKind, Colliders, ray_capsule},
+    health::Body,
+    physics::{Colliders, ray_capsule},
     player::{Player, PlayerCamera, Vitals},
+    rig::{self, Hold, Motion, Rig},
     sky::ExposureState,
     terrain::Terrain,
     world::{ResourceNode, WorldAssets, harvest_hit},
 };
 use bevy::{
-    input::mouse::AccumulatedMouseMotion,
     light::{NotShadowCaster, NotShadowReceiver},
     prelude::*,
 };
@@ -35,6 +39,7 @@ pub enum HandKind {
     Mr133,
     Vss,
     Makarov,
+    Slr,
 }
 
 impl HandKind {
@@ -48,6 +53,7 @@ impl HandKind {
             ItemId::Aks74u => HandKind::Aks74u,
             ItemId::Mr133 => HandKind::Mr133,
             ItemId::Vss => HandKind::Vss,
+            ItemId::Slr => HandKind::Slr,
             ItemId::Makarov => HandKind::Makarov,
             _ => HandKind::Empty,
         }
@@ -60,44 +66,85 @@ impl HandKind {
     }
 }
 
-struct GunStats {
-    interval: f32,
-    /// Per pellet for a shotgun.
-    damage: f32,
-    spread_hip: f32,
-    spread_ads: f32,
-    recoil: f32,
-    /// A full magazine change, or for a tube-fed shotgun the time to start loading.
-    reload: f32,
-    ads_fov: f32,
+/// How a gun handles. What its bullets do is the round's business (ballistics.rs).
+#[derive(Clone, Copy)]
+pub struct GunStats {
+    pub interval: f32,
+    /// Share of the round's full speed this barrel gives it.
+    pub barrel: f32,
+    /// Cone of fire in degrees: from the hip, and what the barrel itself is good for.
+    pub spread_hip: f32,
+    pub spread: f32,
+    /// Muzzle climb per shot, how far it pulls to the right, and how much it wanders, degrees.
+    pub rise: f32,
+    pub drift: f32,
+    pub wander: f32,
+    /// A magazine change, or for a tube-fed shotgun the time to start loading.
+    pub reload: f32,
+    pub ads_fov: f32,
+    /// Ergonomics, 0 to 100: how readily it does what you want. Everything about how it handles in
+    /// your hands (rig.rs) comes from this.
+    pub ergo: f32,
+    /// Seconds to bring the sights up (from `ergo`).
+    pub ads_time: f32,
+    /// What a shot does to you: how far the butt comes back, metres, and how far the muzzle jumps
+    /// before it settles, degrees.
+    pub shove: f32,
+    pub flip: f32,
     /// Has a full-auto setting (B switches).
-    auto: bool,
-    pellets: u32,
-    /// Cone of the shot pattern, degrees.
-    pellet_spread: f32,
+    pub auto: bool,
+    /// Cone of a shotgun's pattern, degrees.
+    pub pellet_spread: f32,
     /// Tube-fed: seconds per shell loaded.
-    per_shell: f32,
+    pub per_shell: f32,
+    /// Eye to muzzle, metres: walls closer than this push the gun up.
+    pub length: f32,
+    /// How ponderous it is to swing: 1 is a full rifle (from `ergo`).
+    pub heft: f32,
+    /// How far off a shot is heard, metres.
+    pub loud: f32,
+    /// Distances the sights can be set to.
+    pub zeros: &'static [f32],
+    /// How much the sight fitted magnifies.
+    pub zoom: f32,
 }
 
-const BASE: GunStats = GunStats { interval: 0.14, damage: 28.0, spread_hip: 1.9, spread_ads: 0.45, recoil: 1.5, reload: 1.8, ads_fov: 60.0, auto: false, pellets: 1, pellet_spread: 0.0, per_shell: 0.0 };
+const RIFLE_ZEROS: &[f32] = &[50.0, 100.0, 200.0, 300.0, 400.0];
 
-fn gun(kind: HandKind) -> GunStats {
-    match kind {
-        // AKM, 7.62x39, 600 rpm.
-        HandKind::Rifle => GunStats { interval: 0.1, damage: 42.0, spread_hip: 2.6, spread_ads: 0.22, recoil: 0.95, reload: 2.6, ads_fov: 50.0, auto: true, ..BASE },
+const BASE: GunStats = GunStats {
+    interval: 0.14, barrel: 1.0, spread_hip: 1.9, spread: 0.14, rise: 1.35, drift: 0.1, wander: 0.35, reload: 1.8, ads_fov: 60.0, ergo: 86.0, ads_time: 0.17, shove: 0.016, flip: 3.6, auto: false,
+    pellet_spread: 0.0, per_shell: 0.0, length: 0.55, heft: 0.525, loud: 95.0, zeros: &[25.0], zoom: 1.0,
+};
+
+pub fn gun(kind: HandKind) -> GunStats {
+    handled(match kind {
+        // AKM, 7.62x39, 600 rpm: hits hard, climbs hard.
+        HandKind::Rifle => GunStats { interval: 0.1, spread_hip: 2.4, spread: 0.06, rise: 0.82, drift: 0.16, wander: 0.26, reload: 2.7, ads_fov: 50.0, ergo: 50.0, shove: 0.024, flip: 1.35, auto: true, length: 0.86, loud: 130.0, zeros: RIFLE_ZEROS, ..BASE },
         // AK-74M, 5.45x39, 650 rpm: less punch than 7.62 but much softer recoil.
-        HandKind::Ak74m => GunStats { interval: 0.092, damage: 37.0, spread_hip: 2.4, spread_ads: 0.18, recoil: 0.7, reload: 2.5, ads_fov: 50.0, auto: true, ..BASE },
-        // AKS-74U, 700 rpm, short barrel: looser and jumpier, with a red dot.
-        HandKind::Aks74u => GunStats { interval: 0.086, damage: 33.0, spread_hip: 2.2, spread_ads: 0.32, recoil: 0.85, reload: 2.3, ads_fov: 54.0, auto: true, ..BASE },
-        // VSS, 9x39 subsonic, 900 rpm on auto with a 10-round magazine.
-        HandKind::Vss => GunStats { interval: 0.067, damage: 52.0, spread_hip: 2.3, spread_ads: 0.2, recoil: 1.05, reload: 2.2, ads_fov: 48.0, auto: true, ..BASE },
-        // MR-133 pump, 8 pellets of 8.5 mm buckshot.
-        HandKind::Mr133 => GunStats { interval: 0.85, damage: 17.0, spread_hip: 1.4, spread_ads: 0.4, recoil: 3.4, reload: 0.35, ads_fov: 58.0, pellets: 8, pellet_spread: 2.4, per_shell: 0.5, ..BASE },
+        HandKind::Ak74m => GunStats { interval: 0.092, spread_hip: 2.2, spread: 0.045, rise: 0.48, drift: 0.09, wander: 0.18, reload: 2.6, ads_fov: 50.0, ergo: 54.0, shove: 0.015, flip: 0.8, auto: true, length: 0.9, loud: 125.0, zeros: RIFLE_ZEROS, ..BASE },
+        // AKS-74U, 700 rpm, short barrel: quick to swing, looser and jumpier.
+        HandKind::Aks74u => GunStats { interval: 0.086, barrel: 0.835, spread_hip: 2.0, spread: 0.1, rise: 0.6, drift: 0.12, wander: 0.3, reload: 2.4, ads_fov: 54.0, ergo: 70.0, shove: 0.019, flip: 1.1, auto: true, length: 0.74, loud: 130.0, zeros: RIFLE_ZEROS, ..BASE },
+        // VSS, 9x39 subsonic, 900 rpm on auto with a 10-round magazine, silenced as built.
+        HandKind::Vss => GunStats { interval: 0.067, spread_hip: 2.1, spread: 0.05, rise: 0.58, drift: 0.08, wander: 0.24, reload: 2.3, ads_fov: 48.0, ergo: 60.0, shove: 0.018, flip: 0.95, auto: true, length: 0.82, loud: 30.0, zeros: RIFLE_ZEROS, ..BASE },
+        // L1A1, 7.62x51, one shot a pull: reaches far, kicks hard, long and slow to swing.
+        HandKind::Slr => GunStats { interval: 0.15, spread_hip: 2.7, spread: 0.032, rise: 1.75, drift: 0.24, wander: 0.4, reload: 2.9, ads_fov: 47.0, ergo: 38.0, shove: 0.036, flip: 2.3, length: 1.08, loud: 150.0, zeros: RIFLE_ZEROS, ..BASE },
+        // MR-133 pump.
+        HandKind::Mr133 => GunStats { interval: 0.85, spread_hip: 1.4, spread: 0.2, rise: 3.3, drift: 0.3, wander: 0.7, reload: 0.4, ads_fov: 58.0, ergo: 48.0, shove: 0.05, flip: 3.8, pellet_spread: 2.2, per_shell: 0.55, length: 1.05, loud: 130.0, ..BASE },
         // PM, 9x18.
-        HandKind::Makarov => GunStats { interval: 0.15, damage: 25.0, spread_hip: 2.0, spread_ads: 0.5, recoil: 1.6, reload: 1.7, ..BASE },
+        HandKind::Makarov => GunStats { interval: 0.13, spread: 0.18, rise: 1.15, reload: 1.7, ergo: 90.0, shove: 0.014, flip: 3.2, ..BASE },
         // P38 service pistol, 9x19.
         _ => BASE,
-    }
+    })
+}
+
+/// Works out what follows from a gun's ergonomics.
+fn handled(g: GunStats) -> GunStats {
+    GunStats { ads_time: rig::sights_up(g.ergo), heft: rig::heft(g.ergo), ..g }
+}
+
+/// Points of ergonomics a part is worth, from how much it changes the handling.
+pub fn ergo_points(handling: f32) -> f32 {
+    (handling - 1.0) * 65.0
 }
 
 /// Whether a gun has a full-auto setting.
@@ -106,17 +153,42 @@ pub fn can_auto(id: ItemId) -> bool {
     k.is_gun() && gun(k).auto
 }
 
-/// Damage per hit (per shot for a shotgun), rounds per minute, hip and aimed spread (degrees)
-/// and reload time (s) of a gun item, for the inventory's examine panel.
-pub fn gun_info(id: ItemId) -> Option<(f32, f32, f32, f32, f32)> {
-    let kind = HandKind::from_item(id);
+/// A gun with its parts fitted and its wear counted.
+pub fn stats_of(it: &Item) -> Option<GunStats> {
+    let kind = HandKind::from_item(it.id);
     if !kind.is_gun() {
         return None;
     }
     let g = gun(kind);
-    let reload = if g.per_shell > 0.0 { g.reload + g.per_shell * id.magazine().map_or(1, |(c, _)| c) as f32 } else { g.reload };
-    Some((g.damage * g.pellets as f32, 60.0 / g.interval, g.spread_hip, g.spread_ads, reload))
+    let f = crate::guns::fit(it);
+    // A shot-out barrel throws wide.
+    let worn = 1.0 + (0.9 - it.condition).max(0.0) * 1.6;
+    Some(handled(GunStats {
+        ergo: (g.ergo + ergo_points(f.handling)).clamp(5.0, 100.0),
+        shove: g.shove * (0.5 + 0.5 * f.rise),
+        flip: g.flip * f.rise,
+        spread: g.spread * f.spread * worn,
+        spread_hip: g.spread_hip * f.hip,
+        rise: g.rise * f.rise,
+        drift: g.drift * f.side,
+        wander: g.wander * f.side,
+        barrel: g.barrel * f.speed,
+        reload: g.reload * f.reload,
+        length: g.length + f.length,
+        loud: g.loud * f.loud,
+        pellet_spread: g.pellet_spread * f.pattern,
+        zoom: f.zoom,
+        ..g
+    }))
 }
+
+/// How likely a worn gun is to jam on any one shot. Nothing to speak of above 80%.
+pub fn jam_chance(condition: f32) -> f32 {
+    (0.8 - condition).max(0.0).powi(2) * 0.055
+}
+
+/// How much one shot wears a gun.
+const SHOT_WEAR: f32 = 0.00035;
 
 #[derive(Resource)]
 pub struct Hands {
@@ -126,18 +198,114 @@ pub struct Hands {
     pub cooldown: f32,
     pub reload: Option<f32>,
     pub swing: Option<(f32, bool)>,
+    /// Counts down from 1 as the action cycles after a shot.
     pub kick: f32,
-    pub sway: Vec2,
+    /// Where the gun has got to on its springs (rig.rs).
+    pub rig: Rig,
     pub raise: f32,
     pub flash: f32,
     pub empty_click: bool,
     /// Lets the showcase camera hold aim without a mouse.
     pub force_ads: bool,
+    /// Sights up by a single press, for those who'd rather not hold the button.
+    pub sights_on: bool,
+    /// The spare magazine going in, until it's in.
+    pub new_mag: Option<u32>,
+    /// Pressing loose rounds into the gun's own magazine, for want of a loaded one.
+    pub thumb: Option<Thumb>,
+    /// The gun was empty when the reload began, so its bolt has to be worked.
+    pub dry: bool,
+    /// How long the reload (or checking the magazine, or clearing a jam) under way takes in all.
+    pub reload_total: f32,
+    /// How many shells it puts in, for a tube magazine.
+    pub shells: f32,
+    /// Where the gun points relative to your eyes (yaw left, pitch up, radians), springs, breathing
+    /// and shaking together: what's drawn, and what's fired along.
+    pub point: Vec2,
+    /// Shots in the current burst.
+    pub string: u32,
+    /// The gun is carried low: 1 while sprinting, easing back to 0 before it can fire.
+    pub run: f32,
+    /// How far a wall has the muzzle tipped out of the way, 0 to 1.
+    pub wall: f32,
+    /// Aim is wanted: the button's held and nothing stops you.
+    pub aiming: bool,
+    /// A round is stuck: nothing fires until it's cleared.
+    pub jam: bool,
+    /// Working the action to clear it, or checking the magazine: seconds left.
+    pub clear: Option<f32>,
+    pub check: Option<f32>,
+    /// Turning the gun over in your hands to look at it: seconds since you began.
+    pub inspect: Option<f32>,
+    /// How far it's turned to show its right side and its left.
+    pub turned: (f32, f32),
+    /// Seconds the HUD goes on showing how full the magazine is.
+    pub known: f32,
+    /// Which of the gun's `zeros` the sights are set to.
+    pub zero: usize,
+    /// The round to load next, chosen in the inventory.
+    pub next_round: Option<ItemId>,
+    /// The magazine asked for from the inventory, by uid.
+    pub next_mag: Option<u32>,
+    /// Hands full with something else (a dressing, a ledge): the gun is down.
+    pub busy: f32,
+    /// Getting a grenade ready.
+    pub throwing: bool,
+    /// The weapon light or laser is switched on.
+    pub light: bool,
+    /// How much the sight on the gun held magnifies.
+    pub zoom: f32,
+}
+
+/// Thumbing rounds in: seconds since the magazine came out, and when the next goes in.
+#[derive(Clone, Copy, Debug)]
+pub struct Thumb {
+    pub t: f32,
+    pub next: f32,
+    /// How long one takes.
+    pub every: f32,
+}
+
+impl Thumb {
+    /// How far along the round now going in is, 0 to 1.
+    pub fn along(&self) -> f32 {
+        (1.0 - (self.next - self.t) / self.every.max(0.05)).clamp(0.0, 1.0)
+    }
+}
+
+/// How long it takes to get the gun's magazine out, or back in, to press rounds into it.
+pub const THUMB_OUT: f32 = 0.6;
+
+impl Hands {
+    /// Stop reloading, or whatever else you were doing to the gun, for something more pressing.
+    pub fn leave_off(&mut self) {
+        self.reload = None;
+        self.new_mag = None;
+        self.next_mag = None;
+        self.thumb = None;
+        self.check = None;
+    }
+
+    /// Looking through a magnifying sight: the picture fills the screen (optics.rs).
+    pub fn scoped(&self) -> bool {
+        self.zoom > 1.0 && self.ads > 0.93
+    }
+
+    /// The distance the sights are set to, for the gun held.
+    pub fn zeroed(&self) -> f32 {
+        let z = gun(self.kind).zeros;
+        z[self.zero.min(z.len() - 1)]
+    }
+}
+
+/// The setting a gun's sights come up at: 100 m on a rifle.
+fn default_zero(kind: HandKind) -> usize {
+    (gun(kind).zeros.len() > 1) as usize
 }
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, sway: Vec2::ZERO, raise: 0.0, flash: 0.0, empty_click: false, force_ads: false }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, empty_click: false, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, inspect: None, turned: (0.0, 0.0), known: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 
@@ -150,24 +318,17 @@ pub struct ViewModel(pub HandKind);
 #[derive(Component)]
 pub struct Muzzle;
 
-/// The pistol's slide, which snaps back when a round goes off.
-#[derive(Component)]
-pub struct PistolSlide;
-
 #[derive(Component)]
 pub struct MuzzleFlash;
-
-#[derive(Component)]
-pub struct Tracer {
-    pub dir: Vec3,
-    pub left: f32,
-}
 
 #[derive(Component)]
 pub struct Particle {
     pub vel: Vec3,
     pub life: f32,
+    /// Tumbling, in radians a second about each axis.
+    pub spin: Vec3,
 }
+
 
 #[derive(Component)]
 pub struct ShortLight(pub f32);
@@ -178,9 +339,13 @@ pub struct Gunshot {
     pub by_player: bool,
     /// Where a scav's bullet passed close to the player's head without hitting, for the crack.
     pub crack: Option<Vec3>,
+    /// How far off it's heard, metres. 0 for a `crack` on its own, long after its shot.
+    pub loud: f32,
+    /// What fired it. None for a grenade, or a bullet passing.
+    pub gun: Option<HandKind>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Surface {
     Dirt,
     Wood,
@@ -188,7 +353,7 @@ pub enum Surface {
     Flesh,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct FxAssets {
     /// A muzzle flash: a star-burst card across the muzzle and two flame fins along the barrel,
     /// soft-edged, glowing and added onto what's behind.
@@ -198,11 +363,19 @@ pub struct FxAssets {
     flash_fin_mat: Handle<StandardMaterial>,
     tracer: Handle<Mesh>,
     tracer_mat: Handle<StandardMaterial>,
-    chip: Handle<Mesh>,
+    /// Broken bits: chips of stone and clods, and splinters of wood.
+    chips: [Handle<Mesh>; 3],
+    splinters: [Handle<Mesh>; 2],
     dirt: Handle<StandardMaterial>,
     wood: Handle<StandardMaterial>,
     stone: Handle<StandardMaterial>,
     flesh: Handle<StandardMaterial>,
+}
+
+impl FxAssets {
+    pub fn tracer(&self) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        (self.tracer.clone(), self.tracer_mat.clone())
+    }
 }
 
 pub struct WeaponsPlugin;
@@ -212,7 +385,7 @@ impl Plugin for WeaponsPlugin {
         app.init_resource::<Hands>()
             .add_message::<Gunshot>()
             .add_systems(Startup, (setup_fx, spawn_view_models).chain().in_set(crate::StartupSet::Late))
-            .add_systems(Update, (select_weapon, aim_and_fire, melee.run_if(not_building)).chain().run_if(crate::in_play).run_if(crate::guns::panel_closed))
+            .add_systems(Update, (select_weapon, handle_gun, aim_and_fire, melee.run_if(not_building)).chain().run_if(crate::in_play))
             .add_systems(Update, (sync_hands, animate_view_model, update_fx));
     }
 }
@@ -225,7 +398,7 @@ fn not_building(b: Res<crate::building::BuildState>) -> bool {
 
 /// A soft glow shape for an additive effect card: white, with the shape in alpha (additive
 /// blending multiplies colour by alpha).
-fn glow_image(size: u32, shape: impl Fn(f32, f32) -> f32) -> Image {
+pub(crate) fn glow_image(size: u32, shape: impl Fn(f32, f32) -> f32) -> Image {
     let mut px = Vec::with_capacity((size * size * 4) as usize);
     for j in 0..size {
         for i in 0..size {
@@ -279,10 +452,11 @@ fn setup_fx(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: 
         flash_fin_mat: glow(tongue, &mut mats, &mut images),
         tracer: meshes.add(Cuboid::new(0.018, 0.018, 1.0)),
         tracer_mat: mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(9.0, 5.0, 1.6)), unlit: true, ..default() }),
-        chip: meshes.add(Cuboid::new(0.035, 0.035, 0.035)),
+        chips: [(3, Vec3::new(1.0, 0.55, 0.8)), (8, Vec3::new(0.7, 0.5, 1.1)), (21, Vec3::new(0.9, 0.8, 0.6))].map(|(seed, shape)| meshes.add(shard(seed, shape * 0.013))),
+        splinters: [(5, Vec3::new(0.22, 0.16, 2.6)), (13, Vec3::new(0.30, 0.14, 1.7))].map(|(seed, shape)| meshes.add(shard(seed, shape * 0.013))),
         dirt: solid(Color::srgb(0.22, 0.17, 0.12), &mut mats),
-        wood: solid(Color::srgb(0.55, 0.42, 0.28), &mut mats),
-        stone: solid(Color::srgb(0.5, 0.5, 0.48), &mut mats),
+        wood: solid(Color::srgb(0.46, 0.35, 0.23), &mut mats),
+        stone: solid(Color::srgb(0.37, 0.355, 0.33), &mut mats),
         flesh: solid(Color::srgb(0.25, 0.02, 0.02), &mut mats),
     });
 }
@@ -296,28 +470,38 @@ fn spawn_view_models(
     server: Res<AssetServer>,
     fx: Res<FxAssets>,
 ) {
-    use crate::guns::{AK_KIT, AK_MUZZLE, AK_NOTCH_Z, ARMS_PISTOL, ARMS_RIFLE, ARMS_TOOL, GunKit, PlayerRifle, ViewArms};
+    use crate::guns::{AK_KIT, AK_MUZZLE, AK_NOTCH_Z, ARMS, GunKit, KitArms, MuzzleHome, PlayerGun, ViewArms};
     let Ok(cam) = cam.single() else { return };
     let scene = |path: &'static str| WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(path)));
+
+    // Multicam sleeves and tactical gloves, posed for each weapon.
+    let arms_mat = mats.add(StandardMaterial { reflectance: 0.35, ..crate::surface::scan_material(&server, ARMS) });
+    let arms = |weapon: &str| {
+        let mesh: Handle<Mesh> = server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{ARMS}/{weapon}.glb")));
+        (ViewArms, Mesh3d(mesh), MeshMaterial3d(arms_mat.clone()), Transform::default(), NotShadowCaster)
+    };
 
     let root = commands.spawn((ViewRoot, Transform::default(), Visibility::default())).id();
     commands.entity(cam).add_child(root);
 
     let spawn_flash = |p: &mut ChildSpawnerCommands, at: Vec3| {
-        p.spawn((Muzzle, Transform::from_translation(at), Visibility::default())).with_children(|f| {
+        p.spawn((Muzzle, MuzzleHome(at), Transform::from_translation(at), Visibility::default())).with_children(|f| {
             for (mesh, mat, t) in flash_parts(&fx) {
                 f.spawn((MuzzleFlash, Mesh3d(mesh), MeshMaterial3d(mat), t.with_scale(Vec3::splat(0.9)), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
             }
         });
     };
 
-    // Assault rifle: the modular AKM kit, sight line along local -Z at y = 0, with the soldier's
-    // arms posed on its grip and handguard.
+    // Assault rifle: the modular AKM kit, sight line along local -Z at y = 0, with arms
+    // posed on its grip and handguard (or its foregrip).
     let rifle = commands.spawn((ViewModel(HandKind::Rifle), Transform::default(), Visibility::Hidden)).id();
     commands.entity(root).add_child(rifle);
     commands.entity(rifle).with_children(|p| {
-        p.spawn((PlayerRifle, GunKit::classic(), scene(AK_KIT), Transform::from_xyz(0.0, 0.0, AK_NOTCH_Z))).with_child(crate::guns::red_dot_mount());
-        p.spawn((ViewArms, scene(ARMS_RIFLE), Transform::default()));
+        p.spawn((PlayerGun, GunKit::new(ItemId::Rifle, &[]), scene(AK_KIT), Transform::from_xyz(0.0, 0.0, AK_NOTCH_Z)));
+        p.spawn((arms("rifle"), KitArms::Wood));
+        for (name, fits) in [("rifle_rail", KitArms::Rail), ("rifle_foregrip", KitArms::Foregrip)] {
+            p.spawn((arms(name), fits, Visibility::Hidden));
+        }
         spawn_flash(p, AK_MUZZLE + Vec3::Z * AK_NOTCH_Z);
     });
 
@@ -329,33 +513,37 @@ fn spawn_view_models(
     let pistol_mat = mats.add(crate::models::material(&crate::models::SERVICE_PISTOL.tex, &mut images, Color::srgb(0.62, 0.63, 0.66)));
     let place = crate::models::service_pistol_place(-0.30);
     commands.entity(pistol).with_children(|p| {
-        p.spawn((ViewArms, scene(ARMS_PISTOL), Transform::default()));
+        p.spawn(arms("pistol"));
         for (name, mesh) in crate::models::parts_placed(&crate::models::SERVICE_PISTOL, place, |n| n.ends_with("_a") || n.ends_with("magazine_loaded")) {
             // The magazine sits beside the gun in the file; slide it home into the grip.
             let mesh = if name.ends_with("magazine_loaded") { mesh.translated_by(place.transform_vector3(Vec3::X * 0.1)) } else { mesh };
             let mut e = p.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(pistol_mat.clone()), Transform::default(), NotShadowCaster));
             if name.ends_with("slide_a") {
-                e.insert(PistolSlide);
+                e.insert(crate::gun_anim::Moving(crate::gun_anim::Role::Slide));
+            } else if name.ends_with("magazine_loaded") {
+                e.insert(crate::gun_anim::Moving(crate::gun_anim::Role::Magazine));
             }
         }
+        // What's on its muzzle hangs from here.
+        p.spawn((PlayerGun, GunKit::new(ItemId::Pistol, &[]), Transform::default(), Visibility::default()));
         spawn_flash(p, crate::models::service_pistol_muzzle(-0.30));
     });
 
     // The downloaded guns: each normalised to grip space, placed so its grip lands where the
-    // AKM's (or the service pistol's) is, so the same posed arms hold it.
+    // AKM's (or the service pistol's) is, each with its own arms.
     for m in crate::arsenal::MODELS {
         let vm = commands.spawn((ViewModel(m.kind), Transform::default(), Visibility::Hidden)).id();
         commands.entity(root).add_child(vm);
         let grip = m.grip();
         commands.entity(vm).with_children(|p| {
-            p.spawn((scene(m.path), Transform::from_translation(grip)));
-            p.spawn((ViewArms, scene(if m.kind.is_handgun() { ARMS_PISTOL } else { ARMS_RIFLE }), Transform::default()));
+            p.spawn((PlayerGun, GunKit::new(m.item(), &[]), scene(m.path), Transform::from_translation(grip)));
+            p.spawn(arms(m.path.trim_start_matches("guns/").trim_end_matches(".glb")));
             spawn_flash(p, grip + m.muzzle);
         });
     }
 
-    // Hatchet and pickaxe share a right hand. Both are photo-scanned; the hand closes on the
-    // bottom of the handle (y = -0.08) with the blade or pick facing away (-z).
+    // Hatchet and pickaxe. Both are photo-scanned; a right hand closes on the bottom of the
+    // handle (y = -0.08) with the blade or pick facing away (-z).
     let tools = [
         // Hatchet: handle along +y, blade towards +z in the file. A little bigger than the scan
         // (29 cm), which reads as a toy in first person.
@@ -369,7 +557,7 @@ fn spawn_view_models(
         commands.entity(root).add_child(vm);
         let mat = mats.add(crate::models::material(&src.tex, &mut images, Color::WHITE));
         commands.entity(vm).with_children(|p| {
-            p.spawn((ViewArms, scene(ARMS_TOOL), Transform::default()));
+            p.spawn(arms(if kind == HandKind::Hatchet { "hatchet" } else { "pickaxe" }));
             for (_, mesh) in crate::models::parts_placed(src, place, |_| true) {
                 p.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat.clone()), Transform::default(), NotShadowCaster));
             }
@@ -379,25 +567,49 @@ fn spawn_view_models(
 
 fn hip_pose(kind: HandKind) -> Transform {
     match kind {
-        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
-        HandKind::Pistol | HandKind::Makarov => Transform::from_xyz(0.11, -0.10, -0.22),
-        HandKind::Hatchet => Transform::from_xyz(0.22, -0.32, -0.42).with_rotation(Quat::from_euler(EulerRot::XYZ, 0.25, 0.25, -0.35)),
+        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
+        HandKind::Pistol | HandKind::Makarov => Transform::from_xyz(0.10, -0.125, -0.32),
+        HandKind::Hatchet => Transform::from_xyz(0.22, -0.27, -0.42).with_rotation(Quat::from_euler(EulerRot::XYZ, 0.25, 0.25, -0.35)),
         // The pickaxe is long: lean it forward and in towards the middle so the head is in view.
-        HandKind::Pickaxe => Transform::from_xyz(0.22, -0.34, -0.40).with_rotation(Quat::from_euler(EulerRot::XYZ, -0.45, 0.3, 0.22)),
+        HandKind::Pickaxe => Transform::from_xyz(0.22, -0.28, -0.40).with_rotation(Quat::from_euler(EulerRot::XYZ, -0.45, 0.3, 0.22)),
         HandKind::Empty => Transform::from_xyz(0.0, -1.0, 0.0),
     }
 }
 
-fn ads_pose(kind: HandKind, dot: bool) -> Transform {
+/// The view model's pose when aiming, looking through whatever sight is fitted.
+fn ads_pose(kind: HandKind, held: Option<&Item>) -> Transform {
+    let sight = held.and_then(|i| crate::guns::sight_line(i.id, &i.mods));
+    if let Some(s) = sight {
+        // The eye rises to look through the sight, at the same distance down the gun.
+        if kind == HandKind::Rifle {
+            return Transform::from_translation(-Vec3::new(s.x, s.y, 0.0) + Vec3::Z * (-0.46 - crate::guns::AK_NOTCH_Z));
+        }
+        if let Some(m) = crate::arsenal::model(kind) {
+            let (g, p) = (m.grip(), m.ads_pose());
+            return Transform::from_xyz(-(g.x + s.x), -(g.y + s.y), p.translation.z);
+        }
+    }
     match kind {
         // The kit sits AK_NOTCH_Z behind this frame. Put the rear sight notch 0.46 m in front of
         // the eye, so the eye is over the stock about 12 cm behind the receiver (cheek weld).
-        // With a red dot fitted the eye rises to look through it instead.
-        HandKind::Rifle if dot => Transform::from_translation(-crate::guns::DOT_LINE + Vec3::Z * (-0.46 - crate::guns::AK_NOTCH_Z)),
         HandKind::Rifle => Transform::from_xyz(0.0, 0.0, -0.46 - crate::guns::AK_NOTCH_Z),
-        HandKind::Pistol => Transform::from_xyz(0.0, 0.0, -0.12),
+        HandKind::Pistol => Transform::from_xyz(0.0, 0.0, -0.28),
         k => crate::arsenal::model(k).map(|m| m.ads_pose()).unwrap_or_else(|| hip_pose(kind)),
     }
+}
+
+/// The middle of a gun in its view model, and how long it is, to frame it on the bench.
+fn bench_frame(kind: HandKind) -> (Vec3, f32) {
+    let (muzzle, butt, y) = match kind {
+        HandKind::Rifle => (crate::guns::AK_MUZZLE.z + crate::guns::AK_NOTCH_Z, 0.47, -0.08),
+        HandKind::Pistol => (-0.318, -0.10, -0.045),
+        HandKind::Makarov => (-0.255, -0.095, -0.06),
+        k => match crate::arsenal::model(k) {
+            Some(m) => (m.grip().z + m.muzzle.z, m.grip().z + if k == HandKind::Slr { 0.314 } else { 0.29 }, m.grip().y),
+            None => (-0.6, 0.3, 0.0),
+        },
+    };
+    (Vec3::new(0.0, y, (muzzle + butt) * 0.5), butt - muzzle)
 }
 
 /// Keep `Hands` in step with what the inventory says is in your hands.
@@ -406,12 +618,20 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
     if kind != hands.kind {
         hands.kind = kind;
         hands.raise = 0.0;
-        hands.reload = None;
+        hands.leave_off();
         hands.swing = None;
         hands.ads = 0.0;
+        hands.clear = None;
+        hands.inspect = None;
+        hands.jam = false;
+        hands.next_round = None;
+        hands.zero = default_zero(kind);
+        hands.known = 4.0;
     }
+    hands.zoom = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
+    let seen = !hands.scoped();
     for (vm, mut vis) in &mut vms {
-        *vis = if vm.0 == kind { Visibility::Inherited } else { Visibility::Hidden };
+        vis.set_if_neq(if vm.0 == kind && seen { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -436,144 +656,474 @@ fn select_weapon(keys: Res<ButtonInput<KeyCode>>, binds: Res<crate::settings::Bi
     }
 }
 
+/// Where the gun points: it trails behind as you turn, drifts with your breathing, shakes when
+/// you're hurt or tired, jumps with recoil, comes up slowly after a run, and is shoved aside by
+/// walls. All of it is a few numbers in `Hands` that the view model and the bullets share.
+#[allow(clippy::too_many_arguments)]
+fn handle_gun(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    binds: Res<crate::settings::Binds>,
+    mut hands: ResMut<Hands>,
+    inv: Res<Inventory>,
+    body: Res<Body>,
+    vitals: Res<Vitals>,
+    medic: Res<crate::health::Medic>,
+    (colliders, terrain): (Res<Colliders>, Res<Terrain>),
+    mut players: Query<&mut Player>,
+    cam: Query<&GlobalTransform, With<PlayerCamera>>,
+) {
+    let Ok(mut p) = players.single_mut() else { return };
+    let dt = time.delta_secs().min(0.05);
+    let ease = |x: f32, to: f32, rate: f32| x + (to - x) * (1.0 - (-rate * dt).exp());
+    let g = inv.hand_item().and_then(stats_of);
+    // Bad arms and tired ones make any gun clumsier.
+    let ergo = g.map_or(80.0, |g| (g.ergo + p.knack.ergo).min(100.0)) * (0.78 + 0.22 * vitals.arms / 100.0) / body.clumsy().sqrt();
+    let hold = Hold { ergo, heft: rig::heft(ergo), handgun: hands.kind.is_handgun() };
+    let heft = hold.heft;
+    p.burden = heft;
+    let up = if p.knack.top.quick_up && !p.sprinting { 26.0 } else { 9.0 };
+    hands.run = ease(hands.run, if p.sprinting { 1.0 } else { 0.0 }, up / (0.6 + 0.6 * heft));
+    hands.busy = ease(hands.busy, if medic.job.is_some() || p.vault.is_some() || hands.throwing { 1.0 } else { 0.0 }, 11.0);
+    hands.known = (hands.known - dt).max(0.0);
+    let motion = Motion {
+        turned: p.turned,
+        jolt: p.jolt,
+        stride: (p.bob / PI).floor() as i64,
+        tread: if p.grounded { (p.moving / 4.5).min(1.35) * (1.0 - 0.4 * p.crouch) * (1.0 - p.prone) } else { 0.0 },
+        aiming: hands.aiming,
+        ..default()
+    };
+    let Some(g) = g else {
+        hands.wall = 0.0;
+        p.breath = false;
+        p.rest = 0.0;
+        // Tools have weight as well.
+        hands.rig.step(&Motion { aiming: false, ..motion }, &hold, dt);
+        return;
+    };
+    // How much of the gun there's no room for, along the barrel and along your eye line.
+    let short = cam.single().map_or(0.0, |c| {
+        let (_, rot, eye) = c.to_scale_rotation_translation();
+        let aside = hip_pose(hands.kind).translation * (1.0 - hands.ads);
+        let ahead = rot * Vec3::NEG_Z;
+        [Vec3::ZERO, rot * Vec3::new(aside.x, aside.y, 0.0)]
+            .into_iter()
+            .filter_map(|o| colliders.raycast(eye + o, ahead, g.length + 0.04))
+            .map(|h| g.length + 0.04 - h.dist)
+            .fold(0.0, f32::max)
+    });
+    // Stand still behind a sill, a wall or sandbags and the gun settles onto it.
+    let still = p.grounded && p.moving < 0.4 && hands.ads > 0.5 && hands.wall < 0.3;
+    let on = if still { cam.single().map_or(0.0, |c| gun_rest(&colliders, |x, z| terrain.height(x, z), c.translation(), c.forward().as_vec3())) } else { 0.0 };
+    let before = p.rest;
+    p.rest = ease(before, on, if on > before { 6.0 } else { 14.0 });
+    if before < 0.3 && p.rest >= 0.3 {
+        hands.rig.swing.shove(Vec2::NEG_Y * 0.1);
+    }
+    // Holding your breath, while your arms last.
+    let want = binds.pressed(&keys, crate::settings::Action::Sprint) && hands.ads > 0.6 && p.moving < 1.5;
+    p.breath = want && vitals.arms > if p.breath { 1.0 } else { 22.0 };
+    // Breathing, tired arms, wounds, walking.
+    let t = time.elapsed_secs();
+    let tired = 1.0 + 1.7 * (1.0 - vitals.arms / 100.0).powi(2);
+    let puffed = 1.0 + 1.2 * (1.0 - vitals.stamina / 100.0).powi(2);
+    let amp = 0.0023 * p.sway() * p.knack.sway * body.shakes() * tired * puffed * (1.0 + 0.4 * p.moving) * (0.6 + 0.4 * heft) * if p.breath { 0.12 } else { 1.0 };
+    let drift = Vec2::new((t * 0.93).sin() + 0.45 * (t * 2.17 + 1.0).sin(), (t * 1.31 + 0.6).sin() + 0.35 * (t * 2.9).sin()) * 0.7 * amp;
+    hands.rig.step(&Motion { drift, short, ..motion }, &hold, dt);
+    hands.wall = hands.rig.tipped();
+    // Pain and blood loss add a finer tremble on top.
+    let shiver = ((body.shakes() - 1.25).max(0.0) * 0.0009).min(0.002);
+    let tremble = Vec2::new((t * 17.0).sin(), (t * 21.0 + 2.0).sin()) * shiver * (1.0 - 0.6 * p.rest);
+    hands.point = hands.rig.point() + tremble;
+}
+
+/// How well a gun held at `eye` could be propped on what's around it: 1 with something just under
+/// the barrel, 0.55 with something beside it to lean on, 0 out in the open.
+fn gun_rest(colliders: &Colliders, ground: impl Fn(f32, f32) -> f32, eye: Vec3, forward: Vec3) -> f32 {
+    let Some(flat) = Vec3::new(forward.x, 0.0, forward.z).try_normalize() else { return 0.0 };
+    const DROP: f32 = 0.36;
+    for ahead in [0.4, 0.55, 0.7, 0.85] {
+        let p = eye + forward * ahead;
+        if p.y - ground(p.x, p.z) < DROP || colliders.raycast(p, Vec3::NEG_Y, DROP).is_some_and(|h| h.dist > 0.02) {
+            return 1.0;
+        }
+    }
+    let side = flat.cross(Vec3::Y);
+    let p = eye + forward * 0.45 - Vec3::Y * 0.1;
+    if [side, -side].into_iter().any(|d| colliders.raycast(p, d, 0.36).is_some()) { 0.55 } else { 0.0 }
+}
+
+/// The round a reload will put in: the one asked for in the inventory, else more of the same,
+/// else anything that fits.
+fn round_to_load(inv: &Inventory, it: &Item, asked: Option<ItemId>) -> Option<ItemId> {
+    let fits = it.id.rounds();
+    asked.into_iter().chain(it.round()).chain(fits.iter().copied()).find(|r| fits.contains(r) && inv.count(*r) > 0)
+}
+
+/// How far through `gun_anim::swap` one magazine gives way to the other.
+const SWAP_AT: f32 = 0.43;
+
+/// Fill the tube of gun `uid` with `round`, taking out what was there if it's a different kind.
+fn load_tube(inv: &mut Inventory, uid: u32, round: ItemId) {
+    let Some(it) = inv.find(uid) else { return };
+    let (cap, _) = it.id.magazine().unwrap_or((0, round));
+    let cap = crate::guns::capacity(it).unwrap_or(cap);
+    let (had, old) = (it.loaded, it.round());
+    let mut loaded = had;
+    if had > 0 && old != Some(round) {
+        if let Some(o) = old {
+            let left = inv.add(Item::new(o, had)).map_or(0, |r| r.count);
+            if left > 0 {
+                // No room for the old rounds: they stay in, and nothing changes.
+                inv.take(o, (had - left) as u32);
+                return;
+            }
+        }
+        loaded = 0;
+    }
+    let room = cap.saturating_sub(loaded);
+    let got = inv.take(round, room as u32) as u16;
+    if let Some(it) = inv.find_mut(uid) {
+        it.loaded = loaded + got;
+        it.round = Some(round);
+    }
+}
+
+fn eye_at(cam: &Query<&GlobalTransform, With<PlayerCamera>>) -> Vec3 {
+    cam.single().map(|c| c.translation()).unwrap_or_default()
+}
+
+/// Which way the barrel lies for a bullet from `muzzle` to pass through `to`, tipped up by `up` for
+/// what it will drop on the way. `sight` says which way up the gun is held.
+fn barrel(muzzle: Vec3, to: Vec3, sight: Quat, up: f32) -> Quat {
+    let ahead = (to - muzzle).try_normalize().unwrap_or(sight * Vec3::NEG_Z);
+    let right = ahead.cross(Vec3::Y).try_normalize().unwrap_or(sight * Vec3::X);
+    let ahead = Quat::from_axis_angle(right, up) * ahead;
+    Transform::IDENTITY.looking_to(ahead, right.cross(ahead)).rotation
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn aim_and_fire(
     mut commands: Commands,
     time: Res<Time>,
     (mouse, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
     mut hands: ResMut<Hands>,
-    mut inv: ResMut<Inventory>,
+    (mut inv, body, vitals): (ResMut<Inventory>, Res<Body>, Res<Vitals>),
     mut players: Query<&mut Player>,
     (cam, mut proj): (Query<&GlobalTransform, With<PlayerCamera>>, Query<&mut Projection, With<PlayerCamera>>),
     (muzzles, vms): (Query<(&GlobalTransform, &ChildOf), With<Muzzle>>, Query<&ViewModel>),
-    mut scavs: Query<(Entity, &Transform, &mut Scav)>,
-    (colliders, terrain, build): (Res<Colliders>, Res<Terrain>, Res<crate::building::BuildState>),
-    (fx, exposure, binds, settings): (Res<FxAssets>, Res<ExposureState>, Res<crate::settings::Binds>, Res<crate::settings::Settings>),
+    build: Res<crate::building::BuildState>,
+    (fx, exposure, binds, settings, colliders): (Res<FxAssets>, Res<ExposureState>, Res<crate::settings::Binds>, Res<crate::settings::Settings>, Res<Colliders>),
     mut rng: ResMut<WorldRng>,
-    (mut shots, mut notify, mut sfx): (MessageWriter<Gunshot>, MessageWriter<Notify>, MessageWriter<Sfx>),
+    (mut shots, mut notify, mut sfx, mut empties, mut deeds): (MessageWriter<Gunshot>, MessageWriter<Notify>, MessageWriter<Sfx>, MessageWriter<crate::gunfeel::Ejected>, MessageWriter<Deed>),
+    mut fired: Local<u32>,
 ) {
+    use crate::settings::Action;
     let dt = time.delta_secs();
     let Ok(mut player) = players.single_mut() else { return };
     let kind = hands.kind;
     hands.cooldown -= dt;
     hands.raise = (hands.raise + dt * 3.0).min(1.0);
-    let ads_want = kind.is_gun() && (mouse.pressed(MouseButton::Right) || hands.force_ads) && hands.reload.is_none() && !player.sprinting && !build.active;
-    hands.ads += ((if ads_want { 1.0 } else { 0.0 }) - hands.ads) * (dt * 12.0).min(1.0);
+    let stats = inv.hand_item().and_then(stats_of);
+    let free = hands.reload.is_none() && hands.thumb.is_none() && hands.clear.is_none() && hands.check.is_none() && hands.busy < 0.3;
+    if mouse.just_pressed(MouseButton::Right) {
+        hands.sights_on = !hands.sights_on;
+    }
+    if !settings.toggle_aim || !kind.is_gun() || player.sprinting || hands.reload.is_some() {
+        hands.sights_on = false;
+    }
+    let ads_want = kind.is_gun() && (if settings.toggle_aim { hands.sights_on } else { mouse.pressed(MouseButton::Right) } || hands.force_ads) && free && !player.sprinting && hands.run < 0.5 && hands.wall < 0.5 && !build.active;
+    // How fast they come up is the gun's ergonomics (rig.rs).
+    hands.aiming = ads_want;
+    hands.ads = hands.rig.aim.x;
     player.ads = hands.ads;
+    player.zoom = if hands.scoped() { hands.zoom } else { 1.0 };
     if let Ok(mut p) = proj.single_mut() {
         if let Projection::Perspective(pp) = p.as_mut() {
             let base = settings.fov;
-            let target = if kind.is_gun() { base + (gun(kind).ads_fov.min(base) - base) * hands.ads } else { base };
-            pp.fov = target.to_radians();
+            // Holding your breath narrows your focus a touch.
+            let focus = if player.breath { 0.93 } else { 1.0 };
+            let target = match &stats {
+                Some(_) if hands.scoped() => crate::optics::SCOPE_FOV,
+                Some(s) => base + (s.ads_fov.min(base) * focus - base) * hands.ads,
+                None => base,
+            };
+            let now = pp.fov.to_degrees();
+            pp.fov = (if (now - target).abs() > 12.0 { target } else { now + (target - now) * (1.0 - (-18.0 * dt).exp()) }).to_radians();
         }
     }
-    if !kind.is_gun() || build.active {
+    let Some(stats) = stats else { return };
+    if build.active {
         return;
     }
-    let stats = gun(kind);
     let Some(uid) = inv.hands else { return };
-    let (cap, ammo_id) = inv.find(uid).and_then(|i| i.id.magazine()).unwrap_or((0, ItemId::Ammo9));
+    let Some(held) = inv.find(uid).cloned() else { return };
+    let cap = crate::guns::capacity(&held).unwrap_or(0);
+    let tube = stats.per_shell > 0.0;
+    if player.since_shot > 0.28 {
+        hands.string = 0;
+    }
 
-    if binds.just_pressed(&keys, crate::settings::Action::FireMode) && stats.auto {
+    if binds.just_pressed(&keys, Action::FireMode) && stats.auto {
         hands.auto = !hands.auto;
         notify.write(Notify(if hands.auto { "Fire mode: auto".into() } else { "Fire mode: single".into() }));
     }
-    // Reloading.
-    if let Some(t) = hands.reload.as_mut() {
+    for (a, d) in [(Action::ZeroUp, 1i32), (Action::ZeroDown, -1)] {
+        if binds.just_pressed(&keys, a) && stats.zeros.len() > 1 {
+            hands.zero = (hands.zero as i32 + d).clamp(0, stats.zeros.len() as i32 - 1) as usize;
+            notify.write(Notify(format!("Sights set to {:.0} m", stats.zeros[hands.zero])));
+        }
+    }
+    // Clearing a stoppage: the stuck round is thrown out.
+    if let Some(t) = hands.clear.as_mut() {
         *t -= dt;
         if *t <= 0.0 {
-            hands.reload = None;
-            let loaded = inv.find(uid).map(|i| i.loaded).unwrap_or(0);
-            let got = inv.take(ammo_id, (cap - loaded) as u32) as u16;
+            hands.clear = None;
+            hands.jam = false;
             if let Some(it) = inv.find_mut(uid) {
-                it.loaded += got;
+                it.loaded = it.loaded.saturating_sub(1);
             }
+            notify.write(Notify("Cleared".into()));
+            deeds.write(Deed::Cleared);
         }
         return;
     }
-    if binds.just_pressed(&keys, crate::settings::Action::Reload) {
-        let loaded = inv.find(uid).map(|i| i.loaded).unwrap_or(0);
-        if loaded < cap {
-            if inv.count(ammo_id) > 0 {
-                // A tube-fed shotgun loads shell by shell; reloading puts in all it can.
-                let shells = ((cap - loaded) as u32).min(inv.count(ammo_id)) as f32;
-                hands.reload = Some(if stats.per_shell > 0.0 { stats.reload + stats.per_shell * shells } else { stats.reload });
-                sfx.write(Sfx { kind: SfxKind::Reload(kind), at: None });
+    // Checking the magazine: out, a look, and back in.
+    if let Some(t) = hands.check.as_mut() {
+        *t -= dt;
+        if *t <= 0.0 {
+            hands.check = None;
+            hands.known = 9.0;
+            deeds.write(Deed::Checked);
+        }
+        return;
+    }
+    // Reloading.
+    if let Some(left) = hands.reload.map(|t| t - dt) {
+        hands.reload = (left > 0.0).then_some(left);
+        // The magazines change over at the moment neither is in the gun (gun_anim.rs).
+        let over = SWAP_AT / if hands.dry { 1.25 } else { 1.0 };
+        if 1.0 - left / hands.reload_total >= over {
+            if let Some(mag) = hands.new_mag.take() {
+                let rest = mags::change(&mut inv, uid, mag);
+                if !rest.is_empty() {
+                    let at = eye_at(&cam);
+                    notify.write(Notify("No room for the old magazine: it's at your feet".into()));
+                    crate::inventory_ui::drop_at(&mut commands, at - Vec3::Y * 1.5, rest);
+                }
+            }
+        }
+        if left <= 0.0 {
+            hands.known = 6.0;
+            hands.jam = false;
+            if let (true, Some(r)) = (tube, round_to_load(&inv, &held, hands.next_round.take())) {
+                load_tube(&mut inv, uid, r);
+            }
+            deeds.write(Deed::Reloaded(kind));
+        }
+        return;
+    }
+    // Nothing loaded to put in: rounds go into the gun's own magazine, one at a time, until it's
+    // full, there are no more, or there's something better to do.
+    if let Some(mut th) = hands.thumb {
+        let mut stop = player.sprinting || mouse.just_pressed(MouseButton::Left) || binds.just_pressed(&keys, Action::Reload);
+        th.t += dt;
+        if !stop && th.t >= th.next {
+            th.every = mags::per_round(held.id) * player.knack.press * body.clumsy();
+            th.next += th.every;
+            match mags::one_round(&mut inv, mags::Press { mag: uid, with: hands.next_round, out: false }) {
+                Some(_) => {
+                    inv.dirty = true;
+                    sfx.write(Sfx { kind: SfxKind::Press, at: None });
+                    deeds.write(Deed::Pressed(held.id));
+                }
+                None => stop = true,
+            }
+        }
+        hands.known = 5.0;
+        hands.thumb = (!stop).then_some(th);
+        if stop {
+            // And back in, the second half of a look at it.
+            hands.next_round = None;
+            hands.reload_total = 2.0 * THUMB_OUT;
+            hands.check = Some(THUMB_OUT);
+        }
+        return;
+    }
+    // (Nor while you're looking over your shoulder with the gun hanging low.)
+    if hands.busy > 0.3 || player.glance.abs().max_element() > 0.4 {
+        return;
+    }
+    // Looking it over, until you want it for something else.
+    if let Some(t) = hands.inspect.as_mut() {
+        *t += dt;
+        let over = *t >= INSPECT_SECS;
+        if over || mouse.any_pressed([MouseButton::Left, MouseButton::Right]) || player.sprinting || [Action::Inspect, Action::Reload, Action::CheckMag].iter().any(|k| binds.just_pressed(&keys, *k)) {
+            hands.inspect = None;
+        }
+    } else if binds.just_pressed(&keys, Action::Inspect) && hands.ads < 0.2 && !player.sprinting {
+        hands.inspect = Some(0.0);
+    }
+    let work = binds.just_pressed(&keys, Action::CheckMag);
+    let asked = hands.next_mag.take().filter(|m| inv.find(*m).is_some_and(|i| mags::goes_in(held.id, i.id)));
+    let want_reload = binds.just_pressed(&keys, Action::Reload) || asked.is_some() || hands.next_round.is_some_and(|r| held.round() != Some(r) || held.loaded < cap);
+    if hands.jam && (work || want_reload) {
+        hands.reload_total = 1.25 * body.clumsy() * player.knack.clear;
+        hands.clear = Some(hands.reload_total);
+        return;
+    }
+    if work {
+        hands.reload_total = if tube { 0.8 } else { 1.15 } * body.clumsy() * player.knack.reload;
+        hands.check = Some(hands.reload_total);
+        return;
+    }
+    if want_reload && !tube {
+        let other = hands.next_round.is_some_and(|r| held.round() != Some(r));
+        if let Some((mag, packed)) = asked.map(|m| (m, false)).or_else(|| mags::spare(&inv, &held, hands.next_round)) {
+            hands.dry = held.loaded == 0;
+            // An empty gun needs its bolt working too, and a magazine in your pack takes finding.
+            let secs = stats.reload * if hands.dry { 1.25 } else { 1.0 } * player.knack.reload + if packed { 1.3 } else { 0.0 };
+            hands.reload_total = secs * body.clumsy();
+            hands.reload = Some(hands.reload_total);
+            hands.new_mag = Some(mag);
+            hands.next_round = None;
+        } else if held.loaded < cap || other {
+            if mags::loose(&inv, &held, hands.next_round).is_some() {
+                hands.thumb = Some(Thumb { t: 0.0, next: THUMB_OUT + 0.4, every: 0.4 });
+                notify.write(Notify("No loaded magazine: pressing rounds in by hand".into()));
             } else {
-                notify.write(Notify(format!("No {} left", ammo_id.def().name)));
+                hands.next_round = None;
+                let empties = mags::spares(&inv, &held).len();
+                notify.write(Notify(if empties > 0 { "Your spare magazines are empty, and you've no rounds for them".into() } else { "No loaded magazines, and no loose rounds".to_string() }));
+            }
+        } else {
+            hands.next_round = None;
+        }
+        return;
+    }
+    if want_reload {
+        let next = round_to_load(&inv, &held, hands.next_round);
+        match next {
+            Some(r) if held.loaded < cap || held.round() != Some(r) => {
+                // A tube-fed shotgun loads shell by shell; reloading puts in all it can.
+                let keep = if held.round() == Some(r) { held.loaded } else { 0 };
+                let shells = (cap.saturating_sub(keep) as u32).min(inv.count(r)) as f32;
+                let secs = (stats.reload + stats.per_shell * shells) * body.clumsy() * player.knack.reload;
+                hands.reload = Some(secs);
+                hands.reload_total = secs;
+                hands.shells = shells.max(1.0);
+            }
+            Some(_) => hands.next_round = None,
+            None => {
+                hands.next_round = None;
+                notify.write(Notify(format!("No {} left", held.id.rounds().first().map_or("rounds", |r| r.def().name))));
             }
         }
         return;
     }
     let trigger = if stats.auto && hands.auto { mouse.pressed(MouseButton::Left) } else { mouse.just_pressed(MouseButton::Left) };
-    if !trigger || hands.cooldown > 0.0 || player.sprinting || hands.raise < 0.8 {
+    if !trigger || hands.cooldown > 0.0 || player.sprinting || hands.run > 0.3 || hands.wall > 0.6 || hands.raise < 0.8 {
         return;
     }
-    let loaded = inv.find(uid).map(|i| i.loaded).unwrap_or(0);
-    if loaded == 0 {
+    if hands.jam {
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
-            notify.write(Notify("Click. Magazine empty (R to reload)".into()));
+            notify.write(Notify(format!("Jammed. {} clears it", crate::settings::key_name(binds.key(Action::CheckMag)))));
+        }
+        return;
+    }
+    if held.loaded == 0 {
+        if mouse.just_pressed(MouseButton::Left) {
+            sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
+            notify.write(Notify(format!("Click. Empty ({} to reload)", crate::settings::key_name(binds.key(Action::Reload)))));
+            hands.known = 4.0;
         }
         hands.cooldown = 0.25;
         return;
     }
+    let rng = &mut rng.0;
+    if !player.knack.top.no_jams && rng.random::<f32>() < jam_chance(held.condition) * player.knack.wear {
+        hands.jam = true;
+        sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
+        notify.write(Notify(format!("Jammed! {} clears it", crate::settings::key_name(binds.key(Action::CheckMag)))));
+        return;
+    }
     if let Some(it) = inv.find_mut(uid) {
         it.loaded -= 1;
+        it.condition = (it.condition - SHOT_WEAR * player.knack.wear).max(0.02);
     }
     hands.cooldown = stats.interval;
     hands.kick = 1.0;
     hands.flash = 0.04;
     crate::trailer::log_shot("player");
     let Ok(ct) = cam.single() else { return };
-    let rng = &mut rng.0;
-    let spread = (stats.spread_ads + (stats.spread_hip - stats.spread_ads) * (1.0 - hands.ads)) * (1.0 + player.moving * 0.15);
-    let cone = spread.to_radians();
+    let cartridge = held.round().unwrap_or(ItemId::Ammo9);
+    let round = crate::ballistics::round(cartridge);
+    empties.write(crate::gunfeel::Ejected(cartridge));
+    let speed = round.speed * stats.barrel;
+
+    // Out of the muzzle, where it was on screen when you pulled the trigger, towards the spot the
+    // sights are set for: the barrel lies below them, so up close you hit a little low. From the
+    // hip it crosses your eye line sooner.
+    let cone = (stats.spread + (stats.spread_hip - stats.spread) * (1.0 - hands.ads) * (1.0 + player.moving * 0.15) * player.sway()).to_radians();
     let a = rng.random_range(0.0..std::f32::consts::TAU);
     let r = rng.random::<f32>().sqrt() * cone;
-    let aim = ct.rotation() * (Quat::from_rotation_x(r * a.sin()) * Quat::from_rotation_y(r * a.cos()));
-    let dir = (aim * Vec3::NEG_Z).normalize();
-    let origin = ct.translation();
-
-    // Recoil climbs and drifts; Tarkov-style it mostly recovers on its own.
-    let kick = stats.recoil.to_radians() * (1.0 - hands.ads * 0.35);
-    player.pitch += kick;
-    player.recoil_pending += kick * 0.7;
-    player.yaw += rng.random_range(-0.45..0.45f32).to_radians() * (1.0 - hands.ads * 0.4);
-
-    let muzzle = muzzles.iter().find(|(_, parent)| vms.get(parent.parent()).is_ok_and(|v| v.0 == kind)).map(|(g, _)| g.translation()).unwrap_or(origin);
-    // One bullet, or a shotgun's pattern of pellets round the aim point.
-    for n in 0..stats.pellets {
-        let dir = if n == 0 && stats.pellets == 1 {
-            dir
+    let eye = ct.translation();
+    let sight = ct.rotation() * Quat::from_rotation_y(hands.point.x) * Quat::from_rotation_x(hands.point.y);
+    let zero = stats.zeros[hands.zero.min(stats.zeros.len() - 1)];
+    let meet = if hands.ads > 0.5 { zero } else { zero.min(25.0) };
+    let muzzle = muzzles.iter().find(|(_, parent)| vms.get(parent.parent()).is_ok_and(|v| v.0 == kind)).map(|(g, _)| g.translation()).unwrap_or(eye);
+    // (Poked through something thin, it still has to go through it.)
+    let out = muzzle - eye;
+    let origin = if colliders.raycast(eye, out.normalize_or(Vec3::NEG_Z), out.length()).is_some() { eye } else { muzzle };
+    let aim = barrel(origin, eye + sight * Vec3::NEG_Z * meet, sight, crate::ballistics::elevation(&round, speed, meet)) * Quat::from_rotation_y(r * a.cos()) * Quat::from_rotation_x(r * a.sin());
+    *fired += 1;
+    for n in 0..round.pellets {
+        let dir = if round.pellets == 1 {
+            aim * Vec3::NEG_Z
         } else {
             let pa = rng.random_range(0.0..std::f32::consts::TAU);
             let pr = rng.random::<f32>().sqrt() * stats.pellet_spread.to_radians();
-            (aim * Quat::from_rotation_x(pr * pa.sin()) * Quat::from_rotation_y(pr * pa.cos()) * Vec3::NEG_Z).normalize()
+            aim * Quat::from_rotation_x(pr * pa.sin()) * Quat::from_rotation_y(pr * pa.cos()) * Vec3::NEG_Z
         };
-        let range = if stats.pellets > 1 { 60.0 } else { 400.0 };
-        let hit = cast_shot(origin, dir, range, &colliders, &terrain, &mut scavs);
-        let end = hit.as_ref().map(|h| h.point).unwrap_or(origin + dir * range);
-        if let Some(h) = &hit {
-            match h.target {
-                ShotTarget::Scav(e, head) => {
-                    // Buckshot loses its punch quickly.
-                    let falloff = if stats.pellets > 1 { (1.0 - (h.point.distance(origin) - 8.0).max(0.0) / 40.0).clamp(0.2, 1.0) } else { 1.0 };
-                    let dmg = stats.damage * falloff * if head { 2.6 } else { 1.0 };
-                    if let Ok((_, _, mut s)) = scavs.get_mut(e) {
-                        hit_scav(&mut s, dmg, origin);
-                    }
-                    spawn_impact(&mut commands, &fx, h.point, -dir, Surface::Flesh, rng);
-                }
-                ShotTarget::World(surface) => spawn_impact(&mut commands, &fx, h.point, h.normal, surface, rng),
-            }
-        }
-        if n < 3 {
-            spawn_tracer(&mut commands, &fx, muzzle, end);
-        }
+        // One in three rifle rounds is a tracer.
+        let traced = if round.pellets > 1 { n < 3 } else { *fired % 3 == 0 };
+        let b = crate::ballistics::Bullet::new(origin, dir.normalize(), speed, round, true, None);
+        crate::ballistics::spawn_bullet(&mut commands, &fx, b, muzzle, traced);
     }
-    spawn_flash_light(&mut commands, muzzle + dir * 0.3, exposure.ev100);
-    shots.write(Gunshot { pos: origin, by_player: true, crack: None });
+
+    // Recoil comes in stages: the butt into your shoulder and the muzzle up round it (rig.rs),
+    // then your view climbing after them. A third of that climb is yours to pull down; the rest
+    // settles once you let up. The first shots of a burst climb, then you're leaning into it and
+    // it wanders.
+    let n = hands.string;
+    hands.string += 1;
+    player.since_shot = 0.0;
+    let stance = 1.0 - 0.18 * player.crouch;
+    let stance = (stance + (0.55 - stance) * player.prone) * (1.0 - 0.38 * player.rest);
+    let tired = 1.0 + 0.35 * (1.0 - vitals.arms / 100.0);
+    let hold = stance * tired * player.knack.kick * round.kick * (0.8 + 0.2 * body.shakes().min(2.5)) * if hands.ads > 0.5 { 0.8 } else { 1.0 };
+    let climb = (stats.rise * hold * match n { 0 => 1.0, 1..=3 => 1.15, 4..=9 => 0.72, _ => 0.45 }).to_radians();
+    let side = -stats.drift * (n.min(6) as f32 / 6.0) + stats.wander * (0.7 + 0.08 * n.min(8) as f32) * rng.random_range(-1.0..1.0f32);
+    let side = (side * hold).to_radians();
+    // (Enough practice and all of it settles.)
+    let yours = if player.knack.top.settle { 0.0 } else { 0.34 };
+    player.kick += Vec2::new(side, climb * yours);
+    player.recoil_hold += Vec2::new(0.0, climb * (1.0 - yours));
+    player.recoil.knock(Vec2::new(side * 0.5, climb * 0.5), 3.2, 0.72);
+    let grip = Hold { ergo: (stats.ergo + player.knack.ergo).min(100.0), heft: stats.heft, handgun: kind.is_handgun() };
+    // Away from your shoulder and cheek it jumps about a good deal more.
+    let loose = 1.0 - hands.ads;
+    let flip = (stats.flip * hold * (1.0 + 0.75 * loose)).to_radians();
+    hands.rig.kick(stats.shove * hold * (1.0 + 0.35 * loose), flip, flip * rng.random_range(-0.3..0.3f32), rng.random_range(-1.0..1.0f32), &grip);
+    player.shake = player.shake.max(0.12 + stats.rise * 0.1);
+
+    spawn_flash_light(&mut commands, muzzle + aim * Vec3::NEG_Z * 0.3, if stats.loud < 50.0 { exposure.ev100 - 2.0 } else { exposure.ev100 });
+    if stats.loud < 50.0 {
+        hands.flash = 0.0;
+    }
+    shots.write(Gunshot { pos: origin, by_player: true, crack: None, loud: stats.loud, gun: Some(kind) });
 }
 
 pub enum ShotTarget {
@@ -587,7 +1137,8 @@ pub struct ShotHit {
     pub target: ShotTarget,
 }
 
-/// Hitscan against characters, colliders and the ground.
+/// The first thing along a line: characters, colliders or the ground. For blades and tools
+/// (bullets fly in ballistics.rs).
 pub fn cast_shot(origin: Vec3, dir: Vec3, max: f32, colliders: &Colliders, terrain: &Terrain, scavs: &mut Query<(Entity, &Transform, &mut Scav)>) -> Option<ShotHit> {
     let mut best: Option<(f32, ShotHit)> = None;
     for (e, tr, s) in scavs.iter() {
@@ -602,10 +1153,7 @@ pub fn cast_shot(origin: Vec3, dir: Vec3, max: f32, colliders: &Colliders, terra
     }
     if let Some(h) = colliders.raycast(origin, dir, max) {
         if best.as_ref().is_none_or(|b| h.dist < b.0) {
-            let surface = match h.kind {
-                Some(ColKind::Tree) | Some(ColKind::Structure) | Some(ColKind::Prop) => Surface::Wood,
-                _ => Surface::Stone,
-            };
+            let surface = crate::ballistics::substance(h.kind);
             best = Some((h.dist, ShotHit { point: h.point, normal: h.normal, target: ShotTarget::World(surface) }));
         }
     }
@@ -644,21 +1192,20 @@ pub fn spawn_muzzle_flash(commands: &mut Commands, fx: &FxAssets, at: Vec3, dir:
         });
 }
 
-pub fn spawn_tracer(commands: &mut Commands, fx: &FxAssets, from: Vec3, to: Vec3) {
-    let d = to - from;
-    let len = d.length();
-    if len < 2.0 {
-        return;
+/// A broken bit of something: an uneven eight-sided lump with flat faces, about `half` across each
+/// way from its middle.
+fn shard(seed: u32, half: Vec3) -> Mesh {
+    // How far each corner sticks out, uneven but the same every time.
+    let k = |i: u32| 0.62 + 0.38 * ((seed * 7 + i * 13) as f32 * 1.7).sin();
+    let c = [Vec3::X * k(0), Vec3::Z * k(1), Vec3::NEG_X * k(2), Vec3::NEG_Z * k(3), Vec3::Y * k(4), Vec3::NEG_Y * k(5)].map(|v| v * half);
+    let mut pos: Vec<[f32; 3]> = Vec::with_capacity(24);
+    for i in 0..4 {
+        let (a, b) = (c[i], c[(i + 1) % 4]);
+        pos.extend([b, a, c[4], a, b, c[5]].map(|v| v.to_array()));
     }
-    let dir = d / len;
-    commands.spawn((
-        Mesh3d(fx.tracer.clone()),
-        MeshMaterial3d(fx.tracer_mat.clone()),
-        Transform::from_translation(from + dir * 1.5).looking_to(dir, Vec3::Y).with_scale(Vec3::new(1.0, 1.0, 2.5)),
-        Tracer { dir, left: len - 1.5 },
-        NotShadowCaster,
-        NotShadowReceiver,
-    ));
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_computed_flat_normals()
 }
 
 pub fn spawn_impact(commands: &mut Commands, fx: &FxAssets, at: Vec3, normal: Vec3, surface: Surface, rng: &mut impl Rng) {
@@ -668,13 +1215,18 @@ pub fn spawn_impact(commands: &mut Commands, fx: &FxAssets, at: Vec3, normal: Ve
         Surface::Stone => fx.stone.clone(),
         Surface::Flesh => fx.flesh.clone(),
     };
-    for _ in 0..9 {
-        let v = (normal + Vec3::new(rng.random_range(-0.8..0.8), rng.random_range(-0.2..0.9), rng.random_range(-0.8..0.8))).normalize() * rng.random_range(1.5..4.5);
+    let bits: &[Handle<Mesh>] = if surface == Surface::Wood { &fx.splinters } else { &fx.chips };
+    let turn = |rng: &mut dyn FnMut() -> f32| Vec3::new(rng(), rng(), rng());
+    for i in 0..9 {
+        let v = (normal + Vec3::new(rng.random_range(-0.8..0.8), rng.random_range(-0.2..0.9), rng.random_range(-0.8..0.8))).normalize() * rng.random_range(1.2..4.2);
+        // Mostly crumbs, with one or two bits big enough to follow.
+        let size = if i < 2 { rng.random_range(1.0..1.7) } else { rng.random_range(0.35..0.8) };
+        let spin = turn(&mut || rng.random_range(-14.0..14.0));
         commands.spawn((
-            Mesh3d(fx.chip.clone()),
+            Mesh3d(bits[i % bits.len()].clone()),
             MeshMaterial3d(mat.clone()),
-            Transform::from_translation(at + normal * 0.03).with_scale(Vec3::splat(rng.random_range(0.4..1.3))),
-            Particle { vel: v, life: rng.random_range(0.4..0.9) },
+            Transform::from_translation(at + normal * 0.03).with_rotation(Quat::from_scaled_axis(spin)).with_scale(Vec3::splat(size)),
+            Particle { vel: v, life: rng.random_range(0.4..0.9), spin },
             NotShadowCaster,
         ));
     }
@@ -705,17 +1257,18 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
+    (mut notify, mut sfx, mut locks): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
         return;
     }
     let dt = time.delta_secs();
-    if hands.swing.is_none() && mouse.pressed(MouseButton::Left) && vitals.stamina > 3.0 && hands.raise > 0.8 {
+    if hands.swing.is_none() && mouse.pressed(MouseButton::Left) && vitals.arms > 4.0 && hands.raise > 0.8 && hands.busy < 0.3 && hands.run < 0.5 {
         hands.swing = Some((0.0, false));
         sfx.write(Sfx { kind: SfxKind::Swing, at: None });
-        vitals.stamina -= 3.5;
+        vitals.arms -= 6.0 * players.single().map_or(1.0, |p| p.knack.swing);
+        vitals.winded = vitals.winded.max(0.5);
     }
     let Some((t, done)) = hands.swing.as_mut() else { return };
     *t += dt;
@@ -732,8 +1285,18 @@ fn melee(
             }
             match h.target {
                 ShotTarget::Scav(e, head) => {
-                    if let Ok((_, _, mut s)) = scavs.get_mut(e) {
-                        hit_scav(&mut s, if head { 70.0 } else { 38.0 }, o);
+                    if let Ok((_, tr, mut s)) = scavs.get_mut(e) {
+                        use crate::health::Part;
+                        let (strong, assassin) = players.single().map_or((1.0, false), |p| (p.knack.blow, p.knack.top.backstab));
+                        // From behind, someone who doesn't know you're there can't brace for it.
+                        let unseen = !s.sees && s.awareness < 0.8 && (tr.rotation * Vec3::NEG_Z).dot(d) > 0.3;
+                        let strong = strong * if unseen { if assassin { 20.0 } else { 1.6 } } else { 1.0 };
+                        if !s.dead {
+                            s.struck = (s.struck.0 + 1, h.point.distance(o));
+                        }
+                        // A blade ignores armour's rating but not the plate in front of it.
+                        hit_scav(&mut s, if head { Part::Head } else { Part::Chest }, if head { 32.0 } else { 42.0 } * strong, 12.0, o, rng);
+                        s.by_player = true;
                     }
                     spawn_impact(&mut commands, &fx, h.point, -d, Surface::Flesh, rng);
                     sfx.write(Sfx { kind: SfxKind::Hit(Surface::Flesh), at: Some(h.point) });
@@ -743,6 +1306,18 @@ fn melee(
                     sfx.write(Sfx { kind: SfxKind::Hit(surface), at: Some(h.point) });
                     if let Some(rh) = colliders.raycast(o, d, reach) {
                         if let Some(e) = rh.entity {
+                            let mut heard = 0.0;
+                            if let Ok(mut l) = locks.get_mut(e) {
+                                heard = crate::locks::CLATTER;
+                                if let Some(say) = crate::locks::strike(&mut l, tool) {
+                                    notify.write(Notify(say.into()));
+                                }
+                            } else if nodes.contains(e) {
+                                heard = 24.0;
+                            }
+                            if let Ok(mut p) = players.single_mut() {
+                                p.clatter = p.clatter.max(heard);
+                            }
                             if let Ok((mut node, tr, mesh, look)) = nodes.get_mut(e) {
                                 match harvest_hit(&mut commands, &mut colliders, e, &mut node, tr, mesh, look, o, tool, &world, rng) {
                                     Ok(yields) => {
@@ -771,9 +1346,23 @@ fn melee(
     }
 }
 
+/// How long looking a gun over takes.
+const INSPECT_SECS: f32 = 3.9;
+
+/// Eases the gun towards showing its right side, then its left, then back: how far each is on.
+fn hands_over(turned: &mut (f32, f32), t: Option<f32>, dt: f32) {
+    let want = match t {
+        Some(t) if t < 1.8 => (1.0, 0.0),
+        Some(t) if t < 3.6 => (0.0, 1.0),
+        _ => (0.0, 0.0),
+    };
+    let k = 1.0 - (-dt * 7.0).exp();
+    turned.0 += (want.0 - turned.0) * k;
+    turned.1 += (want.1 - turned.1) * k;
+}
+
 fn animate_view_model(
     time: Res<Time>,
-    motion: Res<AccumulatedMouseMotion>,
     mode: Res<UiMode>,
     mut hands: ResMut<Hands>,
     players: Query<&Player>,
@@ -781,25 +1370,13 @@ fn animate_view_model(
     mut vms: Query<(&ViewModel, &mut Transform), Without<ViewRoot>>,
     mut flashes: Query<(&mut Visibility, &mut Transform), (With<MuzzleFlash>, Without<ViewRoot>, Without<ViewModel>)>,
     mut rng: ResMut<WorldRng>,
-    bench: Res<crate::guns::ModPanel>,
-    rifle_kit: Query<&crate::guns::GunKit, With<crate::guns::PlayerRifle>>,
+    (bench, inv): (Res<crate::bench::Bench>, Res<Inventory>),
     build: Res<crate::building::BuildState>,
-    mut slides: Query<&mut Transform, (With<PistolSlide>, Without<ViewRoot>, Without<ViewModel>, Without<MuzzleFlash>)>,
 ) {
     let dt = time.delta_secs();
-    // The slide runs back with the recoil and returns.
-    if hands.kind == HandKind::Pistol {
-        for mut t in &mut slides {
-            t.translation.z = hands.kick.powi(3) * 0.028;
-        }
-    }
-    let dot = rifle_kit.single().is_ok_and(|k| k.has_dot());
+    let held = inv.hand_item();
     let p = players.single().ok();
-    let (bob, moving, sprint) = p.map(|p| (p.bob, p.moving, p.sprinting)).unwrap_or((0.0, 0.0, false));
-    let md = if *mode == UiMode::Play { motion.delta } else { Vec2::ZERO };
-    let target_sway = Vec2::new(-md.x, md.y) * 0.00035 * (1.0 - hands.ads * 0.7);
-    let sway = hands.sway;
-    hands.sway = sway + (target_sway.clamp(Vec2::splat(-0.04), Vec2::splat(0.04)) - sway) * (dt * 8.0).min(1.0);
+    let (bob, pitch) = p.map(|p| (p.bob, p.pitch)).unwrap_or((0.0, 0.0));
     hands.kick = (hands.kick - dt * 9.0).max(0.0);
     // Shown on the frame the shot was fired however long that frame is (at low frame rates the
     // flash would otherwise time out before it's ever drawn).
@@ -811,30 +1388,57 @@ fn animate_view_model(
             continue;
         }
         let hip = hip_pose(kind);
-        let ads = ads_pose(kind, dot);
+        let ads = ads_pose(kind, held);
         let a = hands.ads;
         let mut t = Transform { translation: hip.translation.lerp(ads.translation, a), rotation: hip.rotation.slerp(ads.rotation, a), ..default() };
-        let amp = (moving / 5.0).min(1.0) * (1.0 - a * 0.85);
-        t.translation += Vec3::new(bob.sin() * 0.012, -(bob * 2.0).sin().abs() * 0.01, 0.0) * amp;
-        t.translation += Vec3::new(hands.sway.x, hands.sway.y, 0.0);
-        let k = hands.kick * hands.kick;
-        let (push, lift) = match kind {
-            HandKind::Mr133 => (0.085, 0.14),
-            k if k.is_handgun() => (0.035, 0.18),
-            _ => (0.05, 0.06),
-        };
-        t.translation.z += k * push;
-        t.rotation *= Quat::from_rotation_x(k * lift);
-        if sprint || build.active {
-            t.translation += Vec3::new(-0.05, -0.06, 0.04);
-            t.rotation *= Quat::from_euler(EulerRot::XYZ, -0.35, 0.6, 0.2);
+        // The way up to the eye isn't a straight line: it dips into the shoulder first.
+        let mid = 4.0 * a * (1.0 - a);
+        t.translation += Vec3::new(0.0, -0.013, 0.012) * mid;
+        // Everything the springs have to say.
+        let rig = &hands.rig;
+        t.translation += rig.carry.x + rig.push.x * Vec3::new(1.0, 1.0, 1.0 - 0.25 * a);
+        t.rotation *= Quat::from_rotation_z(rig.roll.x + 0.05 * mid);
+        // Carried low across the body while running (or building), easing in and out.
+        let low = if build.active { 1.0 } else { hands.run };
+        if low > 0.001 {
+            let stride = (bob).sin() * 0.018 * low;
+            t.translation += Vec3::new(-0.05 + stride, -0.06 - (bob * 2.0).sin().abs() * 0.012, 0.04) * low;
+            t.rotation = t.rotation.slerp(t.rotation * Quat::from_euler(EulerRot::XYZ, -0.35, 0.6, 0.2), low);
         }
-        if let Some(r) = hands.reload {
-            let total = gun(kind).reload;
-            let ph = 1.0 - r / total;
-            let dip = (ph * PI).sin();
-            t.translation += Vec3::new(0.0, -0.08, 0.03) * dip;
-            t.rotation *= Quat::from_euler(EulerRot::XYZ, -0.5 * dip, 0.0, 0.7 * dip);
+        // Something in front of the muzzle: drawn straight back first, then tipped up out of the
+        // way, or down if you're looking up.
+        if kind.is_gun() {
+            let (back, w) = (hands.rig.tucked(), hands.wall);
+            let up = 1.0 - 2.0 * crate::terrain::smoothstep(0.45, 0.75, pitch);
+            t.translation += Vec3::new(0.0, -0.2 * back - 0.03 * w, back);
+            t.rotation = Quat::from_rotation_x(0.75 * w * up) * t.rotation;
+        }
+        // Reloading, checking the magazine or clearing a jam: brought up and tipped over, so you
+        // see what the other hand is doing.
+        let lap = hands.thumb.map(|th| (th.t / THUMB_OUT * 0.5).min(0.5));
+        if let Some(ph) = lap.or_else(|| hands.reload.or(hands.check).or(hands.clear).map(|left| (1.0 - left / hands.reload_total.max(0.1)).clamp(0.0, 1.0))) {
+            let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+            let k = ease((ph / 0.14).min(1.0)) * ease(((1.0 - ph) / 0.16).min(1.0));
+            let (lift, tip) = crate::gun_anim::tilt(kind);
+            t.translation += lift * k;
+            t.rotation *= Quat::from_euler(EulerRot::XYZ, tip.x * k, tip.y * k, tip.z * k);
+        }
+        let looking = hands.inspect;
+        hands_over(&mut hands.turned, looking, dt);
+        if hands.turned.0.max(hands.turned.1) > 0.001 && kind.is_gun() {
+            let [(l1, r1), (l2, r2)] = if kind.is_handgun() {
+                [(Vec3::new(-0.08, 0.06, 0.06), Vec3::new(0.20, 0.85, 0.20)), (Vec3::new(-0.16, 0.05, 0.06), Vec3::new(0.20, -0.70, -0.40))]
+            } else {
+                [(Vec3::new(-0.06, 0.055, -0.13), Vec3::new(0.25, 0.85, 0.48)), (Vec3::new(-0.20, 0.06, -0.12), Vec3::new(0.22, -0.68, -0.55))]
+            };
+            let (a, b) = hands.turned;
+            t.translation += l1 * a + l2 * b;
+            let r = r1 * a + r2 * b;
+            t.rotation *= Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+        }
+        if hands.busy > 0.001 {
+            t.translation.y -= hands.busy * 0.4;
+            t.rotation *= Quat::from_rotation_x(-0.5 * hands.busy);
         }
         if let Some((s, _)) = hands.swing {
             // Wind up, strike, recover.
@@ -844,14 +1448,26 @@ fn animate_view_model(
         }
         let lower = 1.0 - hands.raise;
         t.translation.y -= lower * lower * 0.35;
-        if kind == HandKind::Rifle && bench.open {
-            // On the modding bench: the rifle side-on in front of you, muzzle to the right.
-            t = Transform::from_xyz(-0.02, -0.05, -0.78).with_rotation(Quat::from_rotation_y(-PI / 2.0));
+        if bench.open && kind.is_gun() {
+            // On the modding bench: side-on in front of you, muzzle to the right.
+            let (mut mid, mut len) = bench_frame(kind);
+            if let Some(it) = held {
+                // Room for whatever is on the muzzle.
+                let further = crate::guns::muzzle_shift(it.id, &it.mods); // forward is -Z
+                (mid.z, len) = (mid.z + further * 0.5, len - further);
+            }
+            t = bench.pose(mid, len);
+        } else if kind.is_gun() {
+            // Swung about the eye, so the sights stay lined up while they wander off the middle.
+            t = Transform::from_rotation(Quat::from_rotation_y(hands.point.x) * Quat::from_rotation_x(hands.point.y)) * t;
         }
         *tr = t;
     }
     if let Ok(mut r) = root.single_mut() {
-        *r = Transform::IDENTITY;
+        *r = p.filter(|_| !bench.open).map_or(Transform::IDENTITY, |p| p.gun_view());
+        if *mode == UiMode::Dead {
+            r.translation.y -= 4.0; // it falls from your hands
+        }
     }
     let rng = &mut rng.0;
     for (mut vis, mut t) in &mut flashes {
@@ -867,8 +1483,7 @@ fn update_fx(
     mut commands: Commands,
     time: Res<Time>,
     terrain: Res<Terrain>,
-    mut tracers: Query<(Entity, &mut Tracer, &mut Transform), Without<Particle>>,
-    mut parts: Query<(Entity, &mut Particle, &mut Transform), Without<Tracer>>,
+    mut parts: Query<(Entity, &mut Particle, &mut Transform)>,
     mut lights: Query<(Entity, &mut ShortLight)>,
     mut flashes: Query<(Entity, &mut ShortFx)>,
 ) {
@@ -879,22 +1494,16 @@ fn update_fx(
             commands.entity(e).despawn();
         }
     }
-    for (e, mut tr, mut t) in &mut tracers {
-        let step = 420.0 * dt;
-        t.translation += tr.dir * step;
-        tr.left -= step;
-        if tr.left <= 0.0 {
-            commands.entity(e).despawn();
-        }
-    }
     for (e, mut p, mut t) in &mut parts {
         p.life -= dt;
         p.vel.y -= 12.0 * dt;
         t.translation += p.vel * dt;
+        t.rotation = Quat::from_scaled_axis(p.spin * dt) * t.rotation;
         let floor = terrain.height(t.translation.x, t.translation.z);
         if t.translation.y < floor {
             t.translation.y = floor;
             p.vel *= 0.3;
+            p.spin *= 0.3;
         }
         t.scale *= 1.0 - dt * 1.2;
         if p.life <= 0.0 {
@@ -906,5 +1515,40 @@ fn update_fx(
         if l.0 <= 0.0 {
             commands.entity(e).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::building::Piece;
+    use crate::physics::{ColKind, Collider, Shape};
+
+    fn around(boxes: &[(Vec3, Vec3)]) -> Colliders {
+        let mut c = Colliders::default();
+        for (i, (pos, half)) in boxes.iter().enumerate() {
+            c.add(Collider { entity: Entity::from_raw_u32(i as u32 + 1).unwrap(), pos: *pos, shape: Shape::Box { half: *half, yaw: 0.0 }, kind: ColKind::Rampart, solid: true });
+        }
+        c
+    }
+
+    #[test]
+    fn guns_rest_on_sills_and_sandbags_but_not_on_air() {
+        let flat = |_: f32, _: f32| 0.0;
+        let p = Player::default();
+        let stand = Vec3::Y * p.eye();
+        let crouch = Vec3::Y * Player { crouch: 1.0, ..default() }.eye();
+        let lie = Vec3::Y * Player { prone: 1.0, ..default() }.eye();
+        // In the open: only the ground helps, and only lying down.
+        let open = Colliders::default();
+        assert_eq!(gun_rest(&open, flat, stand, Vec3::NEG_Z), 0.0);
+        assert_eq!(gun_rest(&open, flat, crouch, Vec3::NEG_Z), 0.0);
+        assert_eq!(gun_rest(&open, flat, lie, Vec3::NEG_Z), 1.0);
+        // Up against a firing slit you built, standing on the floor 0.2 m up.
+        let slit: Vec<_> = crate::carpentry::boxes(Piece::Loophole, 0.0).into_iter().map(|(c, h)| (c - Vec3::Z * 0.55, h)).collect();
+        assert_eq!(gun_rest(&around(&slit), flat, stand, Vec3::NEG_Z), 1.0);
+        // Crouched behind something waist high, and beside a corner.
+        assert_eq!(gun_rest(&around(&[(Vec3::new(0.0, crouch.y * 0.5 - 0.1, -0.6), Vec3::new(1.0, crouch.y * 0.5 - 0.1, 0.2))]), flat, crouch, Vec3::NEG_Z), 1.0);
+        assert_eq!(gun_rest(&around(&[(Vec3::new(1.25, 1.0, -0.5), Vec3::new(1.0, 1.0, 0.5))]), flat, stand, Vec3::NEG_Z), 0.55);
     }
 }

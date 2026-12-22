@@ -1,4 +1,4 @@
-// Territory 1, Hollow Pines: 30 main and 40 side tasks.
+// Territory 1, Hollow Pines: 30 main and 41 side tasks.
 // Givers: "narrator" and "kestrel" start their tasks by themselves; "mara" and "corwin" are
 // people you talk to (E). `turn_in` is who you go back to, when that isn't the giver.
 // Places: the shelter (0, 4), Mara's camp (18, -30), Corwin's camp (26, 58), the lake (62, -48),
@@ -813,6 +813,65 @@
         ],
         done: "Nobody, eh? Then the fish are mine.",
         rewards: [(Cash, 80)],
+    ),
+
+    (
+        id: "hp_s41",
+        title: "The Sexton",
+        kind: Side,
+        giver: "corwin",
+        requires: ["hp_m18"],
+        brief: "The man who runs Market Row calls himself the Sexton. What he can't sell, he buries. He walks the street with two guards, and his helmet stops most things. Aim low, or bring something that goes through plate. I'd sleep better with him in the ground.",
+        objectives: [
+            Kill(count: 1, sexton: true, label: "Kill the Sexton on Market Row"),
+            Talk(label: "Tell Corwin it's done"),
+        ],
+        done: "The Sexton, buried. Somebody else will take the name within the week, but tonight the Row belongs to nobody. Here. You've earned it.",
+        rewards: [(Cash, 650), (Ammo545Ap, 30), (CompositeHelmet, 1)],
+    ),
+
+    (
+        id: "hp_s42",
+        title: "Under lock and key",
+        kind: Side,
+        giver: "mara",
+        requires: ["hp_m05"],
+        brief: "There's a chemist's on the near side of Market Row. They kept the good things in a cabinet behind the counter, locked. Somebody in that town still has the key. Or take your hatchet to it, but be quick, because they'll hear you at the far end of the street.",
+        objectives: [
+            Search(count: 1, near: Some((-37.95, 81.14, 0.8)), label: "Get into the medicine cabinet in the near chemist's on Market Row"),
+            Talk(label: "Tell Mara you got in"),
+        ],
+        done: "You got in. Good. Whatever you found, keep it close. You'll need it before I do. Here, this was in a dead man's coat. It opens something, I'm sure of it.",
+        rewards: [(CrateKey, 1), (ClottingGauze, 2), (Cash, 120)],
+    ),
+    (
+        id: "hp_s43",
+        title: "The grocer's takings",
+        kind: Side,
+        giver: "corwin",
+        requires: ["hp_s41"],
+        brief: "The Sexton had an iron key on him. I've seen it. The grocers on the Row had safes behind the counter, the heavy sort, and he never let his men near them. Go and see what he was saving. A pickaxe will do it too, if you've lost the key, but be ready for company.",
+        objectives: [
+            Search(count: 1, near: Some((-2.3, 85.5, 0.8)), label: "Open the safe in the grocer's beside the garage, on the near side of Market Row"),
+            Talk(label: "Tell Corwin what was in it"),
+        ],
+        done: "Money and gold. All that shooting, and he was saving up like anyone else. Keep it. You're the only bank left in this valley.",
+        rewards: [(PrismSight, 1), (Ammo762Ap, 30)],
+    ),
+
+    (
+        id: "hp_s44",
+        title: "Out of the clouds",
+        kind: Side,
+        giver: "mara",
+        requires: ["hp_m05"],
+        brief: "You'll have heard the aircraft. Every other day, above the cloud, and never lower. Something comes down after it, under a parachute, with orange smoke pouring off it. I don't know who sends them, or who they're for. I know the scavs run when they see one. Run faster.",
+        objectives: [
+            Search(count: 1, drop: true, label: "Get to a supply drop and open it"),
+            Talk(label: "Tell Mara what was in it"),
+        ],
+        done: "All of it new. Never used, no marks, no flag. So somebody out there still has a factory. Keep it, and keep your eyes on the sky.",
+        rewards: [(SurgicalKit, 1), (SmokeGrenade, 2), (Cash, 150)],
     ),
 
     // Side tasks you set yourself (narrator)

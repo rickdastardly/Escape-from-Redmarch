@@ -30,6 +30,7 @@ CAST = {
     "drifter": dict(voice="am_michael", speed=0.95, lang="en-us", fx="loudnorm=I=-18:TP=-2"),
     "scav1": dict(voice="am_fenrir", speed=1.08, lang="en-us", fx="asetrate=24000*0.93,aresample=24000,loudnorm=I=-16:TP=-1.5"),
     "scav2": dict(voice="am_onyx", speed=1.1, lang="en-us", fx="loudnorm=I=-16:TP=-1.5"),
+    "sexton": dict(voice="bm_fable", speed=0.88, lang="en-gb", fx="asetrate=24000*0.86,aresample=24000,atempo=1.05,loudnorm=I=-16:TP=-1.5"),
     "scav3": dict(voice="bm_daniel", speed=1.1, lang="en-gb", fx="asetrate=24000*0.95,aresample=24000,loudnorm=I=-16:TP=-1.5"),
 }
 

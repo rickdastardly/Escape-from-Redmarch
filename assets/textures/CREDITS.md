@@ -16,7 +16,7 @@ To swap or add a set: drop the three files in `assets/textures/<asset>/` as `dif
 | Folder | Source | Used for |
 |---|---|---|
 | `fir_twig` | twig atlas from https://polyhaven.com/a/fir_tree_01 (2k, with alpha mask) | Needle cards on the procedural firs (`src/trees.rs`) |
-| `fir_bark` | bark from https://polyhaven.com/a/fir_tree_01 (1k) | Tree trunks, campfire logs |
+| `fir_bark` | https://polyhaven.com/a/bark_brown_02 (2k), evened out and greyed by `tools/bark_make.py` | Tree trunks, campfire logs |
 
 # 3D model credits
 
@@ -44,7 +44,6 @@ To add a model: download the glTF 1k (or 2k) from Poly Haven, put it in `assets/
 | `assets/models/guns/pistol.glb` | Quaternius "Ultimate Gun Pack" (`pistol-1`), via the [Shooter Asset Library](https://github.com/Touhid-HZ/shooter-asset-library) | CC0 | Pistol (placeholder until a realistic one is in) |
 | `assets/textures/gun_wood` | https://polyhaven.com/a/wood_table_worn | CC0 | Pistol grip |
 | `assets/guns/ak_kit.glb` | "AKMN" (https://sketchfab.com/3d-models/akmn-8a32337fe2eb4d528f82021d44e13bc8) and "AKMN ZENITCO" (https://sketchfab.com/3d-models/akmn-zenitco-da587952abc9430fb2a2ae731c28daac) by suspensy (https://sketchfab.com/suspensy) | CC-BY-4.0: **credit required** in the game's credits | Modular AKM (player and scavs) |
-| `assets/characters/arms_rifle.glb`, `arms_pistol.glb`, `arms_tool.glb` | Microsoft Rocketbox `Military_Male_01` (2k body textures), posed by `tools/pose_arms.py` | MIT | First-person arms |
 
 In-game credit line (CC-BY-4.0): This work is based on "AKMN" and "AKMN ZENITCO" by suspensy (https://sketchfab.com/suspensy), licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Parts were combined into one kit and re-oriented.
 
@@ -52,22 +51,15 @@ The soldiers were converted from FBX in Blender 4.0 with a script (textures resi
 
 # Session 4 additions
 
-## Terrain layers (`assets/textures/terrain/`, 2k, from [ambientCG](https://ambientcg.com), CC0)
+## Ground (`assets/textures/ground/`, 2K, from [Poly Haven](https://polyhaven.com), CC0)
 
-| Layer | ambientCG asset | Notes |
-|---|---|---|
-| `grass_*` | Ground037 | Meadow grass |
-| `needles_*` | Ground078 | Forest floor (desaturated 25%, tiled to square) |
-| `rock_*` | Rock036 | Mossy rock on steep slopes |
-| `mud_*` | Ground023 | Gravel dirt: lake shore, the street, the dirt track |
-
-ARM maps are packed from ambientCG's AmbientOcclusion (red) and Roughness (green) maps.
+`grass_ground`, `forest_leaves_03`, `rock_face_03`, `brown_mud_03`, `raked_dirt`, `muddy_tracks`, `brown_mud_leaves_01` and `rocky_trail`, colour-matched and packed into texture arrays by `tools/tex_pipeline ground`.
 
 ## High street (`src/street.rs`), Poly Haven, CC0
 
 Textures (1k): `clean_asphalt` (road; matte, no normal map, so it never reads as grain), `brushed_concrete_2` (pavements, slabs), `brick_wall_02` and `beige_wall_001` (walls), `bitumen` (roofs), `box_profile_metal_sheet` (garage canopies).
 
-Models (1k glTF in `assets/models/`): `covered_car`, `concrete_road_barrier`, `metal_trash_can` (rusted), `utility_box_01`, `fire_hydrant` (aged), `old_tyre`, `steel_frame_shelves_01`, `drawer_cabinet`, `cardboard_box_01`, `barrel_03`, `rollershutter_door`.
+Models (1k glTF in `assets/models/`): `concrete_road_barrier`, `metal_trash_can` (rusted), `utility_box_01`, `fire_hydrant` (aged), `old_tyre`, `steel_frame_shelves_01`, `drawer_cabinet`, `cardboard_box_01`, `barrel_03`, `rollershutter_door`.
 
 ## Sounds (`assets/sounds/`)
 
@@ -130,6 +122,7 @@ Sketchfab models, licensed [CC Attribution 4.0](https://creativecommons.org/lice
 Guns (`assets/guns/`, normalised by `tools/build_gun.py`; item pictures rendered from them):
 
 - AK-74M: "AK-74M Assault Rifle" by FJH, https://sketchfab.com/3d-models/ak-74m-assault-rifle-9084c3bae8224d338103997bc3101480
+- L1A1: "[FREE - Modular] L1A1 SLR" by Aperture Aerospace, https://sketchfab.com/3d-models/free-modular-l1a1-slr-d63c3e0d97464bc5b2a58cadf35e52f5 (its two rifles put together as one)
 - AKS-74U: "AKS-74U" by SpatialNeglect, https://sketchfab.com/3d-models/aks-74u-14648d9cf9804cb387f4f88e13850056
 - MR-133: "Shotgun MR-133 (animated)" by VITALIY MARUSEV, https://sketchfab.com/3d-models/shotgun-mr-133-animated-567b79c2367e4b0d8090a1bafd7cafcc
 - VSS: "VSS Vintorez" by Artem Goyko, https://sketchfab.com/3d-models/vss-vintorez-18e1f60286d346728f650984f4ae70aa
@@ -154,3 +147,47 @@ Microsoft Rocketbox (MIT, "Copyright (c) 2020 Microsoft"): `Female_Adult_08` (ma
 ## Building kit: Market Row facades and roofs (20 Dec, night), Poly Haven, CC0
 
 Bricks: `large_red_bricks`, `red_brick_03`, `brick_4` and `brown_brick_02` (Rob Tuytel), `dark_brick_wall` (Dario Barresi, Dimitrios Savva), `painted_brick` (Amal Kumar). Render: `white_stucco` (Amal Kumar), tinted per building. Roofs: `roof_slates_03` and `grey_roof_tiles` (Rob Tuytel), `clay_roof_tiles_02` (Amal Kumar). Roller shutters: `rusty_metal_shutter` (Charlotte Baglioni) and `painted_metal_shutter` (Charlotte Baglioni, Dario Barresi, Rico Cilliers). Fetched with `tools/ph_tex.sh`.
+
+## 4K texture sets and overcast sky
+
+CC0, from Poly Haven and ambientCG: see `pbr/CREDITS.md`.
+
+# Vehicles, power poles, ironwork and hands (22 Dec 2026)
+
+All from Sketchfab under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/), converted by `tools/build_vehicles.py` (scaled to real size, parts merged, textures packed to KTX2; the BMW's number plate was repainted by `tools/number_plate.py`):
+
+| Path in `assets/vehicles/` | This work is based on | Author |
+|---|---|---|
+| `sedan_a` | "Abandoned Generic Sedan 1 - Game Ready" (https://sketchfab.com/3d-models/abandoned-generic-sedan-1-game-ready-6a2169dafc254f399387a679305bb1bf) | Rashad Ibrahimli (https://sketchfab.com/rashad-ibrahimli) |
+| `sedan_b` | "Abandoned Generic Sedan 2 - Game Ready" (https://sketchfab.com/3d-models/abandoned-generic-sedan-2-game-ready-db2df46c49f9441286c84c66208ef7ac) | Rashad Ibrahimli |
+| `crashed` | "Crashed Abandoned Car - Game Ready" (https://sketchfab.com/3d-models/crashed-abandoned-car-game-ready-66ef51a84c9843dda53bf0b4b9020011) | Rashad Ibrahimli |
+| `pickup` | "Rusty Abandoned Truck with Interior - Game Ready" (https://sketchfab.com/3d-models/rusty-abandoned-truck-with-interior-game-ready-68f715c39c07464db59e099bb8dc2d4e) | Rashad Ibrahimli |
+| `van` | "Marmon Herrington Delivery Van" (https://sketchfab.com/3d-models/marmon-herrington-delivery-van-9afec7ad1f5c460a8828682cb1981e22) | Rashad Ibrahimli |
+| `bmw` | "Abandoned Car - BMW E30 Sedan" (https://sketchfab.com/3d-models/abandoned-car-bmw-e30-sedan-32498418a32d43a78d0847ce4c55fcb0) | ROH3D (https://sketchfab.com/roh3d) |
+| `fiat` | "Abandoned Car - Fiat 132" (https://sketchfab.com/3d-models/abandoned-car-fiat-132-40ecf745664846bba3f7331b11cd99f8) | ROH3D |
+| `pirozhok` | "Pirozhok Scan Retopo (Free Scan)" (https://sketchfab.com/3d-models/pirozhok-scan-retopo-free-scan-07bc48134b364d4f8a43d288b3a0282d) | Renafox (https://sketchfab.com/kryik1023) |
+| `burned_a`, `burned_b` | "Burned-out Cars" (https://sketchfab.com/3d-models/burned-out-cars-701066df6b914fd08318524c7ccd96a7) | Renafox |
+| `pole*` | "Abandoned street lights pack" (https://sketchfab.com/3d-models/abandoned-street-lights-pack-c853eca300e8435d8fe9206bcb524eda) | sergeilihandristov (https://sketchfab.com/sergeilihandristov) |
+| `dumpster` | "LOW POLY - DUMPSTER" (https://sketchfab.com/3d-models/low-poly-dumpster-093e5b05faa947729b1be24c013e563b) | Colin.Greenall (https://sketchfab.com/Colin.Greenall) |
+
+Helmets, on you and on scavs (`assets/characters/worn.glb`, item pictures), all CC-BY-4.0 from Sketchfab, cut down and fitted by `tools/render_loadout.py`: "Russian Soviet Helmet" (https://sketchfab.com/3d-models/4033cea4197b45aa861103741096f2bf) by Connor S. Nielsen (https://sketchfab.com/ConnorNielsen), star painted out; "Team Wendy Exfil Helmet" (https://sketchfab.com/3d-models/96b075734fad4c33bd457aae54f89941) by zzzzzzetan (https://sketchfab.com/natesana); "Combat helmet K6-3" (https://sketchfab.com/3d-models/94701874d8b949718708b018c8d4f61d) by shamanoff (https://sketchfab.com/shamanoff). The same file has the three vests listed above.
+
+Locks and keys, CC-BY-4.0 from Sketchfab: the iron safe (`assets/models/iron_safe/`, set up by `tools/build_safe.py`) is "Antique Iron Safe" (https://sketchfab.com/3d-models/antique-iron-safe-196cf0d3d5094b50874dbf51064a7d3e) by pixelgrapher; the key pictures are made from "Key & Keychain" (https://sketchfab.com/3d-models/key-keychain-a552734ef6834a74b3084a89c6dab17d) by tonken, its printed fob made plain, and "Old Key" (https://sketchfab.com/3d-models/old-key-dcf61f79745b47778ad10aa28199df50) by meerschaumdigital.
+
+The first-person hands (`assets/characters/arms/`) are based on "Gloves for fps game" (https://sketchfab.com/3d-models/gloves-for-fps-game-3b321da343714e9597e3e86af8a0a7a6) by bobeer (https://sketchfab.com/bobeer), CC-BY-4.0, posed on each weapon by `tools/pose_hands.py`.
+
+Manhole, inspection cover and drain (`assets/textures/street/`): ambientCG `ManholeCover005`, `ManholeCover011` and `Grate002`, CC0.
+
+# Skill icons (22 Dec 2026)
+
+The pictures for skills (`assets/icons/skills/`) are drawn by `tools/skill_icons.py` round glyphs by Lorc, Delapouite and other contributors from https://game-icons.net, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and put on plates: run, biceps, heart-beats, mailed-fist, stomach, human-ear, on-target, gunshot, hand-grip, machine-gun-magazine, throwing-ball, crossed-axes, kevlar-vest, bandage-roll, footsteps, backpack, monkey-wrench, hammer-nails, anvil and shaking-hands. The weapon masteries use this game's own gun pictures, and the level badges are drawn in the script.
+
+# Sounds (`assets/audio/`, 22 Dec 2026)
+
+All CC0, made level and trimmed by `tools/audio_normalize.py`:
+
+- Gunshots, and the sounds of working a gun: "Free Firearm Sound Library" by Ben Jaszczak and contributors.
+- Footsteps, impacts, cloth and items: Kenney "Impact Sounds" and "RPG Audio" (https://kenney.nl).
+- Some foley and hits: Warfork's CC0 sounds, and "100 CC0 SFX #2" by rubberduck (https://opengameart.org/content/100-cc0-sfx-2).
+- Fires: garsipal's ambience for Red Eclipse.
+- Wind, crickets, the generator, the shot past your ear, and the tones for a new rank or level: made for this game in code.

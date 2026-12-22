@@ -9,7 +9,7 @@ use crate::{
     terrain::{LAKE, Terrain},
 };
 use bevy::{
-    light::{NotShadowCaster, NotShadowReceiver},
+    light::NotShadowCaster,
     prelude::*,
 };
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -64,6 +64,8 @@ pub struct FiberPlant {
 pub struct Flame {
     pub light: Option<Entity>,
     pub seed: f32,
+    /// Next to a campfire's.
+    pub power: f32,
 }
 
 /// Points of interest the AI uses as homes.
@@ -88,8 +90,9 @@ pub struct WorldAssets {
     /// Boulders and ore: a scanned rock surface under the meshes' vertex colours.
     pub rock_mat: Handle<StandardMaterial>,
     pub log_mat: Handle<StandardMaterial>,
-    pub flame_mat: Handle<StandardMaterial>,
-    pub flame: Handle<Mesh>,
+    pub fire: crate::fire::FireParts,
+    pub rope_mat: Handle<crate::scans::WireMaterial>,
+    pub bedroll_mat: Handle<StandardMaterial>,
     pub pebble: Handle<Mesh>,
     pub log: Handle<Mesh>,
     pub crate_mat: Handle<StandardMaterial>,
@@ -103,60 +106,20 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camps>()
             .add_systems(Startup, (init_assets, populate, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
-            .add_systems(Update, (regrow_nodes, animate_falling, flicker_flames, regrow_fiber, crate::street::interior_light));
+            .add_systems(Update, (regrow_nodes, animate_falling, regrow_fiber, crate::street::interior_light));
     }
 }
 
-fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<crate::fire::FireMaterial>>, mut wires: ResMut<Assets<crate::scans::WireMaterial>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut rng = StdRng::seed_from_u64(5);
     use crate::models::{self as m, whole};
     let mut log = MeshBuilder::default();
     log.trunk(Vec3::ZERO, 1.0, 0.5, 0.5, 8, 1, &mut |_, _| lin(0.24, 0.17, 0.11), Vec3::ZERO);
-    // Campfire flames: three soft flame cards crossed round the fire's axis, glowing and added
-    // onto what's behind (a solid cone read as a white spike).
-    let flame = {
-        let (mut pos, mut uv, mut nrm, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for k in 0..3 {
-            let a = k as f32 / 3.0 * std::f32::consts::PI;
-            let (s, c) = a.sin_cos();
-            let base = pos.len() as u32;
-            for (x, y, u, v) in [(-0.3, 0.0, 0.0, 1.0), (0.3, 0.0, 1.0, 1.0), (0.3, 1.0, 1.0, 0.0), (-0.3, 1.0, 0.0, 0.0)] {
-                pos.push([x * c, y, x * s]);
-                uv.push([u, v]);
-                nrm.push([s, 0.0, -c]);
-            }
-            idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-        }
-        Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-            .with_inserted_indices(bevy::mesh::Indices::U32(idx))
-    };
-    // The flame's shape: a tongue rising from a wide base, hottest low in the middle.
-    let flame_tex = {
-        let (w, h) = (64u32, 128u32);
-        let mut px = Vec::with_capacity((w * h * 4) as usize);
-        for j in 0..h {
-            for i in 0..w {
-                let x = ((i as f32 + 0.5) / w as f32 * 2.0 - 1.0).abs();
-                let up = 1.0 - (j as f32 + 0.5) / h as f32;
-                let width = 0.8 * (up * 6.0).min(1.0).powf(0.4) * (1.0 - up).powf(0.75);
-                let edge = 1.0 - ((x - width * 0.3) / (width * 0.7 + 1e-3)).clamp(0.0, 1.0);
-                let a = (edge * edge * (1.0 - up).powf(0.6) * (up * 10.0).min(1.0)).clamp(0.0, 1.0);
-                px.extend_from_slice(&[255, 255, 255, (a * 255.0) as u8]);
-            }
-        }
-        images.add(Image::new(
-            bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            bevy::render::render_resource::TextureDimension::D2,
-            px,
-            bevy::render::render_resource::TextureFormat::Rgba8Unorm,
-            bevy::asset::RenderAssetUsages::RENDER_WORLD,
-        ))
-    };
     let _ = &mut rng;
     commands.insert_resource(WorldAssets {
+        fire: crate::fire::FireParts::new(&mut meshes, &mut fires),
+        rope_mat: wires.add(crate::scans::rope_material(0.004)),
+        bedroll_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.17, 0.12), perceptual_roughness: 0.95, reflectance: 0.15, ..default() }),
         veg: mats.add(StandardMaterial { perceptual_roughness: 0.85, reflectance: 0.2, double_sided: true, cull_mode: None, ..default() }),
         stump: meshes.add(whole(&m::STUMP, |_| true)),
         stump_mat: mats.add(m::material(&m::STUMP.tex, &mut images, Color::WHITE)),
@@ -171,16 +134,6 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         stone_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, &mut images, 0.14)),
         rock_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, &mut images, 1.0)),
         log_mat: mats.add(StandardMaterial { perceptual_roughness: 0.9, ..default() }),
-        flame_mat: mats.add(StandardMaterial {
-            unlit: true,
-            base_color: Color::LinearRgba(LinearRgba::rgb(2.4, 0.95, 0.26)),
-            base_color_texture: Some(flame_tex),
-            alpha_mode: AlphaMode::Add,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
-        }),
-        flame: meshes.add(flame),
         pebble: meshes.add(Sphere::new(0.13).mesh().ico(1).unwrap()),
         log: meshes.add(log.build_smooth(0.0)),
         crate_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.19, 0.22, 0.13), perceptual_roughness: 0.75, ..default() }),
@@ -190,7 +143,7 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
 }
 
 pub fn ok_spot(t: &Terrain, x: f32, z: f32, max_slope: f32) -> bool {
-    t.in_play_area(x, z) && t.height(x, z) > t.water_at(x, z) + 0.4 && t.normal(x, z).y > max_slope && !crate::street::in_street(x, z, 2.5) && crate::street::track_dist(x, z) > 1.6 && !crate::village::in_cottage(x, z, crate::street::DEPTH) && crate::village::path_dist(x, z) > 2.6
+    t.in_play_area(x, z) && t.height(x, z) > t.water_at(x, z) + 0.4 && t.normal(x, z).y > max_slope && !crate::street::in_street(x, z, 2.5) && !crate::shelter::near(x, z, 0.35) && crate::street::track_dist(x, z) > 1.6 && !crate::village::in_cottage(x, z, crate::street::DEPTH) && crate::village::path_dist(x, z) > 2.6
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -281,6 +234,49 @@ fn populate(
         colliders.add(col);
         commands.entity(e).insert(ResourceNode { kind: NodeKind::Tree, hp: 100.0, max: 100.0, respawn: 0.0, collider: col });
         placed += 1;
+    }
+
+    // The steep slopes that ring the map were bare as a draped cloth. Firs hold on to them too:
+    // coarser ones, since they're mostly seen from far off.
+    // (Their own dice, so nothing else on the map moves.)
+    let mut edge_rng = StdRng::seed_from_u64(77);
+    let far_firs: Vec<(Handle<Mesh>, Handle<Mesh>)> = (0..6)
+        .map(|_| {
+            let h = edge_rng.random_range(11.0..21.0);
+            let t = crate::trees::far_fir(&mut edge_rng, h);
+            (meshes.add(t.bark), meshes.add(t.needles))
+        })
+        .collect();
+    let mut rim = 0;
+    for _ in 0..9000 {
+        if rim >= if !lite { 1150 } else if crate::trailer::active() { 700 } else { 260 } {
+            break;
+        }
+        let (x, z) = (edge_rng.random_range(-199.0..199.0f32), edge_rng.random_range(-199.0..199.0f32));
+        let out = x.abs().max(z.abs());
+        // Thicker in some stretches than others, thinning towards the skyline.
+        let want = terrain.forest(x * 1.7, z * 1.7) * 0.7 + 0.3;
+        if out < 152.0 || edge_rng.random::<f32>() > want || terrain.normal(x, z).y < 0.45 || terrain.height(x, z) < terrain.water_at(x, z) + 0.4 || !clear(x, z) {
+            continue;
+        }
+        let (bark, needles) = far_firs[edge_rng.random_range(0..far_firs.len())].clone();
+        let s = edge_rng.random_range(0.75..1.25);
+        let y = terrain.height(x, z) - 0.35;
+        let turn = Quat::from_rotation_y(edge_rng.random_range(0.0..6.28));
+        let e = commands.spawn((
+            Mesh3d(bark),
+            MeshMaterial3d(assets.bark_mat.clone()),
+            Transform::from_xyz(x, y, z).with_rotation(turn).with_scale(Vec3::splat(s)),
+            NotShadowCaster,
+            TreeLook { needles: needles.clone() },
+            children![(Mesh3d(needles), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY, NotShadowCaster)],
+        )).id();
+        if terrain.in_play_area(x, z) {
+            let col = Collider { entity: e, pos: Vec3::new(x, y, z), shape: Shape::Cyl { r: 0.34 * s, h: 14.0 * s }, kind: ColKind::Tree, solid: true };
+            colliders.add(col);
+            commands.entity(e).insert(ResourceNode { kind: NodeKind::Tree, hp: 100.0, max: 100.0, respawn: 0.0, collider: col });
+        }
+        rim += 1;
     }
 
     // Boulders and ore.
@@ -395,7 +391,8 @@ fn populate(
     for (i, c) in camp_spots.iter().enumerate() {
         let base = Vec3::new(c.x, terrain.height(c.x, c.y), c.y);
         spawn_campfire(&mut commands, &assets, base + Vec3::new(0.0, 0.0, 0.0), true);
-        spawn_tent(&mut commands, &assets, &mut meshes, &terrain, base + Vec3::new(-4.5, 0.0, 2.5), 0.4 + i as f32);
+        // Its door towards the fire, give or take.
+        crate::camp::spawn_tent(&mut commands, &assets, &mut meshes, &terrain, base + Vec3::new(-4.5, 0.0, 2.5), -1.07 + (i as f32 * 2.4).sin() * 0.35);
         for k in 0..2 {
             let p = base + Vec3::new(3.0 + k as f32 * 1.4, 0.0, -2.5 + k as f32 * 0.6);
             spawn_crate(&mut commands, &assets, &mut meshes, &mut colliders, &terrain, p, LootTable::Military, &mut world_rng.0);
@@ -436,52 +433,9 @@ pub fn spawn_campfire(commands: &mut Commands, assets: &WorldAssets, base: Vec3,
         }
     });
     if lit {
-        let light = commands.spawn((
-            PointLight { color: Color::srgb(1.0, 0.62, 0.3), intensity: CAMPFIRE_LUMENS, range: 28.0, shadow_maps_enabled: false, ..default() },
-            crate::rtx::FireLight,
-            Transform::from_translation(base + Vec3::Y * 0.7),
-        )).id();
-        commands.entity(root).with_children(|p| {
-            p.spawn((
-                Mesh3d(assets.flame.clone()),
-                MeshMaterial3d(assets.flame_mat.clone()),
-                Transform::from_xyz(0.0, 0.1, 0.0),
-                NotShadowCaster,
-                NotShadowReceiver,
-                Flame { light: Some(light), seed: base.x * 0.37 },
-            ));
-            p.spawn((
-                Mesh3d(assets.flame.clone()),
-                MeshMaterial3d(assets.flame_mat.clone()),
-                Transform::from_xyz(0.08, 0.08, -0.05).with_scale(Vec3::splat(0.6)),
-                NotShadowCaster,
-                NotShadowReceiver,
-                Flame { light: None, seed: base.z * 0.71 },
-            ));
-        });
+        crate::fire::burn(commands, &assets.fire, root, base, 1.0);
     }
     root
-}
-
-pub fn spawn_tent(commands: &mut Commands, assets: &WorldAssets, meshes: &mut Assets<Mesh>, terrain: &Terrain, at: Vec3, yaw: f32) {
-    let mut mb = MeshBuilder::default();
-    let c = [1.0, 1.0, 1.0, 1.0];
-    let (w, h, l) = (1.4, 1.5, 2.6);
-    let a = mb.vert(Vec3::new(-w, 0.0, -l), c);
-    let b = mb.vert(Vec3::new(0.0, h, -l), c);
-    let d = mb.vert(Vec3::new(w, 0.0, -l), c);
-    let a2 = mb.vert(Vec3::new(-w, 0.0, l), c);
-    let b2 = mb.vert(Vec3::new(0.0, h, l), c);
-    let d2 = mb.vert(Vec3::new(w, 0.0, l), c);
-    mb.quad(a, a2, b2, b);
-    mb.quad(b, b2, d2, d);
-    mb.tri(a, b, d);
-    let y = terrain.height(at.x, at.z);
-    commands.spawn((
-        Mesh3d(meshes.add(mb.build_flat())),
-        MeshMaterial3d(assets.cloth_mat.clone()),
-        Transform::from_xyz(at.x, y, at.z).with_rotation(Quat::from_rotation_y(yaw)),
-    ));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -548,18 +502,6 @@ fn animate_falling(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity
         }
         if f.t > 6.0 {
             commands.entity(e).despawn();
-        }
-    }
-}
-
-fn flicker_flames(time: Res<Time>, mut flames: Query<(&Flame, &mut Transform)>, mut lights: Query<&mut PointLight>) {
-    let t = time.elapsed_secs();
-    for (f, mut tr) in &mut flames {
-        let k = 1.0 + (t * 9.0 + f.seed).sin() * 0.12 + (t * 23.0 + f.seed * 3.0).sin() * 0.07;
-        tr.scale = Vec3::new(1.0 / k.sqrt(), k, 1.0 / k.sqrt()) * if f.light.is_some() { 1.0 } else { 0.6 };
-        if let Some(l) = f.light.and_then(|e| lights.get_mut(e).ok()) {
-            let mut l = l;
-            l.intensity = CAMPFIRE_LUMENS * (0.85 + 0.15 * k);
         }
     }
 }

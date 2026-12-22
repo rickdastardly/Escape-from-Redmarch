@@ -171,7 +171,7 @@ pub fn generate(s: &Spec) -> Village {
 }
 
 /// Walk `t` (0..1) of the way along a polyline: the point there and the direction it runs.
-fn along(pts: &[Vec2], t: f32) -> (Vec2, Vec2) {
+pub fn along(pts: &[Vec2], t: f32) -> (Vec2, Vec2) {
     let total: f32 = pts.windows(2).map(|s| s[0].distance(s[1])).sum();
     let mut left = t.clamp(0.0, 1.0) * total;
     let last = pts.len() - 2;
@@ -245,7 +245,7 @@ impl Village {
         polyline_dist(&self.lane, q)
     }
 
-    fn path_dist(&self, q: Vec2) -> f32 {
+    pub fn path_dist(&self, q: Vec2) -> f32 {
         self.lane_dist(q).min(polyline_dist(&self.track, q))
     }
 
@@ -295,26 +295,20 @@ pub fn path_dist(x: f32, z: f32) -> f32 {
     VILLAGES.iter().map(|v| v.path_dist(Vec2::new(x, z))).fold(f32::MAX, f32::min)
 }
 
+/// Distance to the nearest village lane: the stony stretch between the cottages.
+pub fn lane_dist(x: f32, z: f32) -> f32 {
+    VILLAGES.iter().map(|v| v.lane_dist(Vec2::new(x, z))).fold(f32::MAX, f32::min)
+}
+
 /// Inside a village building's footprint (front wall to back wall, `depth` deep)?
 pub fn in_cottage(x: f32, z: f32, depth: f32) -> bool {
     VILLAGES.iter().any(|v| v.in_cottage(Vec2::new(x, z), depth))
 }
 
-/// Mini map colour for a spot in a village, if one covers it.
-pub fn map_colour(x: f32, z: f32, depth: f32) -> Option<Vec3> {
-    let q = Vec2::new(x, z);
-    for v in VILLAGES.iter() {
-        if q.distance(v.centre) > v.r && polyline_dist(&v.track, q) > 2.0 {
-            continue;
-        }
-        if v.in_cottage(q, depth) {
-            return Some(Vec3::new(0.30, 0.28, 0.26));
-        }
-        if v.path_dist(q) < LANE_HALF {
-            return Some(Vec3::new(0.52, 0.44, 0.32));
-        }
-    }
-    None
+/// Every building's floor, for the map: its middle, how wide, which way it faces, and how deep.
+pub fn footprints() -> Vec<((Vec2, f32, f32), f32)> {
+    let depth = crate::street::DEPTH;
+    VILLAGES.iter().flat_map(|v| v.cottages.iter().map(move |c| ((v.local(c, 0.0, depth * 0.5), c.w, v.site(c).1), depth))).collect()
 }
 
 #[cfg(test)]

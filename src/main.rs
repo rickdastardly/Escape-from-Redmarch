@@ -11,13 +11,31 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ai;
+mod aid;
 mod audio;
+mod ballistics;
+mod bench;
+mod body_hud;
 mod building;
+mod carpentry;
+mod calm_shaders;
+mod camp;
+mod carto;
 mod cinema;
+mod clips;
+mod deeds;
+mod devview;
+mod fire;
 mod fonts;
 mod grass;
+mod grenade;
+mod ground;
+mod gun_anim;
+mod gunfeel;
 mod arsenal;
 mod guns;
+mod health;
+mod hearing;
 mod hud;
 mod icons;
 mod inventory_ui;
@@ -25,18 +43,34 @@ mod items;
 mod journal;
 mod menu;
 mod minimap;
+mod nav;
+mod optics;
 mod physics;
 mod player;
+mod power;
+mod airdrop;
+mod quick;
+mod rack;
+mod rest;
+mod rig;
 mod procgen;
 mod rtx;
+mod scans;
 mod save;
 mod settings;
 mod shelter;
 mod showcase;
+mod level;
+mod locks;
+mod mags;
+mod skills;
 mod sky;
+mod spring;
 mod story;
 mod street;
+mod surface;
 mod terrain;
+mod trade;
 mod terrain_mat;
 mod models;
 mod textures;
@@ -63,6 +97,12 @@ pub enum UiMode {
     Talk,
     /// Task log (J) and world map (M), see journal.rs.
     Journal,
+    /// Working on the gun in your hands (bench.rs).
+    Bench,
+    /// Buying and selling (trade.rs).
+    Trade,
+    /// In your sleeping bag, with the clock running fast (rest.rs).
+    Asleep,
 }
 
 pub fn in_play(mode: Res<UiMode>) -> bool {
@@ -84,6 +124,16 @@ pub enum Interact {
     Door,
     Workbench,
     SleepingBag,
+    /// Light it or put it out.
+    Lantern,
+    /// Fill a bottle, or drink.
+    RainBarrel,
+    /// Fill it, start it or stop it (power.rs).
+    Generator,
+    /// Switch them on or off.
+    Floodlight,
+    /// Says what it has heard.
+    Radio,
     /// Talk to a person (story.rs).
     Talk,
 }
@@ -106,10 +156,38 @@ pub enum StartupSet {
     Late,
 }
 
-/// `logs/` next to the exe: where the log and any crash report go, since release builds on
+/// Where saves, settings, screenshots and logs go. The zip build keeps them next to the exe,
+/// which players can find. A Microsoft Store install can't write there (Windows locks the
+/// install folder), so it falls back to `%LOCALAPPDATA%/EscapeFromRedmarch` instead.
+fn data_dir() -> Option<&'static std::path::Path> {
+    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        let probe = exe_dir.join("saves");
+        let writable = std::fs::create_dir_all(&probe).is_ok() && {
+            let test = probe.join(".write_test");
+            let ok = std::fs::write(&test, b"ok").is_ok();
+            let _ = std::fs::remove_file(&test);
+            ok
+        };
+        if writable {
+            return Some(exe_dir);
+        }
+        let base = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))?;
+        let dir = base.join("EscapeFromRedmarch");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir)
+    })
+    .as_deref()
+}
+
+/// `logs/` in the data folder: where the log and any crash report go, since release builds on
 /// Windows have no console to print to.
 fn log_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.join("logs");
+    let dir = data_dir()?.join("logs");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -130,20 +208,29 @@ fn main() {
         }
         default_hook(info);
     }));
-    let showcase = std::env::var("HOLDOUT_SHOWCASE").is_ok();
+    // Saves, settings and screenshots use paths relative to the working folder. When the game's
+    // own folder is read-only (a Store install), work from the per-user data folder instead.
+    // Assets still load from beside the exe: Bevy finds them from the exe's path, not this.
+    if let (Some(dir), Ok(exe)) = (data_dir(), std::env::current_exe())
+        && exe.parent() != Some(dir)
+    {
+        let _ = std::env::set_current_dir(dir);
+    }
     App::new()
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Escape from Redmarch".into(),
-                        resolution: if showcase { (1600u32, 900u32).into() } else { (1600u32, 900u32).into() },
+                        resolution: (1600u32, if trailer::wide() { trailer::WIDE_H } else { 900u32 }).into(),
                         present_mode: PresentMode::AutoVsync,
                         ..default()
                     }),
                     ..default()
                 })
-                .set(bevy::log::LogPlugin { custom_layer: log_file, ..default() }),
+                .set(bevy::log::LogPlugin { custom_layer: log_file, ..default() })
+                // Filming waits for each shader, so nothing is ever missing from a frame.
+                .set(bevy::render::RenderPlugin { synchronous_pipeline_compilation: trailer::active(), ..default() }),
         )
         .init_resource::<UiMode>()
         .init_resource::<Looting>()
@@ -169,6 +256,10 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), grenade::GrenadePlugin, gunfeel::GunfeelPlugin, gun_anim::GunAnimPlugin, aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
+        .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
+        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, story::StoryPlugin, journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
         .run();
 }

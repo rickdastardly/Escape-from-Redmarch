@@ -46,11 +46,12 @@ pub enum Objective {
     Have { item: ItemId, count: u32 },
     /// Bring this many to whoever you hand the task in to (taken then).
     Deliver { item: ItemId, count: u32 },
-    Kill { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, label: String },
+    Kill { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, #[serde(default)] sexton: bool, label: String },
     Build { piece: Piece, count: u32 },
     Craft { item: ItemId, count: u32 },
     /// Open containers (crates, cabinets, bodies) you haven't opened before.
-    Search { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, label: String },
+    /// (With `drop`, supply drops only.)
+    Search { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, #[serde(default)] drop: bool, label: String },
     /// Pick up this many after taking the task (chopping, mining, picking or looting).
     Gather { item: ItemId, count: u32 },
     Survive { nights: u32 },
@@ -377,7 +378,7 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         let pos = Vec3::new(stand.x, terrain.height(stand.x, stand.y), stand.y);
         let yaw = (-towards.x).atan2(-towards.y);
         let tent = p.at - towards * 4.2 - side * 1.5;
-        crate::world::spawn_tent(&mut commands, &assets, &mut meshes, &terrain, Vec3::new(tent.x, 0.0, tent.y), yaw + 0.3);
+        crate::camp::spawn_tent(&mut commands, &assets, &mut meshes, &terrain, Vec3::new(tent.x, 0.0, tent.y), yaw + 0.3);
         let seat = p.at - side * 1.7;
         commands.spawn((
             Mesh3d(assets.log.clone()),
@@ -433,7 +434,7 @@ fn track(
     boxes: Query<(&LootBox, &GlobalTransform)>,
     (mut built, mut crafted): (MessageReader<Built>, MessageReader<Crafted>),
     (mut dead, mut opened, mut last): (Local<HashSet<Entity>>, Local<HashSet<Entity>>, Local<HashMap<ItemId, u32>>),
-    mut say: MessageWriter<Say>,
+    (mut say, mut deeds): (MessageWriter<Say>, MessageWriter<crate::deeds::Deed>),
     mut notify: MessageWriter<Notify>,
     speaking: Res<Speaking>,
     mut commands: Commands,
@@ -446,14 +447,18 @@ fn track(
     let mut kills = Vec::new();
     for (e, s, gt) in &scavs {
         if s.dead && dead.insert(e) {
-            kills.push(gt.translation());
+            let boss = s.role == crate::ai::Role::Sexton;
+            kills.push((gt.translation(), boss));
+            if boss {
+                notify.write(Notify("The Sexton is dead. The Row is quiet, for now.".into()));
+            }
         }
     }
     let mut searched = Vec::new();
     if let Some(e) = looting.0 {
         if let Ok((lb, gt)) = boxes.get(e) {
             if lb.name != "Dropped items" && opened.insert(e) {
-                searched.push(gt.translation());
+                searched.push((gt.translation(), lb.name == crate::airdrop::NAME));
             }
         }
     }
@@ -483,8 +488,8 @@ fn track(
         for k in 0..story.defs[i].objectives.len() {
             let add = match &story.defs[i].objectives[k] {
                 Objective::Reach { x, z, r, .. } => (Vec2::new(pos.x - x, pos.z - z).length() <= *r) as u32,
-                Objective::Kill { near: n, .. } => kills.iter().filter(|p| near(n, **p)).count() as u32,
-                Objective::Search { near: n, .. } => searched.iter().filter(|p| near(n, **p)).count() as u32,
+                Objective::Kill { near: n, sexton, .. } => kills.iter().filter(|(p, boss)| near(n, *p) && (*boss || !sexton)).count() as u32,
+                Objective::Search { near: n, drop, .. } => searched.iter().filter(|(p, dropped)| near(n, *p) && (*dropped || !drop)).count() as u32,
                 Objective::Build { piece, .. } => builds.iter().filter(|b| *b == piece).count() as u32,
                 Objective::Craft { item, .. } => crafts.iter().filter(|c| c.0 == *item).map(|c| c.1).sum(),
                 Objective::Gather { item, .. } => gained.get(item).copied().unwrap_or(0),
@@ -517,7 +522,7 @@ fn track(
     if story.wait <= 0.0 && speaking.left <= 0.0 {
         if let Some(i) = (0..story.defs.len()).find(|i| story.defs[*i].contact().is_none() && story.ready(*i, &inv, day)) {
             let mut spill = Vec::new();
-            finish(&mut story, i, &mut inv, &mut spill, &mut say, &mut notify);
+            finish(&mut story, i, &mut inv, &mut spill, &mut say, &mut notify, &mut deeds);
             drop_spill(&mut commands, pos, spill, &mut notify);
             for id in watched {
                 last.insert(id, carried(&inv, id));
@@ -550,7 +555,7 @@ fn start(story: &mut Story, i: usize, day: u32) {
 }
 
 /// Hand in task `i`: take deliveries, give rewards, play the closing line.
-fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item>, say: &mut MessageWriter<Say>, notify: &mut MessageWriter<Notify>) {
+fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item>, say: &mut MessageWriter<Say>, notify: &mut MessageWriter<Notify>, deeds: &mut MessageWriter<crate::deeds::Deed>) {
     let def = story.defs[i].clone();
     for o in &def.objectives {
         if let Objective::Deliver { item, count } = o {
@@ -563,6 +568,7 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
         got.push(if *n == 1 { id.def().name.to_string() } else { format!("{n} x {}", id.def().name) });
     }
     story.status[i] = Status::Done;
+    deeds.write(crate::deeds::Deed::Task { main: def.kind == Kind::Main });
     if story.tracked == Some(i) {
         story.tracked = (0..story.defs.len()).filter(|j| story.status[*j] == Status::Active).min_by_key(|j| (story.defs[*j].kind != Kind::Main, *j));
     }
@@ -597,10 +603,11 @@ fn talk(
     mut inv: ResMut<Inventory>,
     clock: Res<DayClock>,
     mut mode: ResMut<UiMode>,
-    mut say: MessageWriter<Say>,
+    (mut say, mut deeds): (MessageWriter<Say>, MessageWriter<crate::deeds::Deed>),
     mut notify: MessageWriter<Notify>,
     player: Query<&Transform, With<Player>>,
     mut commands: Commands,
+    mut deal: ResMut<crate::trade::Deal>,
 ) {
     for m in msgs.read() {
         let Ok(npc) = npcs.get(m.0) else { continue };
@@ -619,7 +626,7 @@ fn talk(
         story.rev += 1;
         if let Some(i) = (0..story.defs.len()).find(|i| story.defs[*i].contact() == Some(person.id) && story.ready(*i, &inv, day)) {
             let mut spill = Vec::new();
-            finish(&mut story, i, &mut inv, &mut spill, &mut say, &mut notify);
+            finish(&mut story, i, &mut inv, &mut spill, &mut say, &mut notify, &mut deeds);
             let at = player.single().map(|t| t.translation).unwrap_or_default();
             drop_spill(&mut commands, at, spill, &mut notify);
             continue;
@@ -638,6 +645,9 @@ fn talk(
                 notify.write(Notify(format!("{}: still to do for \"{}\"", person.name, story.defs[i].title)));
             }
         }
+        // Nothing new to talk about: down to business.
+        deal.with(npc.0);
+        *mode = UiMode::Trade;
     }
 }
 
@@ -647,6 +657,7 @@ struct OfferRoot;
 enum OfferBtn {
     Accept,
     Later,
+    Trade,
 }
 
 fn offer_keys(
@@ -660,6 +671,7 @@ fn offer_keys(
     mut commands: Commands,
     mut notify: MessageWriter<Notify>,
     mut armed: Local<Option<usize>>,
+    mut deal: ResMut<crate::trade::Deal>,
 ) {
     let Some(i) = story.offer else {
         *armed = None;
@@ -683,6 +695,9 @@ fn offer_keys(
     if keys.just_pressed(KeyCode::Escape) {
         choice = Some(OfferBtn::Later);
     }
+    if keys.just_pressed(KeyCode::KeyT) {
+        choice = Some(OfferBtn::Trade);
+    }
     for (int, b) in &btns {
         if *int == Interaction::Pressed {
             choice = Some(*b);
@@ -696,9 +711,14 @@ fn offer_keys(
     } else {
         voice::hush(&mut commands, &mut speaking);
     }
+    let who = PEOPLE.iter().position(|p| p.id == story.defs[i].giver);
     story.offer = None;
     story.rev += 1;
     *mode = UiMode::Play;
+    if let (OfferBtn::Trade, Some(who)) = (c, who) {
+        deal.with(who);
+        *mode = UiMode::Trade;
+    }
 }
 
 /// The talk window: who, the briefing, objectives, rewards, accept or not.
@@ -735,7 +755,7 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, roots: Query<Entity, With
                         p.spawn((Text::new(format!("Reward:  {}", r.join(",  "))), font(15.0), TextColor(GOLD), Node { margin: UiRect::top(px(6)), ..default() }));
                     }
                     p.spawn(Node { column_gap: px(12), margin: UiRect::top(px(14)), ..default() }).with_children(|b| {
-                        for (label, which) in [("ACCEPT  (E)", OfferBtn::Accept), ("NOT NOW  (ESC)", OfferBtn::Later)] {
+                        for (label, which) in [("ACCEPT  (E)", OfferBtn::Accept), ("TRADE  (T)", OfferBtn::Trade), ("NOT NOW  (ESC)", OfferBtn::Later)] {
                             b.spawn((
                                 Interaction::default(),
                                 bevy::ui::FocusPolicy::Block,

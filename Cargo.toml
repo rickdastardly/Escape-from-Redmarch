@@ -6,8 +6,10 @@ rust-version = "1.97"
 description = "Single-player first-person survival base-builder prototype (Bevy)"
 
 [dependencies]
-# "wav" lets the synthesised sound effects be played from memory.
-bevy = { version = "0.20.1", features = ["wav", "jpeg"] }
+# "wav" lets the synthesised sound effects be played from memory. "ktx2" and "zstd_c" load the
+# compressed 4K texture sets in assets/textures/pbr (Bevy's 3D default already has ktx2 and the
+# slower pure-Rust zstd; zstd_c is the faster C decoder).
+bevy = { version = "0.20.1", features = ["wav", "jpeg", "ktx2", "zstd_c"] }
 rand = "0.9"
 noise = "0.9"
 serde = { version = "1", features = ["derive"] }

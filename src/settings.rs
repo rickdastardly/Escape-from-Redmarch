@@ -43,10 +43,31 @@ pub enum Action {
     Secondary,
     Map,
     Tasks,
+    // Added 22 Dec.
+    LeanLeft,
+    LeanRight,
+    FreeLook,
+    Grenade,
+    Smoke,
+    Prone,
+    Treat,
+    CheckMag,
+    ZeroUp,
+    ZeroDown,
+    Light,
+    /// Mend or rebuild, in build mode.
+    Upgrade,
+    Inspect,
+    // Medicine, food and drink at the press of a key (quick.rs).
+    Quick1,
+    Quick2,
+    Quick3,
+    Quick4,
+    MapZoom,
 }
 
 impl Action {
-    pub const ALL: [Action; 26] = [
+    pub const ALL: [Action; 44] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -54,10 +75,26 @@ impl Action {
         Action::Sprint,
         Action::Crouch,
         Action::Jump,
+        Action::Prone,
+        Action::LeanLeft,
+        Action::LeanRight,
+        Action::FreeLook,
+        Action::Grenade,
+        Action::Smoke,
         Action::Interact,
         Action::Inventory,
+        Action::Treat,
         Action::Reload,
+        Action::CheckMag,
+        Action::Inspect,
+        Action::Quick1,
+        Action::Quick2,
+        Action::Quick3,
+        Action::Quick4,
         Action::FireMode,
+        Action::ZeroUp,
+        Action::ZeroDown,
+        Action::Light,
         Action::Rifle,
         Action::Pistol,
         Action::Hatchet,
@@ -68,10 +105,12 @@ impl Action {
         Action::BuildMode,
         Action::BuildRotate,
         Action::Demolish,
+        Action::Upgrade,
         Action::QuickSave,
         Action::QuickLoad,
         Action::Help,
         Action::Map,
+        Action::MapZoom,
         Action::Tasks,
     ];
 
@@ -94,15 +133,33 @@ impl Action {
             Action::Hatchet => "Hatchet",
             Action::Pickaxe => "Pickaxe",
             Action::Holster => "Holster",
-            Action::ModRifle => "Modify rifle",
+            Action::ModRifle => "Modify gun",
             Action::Map => "World map",
+            Action::MapZoom => "Mini map zoom",
             Action::Tasks => "Task log",
             Action::BuildMode => "Build mode",
             Action::BuildRotate => "Rotate piece",
             Action::Demolish => "Demolish piece",
+            Action::Upgrade => "Mend / rebuild piece",
             Action::QuickSave => "Quick save",
             Action::QuickLoad => "Quick load",
             Action::Help => "Controls help",
+            Action::LeanLeft => "Lean left",
+            Action::LeanRight => "Lean right",
+            Action::FreeLook => "Look around (hold)",
+            Action::Grenade => "Frag grenade (hold)",
+            Action::Smoke => "Smoke grenade (hold)",
+            Action::Prone => "Go prone",
+            Action::Treat => "Treat worst wound",
+            Action::CheckMag => "Check / clear gun",
+            Action::Inspect => "Look over your gun",
+            Action::Quick1 => "Quick slot 1",
+            Action::Quick2 => "Quick slot 2",
+            Action::Quick3 => "Quick slot 3",
+            Action::Quick4 => "Quick slot 4",
+            Action::ZeroUp => "Sights further",
+            Action::ZeroDown => "Sights nearer",
+            Action::Light => "Weapon light / laser",
         }
     }
 
@@ -128,13 +185,31 @@ impl Action {
             Action::Holster => KeyH,
             Action::ModRifle => KeyK,
             Action::Map => KeyM,
+            Action::MapZoom => KeyZ,
             Action::Tasks => KeyJ,
             Action::BuildMode => KeyG,
             Action::BuildRotate => KeyR,
             Action::Demolish => KeyX,
+            Action::Upgrade => KeyU,
             Action::QuickSave => F5,
             Action::QuickLoad => F9,
             Action::Help => F1,
+            Action::LeanLeft => KeyQ,
+            Action::LeanRight => KeyE,
+            Action::FreeLook => AltLeft,
+            Action::Grenade => KeyV,
+            Action::Smoke => KeyN,
+            Action::Prone => KeyX,
+            Action::Treat => KeyF,
+            Action::CheckMag => KeyT,
+            Action::Inspect => KeyI,
+            Action::Quick1 => Digit6,
+            Action::Quick2 => Digit7,
+            Action::Quick3 => Digit8,
+            Action::Quick4 => Digit9,
+            Action::ZeroUp => PageUp,
+            Action::ZeroDown => PageDown,
+            Action::Light => KeyL,
         }
     }
 }
@@ -191,14 +266,39 @@ pub struct Settings {
     pub shadows: u8,
     /// Temporal anti-aliasing (off: FXAA).
     pub post_high: bool,
+    /// 4K texture size: 0 is 1K, 1 is 2K, 2 is full 4K. Read when the textures load.
+    pub textures: u8,
+    /// Overcast HDRI sky (off: clear procedural sky).
+    pub overcast: bool,
+    pub ambient_occlusion: bool,
+    pub reflections: bool,
+    pub volumetric_fog: bool,
     pub rtx: bool,
     pub fov: f32,
     /// Exposure offset in stops; positive is brighter.
     pub brightness: f32,
     pub sensitivity: f32,
     pub volume: f32,
+    /// How loud each sort of sound is beside the others, 1 as it comes: guns, your own hands and
+    /// feet, the world, voices.
+    pub mix: [f32; 4],
     /// Left Ctrl also crouches, whatever Crouch is bound to.
     pub ctrl_crouch: bool,
+    /// One press for the sights or a crouch and another to undo it, instead of holding.
+    pub toggle_aim: bool,
+    pub toggle_crouch: bool,
+    /// How good scavs are: 0 easier, 1 normal, 2 harder.
+    pub scavs: u8,
+    /// Which scavs the mini map marks: 0 none, 1 those you've seen or heard, 2 everyone near.
+    pub map_scavs: u8,
+    /// How big the mini map is (`minimap::SIZES`; 0 is off), how far in (`minimap::ZOOMS`), whether it's round,
+    /// and whether it turns with you.
+    pub map_size: u8,
+    pub map_zoom: u8,
+    pub map_round: bool,
+    pub map_turns: bool,
+    /// Red marks pointing at whoever hit you.
+    pub hit_marks: bool,
     /// Saved as (action, key name).
     binds: Vec<(Action, String)>,
 }
@@ -211,14 +311,55 @@ impl Default for Settings {
             vsync: true,
             shadows: 2,
             post_high: true,
+            textures: 2,
+            overcast: true,
+            ambient_occlusion: true,
+            reflections: true,
+            volumetric_fog: true,
             rtx: false,
             fov: 72.0,
             brightness: 0.0,
             sensitivity: 1.0,
             volume: 0.8,
+            mix: [1.0; 4],
             ctrl_crouch: true,
+            toggle_aim: false,
+            toggle_crouch: false,
+            scavs: 1,
+            map_scavs: 1,
+            map_size: 2,
+            map_zoom: 1,
+            map_round: true,
+            map_turns: true,
+            hit_marks: true,
             binds: Vec::new(),
         }
+    }
+}
+
+/// The names of the graphics presets, cheapest first.
+pub const PRESETS: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
+
+impl Settings {
+    /// Set everything that costs frame rate in one go.
+    pub fn use_preset(&mut self, i: usize) {
+        self.shadows = [0, 1, 2, 2][i];
+        self.textures = [0, 1, 1, 2][i];
+        self.post_high = i > 0;
+        self.ambient_occlusion = i > 0;
+        self.reflections = i > 1;
+        self.volumetric_fog = i > 1;
+        self.rtx = false;
+    }
+
+    /// Which preset this is, if it's one of them.
+    pub fn preset(&self) -> Option<usize> {
+        let key = |s: &Settings| (s.shadows, s.textures, s.post_high, s.ambient_occlusion, s.reflections, s.volumetric_fog, s.rtx);
+        (0..PRESETS.len()).find(|i| {
+            let mut s = self.clone();
+            s.use_preset(*i);
+            key(&s) == key(self)
+        })
     }
 }
 
@@ -289,6 +430,10 @@ impl Plugin for SettingsPlugin {
         // Ray tracing is grainy until it has a denoiser, so it never comes back on by itself
         // from a saved settings file: it is on for this session only, or with HOLDOUT_RTX=1.
         s.rtx = std::env::var("HOLDOUT_RTX").is_ok_and(|v| v == "1");
+        // Test renders on a software renderer: HOLDOUT_TEXTURES=0 loads the 4K sets at 1K.
+        if let Some(t) = std::env::var("HOLDOUT_TEXTURES").ok().and_then(|v| v.parse().ok()) {
+            s.textures = t;
+        }
         app.insert_resource(s).insert_resource(b).add_systems(Update, apply.run_if(resource_changed::<Settings>));
     }
 }
@@ -314,14 +459,15 @@ fn apply(
                 DisplayMode::Borderless => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
                 DisplayMode::Fullscreen => WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current),
             };
-            if s.display == DisplayMode::Windowed {
+            if s.display == DisplayMode::Windowed && !crate::trailer::wide() {
                 w.resolution.set(rw as f32, rh as f32);
             }
             w.present_mode = if s.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
         }
     }
     let (size, far) = [(1024, 60.0), (2048, 100.0), (4096, 150.0)][s.shadows.min(2) as usize];
-    shadow_map.size = size;
+    // (Filming on a slow machine can ask for a smaller one.)
+    shadow_map.size = std::env::var("HOLDOUT_SHADOW_MAP").ok().and_then(|v| v.parse().ok()).unwrap_or(size);
     for e in &suns {
         commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: if s.shadows == 0 { 2 } else { 4 }, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: far, overlap_proportion: 0.25 }.build());
     }

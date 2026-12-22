@@ -13,7 +13,7 @@
 use crate::{
     Interact, Interactable, Looting, UiMode,
     ai::{Mode, Scav, ScavRig},
-    building::{BaseGrid, BuildAssets, BuildState},
+    building::{self, BaseGrid, BuildAssets, BuildState},
     items::{Inventory, ItemId},
     physics::Colliders,
     player::{Player, PlayerCamera, STAND_EYE, Vitals},
@@ -22,7 +22,9 @@ use crate::{
     weapons::{Hands, ViewRoot},
     world::WorldAssets,
 };
+use serde::Deserialize;
 use bevy::{
+    camera::SubCameraView,
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
@@ -36,12 +38,13 @@ use std::{
 };
 
 
-/// Gunshots fired this frame, by whom ("player" or "scav"). Written out after each frame to
-/// `<out>/<shot>/shots.txt` as "frame who" lines, so the trailer's gunfire sound can be lined up
-/// with the picture (the flashes are too small to find reliably by eye).
+/// What made a noise this frame: a gunshot, by whom ("player" or "scav"), a "blast", a "build", a
+/// "press", a "mag_in" and so on. Written out after each frame to `<out>/<shot>/shots.txt` as
+/// "frame what" lines, which `trailer/cut.py` lays the sounds on (flashes are too small to find
+/// reliably by eye).
 static SHOTS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
-/// Note a gunshot for the footage's shot list. Does nothing outside trailer mode.
+/// Note a noise for the footage's list. Does nothing outside trailer mode.
 pub fn log_shot(who: &'static str) {
     if active() {
         if let Ok(mut s) = SHOTS.lock() {
@@ -59,15 +62,15 @@ fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(
         return;
     }
     *done = Some(st.cur);
-    let View::Cam { a, b, .. } = PLANS[plan_i].view else { return };
-    let (a, b) = (ground_at(&terrain, a).xz(), ground_at(&terrain, b).xz());
+    let View::Rail(keys) = &plans()[plan_i].view else { return };
+    let path: Vec<Vec2> = keys.iter().map(|k| ground_at(&terrain, k.at).xz()).collect();
     for (node, mut vis) in &mut trees {
         if node.kind != crate::world::NodeKind::Tree {
             continue;
         }
         let q = node.collider.pos.xz();
-        let t = ((q - a).dot(b - a) / (b - a).length_squared().max(1e-4)).clamp(0.0, 1.0);
-        if q.distance(a + (b - a) * t) < 3.5 {
+        let near = |a: Vec2, b: Vec2| q.distance(a + (b - a) * ((q - a).dot(b - a) / (b - a).length_squared().max(1e-4)).clamp(0.0, 1.0));
+        if path.windows(2).any(|w| near(w[0], w[1]) < 3.5) {
             *vis = Visibility::Hidden;
         }
     }
@@ -80,7 +83,7 @@ fn write_shots(st: Res<Trailer>) {
     if fired.is_empty() {
         return;
     }
-    let path = format!("{}/{}/shots.txt", st.out, PLANS[plan_i].name);
+    let path = format!("{}/{}/shots.txt", st.out, plans()[plan_i].name);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         for who in fired {
             let _ = writeln!(f, "{k} {who}");
@@ -96,7 +99,14 @@ fn preview() -> bool {
 }
 
 fn frames(plan: &Plan) -> u32 {
-    if preview() { 1 } else { plan.frames }
+    if preview() { 1 } else { last_frame(&plan.name).map_or(plan.frames, |n| n.min(plan.frames)) }
+}
+
+/// `HOLDOUT_TRAILER=scavs_firing:69` stops that shot after frame 69, when the edit needs no more.
+fn last_frame(name: &str) -> Option<u32> {
+    static WANT: OnceLock<String> = OnceLock::new();
+    let want = WANT.get_or_init(|| std::env::var("HOLDOUT_TRAILER").unwrap_or_default());
+    want.split(',').filter_map(|w| w.trim().split_once(':')).find(|w| w.0 == name)?.1.parse().ok()
 }
 
 fn warm(plan: &Plan) -> u32 {
@@ -104,10 +114,13 @@ fn warm(plan: &Plan) -> u32 {
 }
 const FPS: f64 = 24.0;
 
-/// The three scav camps (see `world::populate`).
-const WEST: Vec2 = Vec2::new(-95.0, 70.0);
-const SOUTH_EAST: Vec2 = Vec2::new(112.0, 92.0);
-const NORTH: Vec2 = Vec2::new(-70.0, -112.0);
+/// Frames for each second of the game: `HOLDOUT_TRAILER_FPS`, fewer to get through a long scene
+/// quickly when it's only being looked over.
+fn fps() -> f64 {
+    static F: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("HOLDOUT_TRAILER_FPS").ok().and_then(|f| f.parse().ok()).unwrap_or(FPS))
+}
+
 /// Where the night-raid base goes, in 3 m build cells: x 9..18, z 6..12 in the spawn clearing.
 const BASE_CELLS: (i32, i32, i32, i32) = (3, 2, 3, 2);
 
@@ -116,47 +129,102 @@ pub fn active() -> bool {
     *ON.get_or_init(|| std::env::var("HOLDOUT_TRAILER").is_ok())
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// The height kept of a 900-line picture for a 2.39:1 trailer.
+pub const WIDE_H: u32 = 670;
+
+/// With `HOLDOUT_TRAILER_WIDE` set only the strip the trailer shows is drawn, which is quicker.
+/// Not for shots with the interface in them: it would be laid out for the strip.
+pub fn wide() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| active() && std::env::var("HOLDOUT_TRAILER_WIDE").is_ok())
+}
+
+/// Aim each new camera at the middle strip of the full picture, so the framing doesn't change.
+fn letterbox(mut cams: Query<&mut Camera, Added<Camera3d>>) {
+    for mut cam in &mut cams {
+        cam.sub_camera_view = Some(SubCameraView {
+            full_size: UVec2::new(1600, 900),
+            offset: Vec2::new(0.0, (900 - WIDE_H) as f32 / 2.0),
+            size: UVec2::new(1600, WIDE_H),
+        });
+    }
+}
+
+/// What the camera does.
+#[derive(Clone, Debug, Deserialize)]
 enum View {
     /// First person from `at` looking at `look` ([x, z, height above ground]) unless a target
     /// scav is set, holding `gun`.
-    Fp { at: Vec2, look: [f32; 3], gun: Option<ItemId>, ads: bool },
-    /// A camera move from `a` to `b` looking from `la` to `lb` ([x, z, height above ground]).
-    Cam { a: [f32; 3], b: [f32; 3], la: [f32; 3], lb: [f32; 3] },
+    Fp {
+        at: Vec2,
+        look: [f32; 3],
+        #[serde(default)]
+        gun: Option<ItemId>,
+        #[serde(default)]
+        ads: bool,
+    },
+    /// Along a rail through these points, in step with the saved frames.
+    Rail(Vec<Key>),
     /// The intro's own camera between these two intro times (seconds).
     Intro { from: f32, to: f32 },
 }
 
+/// A point on a rail: where the camera is and what it looks at ([x, z, height above ground]).
+/// With two points it goes straight from one to the other at one speed. With more it takes a
+/// smooth curve through them.
+#[derive(Clone, Debug, Deserialize)]
+struct Key {
+    at: [f32; 3],
+    look: [f32; 3],
+    /// The saved frame it's here on. Points without one are spread evenly.
+    #[serde(default)]
+    frame: Option<f32>,
+    /// How wide the lens is, in degrees top to bottom. The film's own, if it isn't said.
+    #[serde(default)]
+    lens: Option<f32>,
+}
+
 /// A scav placed for a shot, `at` relative to `camp`: fighting the player or standing calm,
 /// with `hp` left. `target` marks the one a first-person shot aims at.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Deserialize)]
 struct Foe {
     at: Vec2,
+    #[serde(default)]
     fight: bool,
+    /// Fights as he would in the game, cover and all, going wherever that takes him.
+    #[serde(default)]
+    free: bool,
+    #[serde(default = "whole")]
     hp: f32,
+    #[serde(default)]
     target: bool,
+    /// Fights in the open from the start, as raiders do (they fight through the opening grace
+    /// period that keeps ordinary scavs quiet).
+    #[serde(default)]
     raid: bool,
-    /// On the move to here (relative to the camp) instead of standing.
+    /// On the move to here (relative to the camp) at a jog, instead of standing.
+    #[serde(default)]
     goal: Option<Vec2>,
 }
 
-const fn foe(x: f32, z: f32, fight: bool, hp: f32, target: bool) -> Foe {
-    Foe { at: Vec2::new(x, z), fight, hp, target, raid: false, goal: None }
+fn whole() -> f32 {
+    100.0
 }
 
-/// A scav on the move from (x, z) to (gx, gz), relative to the camp, at a jog and not fighting.
-/// A scav fighting in the open from the start, as raiders do (they fight through the opening
-/// grace period that keeps ordinary scavs quiet).
-const fn raider(x: f32, z: f32) -> Foe {
-    Foe { at: Vec2::new(x, z), fight: true, hp: 100.0, target: false, raid: true, goal: None }
+/// A grenade thrown in a shot: on which frame since it was set up (warm-up counts), what, from
+/// where to where, and its fuse.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct Lob {
+    k: u32,
+    what: ItemId,
+    from: [f32; 3],
+    to: [f32; 3],
+    fuse: f32,
 }
 
-const fn walker(x: f32, z: f32, gx: f32, gz: f32) -> Foe {
-    Foe { at: Vec2::new(x, z), fight: false, hp: 100.0, target: false, raid: false, goal: Some(Vec2::new(gx, gz)) }
-}
-
+#[derive(Clone, Debug, Deserialize)]
 struct Plan {
-    name: &'static str,
+    name: String,
     /// Time of day (0..1, 0.5 = noon).
     time: f32,
     warm: u32,
@@ -164,175 +232,62 @@ struct Plan {
     frames: u32,
     view: View,
     camp: Vec2,
-    foes: &'static [Foe],
+    #[serde(default)]
+    foes: Vec<Foe>,
     /// Saved frames (1-based, inclusive ranges) with the trigger held.
-    fire: &'static [(u32, u32)],
+    #[serde(default)]
+    fire: Vec<(u32, u32)>,
     /// Saved frames with W held (0 = from the start of the warm-up).
+    #[serde(default)]
     walk: Option<(u32, u32)>,
     /// Build mode: place a foundation on these saved frames.
-    build: &'static [u32],
+    #[serde(default)]
+    build: Vec<u32>,
     /// Camera shots: where the scavs think you are (they fire at it), if not the camera.
+    #[serde(default)]
     decoy: Option<Vec2>,
     /// A lit campfire set down at the start of filming.
+    #[serde(default)]
     campfire: Option<Vec2>,
     /// Turn to the nearest thing to search ahead and open it on this saved frame.
+    #[serde(default)]
     loot: Option<u32>,
     /// Keep the HUD and windows on screen.
+    #[serde(default)]
     ui: bool,
+    /// Parts on the gun.
+    #[serde(default)]
+    parts: Vec<ItemId>,
+    #[serde(default)]
+    lobs: Vec<Lob>,
+    /// The gun is dry by this saved frame, and R is pressed.
+    #[serde(default)]
+    reload: Option<u32>,
+    /// Rounds pressed into the gun's magazine in your lap: one goes in on each of these saved
+    /// frames, and the hands stay on it to the end of the shot.
+    #[serde(default)]
+    press: Vec<u32>,
+    /// The raid base stands in the clearing (for the whole run of shots).
+    #[serde(default)]
+    base: bool,
 }
 
-const fn v(x: f32, z: f32, h: f32) -> [f32; 3] {
-    [x, z, h]
+/// Every shot there is, from `trailer/shots.ron`: what they are, where the camera goes, who's in
+/// them and what happens on which frame. Nothing needs compiling again to change one.
+fn plans() -> &'static [Plan] {
+    static ALL: OnceLock<Vec<Plan>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let path = std::env::var("HOLDOUT_TRAILER_SHOTS").unwrap_or_else(|_| "trailer/shots.ron".into());
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("trailer: can't read {path}: {e}"));
+        ron::from_str(&text).unwrap_or_else(|e| panic!("trailer: {path}: {e}"))
+    })
 }
 
-const PLANS: &[Plan] = &[
-    // 1. A burst from the AK-74M at a scav who is shooting back; he goes down.
-    Plan {
-        name: "fp_ak_burst",
-        time: 0.42,
-        warm: 40, frames: 120,
-        view: View::Fp { at: Vec2::new(SOUTH_EAST.x + 7.0, SOUTH_EAST.y + 5.5), look: v(0.0, 0.0, 1.3), gun: Some(ItemId::Ak74m), ads: true },
-        camp: SOUTH_EAST,
-        foes: &[foe(-2.0, -3.0, true, 100.0, true), foe(-5.5, 1.5, true, 100.0, false)],
-        // The trigger is held only while the target is up; between bursts the rifle swings to
-        // the other scav for the second.
-        fire: &[(20, 44), (64, 92)],
-        walk: None,
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 2. Three scavs at the west camp firing at the camera, which edges along low.
-    Plan {
-        name: "scavs_firing",
-        time: 0.44,
-        warm: 48, frames: 120,
-        view: View::Cam { a: v(WEST.x + 7.0, WEST.y + 6.5, 1.3), b: v(WEST.x + 5.8, WEST.y + 7.4, 1.35), la: v(WEST.x - 1.0, WEST.y - 1.0, 1.1), lb: v(WEST.x - 1.6, WEST.y - 0.4, 1.1) },
-        camp: WEST,
-        foes: &[raider(-3.0, -2.0), raider(1.0, -4.5), raider(-2.0, 3.0)],
-        fire: &[],
-        walk: None,
-        // The player stands just behind the camera, so the scavs fire towards the lens. (With
-        // the player at the camera itself they never saw it and held fire.)
-        build: &[], decoy: Some(Vec2::new(WEST.x + 8.2, WEST.y + 8.6)), campfire: None, loot: None, ui: false,
-    },
-    // 3. Down the VSS scope at a scav standing by the north camp's fire: one shot.
-    Plan {
-        name: "vss_ads",
-        time: 0.45,
-        warm: 40, frames: 96,
-        view: View::Fp { at: Vec2::new(NORTH.x + 15.0, NORTH.y + 14.0), look: v(0.0, 0.0, 1.3), gun: Some(ItemId::Vss), ads: true },
-        camp: NORTH,
-        foes: &[foe(1.0, -1.0, false, 40.0, true)],
-        fire: &[(34, 34)],
-        walk: None,
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 4. A slow push down Market Row at street level.
-    Plan {
-        name: "street_push",
-        time: 0.40,
-        warm: 24, frames: 96,
-        view: View::Cam { a: v(-55.0, 97.0, 1.65), b: v(-50.5, 97.0, 1.65), la: v(39.0, 96.5, 2.4), lb: v(39.0, 96.5, 2.4) },
-        camp: WEST,
-        foes: &[],
-        fire: &[],
-        walk: None,
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 5. The intro's move over the roofs of Market Row.
-    Plan { name: "rooftops", time: 0.36, warm: 24, frames: 72, view: View::Intro { from: 17.0, to: 20.0 }, camp: WEST, foes: &[], fire: &[], walk: None, build: &[], decoy: None, campfire: None, loot: None, ui: false },
-    // 6. Walking through the pines in the early morning, rifle lowered.
-    Plan {
-        name: "forest_dawn",
-        time: 0.29,
-        warm: 30, frames: 96,
-        view: View::Fp { at: Vec2::new(-38.0, -26.0), look: v(-80.0, -70.0, 1.6), gun: Some(ItemId::Ak74m), ads: false },
-        camp: WEST,
-        foes: &[],
-        fire: &[],
-        walk: Some((0, 999)),
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 7. Build mode in the clearing: two foundations go down.
-    Plan {
-        name: "build_base",
-        time: 0.55,
-        warm: 24, frames: 96,
-        view: View::Fp { at: Vec2::new(-6.0, 10.0), look: v(-6.0, 4.5, 0.0), gun: None, ads: false },
-        camp: WEST,
-        foes: &[],
-        fire: &[],
-        walk: None,
-        build: &[16, 52], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 8. Sundown: raiders firing on a base in the clearing, a fire burning by its wall, the sun
-    // just gone behind them. The camera watches from behind the raiders; they shoot at a spot just
-    // outside the south wall, so the misses hit the base.
-    Plan {
-        name: "night_raid",
-        time: 0.751,
-        warm: 48, frames: 96,
-        view: View::Cam { a: v(31.0, 28.0, 1.7), b: v(29.8, 27.6, 1.7), la: v(15.0, 10.5, 1.6), lb: v(15.2, 10.2, 1.6) },
-        camp: Vec2::new(22.0, 20.0),
-        foes: &[
-            Foe { at: Vec2::new(-1.0, -2.0), fight: true, hp: 100.0, target: false, raid: true, goal: None },
-            Foe { at: Vec2::new(4.0, -3.0), fight: true, hp: 100.0, target: false, raid: true, goal: None },
-            Foe { at: Vec2::new(-4.0, 3.0), fight: true, hp: 100.0, target: false, raid: true, goal: None },
-        ],
-        fire: &[],
-        walk: None,
-        build: &[], decoy: Some(Vec2::new(16.8, 12.9)), campfire: Some(Vec2::new(19.6, 14.2)), loot: None, ui: false,
-    },
-    // 9. A high, slow drift towards Market Row and the forest beyond it.
-    Plan {
-        name: "aerial_flyover",
-        time: 0.38,
-        warm: 24, frames: 96,
-        view: View::Cam { a: v(-92.0, 100.0, 40.0), b: v(-66.0, 97.0, 37.0), la: v(5.0, 92.0, 0.0), lb: v(25.0, 90.0, 0.0) },
-        camp: WEST,
-        foes: &[],
-        fire: &[],
-        walk: None,
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 10. A scav patrol coming through the south-east camp towards a low camera.
-    Plan {
-        name: "scav_patrol",
-        time: 0.47,
-        warm: 24, frames: 96,
-        view: View::Cam { a: v(SOUTH_EAST.x + 4.0, SOUTH_EAST.y + 9.0, 0.75), b: v(SOUTH_EAST.x + 3.4, SOUTH_EAST.y + 8.6, 0.75), la: v(SOUTH_EAST.x - 2.0, SOUTH_EAST.y - 4.0, 1.2), lb: v(SOUTH_EAST.x - 0.5, SOUTH_EAST.y - 1.5, 1.1) },
-        camp: SOUTH_EAST,
-        // In file down the camera's line of sight and on past it, so they never stop: the lead
-        // ends about 4 m off (a third of the frame high), the others 7 m and 10 m.
-        foes: &[walker(-1.8, -7.1, 7.9, 13.8), walker(-1.7, -10.4, 9.2, 13.2), walker(-6.6, -11.5, 5.6, 14.9)],
-        fire: &[],
-        walk: None,
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-    // 11. Walking into the Market Row pharmacy and searching the counter, inventory open.
-    Plan {
-        name: "loot_shop",
-        time: 0.45,
-        warm: 24, frames: 96,
-        view: View::Fp { at: Vec2::new(-39.5, 94.0), look: v(-39.5, 80.0, 1.2), gun: None, ads: false },
-        camp: WEST,
-        foes: &[],
-        fire: &[],
-        walk: Some((0, 40)),
-        build: &[], decoy: None, campfire: None, loot: Some(60), ui: true,
-    },
-    // 12. A slow push in on Mara by her fire in the evening light.
-    Plan {
-        name: "mara_camp",
-        time: 0.73,
-        warm: 24, frames: 96,
-        view: View::Cam { a: v(11.5, -24.0, 1.55), b: v(13.6, -26.6, 1.55), la: v(16.7, -29.65, 1.2), lb: v(16.6, -29.6, 1.3) },
-        camp: WEST,
-        foes: &[],
-        fire: &[],
-        walk: None,
-        build: &[], decoy: None, campfire: None, loot: None, ui: false,
-    },
-];
+
+/// The fort that goes up in `build_fort`: where, the saved frame its first piece appears on, and
+/// how many pieces a frame.
+const FORT: ((f32, f32), u32, f32) = ((9.0, 0.0), 3, 0.62);
+
 
 #[derive(Resource)]
 struct Trailer {
@@ -352,6 +307,10 @@ struct Trailer {
     done_at: Option<u32>,
     /// The shot and saved frame number of the frame being made, if it is saved.
     last: Option<(usize, u32)>,
+    /// Time is stopped until the shot's scenery has arrived (see `hold_still`).
+    holding: bool,
+    /// How many shots have had their scenery arrive.
+    settled: usize,
 }
 
 pub struct TrailerPlugin;
@@ -362,15 +321,70 @@ impl Plugin for TrailerPlugin {
             return;
         }
         let want = std::env::var("HOLDOUT_TRAILER").unwrap_or_default();
-        let shots: Vec<usize> = if want.trim() == "all" { (0..PLANS.len()).collect() } else { want.split(',').filter_map(|w| PLANS.iter().position(|p| p.name == w.trim())).collect() };
+        let shots: Vec<usize> = if want.trim() == "all" { (0..plans().len()).collect() } else { want.split(',').filter_map(|w| plans().iter().position(|p| p.name == w.trim().split(':').next().unwrap_or_default())).collect() };
         let out = std::env::var("HOLDOUT_TRAILER_OUT").unwrap_or_else(|_| "footage".into());
-        info!("trailer: filming {:?} into {out}", shots.iter().map(|&i| PLANS[i].name).collect::<Vec<_>>());
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / FPS)))
-            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None })
+        info!("trailer: filming {:?} into {out}", shots.iter().map(|&i| &plans()[i].name).collect::<Vec<_>>());
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps())))
+            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, settled: 0 })
+            .add_systems(Update, hold_still.before(direct))
             .add_systems(Update, direct.before(crate::player::look).before(crate::weapons::aim_and_fire).before(crate::building::place))
-            .add_systems(Update, (frame_camera.after(crate::player::camera_motion).after(crate::weapons::aim_and_fire), hide_hud))
-            .add_systems(Update, clear_camera_path)
+            .add_systems(Update, frame_camera.after(crate::player::camera_motion).after(crate::weapons::aim_and_fire))
+            // (After everything that builds panels, or a new one shows for a single frame.)
+            .add_systems(PostUpdate, hide_hud.before(bevy::ui::UiSystems::Layout))
+            .add_systems(Update, (clear_camera_path, rest_camera.after(direct)))
+            .add_systems(Update, letterbox.run_if(wide))
             .add_systems(Last, write_shots);
+        if std::env::var("HOLDOUT_TIMES").is_ok() {
+            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Last, times);
+        }
+    }
+}
+
+/// `HOLDOUT_TIMES=1` logs how long each part of drawing a frame takes, slowest first.
+fn times(store: Res<bevy::diagnostic::DiagnosticsStore>) {
+    let mut all: Vec<_> = store.iter().filter(|d| d.path().as_str().ends_with("elapsed_gpu")).filter_map(|d| Some((d.value()?, d.path().as_str()))).collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let list: Vec<_> = all.iter().take(16).map(|(ms, p)| format!("{} {ms:.0}", p.trim_start_matches("render/").trim_end_matches("/elapsed_gpu"))).collect();
+    info!("times (ms): {}", list.join(", "));
+}
+
+/// Just after a shot is set up, stop time until its models, textures and shaders have all
+/// arrived. Shots used to start with walls and ground still missing.
+fn hold_still(
+    mut st: ResMut<Trailer>,
+    mut step: ResMut<TimeUpdateStrategy>,
+    server: Res<AssetServer>,
+    (surfaces, shaders): (Res<crate::surface::Surfaces>, Res<crate::surface::ShadersLeft>),
+    scavs: Option<Res<crate::ai::ScavAssets>>,
+    mut held: Local<u32>,
+    mut ready: Local<u32>,
+) {
+    let hold = st.k == 1 && st.settled == st.cur && st.cur < st.shots.len();
+    if hold {
+        let there = surfaces.load_progress(&server) >= 1.0 && scavs.is_none_or(|s| s.load_progress(&server) >= 1.0) && shaders.count() == 0;
+        *held += 1;
+        *ready = if there { *ready + 1 } else { 0 };
+        // A few frames more once it's all there, for the renderer to take it in.
+        st.holding = *held < 6 || (*ready < 4 && *held < 60);
+        if !st.holding {
+            info!("trailer: scenery ready after {} frames (shaders left {})", *held, shaders.count());
+            st.settled += 1;
+            (*held, *ready) = (0, 0);
+        }
+    } else {
+        st.holding = false;
+    }
+    *step = TimeUpdateStrategy::ManualDuration(if st.holding { Duration::ZERO } else { Duration::from_secs_f64(1.0 / fps()) });
+}
+
+/// Most warm-up frames are only there for the scavs to get going, so they aren't drawn: that's a
+/// third of the filming time saved. Drawing starts again a few frames before the first saved one.
+fn rest_camera(st: Res<Trailer>, mut cam: Query<&mut Camera, With<PlayerCamera>>) {
+    let draw = st.staged && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 10 >= warm(&plans()[i])));
+    for mut c in &mut cam {
+        if c.is_active != draw {
+            c.is_active = draw;
+        }
     }
 }
 
@@ -396,10 +410,11 @@ fn direct(
     (mut inv, mut hands, mut mode, mut build): (ResMut<Inventory>, ResMut<Hands>, ResMut<UiMode>, ResMut<BuildState>),
     (mut mouse, mut keys): (ResMut<ButtonInput<MouseButton>>, ResMut<ButtonInput<KeyCode>>),
     (ba, wa, mut colliders, mut grid): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>, ResMut<Colliders>, ResMut<BaseGrid>),
-    (things, mut looting): (Query<(Entity, &GlobalTransform, &Interactable)>, ResMut<Looting>),
+    (things, mut looting, mut throws): (Query<(Entity, &GlobalTransform, &Interactable), Without<crate::locks::Locked>>, ResMut<Looting>, MessageWriter<crate::grenade::Throw>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let st = &mut *tr_state;
+    st.last = None;
     st.frame += 1;
     clock.speed = 0.0;
     vitals.health = 100.0;
@@ -411,22 +426,35 @@ fn direct(
             return;
         }
         st.staged = true;
-        for c in st.shots.iter().filter_map(|&i| PLANS[i].campfire) {
+        for c in st.shots.iter().filter_map(|&i| plans()[i].campfire) {
             if let Some(wa) = &wa {
                 crate::world::spawn_campfire(&mut commands, wa, Vec3::new(c.x, terrain.height(c.x, c.y), c.y), true);
             }
         }
-        if st.shots.iter().any(|&i| PLANS[i].name == "night_raid") {
-            if let (Some(ba), Some(wa)) = (ba, &wa) {
+        if st.shots.iter().any(|&i| plans()[i].base) {
+            if let (Some(ba), Some(wa)) = (&ba, &wa) {
                 let (i0, j0, w, h) = BASE_CELLS;
-                crate::building::spawn_prefab_base(&mut commands, &ba, wa, &mut colliders, &mut grid, &terrain, i0, j0, w, h, true);
+                crate::building::spawn_prefab_base(&mut commands, ba, wa, &mut colliders, &mut grid, &terrain, i0, j0, w, h, true);
+                // A floodlight out front, facing them, and the generator that runs it round the side.
+                for (piece, x, z, yaw) in [(building::Piece::Floodlight, 13.6, 15.4, -2.25), (building::Piece::Generator, 7.6, 10.0, 1.5)] {
+                    let plan = building::Plan { piece, pos: Vec3::new(x, terrain.height(x, z), z), yaw, depth: 0.0, slot: building::Slot::Free };
+                    let e = building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, plan, building::Make::Wood, true, None);
+                    commands.entity(e).entry::<building::Structure>().and_modify(|mut s| {
+                        if s.piece == building::Piece::Generator {
+                            (s.fill, s.on) = (crate::power::TANK, true);
+                        }
+                    });
+                }
             }
         }
     }
+    if st.holding {
+        return;
+    }
     // Move on to the next shot only once the last frame of this one has been drawn, so every
     // saved frame is framed by its own shot.
-    if st.shots.get(st.cur).is_some_and(|&i| st.k >= warm(&PLANS[i]) + frames(&PLANS[i])) {
-        info!("trailer: {} done", PLANS[st.shots[st.cur]].name);
+    if st.shots.get(st.cur).is_some_and(|&i| st.k >= warm(&plans()[i]) + frames(&plans()[i])) {
+        info!("trailer: {} done", plans()[st.shots[st.cur]].name);
         st.cur += 1;
         st.k = 0;
         mouse.release_all();
@@ -441,21 +469,22 @@ fn direct(
         }
         return;
     };
-    let plan = &PLANS[plan_i];
+    let plan = &plans()[plan_i];
     let Ok((mut p, mut ptr)) = player.single_mut() else { return };
 
     if st.k == 0 {
         info!("trailer: setting up {}", plan.name);
         clock.t = plan.time;
-        // Start the exposure near where the sky's own will settle for that hour.
-        exposure.ev100 = match plan.time {
-            t if t > 0.8 => 2.5,
-            t if t > 0.74 => 9.0,
-            t if t > 0.7 => 10.5,
-            _ => 13.8,
-        };
+        exposure.snap = true;
+        if plan.name == "supply_drop" {
+            // Far enough into its fall to touch down on frame 57.
+            if let Ok(mut ask) = crate::airdrop::ASK.lock() {
+                *ask = Some((ground_at(&terrain, [2.5, 31.2, 0.0]), crate::airdrop::FALL - (warm(plan) + 57) as f32 / 24.0));
+            }
+        }
         *mode = UiMode::Play;
         build.active = false;
+        hands.leave_off();
         mouse.release_all();
         keys.release_all();
         st.foes.clear();
@@ -464,9 +493,17 @@ fn direct(
         looting.0 = None;
         let camp = Vec3::new(plan.camp.x, terrain.height(plan.camp.x, plan.camp.y), plan.camp.y);
         // Cast the ones already nearest the spot first.
-        let mut free: Vec<(Entity, f32)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, ..)| (e, t.translation.xz().distance(plan.camp))).collect();
+        let mut free: Vec<(Entity, f32)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| {
+                // With `HOLDOUT_GANG` the patrol is the Sexton, with the guards behind.
+                let place = match s.role {
+                    crate::ai::Role::Sexton if plan.name == "scav_patrol" => -2.0,
+                    crate::ai::Role::Guard(_) if plan.name == "scav_patrol" => -1.0,
+                    _ => t.translation.xz().distance(plan.camp),
+                };
+                (e, place)
+            }).collect();
         free.sort_by(|a, b| b.1.total_cmp(&a.1));
-        for f in plan.foes {
+        for f in &plan.foes {
             let Some((e, _)) = free.pop() else { break };
             if let Ok((_, mut t, mut s)) = scavs.get_mut(e) {
                 let at = camp + Vec3::new(f.at.x, 0.0, f.at.y);
@@ -476,8 +513,8 @@ fn direct(
                 s.hp = f.hp;
                 s.raid = f.raid;
                 s.cover = None;
-                s.awareness = if f.fight { 1.0 } else { 0.0 };
-                s.mode = if f.fight { Mode::Engage } else { Mode::Idle };
+                s.awareness = if f.fight || f.free { 1.0 } else { 0.0 };
+                s.mode = if f.fight || f.free { Mode::Engage } else { Mode::Idle };
             }
             if f.target {
                 st.target = Some(e);
@@ -494,9 +531,25 @@ fn direct(
             p.pitch = pitch;
             st.base_yaw = yaw;
             inv.hands = gun.and_then(|g| inv.first_of(g));
+            if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
+                it.mods = plan.parts.clone();
+            }
+            inv.dirty = true;
         } else {
             inv.hands = None;
         }
+    }
+
+    if let (true, Some(k), Some(ba), Some(wa)) = (plan.name == "build_fort", st.k.checked_sub(warm(plan)).map(|k| k + 1), &ba, &wa) {
+        // However many pieces are due by this frame, less those by the last.
+        let due = |k: u32| if preview() { k as usize * 100 } else { (k.saturating_sub(FORT.1 - 1) as f32 * FORT.2) as usize };
+        for (piece, make) in crate::building::yard(&terrain, FORT.0).into_iter().take(due(k)).skip(due(k - 1)) {
+            crate::building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, make, true, None);
+        }
+    }
+    for l in plan.lobs.iter().filter(|l| l.k == st.k) {
+        let (from, to) = (ground_at(&terrain, l.from), ground_at(&terrain, l.to));
+        throws.write(crate::grenade::Throw { kind: l.what, from, vel: crate::grenade::lob(from, to), by_player: true, fuse: Some(l.fuse) });
     }
 
     // Keep the cast in character; everyone else stays calm and out of it. Anyone else near a
@@ -516,6 +569,8 @@ fn direct(
             s.goal = t.translation;
         }
         match st.foes.iter().find(|f| f.0 == e).map(|f| f.1) {
+            // Left to it.
+            Some(f) if f.free => {}
             Some(f) if f.fight => {
                 if !s.dead {
                     s.mode = Mode::Engage;
@@ -575,9 +630,29 @@ fn direct(
             let dy = (yaw - p.yaw + PI).rem_euclid(TAU) - PI;
             p.yaw += dy * ease;
             p.pitch += (pitch - p.pitch) * ease;
-            p.recoil_pending = 0.0;
+            (p.recoil, p.recoil_hold) = (default(), Vec2::ZERO);
         }
-        let trigger = in_burst && target_up;
+        // The magazine in your lap, and rounds going into it on their frames.
+        if !plan.press.is_empty() {
+            let now = saved.unwrap_or(0);
+            let secs = |k: u32| 1.0 + k as f32 / FPS as f32;
+            let next = plan.press.iter().find(|k| **k > now).map_or(60.0, |k| secs(*k));
+            hands.thumb = Some(crate::weapons::Thumb { t: secs(now), next, every: 0.55 });
+            if saved.is_some_and(|k| plan.press.contains(&k)) {
+                log_shot("press");
+            }
+        }
+        let trigger = in_burst && (target_up || plan.foes.is_empty());
+        if plan.reload.is_some() && saved == plan.reload {
+            if let Some(uid) = inv.hand_item().map(|i| i.uid) {
+                if let Some(it) = inv.find_mut(uid) {
+                    it.loaded = 0;
+                }
+            }
+            keys.press(KeyCode::KeyR);
+        } else {
+            keys.release(KeyCode::KeyR);
+        }
         if trigger {
             mouse.press(MouseButton::Left);
         } else if plan.build.is_empty() {
@@ -642,6 +717,30 @@ fn direct(
     st.k += 1;
 }
 
+/// Where a rail has the camera on saved frame `f` of `frames`, what it looks at, and its lens.
+fn along(terrain: &Terrain, keys: &[Key], f: f32, frames: f32) -> (Vec3, Vec3, f32) {
+    let last = keys.len().saturating_sub(1);
+    let when = |i: usize| keys[i].frame.unwrap_or(1.0 + (frames - 1.0) * i as f32 / last.max(1) as f32);
+    let lens = |i: usize| keys[i].lens.unwrap_or(crate::cinema::LENS);
+    let (at, look) = (|i: usize| ground_at(terrain, keys[i].at), |i: usize| ground_at(terrain, keys[i].look));
+    let i = (1..=last).find(|i| f < when(*i)).unwrap_or(last).max(1) - 1;
+    if last == 0 || i >= last {
+        return (at(last), look(last), lens(last));
+    }
+    let u = ((f - when(i)) / (when(i + 1) - when(i)).max(0.001)).clamp(0.0, 1.0);
+    if last == 1 {
+        return (at(0).lerp(at(1), u), look(0).lerp(look(1), u), lens(0).lerp(lens(1), u));
+    }
+    // A curve through all of them (Catmull-Rom), coming to rest at both ends.
+    let curve = |p: &dyn Fn(usize) -> Vec3| {
+        let (a, b, c, d) = (p(i.saturating_sub(1)), p(i), p(i + 1), p((i + 2).min(last)));
+        let (m0, m1) = ((c - a) * 0.5, (d - b) * 0.5);
+        let (u2, u3) = (u * u, u * u * u);
+        b * (2.0 * u3 - 3.0 * u2 + 1.0) + m0 * (u3 - 2.0 * u2 + u) + c * (-2.0 * u3 + 3.0 * u2) + m1 * (u3 - u2)
+    };
+    (curve(&at), curve(&look), lens(i).lerp(lens(i + 1), u * u * (3.0 - 2.0 * u)))
+}
+
 /// Camera shots: put the camera on its move (after the player's own camera has been placed),
 /// hide the rifle and use the cinema lens. First-person shots show the rifle.
 #[allow(clippy::type_complexity)]
@@ -653,15 +752,17 @@ fn frame_camera(
     mut view: Query<&mut Visibility, With<ViewRoot>>,
 ) {
     let Some(&plan_i) = tr_state.shots.get(tr_state.cur) else { return };
-    let plan = &PLANS[plan_i];
+    let plan = &plans()[plan_i];
     // Progress through the saved frames (warm-up frames hold the start). A preview frame shows
     // the middle of the move.
     let u = if preview() { 0.5 } else { (tr_state.k as f32 - warm(plan) as f32).max(0.0) / (plan.frames as f32 - 1.0) };
+    let mut lens = crate::cinema::LENS;
     let pose = match plan.view {
         View::Fp { .. } => None,
-        View::Cam { a, b, la, lb } => {
-            let u = u.clamp(0.0, 1.0);
-            Some((ground_at(&terrain, a).lerp(ground_at(&terrain, b), u), ground_at(&terrain, la).lerp(ground_at(&terrain, lb), u)))
+        View::Rail(ref keys) => {
+            let (at, look, l) = along(&terrain, keys, u * (plan.frames as f32 - 1.0) + 1.0, plan.frames as f32);
+            lens = l;
+            Some((at, look))
         }
         View::Intro { from, to } => Some(crate::cinema::intro_pose(&terrain, from + (to - from) * u.clamp(0.0, 1.0))),
     };
@@ -691,7 +792,7 @@ fn frame_camera(
         ct.rotation = Quat::from_rotation_x(pitch);
     }
     if let Projection::Perspective(pp) = proj.as_mut() {
-        pp.fov = crate::cinema::LENS.to_radians();
+        pp.fov = lens.to_radians();
     }
 }
 
@@ -706,7 +807,7 @@ fn hide_hud(
     // The F1 help card never belongs in footage, and the mini map stays out even in the shots
     // that show the HUD (only the bars and the panels are wanted there).
     help.0 = 0.0;
-    let ui = tr_state.shots.get(tr_state.cur).is_some_and(|&i| PLANS[i].ui);
+    let ui = tr_state.shots.get(tr_state.cur).is_some_and(|&i| plans()[i].ui);
     for (e, mut n, map) in &mut nodes {
         if ui && !map {
             if let Some(d) = hidden.remove(&e) {
@@ -715,6 +816,28 @@ fn hide_hud(
         } else if n.display != Display::None {
             hidden.insert(e, n.display);
             n.display = Display::None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shots_file_reads_and_makes_sense() {
+        let all = plans();
+        assert!(all.len() >= 19);
+        for (i, p) in all.iter().enumerate() {
+            assert!(all[..i].iter().all(|o| o.name != p.name), "two shots called {}", p.name);
+            assert!((0.0..1.0).contains(&p.time) && p.frames > 0, "{}", p.name);
+            assert!(p.fire.iter().all(|(a, b)| a <= b && *b <= p.frames), "{}: fires after it ends", p.name);
+            assert!(p.press.iter().chain(&p.reload).chain(&p.loot).all(|k| *k <= p.frames), "{}: a cue after it ends", p.name);
+            if let View::Rail(keys) = &p.view {
+                assert!(!keys.is_empty(), "{}: a rail with no points", p.name);
+                let f: Vec<f32> = keys.iter().filter_map(|k| k.frame).collect();
+                assert!(f.windows(2).all(|w| w[0] < w[1]), "{}: points out of order", p.name);
+            }
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::{
     UiMode, fonts,
     hud::font,
     player::Player,
-    settings::{Action, Binds, DisplayMode, KEYS, RESOLUTIONS, Settings, key_name},
+    settings::{Action, Binds, DisplayMode, KEYS, PRESETS, RESOLUTIONS, Settings, key_name},
 };
 use bevy::{app::AppExit, prelude::*, text::LetterSpacing};
 
@@ -38,7 +38,34 @@ pub struct Menu {
     load_save: bool,
     pub(crate) started: bool,
     hidden: Vec<Entity>,
+    /// What's open beside the main menu.
+    side: Side,
 }
+
+/// The panel at the right of the main menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Side {
+    /// Your last game, or what's new if there isn't one.
+    #[default]
+    Home,
+    News,
+    Credits,
+    /// New Game with a save already there: are you sure?
+    Overwrite,
+}
+
+/// The build people are playing, and the short list of what changed in it.
+pub const BUILD: &str = "27";
+const NEWS: [(&str, &str); 8] = [
+    ("Skills and levels", "Twenty skills, a mastery for each gun, and fifty levels. You get good at what you do."),
+    ("Magazines", "Real ones, loaded round by round. What's left in the old one stays in it."),
+    ("Weight", "Everything you carry is in how you move, aim and stop. Crouch as low as you like."),
+    ("Sound", "Real guns, muffled by walls and late by distance. Every floor sounds like itself."),
+    ("Supply drops", "Every other day, under orange smoke. The scavs can see it too."),
+    ("Base building", "Twenty-one pieces, board by board. New: a rack that shows off your guns."),
+    ("Gunsmith", "Eight guns and twenty-two parts to find and fit. Press K."),
+    ("Wounds", "Seven body parts, bleeding, fractures and pain, each with its own cure."),
+];
 
 /// The front-end systems; the cinematic camera runs after them.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -48,7 +75,11 @@ impl Menu {
     /// A menu that's already in play (for tests).
     #[cfg(test)]
     pub(crate) fn playing() -> Self {
-        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, started: true, hidden: Vec::new() }
+        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, started: true, hidden: Vec::new(), side: Side::Home }
+    }
+    /// Whether the game being started comes from the save file.
+    pub(crate) fn loads_save(&self) -> bool {
+        self.load_save
     }
     pub(crate) fn go(&mut self, s: Screen) {
         self.screen = s;
@@ -60,6 +91,14 @@ impl Menu {
 
 #[derive(Component)]
 struct MenuRoot;
+
+/// On a top-level piece of interface that stays up while a full-screen one hides the HUD.
+#[derive(Component)]
+pub struct KeepShown;
+
+/// Part of the death screen: shown when the rest of the HUD goes.
+#[derive(Component)]
+pub struct ShownDead;
 #[derive(Component)]
 struct LoadBar;
 #[derive(Component)]
@@ -75,6 +114,9 @@ enum Btn {
     SaveGame,
     Back,
     Tab(u8),
+    Side(Side),
+    /// New game, whatever is in the save file.
+    StartAfresh,
     Cycle(Row, i32),
     Rebind(Action),
     Defaults,
@@ -82,28 +124,89 @@ enum Btn {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
+    Preset,
     Display,
     Resolution,
     Vsync,
     Shadows,
     Post,
+    Textures,
+    Sky,
+    Occlusion,
+    Reflections,
+    Fog,
     Rtx,
     Fov,
     Brightness,
     Sensitivity,
     Volume,
+    /// One of `Settings::mix`.
+    Mix(u8),
     CtrlCrouch,
+    ToggleAim,
+    ToggleCrouch,
+    Scavs,
+    MapSize,
+    MapShape,
+    MapTurns,
+    MapScavs,
+    HitMarks,
 }
 
-const GRAPHICS_ROWS: [Row; 8] = [Row::Display, Row::Resolution, Row::Vsync, Row::Shadows, Row::Post, Row::Rtx, Row::Fov, Row::Brightness];
-const INPUT_ROWS: [Row; 3] = [Row::Sensitivity, Row::Volume, Row::CtrlCrouch];
+const GRAPHICS_ROWS: [Row; 14] = [
+    Row::Preset,
+    Row::Display,
+    Row::Resolution,
+    Row::Vsync,
+    Row::Textures,
+    Row::Shadows,
+    Row::Post,
+    Row::Occlusion,
+    Row::Reflections,
+    Row::Fog,
+    Row::Sky,
+    Row::Rtx,
+    Row::Fov,
+    Row::Brightness,
+];
+const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouch, Row::CtrlCrouch];
+const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
+const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
 
-pub(crate) const TIPS: [&str; 20] = [
+pub(crate) const TIPS: [&str; 51] = [
+    "Load your magazines before you go out: right-click one, or drop rounds on it.",
+    "With no loaded magazine left, R presses loose rounds into the one in your gun. It's slow. Click to stop.",
+    "A part-used magazine goes back in your rig with what's left in it. Top it up when it's quiet.",
+    "A magazine in your pack takes longer to get at than one in your rig or pockets.",
+    "Hold crouch and roll the wheel to get exactly as low as the wall in front of you.",
+    "You get better at what you do. Run and you'll run further; press rounds and you'll press them faster.",
+    "The tenth rank of a skill does something new. The journal says what.",
+    "Traders bring out better things for someone with a name. Levels are how you get one.",
+    "A sharp shot nearby cracks. One behind a hill or two walls thuds. Listen before you look.",
+    "Orange smoke means a supply drop. Everything in it is new, and you won't be the only one running for it.",
+    "A sleeping bag takes you to the morning. You mend in your sleep, but it costs you food and water.",
+    "Point at medicine, food or drink in your bags and press 6, 7, 8 or 9. That key uses it from then on.",
+    "A steel helmet turns pistol rounds and buckshot. Don't ask it to stop a rifle.",
+    "Look at what a scav is wearing before you shoot. Plates cover the chest, not the legs.",
     "Scavs hold Market Row, south of the shelter. Follow the dirt track.",
     "Crouch behind cover: scavs aim at what they can see.",
     "Build before your first night. Raids come after dark.",
     "Your gear stays on your body when you die. Go back for it.",
-    "Press K with a rifle out to swap its parts at the bench.",
+    "Press K with a gun out to work on it. Fold the stock for corners, fit a sight for the street.",
+    "Rounds snapping past shake your aim. Get low or get behind something and it passes sooner.",
+    "Eating and drinking take both your hands for a moment. Do it somewhere quiet.",
+    "Aim over a sill, a wall or sandbags and the gun rests on it. It barely moves when you fire.",
+    "Lean with Q and E. A scav can only shoot what's sticking out.",
+    "Hold Alt to look over your shoulder without turning round, or turning your gun.",
+    "Heavy bleeding kills in a minute or two. Keep a tourniquet where you can reach it.",
+    "A broken leg won't carry you far. Splint it, or take painkillers and run.",
+    "Bullets drop. At 200 metres, aim a little high, or set the sights with Page Up.",
+    "A worn gun jams. T clears it; a workbench makes it good again.",
+    "Thin wood stops nobody's bullets, yours or theirs. Brick does.",
+    "A suppressor hides your flash and halves how far you're heard.",
+    "Hold Shift while aiming to hold your breath. Your arms tire, so don't wait too long.",
+    "The mouse wheel sets your walking pace. Slow is quiet.",
+    "Weapon lights help you see. They help scavs see you, too.",
     "Shots carry. Every scav nearby will come looking.",
     "Press J for your task log, and M for the map of Redmarch.",
     "Mara keeps a camp north-east of the shelter, on the way to the lake. She trades work for gear.",
@@ -119,9 +222,12 @@ pub(crate) const TIPS: [&str; 20] = [
     "Redmarch has eight territories. The Respite lies beyond the last.",
     "Friendly survivors won't shoot first. Scavs will.",
     "Search every container. Some hide things in the second look.",
+    "A key opens a lock quietly. A hatchet opens it too, and tells the whole street.",
+    "Iron safes laugh at a hatchet. Bring the key, or a pickaxe and a plan.",
+    "Keys turn up in tills, desks and dead men's pockets. They never wear out.",
 ];
 
-const SAVE_FILE: &str = "saves/holdout.ron";
+use crate::save::SAVE_FILE;
 const INK: Color = Color::srgb(0.86, 0.84, 0.76);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.55);
 const ACCENT: Color = Color::srgb(0.78, 0.62, 0.3);
@@ -142,23 +248,24 @@ impl Plugin for MenuPlugin {
             load_save: false,
             started: skip,
             hidden: Vec::new(),
+            side: Side::Home,
         })
         .add_systems(Startup, move |mut mode: ResMut<UiMode>| {
             if !skip {
                 *mode = UiMode::Menu;
             }
         })
-        .add_systems(Update, (pause_key.before(crate::guns::mod_panel), rebind_key, buttons, tick, rebuild, hover, hide_hud).chain().in_set(MenuSet));
+        .add_systems(Update, (pause_key, rebind_key, buttons, tick, rebuild, hover, hide_hud).chain().in_set(MenuSet));
     }
 }
 
 /// Esc in play opens the pause menu; Esc in a menu goes back.
-fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>, panel: Res<crate::guns::ModPanel>) {
+fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>) {
     if !keys.just_pressed(KeyCode::Escape) || menu.rebinding.is_some() {
         return;
     }
     match menu.screen {
-        Screen::None if *mode == UiMode::Play && !panel.open => {
+        Screen::None if *mode == UiMode::Play => {
             menu.go(Screen::Paused);
             *mode = UiMode::Menu;
         }
@@ -200,6 +307,8 @@ fn buttons(
     mut binds: ResMut<Binds>,
     mut exit: MessageWriter<AppExit>,
     mut save: MessageWriter<crate::save::SaveRequest>,
+    mut sfx: MessageWriter<crate::audio::Sfx>,
+    mut said: MessageWriter<crate::voice::Say>,
     rtx: Res<crate::rtx::RtxState>,
 ) {
     for (i, b) in &q {
@@ -211,9 +320,17 @@ fn buttons(
                 menu.load_save = true;
                 menu.go(Screen::Loading);
             }
-            Btn::NewGame => {
+            Btn::NewGame if std::path::Path::new(SAVE_FILE).exists() => {
+                menu.side = Side::Overwrite;
+                menu.dirty = true;
+            }
+            Btn::NewGame | Btn::StartAfresh => {
                 menu.load_save = false;
                 menu.go(Screen::Loading);
+            }
+            Btn::Side(s) => {
+                menu.side = if menu.side == s { Side::Home } else { s };
+                menu.dirty = true;
             }
             Btn::Settings => {
                 menu.back_to = menu.screen;
@@ -254,6 +371,12 @@ fn buttons(
             }
             Btn::Cycle(row, d) => {
                 cycle(&mut settings, row, d, rtx.supported && cfg!(feature = "rtx"));
+                // So you hear what you've done.
+                match row {
+                    Row::Mix(3) => _ = said.write(crate::voice::Say::line("mara_hello_1", "Mara")),
+                    Row::Mix(i) => _ = sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Sample(i), at: None }),
+                    _ => {}
+                }
                 settings.save(&binds);
                 menu.dirty = true;
             }
@@ -264,6 +387,11 @@ fn buttons(
 fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
     let wrap = |v: i32, n: i32| v.rem_euclid(n);
     match row {
+        Row::Preset => {
+            let n = PRESETS.len() as i32;
+            let i = s.preset().map_or(if d > 0 { 0 } else { n - 1 }, |i| (i as i32 + d).clamp(0, n - 1));
+            s.use_preset(i as usize);
+        }
         Row::Display => {
             let modes = [DisplayMode::Windowed, DisplayMode::Borderless, DisplayMode::Fullscreen];
             let i = modes.iter().position(|m| *m == s.display).unwrap_or(0) as i32;
@@ -273,18 +401,33 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
         Row::Vsync => s.vsync = !s.vsync,
         Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 3) as u8,
         Row::Post => s.post_high = !s.post_high,
+        Row::Textures => s.textures = wrap(s.textures as i32 + d, 3) as u8,
+        Row::Sky => s.overcast = !s.overcast,
+        Row::Occlusion => s.ambient_occlusion = !s.ambient_occlusion,
+        Row::Reflections => s.reflections = !s.reflections,
+        Row::Fog => s.volumetric_fog = !s.volumetric_fog,
         Row::Rtx => s.rtx = rtx_ok && !s.rtx,
         Row::Fov => s.fov = (s.fov + d as f32 * 2.0).clamp(60.0, 100.0),
         Row::Brightness => s.brightness = ((s.brightness + d as f32 * 0.25) * 4.0).round().clamp(-6.0, 6.0) / 4.0,
         Row::Sensitivity => s.sensitivity = ((s.sensitivity + d as f32 * 0.1) * 10.0).round().clamp(2.0, 40.0) / 10.0,
         Row::Volume => s.volume = ((s.volume + d as f32 * 0.1) * 10.0).round().clamp(0.0, 10.0) / 10.0,
+        Row::Mix(i) => s.mix[i as usize] = ((s.mix[i as usize] + d as f32 * 0.1) * 10.0).round().clamp(0.0, 20.0) / 10.0,
         Row::CtrlCrouch => s.ctrl_crouch = !s.ctrl_crouch,
+        Row::ToggleAim => s.toggle_aim = !s.toggle_aim,
+        Row::ToggleCrouch => s.toggle_crouch = !s.toggle_crouch,
+        Row::Scavs => s.scavs = (s.scavs as i32 + d).clamp(0, 2) as u8,
+        Row::MapSize => s.map_size = wrap(s.map_size as i32 + d, 4) as u8,
+        Row::MapShape => s.map_round = !s.map_round,
+        Row::MapTurns => s.map_turns = !s.map_turns,
+        Row::MapScavs => s.map_scavs = wrap(s.map_scavs as i32 + d, 3) as u8,
+        Row::HitMarks => s.hit_marks = !s.hit_marks,
     }
 }
 
 fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
     let on = |b: bool| if b { "On".to_string() } else { "Off".to_string() };
     match row {
+        Row::Preset => ("Quality preset", s.preset().map_or("Custom", |i| PRESETS[i]).to_string()),
         Row::Display => ("Display mode", format!("{:?}", s.display).replace("Borderless", "Borderless window")),
         Row::Resolution => {
             let (w, h) = RESOLUTIONS[s.resolution.min(RESOLUTIONS.len() - 1)];
@@ -293,13 +436,74 @@ fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
         Row::Vsync => ("VSync", on(s.vsync)),
         Row::Shadows => ("Shadow quality", ["Low", "Medium", "High"][s.shadows.min(2) as usize].to_string()),
         Row::Post => ("Anti-aliasing", if s.post_high { "TAA (smooth)".into() } else { "FXAA (sharper)".into() }),
+        Row::Textures => ("Town textures (next start)", ["1K", "2K", "4K"][s.textures.min(2) as usize].to_string()),
+        Row::Sky => ("Sky", if s.overcast { "Overcast".into() } else { "Clear".into() }),
+        Row::Occlusion => ("Ambient occlusion", on(s.ambient_occlusion)),
+        Row::Reflections => ("Reflections", on(s.reflections)),
+        Row::Fog => ("Volumetric fog", on(s.volumetric_fog)),
         Row::Rtx => ("Ray tracing (RTX preview, grainy)", if rtx_ok { on(s.rtx) } else { "Not available".into() }),
         Row::Fov => ("Field of view", format!("{:.0}", s.fov)),
         Row::Brightness => ("Brightness", format!("{:+.2}", s.brightness)),
         Row::Sensitivity => ("Mouse sensitivity", format!("{:.1}", s.sensitivity)),
         Row::Volume => ("Master volume", format!("{:.0}%", s.volume * 100.0)),
+        Row::Mix(i) => (["Gunfire", "Hands, feet and gear", "The world", "Voices"][i as usize], format!("{:.0}%", s.mix[i as usize] * 100.0)),
         Row::CtrlCrouch => ("Left Ctrl also crouches", on(s.ctrl_crouch)),
+        Row::ToggleAim => ("Aim", if s.toggle_aim { "Press once".into() } else { "Hold".into() }),
+        Row::ToggleCrouch => ("Crouch", if s.toggle_crouch { "Press once".into() } else { "Hold".into() }),
+        Row::Scavs => ("Scavs", ["Easier", "Normal", "Harder"][s.scavs.min(2) as usize].to_string()),
+        Row::MapSize => ("Mini map", ["Off", "Small", "Medium", "Large"][s.map_size.min(3) as usize].to_string()),
+        Row::MapShape => ("Mini map shape", if s.map_round { "Round".into() } else { "Square".into() }),
+        Row::MapTurns => ("Mini map turns with you", on(s.map_turns)),
+        Row::MapScavs => ("Scavs on the mini map", ["None", "Seen or heard", "Everyone near"][s.map_scavs.min(2) as usize].to_string()),
+        Row::HitMarks => ("Show where hits come from", on(s.hit_marks)),
     }
+}
+
+/// What a setting does, in a few words.
+fn row_hint(row: Row) -> &'static str {
+    match row {
+        Row::Preset => "Sets everything below that costs frame rate",
+        Row::Display => "Borderless is quickest to switch out of",
+        Row::Resolution => "Only when the game is in a window",
+        Row::Vsync => "Stops tearing; off gives lower mouse lag",
+        Row::Shadows => "A big cost on older cards",
+        Row::Post => "TAA is smooth, FXAA is cheaper",
+        Row::Textures => "4K wants 8 GB of video memory",
+        Row::Sky => "A photographed overcast sky, or a clear one",
+        Row::Occlusion => "Soft shade in corners and under things",
+        Row::Reflections => "Puddles and wet roads mirror the street",
+        Row::Fog => "Light shafts and ground mist",
+        Row::Rtx => "Needs an RTX card; no denoiser yet",
+        Row::Fov => "How wide you see, in degrees",
+        Row::Brightness => "In stops, up or down",
+        Row::Sensitivity => "Slows down by itself through a scope",
+        Row::Volume => "",
+        Row::Mix(0) => "Yours and theirs, near and far",
+        Row::Mix(1) => "Footsteps, reloads, cloth and buckles",
+        Row::Mix(2) => "Wind, crickets, fires, engines and what bullets hit",
+        Row::Mix(_) => "Everyone you meet, friendly or not",
+        Row::CtrlCrouch => "As well as the crouch key",
+        Row::ToggleAim => "Right mouse button",
+        Row::ToggleCrouch => "Turn the wheel to choose how low",
+        Row::Scavs => "How well they see, shoot and work together",
+        Row::MapSize => "Its zoom has a key of its own, under CONTROLS",
+        Row::MapShape => "The round one has a compass on its rim",
+        Row::MapTurns => "Off, north is always at the top",
+        Row::MapScavs => "Seen or heard: they fade once you lose track of them",
+        Row::HitMarks => "Red marks round the middle of the screen",
+    }
+}
+
+/// How far along a sliding setting is, 0 to 1.
+fn row_level(s: &Settings, row: Row) -> Option<f32> {
+    Some(match row {
+        Row::Fov => (s.fov - 60.0) / 40.0,
+        Row::Brightness => (s.brightness + 1.5) / 3.0,
+        Row::Sensitivity => (s.sensitivity - 0.2) / 3.8,
+        Row::Volume => s.volume,
+        Row::Mix(i) => s.mix[i as usize] / 2.0,
+        _ => return None,
+    })
 }
 
 /// Pause the world in menus, and run the loading bar. (The cameras behind the front end are in
@@ -316,6 +520,7 @@ fn tick(
     mut cam: Query<&mut Transform, With<crate::player::PlayerCamera>>,
     cine: Res<crate::cinema::Cine>,
     scavs: Option<Res<crate::ai::ScavAssets>>,
+    (surfaces, shaders): (Res<crate::surface::Surfaces>, Res<crate::surface::ShadersLeft>),
     server: Res<AssetServer>,
     mut save: MessageWriter<crate::save::SaveRequest>,
     mut notify: MessageWriter<crate::Notify>,
@@ -331,9 +536,14 @@ fn tick(
     if menu.screen != Screen::Loading {
         return;
     }
-    let assets = scavs.map(|s| s.load_progress(&server)).unwrap_or(1.0);
+    let assets = scavs.map(|s| s.load_progress(&server)).unwrap_or(1.0).min(surfaces.load_progress(&server));
     let time = (menu.t / LOAD_MIN).min(1.0);
-    let k = assets.min(time);
+    let mut k = assets.min(time);
+    // The first time on a PC, the graphics driver has to compile the shaders: hold the bar near
+    // the end until it has, or the street would show up half drawn.
+    if shaders.count() > 0 && menu.t < SHADERS_MAX {
+        k = k.min(0.95);
+    }
     for mut n in &mut bar {
         n.width = percent(k * 100.0);
     }
@@ -344,7 +554,7 @@ fn tick(
             t.0 = s.to_string();
         }
     }
-    if k >= 1.0 || menu.t > 25.0 {
+    if k >= 1.0 || menu.t > SHADERS_MAX {
         // Back to the shelter before a save moves the player anywhere else.
         if let (Ok((mut p, mut tr)), Ok(mut ct)) = (player.single_mut(), cam.single_mut()) {
             crate::cinema::go_home(&cine, &mut p, &mut tr, &mut ct);
@@ -352,7 +562,7 @@ fn tick(
         if menu.load_save {
             save.write(crate::save::SaveRequest::Load);
         } else {
-            notify.write(crate::Notify("Scavs hold Market Row, south of here. Follow the dirt track.".into()));
+            notify.write(crate::Notify("Take what's on the shelves. Scavs hold Market Row, south down the dirt track.".into()));
         }
         menu.started = true;
         menu.go(Screen::None);
@@ -362,6 +572,8 @@ fn tick(
 
 /// Shortest time on the loading screen, so there's time to read a tip.
 const LOAD_MIN: f32 = 5.0;
+/// Longest time on it, whatever is still loading.
+const SHADERS_MAX: f32 = 60.0;
 
 fn button(p: &mut ChildSpawnerCommands, label: &str, b: Btn, w: f32, size: f32) {
     p.spawn((
@@ -404,24 +616,99 @@ fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), Wi
     }
 }
 
-/// Hide the in-game HUD behind full menus (but not the pause menu's dimmed game view).
-fn hide_hud(mut menu: ResMut<Menu>, mut nodes: Query<(Entity, &mut Node), (Without<ChildOf>, Without<MenuRoot>, Without<crate::cinema::CineUi>)>) {
-    let hide = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Loading) || (menu.screen == Screen::Settings && !menu.started);
-    if hide {
-        for (e, mut n) in &mut nodes {
-            if n.display != Display::None {
+/// Hide the in-game HUD behind full menus, the inventory, the journal and the modding screen.
+#[allow(clippy::type_complexity)]
+fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity, &mut Node, Has<KeepShown>, Has<ShownDead>), (Without<ChildOf>, Without<MenuRoot>, Without<crate::cinema::CineUi>)>) {
+    let over = matches!(*mode, UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Dead);
+    let front = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Loading | Screen::Paused | Screen::Settings);
+    if front || over {
+        for (e, mut n, keep, end) in &mut nodes {
+            if n.display != Display::None && (front || !(keep || end && *mode == UiMode::Dead)) {
                 n.display = Display::None;
                 menu.hidden.push(e);
+            } else if end && *mode == UiMode::Dead && n.display == Display::None {
+                // Killed with the inventory open, which had hidden this too.
+                n.display = Display::Flex;
             }
         }
     } else if !menu.hidden.is_empty() {
         for e in std::mem::take(&mut menu.hidden) {
-            if let Ok((_, mut n)) = nodes.get_mut(e) {
+            if let Ok((_, mut n, ..)) = nodes.get_mut(e) {
                 n.display = Display::Flex;
             }
         }
     }
 }
+
+/// Where on the map this is, in words.
+pub(crate) fn place_name(at: Vec2) -> String {
+    let near = |c: Vec2, r: f32| at.distance(c) < r;
+    if near(Vec2::ZERO, 16.0) {
+        return "The shelter".into();
+    }
+    if (at.y - 96.0).abs() < 24.0 && at.x.abs() < 70.0 {
+        return "Market Row".into();
+    }
+    match crate::village::VILLAGES.iter().find(|v| near(v.centre, 42.0)) {
+        Some(v) => v.name[..1].to_string() + &v.name[1..].to_lowercase(),
+        None => "Hollow Pines".into(),
+    }
+}
+
+/// Your last game: you as you stood, and how things were going.
+fn last_game(root: &mut ChildSpawnerCommands, card: impl Bundle, l: &crate::save::Summary) {
+    root.spawn(card).with_children(|c| {
+        c.spawn(Node { column_gap: px(22), ..default() }).with_children(|r| {
+            r.spawn((
+                Node { width: px(150), height: px(319), flex_shrink: 0.0, ..default() },
+                BackgroundGradient::from(RadialGradient {
+                    position: UiPosition::CENTER,
+                    shape: RadialGradientShape::ClosestSide,
+                    stops: vec![ColorStop::percent(Color::srgba(0.75, 0.72, 0.62, 0.20), 0.0), ColorStop::percent(Color::srgba(0.75, 0.72, 0.62, 0.0), 100.0)],
+                    ..default()
+                }),
+            ))
+            .with_children(|f| {
+                for img in crate::inventory_ui::layers(&l.inventory).into_iter().filter_map(crate::icons::loadout_layer) {
+                    f.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }));
+                }
+            });
+            r.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: px(9), ..default() }).with_children(|c| {
+                c.spawn((Text::new(place_name(l.at).to_uppercase()), fonts::title(30.0), LetterSpacing::Px(2.0), TextColor(INK)));
+                c.spawn((Text::new(format!("Day {}, {:02}:{:02}", l.day, l.time.0, l.time.1)), fonts::regular(15.0), TextColor(DIM), Node { margin: UiRect::new(px(0), px(0), px(-9), px(4)), ..default() }));
+                for (name, v, col) in [("Health", l.health, crate::body_hud::part_colour(l.health)), ("Energy", l.energy, Color::srgb(0.86, 0.68, 0.32)), ("Hydration", l.hydration, Color::srgb(0.46, 0.68, 0.84))] {
+                    c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|b| {
+                        b.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|t| {
+                            t.spawn((Text::new(name), fonts::regular(13.0), TextColor(DIM)));
+                            t.spawn((Text::new(format!("{:.0}%", v * 100.0)), fonts::regular(13.0), TextColor(INK)));
+                        });
+                        b.spawn((Node { height: px(3), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.10)))).with_child((Node { width: percent(v * 100.0), height: percent(100), ..default() }, BackgroundColor(col)));
+                    });
+                }
+                c.spawn((Node { height: px(1), margin: UiRect::vertical(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.09))));
+                let load = l.inventory.load();
+                let gun = [crate::items::Slot::Primary, crate::items::Slot::Secondary, crate::items::Slot::Sidearm].into_iter().find_map(|s| l.inventory.slot(s)).map_or("None", |i| i.id.def().name);
+                for (k, v) in [("Gun", gun.to_string()), ("Carrying", format!("{:.1} kg", load.kg)), ("Built", format!("{} pieces", l.built)), ("Tasks done", l.tasks_done.to_string())] {
+                    c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|t| {
+                        t.spawn((Text::new(k), fonts::regular(14.0), TextColor(DIM)));
+                        t.spawn((Text::new(v), fonts::regular(14.0), TextColor(INK)));
+                    });
+                }
+            });
+        });
+    });
+}
+
+/// The people whose work this is made with (the full list, with links, is CREDITS.md).
+const CREDITS: [(&str, &str); 7] = [
+    ("GUNS (SKETCHFAB, CC-BY 4.0)", "suspensy, FJH, SpatialNeglect, VITALIY MARUSEV, Artem Goyko, FractalStructure"),
+    ("GEAR, HANDS, VEHICLES AND STREET (SKETCHFAB, CC-BY 4.0)", "TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, Karnaval, Pieter Ferreira, bobeer, Rashad Ibrahimli, ROH3D, Renafox, sergeilihandristov, Colin.Greenall"),
+    ("PEOPLE", "Microsoft Rocketbox (MIT)"),
+    ("TEXTURES AND SKY", "Poly Haven and ambientCG (CC0)"),
+    ("SOUND (CC0)", "Free Firearm Sound Library by Ben Jaszczak, Kenney, Warfork, rubberduck, garsipal"),
+    ("SKILL ICONS", "Lorc, Delapouite and others, game-icons.net (CC-BY 3.0)"),
+    ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
+];
 
 fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>) {
     if !menu.dirty {
@@ -437,44 +724,105 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
         // The intro is drawn by cinema.rs.
         Screen::Intro => {}
         Screen::Main => {
-            let has_save = std::path::Path::new(SAVE_FILE).exists();
+            let last = crate::save::peek();
+            let side = menu.side;
             commands.spawn((MenuRoot, GlobalZIndex(50), Node { ..full.clone() })).with_children(|root| {
                 root.spawn((
-                    Node { width: px(700), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(px(96)), row_gap: px(6), ..default() },
+                    Node { width: px(700), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(px(96)), row_gap: px(4), ..default() },
                     BackgroundGradient::from(LinearGradient::to_right(vec![
-                        ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.94), 0.0),
-                        ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.8), 45.0),
+                        ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.92), 0.0),
+                        ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.72), 45.0),
                         ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.0), 100.0),
                     ])),
                 ))
                 .with_children(|p| {
                     p.spawn((Text::new("ESCAPE FROM"), fonts::with(&fonts::TITLE_MEDIUM, 26.0), LetterSpacing::Px(12.0), TextColor(ACCENT)));
                     p.spawn((Text::new("REDMARCH"), fonts::title(104.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::top(px(-14)), ..default() }));
-                    p.spawn((Text::new("2063. Thirty years after the war."), fonts::regular(17.0), TextColor(DIM), Node { margin: UiRect::new(px(4), px(0), px(-6), px(48)), ..default() }));
-                    if has_save {
+                    p.spawn((Text::new("2063. Thirty-two years after the war."), fonts::regular(17.0), TextColor(DIM), Node { margin: UiRect::new(px(4), px(0), px(-6), px(40)), ..default() }));
+                    if let Some(l) = &last {
                         big_button(p, "CONTINUE", Btn::Continue);
+                        let place = place_name(l.at);
+                        p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
                     big_button(p, "NEW GAME", Btn::NewGame);
                     big_button(p, "SETTINGS", Btn::Settings);
+                    if last.is_some() {
+                        big_button(p, "WHAT'S NEW", Btn::Side(Side::News));
+                    }
+                    big_button(p, "CREDITS", Btn::Side(Side::Credits));
                     big_button(p, "QUIT", Btn::Quit);
-                    p.spawn((
-                        Text::new("Demo build 14.  Voices: Kokoro TTS (Apache 2.0).\nGuns, people and textures: see the credits (F1 in game)."),
-                        fonts::regular(12.0),
-                        TextColor(DIM),
-                        Node { margin: UiRect::top(px(70)), ..default() },
-                    ));
+                    p.spawn((Text::new(format!("Demo build {BUILD}")), fonts::regular(12.0), TextColor(DIM), Node { position_type: PositionType::Absolute, left: px(96), bottom: px(34), ..default() }));
                 });
+                let card = |w: f32| {
+                    (
+                        Node { position_type: PositionType::Absolute, right: px(64), bottom: px(60), width: px(w), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(10), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+                        BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
+                        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.09)),
+                    )
+                };
+                match (side, &last) {
+                    (Side::Overwrite, Some(l)) => {
+                        root.spawn(card(440.0)).with_children(|c| {
+                            c.spawn((Text::new("START AGAIN?"), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(INK)));
+                            c.spawn((Text::new(format!("There's one save slot. Your game on day {} is lost the next time this one saves, three minutes in.", l.day)), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
+                            c.spawn(Node { column_gap: px(10), margin: UiRect::top(px(8)), ..default() }).with_children(|r| {
+                                button(r, "Start a new game", Btn::StartAfresh, 210.0, 17.0);
+                                button(r, "Keep my game", Btn::Side(Side::Home), 170.0, 17.0);
+                            });
+                        });
+                    }
+                    (Side::Credits, _) => {
+                        root.spawn(card(560.0)).with_children(|c| {
+                            c.spawn((Text::new("CREDITS"), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(INK)));
+                            for (what, who) in CREDITS {
+                                c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(1), ..default() }).with_children(|r| {
+                                    r.spawn((Text::new(what), fonts::bold(12.0), LetterSpacing::Px(1.5), TextColor(ACCENT)));
+                                    r.spawn((Text::new(who), fonts::regular(14.0), TextColor(INK.with_alpha(0.85))));
+                                });
+                            }
+                        });
+                    }
+                    (Side::Home, Some(l)) => last_game(root, card(500.0), l),
+                    _ => {
+                        root.spawn(card(440.0)).with_children(|c| {
+                            c.spawn((Text::new("WHAT'S NEW"), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(INK)));
+                            for (what, how) in NEWS {
+                                c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(1), ..default() }).with_children(|r| {
+                                    r.spawn((Text::new(what), fonts::bold(15.0), TextColor(ACCENT)));
+                                    r.spawn((Text::new(how), fonts::regular(14.0), TextColor(INK.with_alpha(0.85))));
+                                });
+                            }
+                        });
+                    }
+                }
             });
         }
         Screen::Paused => {
+            let keys: Vec<(String, &str)> = Action::ALL.iter().map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
             commands
-                .spawn((MenuRoot, GlobalZIndex(50), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, row_gap: px(6), ..full }))
-                .with_children(|p| {
-                    p.spawn((Text::new("PAUSED"), fonts::title(52.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(24)), ..default() }));
-                    button(p, "Resume", Btn::Resume, 260.0, 20.0);
-                    button(p, "Save game", Btn::SaveGame, 260.0, 20.0);
-                    button(p, "Settings", Btn::Settings, 260.0, 20.0);
-                    button(p, "Quit to desktop", Btn::Quit, 260.0, 20.0);
+                .spawn((
+                    MenuRoot,
+                    GlobalZIndex(50),
+                    BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.93), 0.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.62), 55.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.50), 100.0)])),
+                    Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, padding: UiRect::horizontal(px(96)), ..full },
+                ))
+                .with_children(|root| {
+                    root.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|p| {
+                        p.spawn((Text::new("PAUSED"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
+                        big_button(p, "RESUME", Btn::Resume);
+                        big_button(p, "SAVE GAME", Btn::SaveGame);
+                        big_button(p, "SETTINGS", Btn::Settings);
+                        big_button(p, "QUIT TO DESKTOP", Btn::Quit);
+                    });
+                    // Every key, so nobody has to go looking.
+                    root.spawn((Node { width: px(560), flex_wrap: FlexWrap::Wrap, column_gap: px(24), row_gap: px(6), padding: UiRect::all(px(22)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.72)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)))).with_children(|g| {
+                        for (k, what) in keys {
+                            g.spawn(Node { width: px(244), column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                                r.spawn((Node { width: px(74), justify_content: JustifyContent::Center, padding: UiRect::vertical(px(2)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)))).with_child((Text::new(k), fonts::bold(12.0), TextColor(ACCENT)));
+                                r.spawn((Text::new(what), fonts::regular(13.0), TextColor(INK.with_alpha(0.85))));
+                            });
+                        }
+                    });
                 });
         }
         Screen::Loading => {
@@ -510,35 +858,52 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             let bg = if menu.started { Color::srgba(0.0, 0.0, 0.0, 0.6) } else { Color::srgba(0.02, 0.025, 0.02, 0.85) };
             commands.spawn((MenuRoot, GlobalZIndex(50), BackgroundColor(bg), Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..full })).with_children(|root| {
                 root.spawn((
-                    Node { width: px(900), max_height: percent(92), flex_direction: FlexDirection::Column, padding: UiRect::all(px(28)), row_gap: px(4), ..default() },
-                    BackgroundColor(Color::srgba(0.05, 0.055, 0.05, 0.96)),
+                    Node { width: px(960), max_height: percent(94), flex_direction: FlexDirection::Column, padding: UiRect::axes(px(30), px(22)), row_gap: px(2), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+                    BackgroundColor(Color::srgba(0.04, 0.045, 0.04, 0.96)),
+                    BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                 ))
                 .with_children(|p| {
-                    p.spawn((Text::new("SETTINGS"), fonts::title(40.0), LetterSpacing::Px(4.0), TextColor(INK), Node { margin: UiRect::bottom(px(10)), ..default() }));
-                    p.spawn(Node { column_gap: px(8), margin: UiRect::bottom(px(14)), ..default() }).with_children(|t| {
-                        for (i, name) in ["Graphics", "Controls"].iter().enumerate() {
-                            let label = if tab == i as u8 { format!("[ {name} ]") } else { name.to_string() };
-                            button(t, &label, Btn::Tab(i as u8), 180.0, 17.0);
+                    p.spawn(Node { align_items: AlignItems::Center, column_gap: px(10), margin: UiRect::bottom(px(12)), ..default() }).with_children(|t| {
+                        t.spawn((Text::new("SETTINGS"), fonts::title(38.0), LetterSpacing::Px(4.0), TextColor(INK), Node { margin: UiRect::right(px(26)), ..default() }));
+                        for (i, name) in ["GRAPHICS", "CONTROLS", "SOUND", "GAME"].iter().enumerate() {
+                            let on = tab == i as u8;
+                            t.spawn((
+                                Interaction::default(),
+                                bevy::ui::FocusPolicy::Block,
+                                Btn::Tab(i as u8),
+                                Node { padding: UiRect::axes(px(16), px(8)), border: UiRect::left(px(2)), ..default() },
+                                BorderColor::all(Color::NONE),
+                                BackgroundColor(Color::NONE),
+                            ))
+                            .with_child((Text::new(*name), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(2.0), TextColor(if on { ACCENT } else { DIM })));
                         }
                     });
-                    let rows: &[Row] = if tab == 0 { &GRAPHICS_ROWS } else { &INPUT_ROWS };
-                    for row in rows {
+                    let rows: &[Row] = [&GRAPHICS_ROWS[..], &INPUT_ROWS, &SOUND_ROWS, &GAME_ROWS][tab.min(3) as usize];
+                    for (i, row) in rows.iter().enumerate() {
                         let (label, value) = row_text(&settings, *row, rtx_ok);
-                        p.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|r| {
-                            r.spawn((Text::new(label), font(15.0), TextColor(INK), Node { width: px(300), ..default() }));
-                            button(r, "<", Btn::Cycle(*row, -1), 40.0, 15.0);
-                            r.spawn((Text::new(value), font(15.0), TextColor(ACCENT), TextLayout::justify(Justify::Center), Node { width: px(200), justify_content: JustifyContent::Center, ..default() }));
-                            button(r, ">", Btn::Cycle(*row, 1), 40.0, 15.0);
+                        p.spawn((Node { align_items: AlignItems::Center, column_gap: px(4), height: px(39), padding: UiRect::horizontal(px(12)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if i % 2 == 0 { 0.022 } else { 0.0 })))).with_children(|r| {
+                            r.spawn(Node { width: px(560), column_gap: px(14), align_items: AlignItems::Baseline, ..default() }).with_children(|t| {
+                                t.spawn((Text::new(label), font(16.0), TextColor(INK), Node { width: px(236), flex_shrink: 0.0, ..default() }));
+                                t.spawn((Text::new(row_hint(*row)), font(12.0), TextColor(DIM.with_alpha(0.4))));
+                            });
+                            button(r, "<", Btn::Cycle(*row, -1), 38.0, 16.0);
+                            r.spawn(Node { width: px(210), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(4), ..default() }).with_children(|v| {
+                                v.spawn((Text::new(value), font(15.0), TextColor(ACCENT)));
+                                if let Some(k) = row_level(&settings, *row) {
+                                    v.spawn((Node { width: px(160), height: px(3), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)))).with_child((Node { width: percent(k.clamp(0.0, 1.0) * 100.0), height: percent(100), ..default() }, BackgroundColor(ACCENT)));
+                                }
+                            });
+                            button(r, ">", Btn::Cycle(*row, 1), 38.0, 16.0);
                         });
                     }
                     if tab == 1 {
                         p.spawn((Text::new("KEY BINDINGS  (click one, then press the new key; Esc cancels)"), font(13.0), TextColor(DIM), Node { margin: UiRect::vertical(px(12)), ..default() }));
-                        p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(20), row_gap: px(0), ..default() }).with_children(|g| {
+                        p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(14), row_gap: px(1), ..default() }).with_children(|g| {
                             for a in Action::ALL {
-                                g.spawn(Node { width: px(410), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                                    r.spawn((Text::new(a.label()), font(14.0), TextColor(INK), Node { width: px(200), ..default() }));
-                                    let k = if rebinding == Some(a) { "press a key...".to_string() } else { key_name(binds.key(a)).to_string() };
-                                    button(r, &k, Btn::Rebind(a), 190.0, 14.0);
+                                g.spawn((Node { width: px(288), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, padding: UiRect::left(px(10)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|r| {
+                                    r.spawn((Text::new(a.label()), font(14.0), TextColor(INK)));
+                                    let k = if rebinding == Some(a) { "press a key".to_string() } else { key_name(binds.key(a)).to_string() };
+                                    button(r, &k, Btn::Rebind(a), 112.0, 14.0);
                                 });
                             }
                         });

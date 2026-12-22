@@ -5,13 +5,16 @@
 use crate::{
     Interact, Interactable, Looting, Notify, UiMode,
     building::{Piece, Structure},
+    health::{Body, Medic, Part},
     hud::font,
-    items::{Category, Grid, GridRef, Inventory, Item, ItemId, LootBox, RECIPES, Slot, Station},
+    mags::Press,
+    items::{Category, CraftGroup, Grid, GridRef, Inventory, Item, ItemId, LootBox, RECIPES, Slot, Station},
     player::{Player, Vitals},
 };
 use bevy::prelude::*;
 
-const CPX: f32 = 46.0;
+/// One cell, in px.
+const CPX: f32 = 50.0;
 
 #[derive(Resource, Default)]
 pub struct InvUi {
@@ -32,6 +35,10 @@ pub struct InvUi {
     held_slot: Option<Slot>,
     /// The right-click menu, open on an equipped item.
     slot_menu: Option<(Slot, Vec2)>,
+    /// Which recipes the crafting panel lists.
+    pub group: CraftGroup,
+    /// Magazines asked to be filled or emptied (mags.rs does the pressing).
+    press: Vec<Press>,
 }
 
 impl InvUi {
@@ -66,6 +73,8 @@ struct ItemMenu {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum MenuAct {
+    /// Take a gun to the modding screen, or fit a part to the gun in your hands.
+    Modify,
     Examine,
     Use,
     Unload,
@@ -73,7 +82,19 @@ enum MenuAct {
     Discard,
     Equip,
     Unequip,
+    /// Press rounds into a magazine, or into every one that takes them.
+    Load,
+    LoadAll,
+    /// Put a magazine in the gun in your hands.
+    Insert,
 }
+
+/// The count on a magazine, and the bar that shows how full it is: they follow the rounds going in
+/// without the whole screen being drawn again.
+#[derive(Component)]
+struct RoundsLeft(u32);
+#[derive(Component)]
+struct RoundsBar(u32);
 
 #[derive(Component)]
 struct MenuButton(MenuAct);
@@ -116,18 +137,57 @@ pub struct InventoryUiPlugin;
 
 impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<InvUi>().add_systems(Startup, crate::icons::load_icons).add_systems(Update, loot_labels).init_resource::<FreshFind>().add_systems(Update, (toggle, close_if_far, search_loot, rotate_held, drop_dragged, rebuild, held_follow, search_bar, fresh_glow, tooltip).chain());
+        app.init_resource::<InvUi>().init_resource::<Scrolls>().add_systems(Startup, crate::icons::load_icons).add_systems(Update, loot_labels).init_resource::<FreshFind>().add_systems(Update, (toggle, close_if_far, search_loot, rotate_held, drop_dragged, press_asked, rebuild, rounds_left, held_follow, search_bar, fresh_glow, tooltip, tint_cells, light_tiles).chain()).add_systems(PreUpdate, (fit_screen, wheel));
     }
 }
 
 const PANEL: Color = Color::srgba(0.07, 0.075, 0.07, 0.92);
+const CELL: Color = Color::srgba(0.075, 0.082, 0.076, 0.9);
 const TEXT: Color = Color::srgb(0.82, 0.80, 0.72);
 const MUTED: Color = Color::srgb(0.55, 0.55, 0.5);
 const ACCENT: Color = Color::srgb(0.78, 0.66, 0.38);
+const BRASS: Color = Color::srgb(0.72, 0.56, 0.28);
 
-fn near_bench(player: &Query<&Transform, With<Player>>, benches: &Query<(&Structure, &GlobalTransform)>) -> bool {
-    let Ok(p) = player.single() else { return false };
-    benches.iter().any(|(s, t)| s.piece == Piece::Workbench && t.translation().distance(p.translation) < 4.0)
+/// What you can work at from where you stand: any workbench, and any fire (your own, a camp's, or
+/// a burning drum).
+#[derive(bevy::ecs::system::SystemParam)]
+struct Stations<'w, 's> {
+    player: Query<'w, 's, &'static Transform, With<Player>>,
+    benches: Query<'w, 's, (&'static Structure, &'static GlobalTransform)>,
+    fires: Query<'w, 's, &'static GlobalTransform, With<crate::world::Flame>>,
+}
+
+impl Stations<'_, '_> {
+    fn near(&self) -> Near {
+        let Ok(p) = self.player.single() else { return Near::default() };
+        let by = |t: &GlobalTransform, r: f32| t.translation().distance(p.translation) < r;
+        Near { bench: self.benches.iter().any(|(s, t)| s.piece == Piece::Workbench && by(t, 4.0)), fire: self.fires.iter().any(|t| by(t, 3.2)) }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Near {
+    bench: bool,
+    fire: bool,
+}
+
+impl Near {
+    fn can(self, s: Station) -> bool {
+        match s {
+            Station::Hand => true,
+            Station::Workbench => self.bench,
+            Station::Fire => self.fire,
+        }
+    }
+}
+
+/// What a recipe needs that isn't here.
+fn needs_station(s: Station) -> &'static str {
+    match s {
+        Station::Hand => "",
+        Station::Workbench => "workbench",
+        Station::Fire => "campfire",
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -222,19 +282,17 @@ fn rebuild(
     mut inv: ResMut<Inventory>,
     looting: Res<Looting>,
     loot: Query<&LootBox>,
-    vitals: Res<Vitals>,
-    player: Query<&Transform, With<Player>>,
-    benches: Query<(&Structure, &GlobalTransform)>,
+    (vitals, body, art, scrolls): (Res<Vitals>, Res<Body>, Res<crate::body_hud::BodyArt>, Res<Scrolls>),
+    stations: Stations,
     changed_loot: Query<(), Changed<LootBox>>,
-    rifle_kit: Query<&crate::guns::GunKit, With<crate::guns::PlayerRifle>>,
     fresh: Res<FreshFind>,
-    binds: Res<crate::settings::Binds>,
+    (binds, quick, level): (Res<crate::settings::Binds>, Res<crate::quick::Quick>, Res<crate::level::Level>),
 ) {
     if *mode != UiMode::Inventory {
         return;
     }
     let loot_changed = looting.0.is_some_and(|e| changed_loot.get(e).is_ok());
-    if ui.root.is_some() && !ui.dirty && !inv.dirty && !loot_changed {
+    if ui.root.is_some() && !ui.dirty && !inv.dirty && !loot_changed && !quick.is_changed() {
         return;
     }
     ui.dirty = false;
@@ -242,153 +300,121 @@ fn rebuild(
     if let Some(r) = ui.root.take() {
         commands.entity(r).despawn();
     }
-    let bench = near_bench(&player, &benches);
+    let near = stations.near();
     let lootbox = looting.0.and_then(|e| loot.get(e).ok());
+    let load = inv.load();
     let root = commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), padding: UiRect::all(px(28)), column_gap: px(26), justify_content: JustifyContent::Center, ..default() },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.62)),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() },
+            BackgroundColor(Color::srgba(0.008, 0.010, 0.009, 0.86)),
             GlobalZIndex(10),
+            crate::menu::KeepShown,
         ))
         .id();
     commands.entity(root).with_children(|p| {
-        // The character: a picture of you with your equipment slots beside it.
-        column(p, "CHARACTER", 470.0, |c| {
-            use crate::settings::Action;
-            let key = |a: Action| binds.0.iter().find(|(b, _)| *b == a).and_then(|(_, k)| crate::settings::KEYS.iter().find(|(kc, _)| kc == k)).map(|(_, n)| n.to_string());
-            c.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
-                row.spawn((
-                    Node { width: px(160), height: px(340), border: UiRect::all(px(1)), ..default() },
-                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.025)),
-                    BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.07)),
-                ))
-                .with_children(|f| {
-                    // The bare character, then each piece of worn gear stacked on top, back to front.
-                    let mut layers: Vec<&str> = vec!["base"];
-                    let has = |s: Slot| inv.slot(s).is_some();
-                    if has(Slot::Secondary) {
-                        layers.push("secondary");
-                    }
-                    if has(Slot::Primary) {
-                        layers.push("primary");
-                    }
-                    if let Some(l) = inv.backpack.as_ref().and_then(|(i, _)| crate::icons::worn_layer(i.id)) {
-                        layers.push(l);
-                    }
-                    if has(Slot::Pick) {
-                        layers.push("pickaxe");
-                    }
-                    if let Some(l) = inv.rig.as_ref().and_then(|(i, _)| crate::icons::worn_layer(i.id)) {
-                        layers.push(l);
-                    }
-                    if has(Slot::Sidearm) {
-                        layers.push("sidearm");
-                    }
-                    if has(Slot::Axe) {
-                        layers.push("hatchet");
-                    }
-                    for l in layers {
-                        if let Some(img) = crate::icons::loadout_layer(l) {
-                            f.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, Pickable::IGNORE));
-                        }
-                    }
-                });
-                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
-                    gear_slot(col, GearSlot::Weapon(Slot::Primary), 272.0, 84.0, &inv, key(Action::Rifle));
-                    gear_slot(col, GearSlot::Weapon(Slot::Secondary), 272.0, 84.0, &inv, key(Action::Secondary));
-                    col.spawn(Node { column_gap: px(7), ..default() }).with_children(|r| {
-                        gear_slot(r, GearSlot::Weapon(Slot::Sidearm), 86.0, 74.0, &inv, key(Action::Pistol));
-                        gear_slot(r, GearSlot::Weapon(Slot::Axe), 86.0, 74.0, &inv, key(Action::Hatchet));
-                        gear_slot(r, GearSlot::Weapon(Slot::Pick), 86.0, 74.0, &inv, key(Action::Pickaxe));
-                    });
-                    col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                        gear_slot(r, GearSlot::Rig, 132.0, 74.0, &inv, None);
-                        gear_slot(r, GearSlot::Backpack, 132.0, 74.0, &inv, None);
-                    });
-                });
-            });
-            c.spawn(Node { height: px(8), ..default() });
-            let hands = inv.hand_item().map(|i| match i.id.magazine() {
-                Some((cap, _)) => format!("{}  ({}/{})", i.id.def().name, i.loaded, cap),
-                None => i.id.def().name.to_string(),
-            }).unwrap_or("Nothing".into());
-            label_row(c, "IN HANDS", &hands);
-            c.spawn(Node { height: px(14), ..default() });
-            label_row(c, "HEALTH", &format!("{:.0}", vitals.health));
-            label_row(c, "ENERGY", &format!("{:.0}", vitals.energy));
-            label_row(c, "HYDRATION", &format!("{:.0}", vitals.hydration));
-            let load = inv.load();
-            let (tier, col) = load_label(&load);
-            c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
-                r.spawn((Text::new("WEIGHT"), font(11.0), TextColor(MUTED)));
-                r.spawn((Text::new(format!("{:.1} / {:.0} kg  {tier}", load.kg, load.comfy)), font(12.0), TextColor(col)));
-            });
-            load_meter(c, &load);
-            c.spawn(Node { height: px(18), ..default() });
-            c.spawn((
-                Text::new("Click or drag: pick up / place.  R: rotate held item.\nRight-click: item menu (examine, use, equip, unload).\nShift-click: quick move.  Drag weapons and tools onto\nthe slots by your character; the number keys draw them.\nDrop a bigger backpack or rig on its slot to wear it."),
-                font(11.0),
-                TextColor(MUTED),
-            ));
-        });
-        // Player containers.
-        column(p, "INVENTORY", 330.0, |c| {
-            section(c, "POCKETS");
-            grid_node(c, &inv.pockets, GridRef::Pockets);
-            if let Some((_, g)) = &inv.rig {
-                section(c, "RIG");
-                grid_node(c, g, GridRef::Rig);
-            }
-            if let Some((_, g)) = &inv.backpack {
-                section(c, "BACKPACK");
-                grid_node(c, g, GridRef::Backpack);
-            }
-        });
-        // Loot or crafting.
-        if let Some(lb) = lootbox {
-            let title = if lb.hidden.is_empty() { lb.name.to_uppercase() } else { format!("{}  |  SEARCHING...", lb.name.to_uppercase()) };
-            let found = lb.grid.items.iter().filter(|p| !lb.is_hidden(p.item.uid)).count();
-            column(p, &title, 330.0, |c| {
-                grid_node_hidden(c, &lb.grid, GridRef::Loot, &lb.hidden, fresh.uid);
-                let live = found > 0;
-                c.spawn((
-                    Node { margin: UiRect::top(px(10)), padding: UiRect::axes(px(12), px(6)), border: UiRect::all(px(1)), align_self: AlignSelf::FlexStart, ..default() },
-                    BackgroundColor(if live { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.03) }),
-                    BorderColor::all(if live { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.08) }),
-                ))
-                .observe(on_take_all)
-                .with_children(|b| {
-                    b.spawn((Text::new(if live { format!("TAKE ALL  ({found})") } else { "TAKE ALL".into() }), font(12.0), TextColor(if live { TEXT } else { MUTED }), Pickable::IGNORE));
-                });
-            });
-        } else {
-            column(p, if bench { "CRAFTING  |  WORKBENCH" } else { "CRAFTING" }, 330.0, |c| {
-                for (i, r) in RECIPES.iter().enumerate() {
-                    let can_station = r.station == Station::Hand || bench;
-                    let ok = can_station && inv.has_all(r.needs);
-                    let needs: Vec<String> = r.needs.iter().map(|(id, n)| format!("{} {} ({})", n, id.def().short.to_lowercase(), inv.count(*id))).collect();
-                    c.spawn((
-                        CraftButton(i),
-                        Node { flex_direction: FlexDirection::Column, padding: UiRect::axes(px(8), px(5)), margin: UiRect::bottom(px(4)), border: UiRect::all(px(1)), ..default() },
-                        BackgroundColor(if ok { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.03) }),
-                        BorderColor::all(if ok { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.06) }),
+        header(p, &binds, &vitals, &load, level.level());
+        p.spawn(Node { flex_grow: 1.0, min_height: px(0), padding: UiRect::axes(px(22), px(16)), column_gap: px(16), ..default() }).with_children(|p| {
+            // The character: a picture of you with your equipment slots beside it, and your health.
+            column(p, "CHARACTER", px(506), 0.0, |_| {}, |c| {
+                use crate::settings::Action;
+                let key = |a: Action| key_name(&binds, a);
+                c.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+                    row.spawn((
+                        Node { width: px(180), height: px(382), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+                        BackgroundGradient::from(RadialGradient {
+                            position: UiPosition::CENTER,
+                            shape: RadialGradientShape::FarthestCorner,
+                            stops: vec![ColorStop::percent(Color::srgba(0.62, 0.64, 0.58, 0.17), 0.0), ColorStop::percent(Color::srgba(0.2, 0.21, 0.19, 0.05), 85.0)],
+                            ..default()
+                        }),
+                        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                     ))
-                    .observe(on_craft)
-                    .with_children(|b| {
-                        let qty = if r.qty > 1 { format!(" x{}", r.qty) } else { String::new() };
-                        let station = if r.station == Station::Workbench { "  |  workbench" } else { "" };
-                        b.spawn((Text::new(format!("{}{}{}", r.out.def().name, qty, station)), font(13.0), TextColor(if ok { TEXT } else { MUTED }), Pickable::IGNORE));
-                        b.spawn((Text::new(needs.join(", ")), font(11.0), TextColor(MUTED), Pickable::IGNORE));
+                    .with_children(|f| {
+                        for l in layers(&inv) {
+                            if let Some(img) = crate::icons::loadout_layer(l) {
+                                f.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, Pickable::IGNORE));
+                            }
+                        }
+                        // What the armour's worth, across the feet.
+                        let vest = inv.rig.as_ref().and_then(|(i, _)| i.id.armour().map(|a| ("PLATES", i, a.0)));
+                        let helmet = inv.slot(Slot::Head).and_then(|i| i.id.helmet().map(|a| ("HELMET", i, a)));
+                        for (k, (what, it, rating)) in [vest, helmet].into_iter().flatten().enumerate() {
+                            f.spawn((Node { position_type: PositionType::Absolute, left: px(0), right: px(0), bottom: px(22.0 * k as f32), padding: UiRect::axes(px(8), px(4)), justify_content: JustifyContent::SpaceBetween, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Pickable::IGNORE)).with_children(|r| {
+                                r.spawn((Text::new(format!("ARMOUR {rating:.0}")), font(11.0), TextColor(TEXT), Pickable::IGNORE));
+                                r.spawn((Text::new(format!("{what} {:.0}%", it.condition * 100.0)), font(11.0), TextColor(crate::body_hud::part_colour(it.condition)), Pickable::IGNORE));
+                            });
+                        }
                     });
+                    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
+                        gear_slot(col, GearSlot::Weapon(Slot::Primary), 286.0, 100.0, &inv, key(Action::Rifle));
+                        gear_slot(col, GearSlot::Weapon(Slot::Secondary), 286.0, 100.0, &inv, key(Action::Secondary));
+                        col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
+                            gear_slot(r, GearSlot::Weapon(Slot::Sidearm), 90.0, 79.0, &inv, key(Action::Pistol));
+                            gear_slot(r, GearSlot::Weapon(Slot::Axe), 90.0, 79.0, &inv, key(Action::Hatchet));
+                            gear_slot(r, GearSlot::Weapon(Slot::Pick), 90.0, 79.0, &inv, key(Action::Pickaxe));
+                        });
+                        col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
+                            gear_slot(r, GearSlot::Weapon(Slot::Head), 90.0, 79.0, &inv, None);
+                            gear_slot(r, GearSlot::Rig, 90.0, 79.0, &inv, None);
+                            gear_slot(r, GearSlot::Backpack, 90.0, 79.0, &inv, None);
+                        });
+                    });
+                });
+                c.spawn(Node { height: px(4), ..default() });
+                condition(c, &body, &art, &inv);
+            });
+            // What you're carrying.
+            column(p, "CARRIED", px(436), 0.0, |_| {}, |c| {
+                c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| container(c, "POCKETS", &inv.pockets, GridRef::Pockets));
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| crate::quick::row(c, &quick, &inv, &binds));
+                });
+                if let Some((it, g)) = &inv.rig {
+                    container(c, it.id.def().name, g, GridRef::Rig);
+                }
+                if let Some((it, g)) = &inv.backpack {
+                    container(c, it.id.def().name, g, GridRef::Backpack);
+                } else {
+                    c.spawn((Text::new("No backpack. Scavs carry them, and you can sew a hiking pack from cloth."), font(12.0), TextColor(MUTED), Node { margin: UiRect::top(px(14)), ..default() }));
                 }
             });
-        }
-        // Item tooltip, bottom centre.
+            // Loot or crafting.
+            if let Some(lb) = lootbox {
+                let found = lb.grid.items.iter().filter(|p| !lb.is_hidden(p.item.uid)).count();
+                column(p, &lb.name.to_uppercase(), auto(), 1.0, |t| {
+                    t.spawn((Text::new(if lb.hidden.is_empty() { "SEARCHED" } else { "SEARCHING..." }), font(11.0), TextColor(if lb.hidden.is_empty() { MUTED } else { ACCENT })));
+                }, |c| {
+                    grid_node_hidden(c, &lb.grid, GridRef::Loot, &lb.hidden, fresh.uid);
+                    c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(8)), ..default() }).with_children(|r| {
+                        button(r, if found > 0 { format!("TAKE ALL  ({found})") } else { "TAKE ALL".into() }, found > 0, ()).observe(on_take_all);
+                        if lb.hidden.is_empty() {
+                            button(r, "SORT".into(), found > 1, TidyButton(GridRef::Loot)).observe(on_tidy);
+                        }
+                    });
+                });
+            } else {
+                column(p, "CRAFTING", auto(), 1.0, |t| {
+                    t.spawn((Text::new(match (near.bench, near.fire) { (true, true) => "AT THE WORKBENCH, BY A FIRE", (true, false) => "AT THE WORKBENCH", (false, true) => "BY A FIRE", _ => "BY HAND  |  some things need a workbench or a fire" }), font(11.0), TextColor(if near.bench || near.fire { ACCENT } else { MUTED })));
+                }, |c| crafting(c, &inv, &ui, scrolls.0[0], near));
+            }
+        });
+        // The bottom line: what the mouse does.
+        p.spawn((Node { height: px(30), padding: UiRect::horizontal(px(24)), column_gap: px(26), align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)))).with_children(|f| {
+            for (k, what) in [("Click or drag", "move"), ("Shift-click", "quick move"), ("R", "rotate"), ("Right-click", "examine, use, load, modify"), ("6 to 9", "put on a quick slot"), ("Click a body part", "treat it"), ("Shift-click a recipe", "make five")] {
+                f.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
+                    r.spawn((Text::new(k), font(11.0), TextColor(TEXT)));
+                    r.spawn((Text::new(what), font(11.0), TextColor(MUTED)));
+                });
+            }
+        });
+        // Item tooltip, beside the mouse.
         p.spawn((
-            Node { position_type: PositionType::Absolute, bottom: px(26), left: percent(50), width: px(520), margin: UiRect::left(px(-260)), padding: UiRect::axes(px(14), px(9)), flex_direction: FlexDirection::Column, row_gap: px(3), border: UiRect::all(px(1)), ..default() },
-            BackgroundColor(Color::srgba(0.04, 0.045, 0.04, 0.95)),
-            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.1)),
+            Node { position_type: PositionType::Absolute, max_width: px(360), padding: UiRect::axes(px(12), px(8)), flex_direction: FlexDirection::Column, row_gap: px(3), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+            BackgroundColor(Color::srgb(0.03, 0.035, 0.03)),
+            BorderColor::all(ACCENT.with_alpha(0.35)),
+            BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.6), px(0), px(5), px(0), px(12)),
             Visibility::Hidden,
+            GlobalZIndex(28),
             TooltipBox,
             Pickable::IGNORE,
         ))
@@ -415,37 +441,433 @@ fn rebuild(
         if let Some((it, r)) = &ui.examine {
             p.spawn((Dismiss, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), right: px(0), bottom: px(0), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)), GlobalZIndex(45)))
                 .observe(on_dismiss);
-            let kit = rifle_kit.single().ok().filter(|_| it.id == ItemId::Rifle && inv.hands == Some(it.uid));
-            examine_window(p, it, *r, &inv, kit);
+            examine_window(p, it, *r, &inv);
         }
         // The item on the cursor.
         if let Some((it, _)) = &ui.held {
             let (w, h) = it.size();
             p.spawn((HeldNode, Node { position_type: PositionType::Absolute, width: px(w as f32 * CPX - 4.0), height: px(h as f32 * CPX - 4.0), ..default() }, GlobalZIndex(30), Pickable::IGNORE))
-                .with_children(|t| item_tile(t, it, 0.0, 0.0));
+                .with_children(|t| item_tile(t, it, 0.0, 0.0, None));
         }
     });
     ui.root = Some(root);
 }
 
-fn column(p: &mut ChildSpawnerCommands, title: &str, width: f32, body: impl FnOnce(&mut ChildSpawnerCommands)) {
-    p.spawn((Node { flex_direction: FlexDirection::Column, width: px(width), padding: UiRect::all(px(14)), row_gap: px(6), border: UiRect::all(px(1)), ..default() }, BackgroundColor(PANEL), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08))))
-        .with_children(|c| {
-            c.spawn((Text::new(title), font(14.0), TextColor(ACCENT)));
-            c.spawn((Node { height: px(1), margin: UiRect::bottom(px(6)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.1))));
-            body(c);
+/// The pictures that make up the character: the bare figure, then each piece of worn gear, back to
+/// front.
+pub fn layers(inv: &Inventory) -> Vec<&'static str> {
+    let has = |s: Slot, l: &'static str| inv.slot(s).map(|_| l);
+    let worn = |w: &Option<(Item, Grid)>| w.as_ref().and_then(|(i, _)| crate::icons::worn_layer(i.id));
+    let helmet = inv.slot(Slot::Head).and_then(|i| crate::icons::worn_layer(i.id));
+    [
+        Some(if helmet.is_some() { "basebare" } else { "base" }),
+        has(Slot::Secondary, "secondary"),
+        has(Slot::Primary, "primary"),
+        worn(&inv.backpack),
+        has(Slot::Pick, "pickaxe"),
+        worn(&inv.rig),
+        has(Slot::Sidearm, "sidearm"),
+        has(Slot::Axe, "hatchet"),
+        helmet,
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The name of the key an action is on.
+fn key_name(binds: &crate::settings::Binds, a: crate::settings::Action) -> Option<String> {
+    binds.0.iter().find(|(b, _)| *b == a).and_then(|(_, k)| crate::settings::KEYS.iter().find(|(kc, _)| kc == k)).map(|(_, n)| n.to_string())
+}
+
+/// A tab along the top, and where it takes you.
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Tab {
+    Here,
+    Modify,
+    Journal(crate::journal::Tab),
+}
+
+/// The top line: the screens you can go to, and how you and your load are doing.
+fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: &Vitals, load: &crate::items::Load, level: u32) {
+    use crate::settings::Action;
+    p.spawn((
+        Node { height: px(54), padding: UiRect::horizontal(px(22)), align_items: AlignItems::Stretch, border: UiRect::bottom(px(1)), ..default() },
+        BackgroundColor(Color::srgba(0.035, 0.04, 0.036, 0.94)),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.10)),
+    ))
+    .with_children(|h| {
+        for (tab, name, act) in [
+            (Tab::Here, "INVENTORY", Action::Inventory),
+            (Tab::Modify, "MODIFY GUN", Action::ModRifle),
+            (Tab::Journal(crate::journal::Tab::Tasks), "TASKS", Action::Tasks),
+            (Tab::Journal(crate::journal::Tab::Map), "MAP", Action::Map),
+        ] {
+            let on = tab == Tab::Here;
+            h.spawn((
+                tab,
+                Node { padding: UiRect::horizontal(px(18)), column_gap: px(8), align_items: AlignItems::Center, border: UiRect::bottom(px(3)), ..default() },
+                BackgroundColor(if on { Color::srgba(1.0, 1.0, 1.0, 0.05) } else { Color::NONE }),
+                BorderColor::all(if on { ACCENT } else { Color::NONE }),
+            ))
+            .observe(on_tab)
+            .observe(|ev: On<PointerOver>, mut q: Query<(&Tab, &mut BackgroundColor)>| {
+                if let Ok((t, mut b)) = q.get_mut(ev.event_target()) {
+                    b.0 = Color::srgba(1.0, 1.0, 1.0, if *t == Tab::Here { 0.05 } else { 0.08 });
+                }
+            })
+            .observe(|ev: On<PointerOut>, mut q: Query<(&Tab, &mut BackgroundColor)>| {
+                if let Ok((t, mut b)) = q.get_mut(ev.event_target()) {
+                    b.0 = if *t == Tab::Here { Color::srgba(1.0, 1.0, 1.0, 0.05) } else { Color::NONE };
+                }
+            })
+            .with_children(|t| {
+                t.spawn((Text::new(name), font(15.0), TextColor(if on { TEXT } else { MUTED }), Pickable::IGNORE));
+                if let Some(k) = key_name(binds, act) {
+                    t.spawn((Text::new(k), font(10.0), TextColor(MUTED.with_alpha(0.7)), Pickable::IGNORE));
+                }
+            });
+        }
+        h.spawn(Node { flex_grow: 1.0, ..default() });
+        let (badge, name) = crate::level::title(level);
+        h.spawn((Node { align_items: AlignItems::Center, column_gap: px(8), ..default() }, Pickable::IGNORE)).with_children(|b| {
+            if let Some(img) = crate::icons::skill(&format!("badge{badge}")) {
+                b.spawn((ImageNode::new(img), Node { width: px(38), height: px(38), ..default() }));
+            }
+            b.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|t| {
+                t.spawn((Text::new(format!("LEVEL {level}")), font(13.0), TextColor(TEXT)));
+                t.spawn((Text::new(name.to_uppercase()), font(10.0), TextColor(MUTED)));
+            });
         });
+        for (name, v, col) in [("ENERGY", vitals.energy, Color::srgb(0.86, 0.68, 0.32)), ("HYDRATION", vitals.hydration, Color::srgb(0.46, 0.68, 0.84))] {
+            readout(h, name, format!("{v:.0}"), if v < 25.0 { Color::srgb(0.95, 0.45, 0.30) } else { TEXT }, 104.0, |b| {
+                b.spawn((Node { width: percent(v.clamp(0.0, 100.0)), height: percent(100), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(col)));
+            });
+        }
+        let (tier, col) = load_label(load);
+        readout(h, "LOAD", format!("{:.1} / {:.0} kg  {tier}", load.kg, load.comfy).trim_end().to_string(), col, 210.0, |b| {
+            let full = load.max * 1.1;
+            let pct = |kg: f32| (kg / full * 100.0).clamp(0.0, 100.0);
+            b.spawn((Node { width: percent(pct(load.kg)), height: percent(100), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(col.with_alpha(0.9))));
+            // Marks where each step starts.
+            for kg in [load.comfy, load.heavy, load.max] {
+                b.spawn((Node { position_type: PositionType::Absolute, left: percent(pct(kg)), width: px(2), height: px(8), top: px(-2), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.5))));
+            }
+        });
+    });
+}
+
+/// A figure in the top line, with a bar under it.
+fn readout(h: &mut ChildSpawnerCommands, name: &str, v: String, col: Color, w: f32, bar: impl FnOnce(&mut ChildSpawnerCommands)) {
+    h.spawn(Node { width: px(w), margin: UiRect::left(px(22)), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, row_gap: px(5), ..default() }).with_children(|c| {
+        c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|r| {
+            r.spawn((Text::new(name), font(10.0), TextColor(MUTED)));
+            r.spawn((Text::new(v), font(13.0), TextColor(col)));
+        });
+        c.spawn((Node { height: px(4), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.09)))).with_children(bar);
+    });
+}
+
+fn on_tab(ev: On<PointerClick>, tabs: Query<&Tab>, mut mode: ResMut<UiMode>, mut journal: ResMut<crate::journal::Journal>, inv: Res<Inventory>, mut notify: MessageWriter<Notify>) {
+    match tabs.get(ev.event_target()) {
+        Ok(Tab::Modify) if inv.hand_item().is_some_and(|g| !crate::guns::slots(g.id).is_empty()) => *mode = UiMode::Bench,
+        Ok(Tab::Modify) => {
+            notify.write(Notify("Hold the gun you want to work on".into()));
+        }
+        Ok(Tab::Journal(t)) => {
+            journal.open_at(*t);
+            *mode = UiMode::Journal;
+        }
+        _ => {}
+    }
+}
+
+/// A panel with a heading; `extra` goes at the right of the heading.
+fn column(p: &mut ChildSpawnerCommands, title: &str, width: Val, grow: f32, extra: impl FnOnce(&mut ChildSpawnerCommands), body: impl FnOnce(&mut ChildSpawnerCommands)) {
+    p.spawn((
+        Node { flex_direction: FlexDirection::Column, width, flex_grow: grow, flex_shrink: if grow > 0.0 { 1.0 } else { 0.0 }, min_width: px(0), padding: UiRect::axes(px(14), px(10)), row_gap: px(6), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+        BackgroundColor(PANEL),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
+    ))
+    .with_children(|c| {
+        c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|t| {
+            t.spawn((Text::new(title), font(14.0), TextColor(ACCENT)));
+            extra(t);
+        });
+        c.spawn((Node { height: px(1), margin: UiRect::bottom(px(4)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.1))));
+        body(c);
+    });
 }
 
 fn section(c: &mut ChildSpawnerCommands, title: &str) {
     c.spawn((Text::new(title), font(11.0), TextColor(MUTED), Node { margin: UiRect::top(px(6)), ..default() }));
 }
 
-fn label_row(c: &mut ChildSpawnerCommands, k: &str, v: &str) {
-    c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
-        r.spawn((Text::new(k), font(11.0), TextColor(MUTED)));
-        r.spawn((Text::new(v), font(12.0), TextColor(TEXT)));
+/// Something you're carrying things in: its name, how full it is, a sort button and its cells.
+fn container(c: &mut ChildSpawnerCommands, name: &str, g: &Grid, r: GridRef) {
+    let (used, all) = g.used();
+    c.spawn(Node { width: px((g.w as f32 * CPX).max(if r == GridRef::Pockets { 200.0 } else { 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
+        t.spawn((Text::new(name.to_uppercase()), font(11.0), TextColor(TEXT.with_alpha(0.8))));
+        t.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
+            t.spawn((Text::new(format!("{used} / {all}")), font(11.0), TextColor(if used == all { Color::srgb(0.95, 0.55, 0.25) } else { MUTED })));
+            if g.items.len() > 1 {
+                t.spawn((TidyButton(r), Node { padding: UiRect::axes(px(7), px(2)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.14))))
+                    .observe(on_tidy)
+                    .with_children(|b| {
+                        b.spawn((Text::new("SORT"), font(10.0), TextColor(MUTED), Pickable::IGNORE));
+                    });
+            }
+        });
     });
+    grid_node_hidden(c, g, r, &[], None);
+}
+
+#[derive(Component)]
+struct TidyButton(GridRef);
+
+fn on_tidy(ev: On<PointerClick>, buttons: Query<&TidyButton>, mut inv: ResMut<Inventory>, mut ui: ResMut<InvUi>, looting: Res<Looting>, mut loot: Query<&mut LootBox>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+    let Ok(b) = buttons.get(ev.event_target()) else { return };
+    let mut lb = looting.0.and_then(|e| loot.get_mut(e).ok());
+    if let Some(g) = grid_in(b.0, &mut inv, lb.as_deref_mut()) {
+        g.tidy();
+    }
+    inv.dirty = true;
+    ui.dirty = true;
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Rummage, at: None });
+}
+
+/// A button that stands out when there's something for it to do.
+fn button<'a>(p: &'a mut ChildSpawnerCommands, text: String, live: bool, mark: impl Bundle) -> EntityCommands<'a> {
+    let mut e = p.spawn((
+        mark,
+        Node { padding: UiRect::axes(px(14), px(7)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), align_self: AlignSelf::FlexStart, ..default() },
+        BackgroundColor(if live { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.03) }),
+        BorderColor::all(if live { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.08) }),
+    ));
+    e.with_children(|b| {
+        b.spawn((Text::new(text), font(12.0), TextColor(if live { TEXT } else { MUTED }), Pickable::IGNORE));
+    });
+    e
+}
+
+// ---- Crafting and repairs -----------------------------------------------------------------------
+
+/// Picks which recipes are listed.
+#[derive(Component)]
+struct GroupButton(CraftGroup);
+
+/// Mend this item.
+#[derive(Component)]
+struct RepairButton(u32);
+
+/// A list that rolls with the mouse wheel; the number says which place in `Scrolls` it keeps.
+#[derive(Component)]
+pub struct Scroller(pub usize);
+
+/// How far down each list has been rolled (0 crafting, 1 a trader's goods, 2 yours for sale), so
+/// it stays put when it's rebuilt.
+#[derive(Resource, Default)]
+pub struct Scrolls(pub [f32; 3]);
+
+/// The crafting panel: headings to pick from, then a card per recipe, or per worn thing to mend.
+fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f32, near: Near) {
+    let repairs = inv.repairs();
+    c.spawn(Node { column_gap: px(6), row_gap: px(6), flex_wrap: FlexWrap::Wrap, margin: UiRect::bottom(px(6)), ..default() }).with_children(|r| {
+        for g in CraftGroup::ALL {
+            let on = ui.group == g;
+            // How many of them you could make this minute.
+            let n = if g == CraftGroup::Repair { repairs.len() } else { RECIPES.iter().filter(|r| (g == CraftGroup::All || r.group() == g) && near.can(r.station) && inv.has_all(r.needs)).count() };
+            r.spawn((
+                GroupButton(g),
+                Node { padding: UiRect::axes(px(10), px(5)), column_gap: px(6), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+                BackgroundColor(if on { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.03) }),
+                BorderColor::all(if on { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.10) }),
+            ))
+            .observe(|ev: On<PointerClick>, q: Query<&GroupButton>, mut ui: ResMut<InvUi>, mut scrolls: ResMut<Scrolls>| {
+                if let Ok(g) = q.get(ev.event_target()) {
+                    (ui.group, scrolls.0[0], ui.dirty) = (g.0, 0.0, true);
+                }
+            })
+            .with_children(|b| {
+                b.spawn((Text::new(g.label()), font(11.0), TextColor(if on { TEXT } else { MUTED }), Pickable::IGNORE));
+                if n > 0 {
+                    b.spawn((Text::new(n.to_string()), font(11.0), TextColor(ACCENT), Pickable::IGNORE));
+                }
+            });
+        }
+    });
+    c.spawn((
+        Scroller(0),
+        ScrollPosition(Vec2::new(0.0, scroll)),
+        Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), flex_wrap: FlexWrap::Wrap, align_content: AlignContent::FlexStart, column_gap: px(8), row_gap: px(7), overflow: Overflow::scroll_y(), ..default() },
+    ))
+    .with_children(|l| {
+        if ui.group == CraftGroup::Repair {
+            if repairs.is_empty() {
+                l.spawn((Text::new("Nothing you're carrying needs mending."), font(12.0), TextColor(MUTED)));
+            }
+            for (it, cost) in &repairs {
+                let ok = near.bench && inv.has_all(cost);
+                let how = if it.id.is_armour() { "plates" } else { "condition" };
+                card(l, inv, it.id, it.id.def().name.to_string(), &format!("{how} {:.0}%  to  {:.0}%{}", it.condition * 100.0, crate::items::REPAIRED * 100.0, if near.bench { "" } else { "  |  workbench" }), cost, ok, RepairButton(it.uid)).observe(on_repair);
+            }
+            return;
+        }
+        // The ones you can make come first.
+        let mut list: Vec<(usize, bool)> = RECIPES.iter().enumerate().filter(|(_, r)| ui.group == CraftGroup::All || r.group() == ui.group).map(|(i, r)| (i, near.can(r.station) && inv.has_all(r.needs))).collect();
+        list.sort_by_key(|(_, ok)| !ok);
+        for (i, ok) in list {
+            let r = &RECIPES[i];
+            let name = if r.qty > 1 { format!("{}  x{}", r.out.def().name, r.qty) } else { r.out.def().name.to_string() };
+            card(l, inv, r.out, name, if near.can(r.station) { "" } else { needs_station(r.station) }, r.needs, ok, CraftButton(i)).observe(on_craft);
+        }
+    });
+}
+
+/// One thing to make or mend: its picture, its name, and what it takes (green for what you have).
+#[allow(clippy::too_many_arguments)]
+fn card<'a>(l: &'a mut ChildSpawnerCommands, inv: &Inventory, id: ItemId, name: String, note: &str, needs: &[(ItemId, u16)], ok: bool, mark: impl Bundle) -> EntityCommands<'a> {
+    let mut e = l.spawn((
+        mark,
+        Node { width: px(250), flex_grow: 1.0, max_width: px(330), min_height: px(62), column_gap: px(10), align_items: AlignItems::Center, padding: UiRect::all(px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+        BackgroundColor(if ok { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.025) }),
+        BorderColor::all(if ok { ACCENT.with_alpha(0.8) } else { Color::srgba(1.0, 1.0, 1.0, 0.07) }),
+    ));
+    e.with_children(|b| {
+        let d = id.def();
+        let k = (62.0 / d.w as f32).min(46.0 / d.h as f32);
+        b.spawn((Node { width: px(66), height: px(48), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(id.tile_color().with_alpha(if ok { 0.9 } else { 0.45 })), Pickable::IGNORE)).with_children(|f| {
+            if let Some(img) = crate::icons::icon(id) {
+                f.spawn((ImageNode { image: img, color: Color::srgba(1.0, 1.0, 1.0, if ok { 1.0 } else { 0.55 }), ..default() }, Node { width: px(d.w as f32 * k), height: px(d.h as f32 * k), ..default() }, Pickable::IGNORE));
+            }
+        });
+        b.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(4), min_width: px(0), ..default() }, Pickable::IGNORE)).with_children(|t| {
+            t.spawn((Text::new(name), font(13.0), TextColor(if ok { TEXT } else { MUTED }), Pickable::IGNORE));
+            if !note.is_empty() {
+                t.spawn((Text::new(note), font(10.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
+            }
+            t.spawn((Node { column_gap: px(9), row_gap: px(2), flex_wrap: FlexWrap::Wrap, ..default() }, Pickable::IGNORE)).with_children(|r| {
+                for (n, want) in needs {
+                    let have = inv.count(*n);
+                    let col = if have >= *want as u32 { Color::srgb(0.62, 0.78, 0.50) } else { Color::srgb(0.80, 0.50, 0.38) };
+                    r.spawn((Text::new(format!("{} {}/{want}", n.def().short, have.min(999))), font(11.0), TextColor(col), Pickable::IGNORE));
+                }
+            });
+        });
+    });
+    e
+}
+
+/// Roll the list under the mouse with the wheel.
+fn wheel(mut wheel: MessageReader<bevy::input::mouse::MouseWheel>, mut scrolls: ResMut<Scrolls>, windows: Query<&Window>, mut lists: Query<(&Scroller, &mut ScrollPosition, &ComputedNode, &UiGlobalTransform)>) {
+    let d: f32 = wheel.read().map(|w| if w.unit == bevy::input::mouse::MouseScrollUnit::Line { w.y * 46.0 } else { w.y }).sum();
+    let Some(mouse) = windows.iter().next().and_then(|w| w.physical_cursor_position()).filter(|_| d != 0.0) else { return };
+    for (which, mut at, n, t) in &mut lists {
+        let off = (mouse - t.translation).abs() - n.size() * 0.5;
+        if off.x > 0.0 || off.y > 0.0 {
+            continue;
+        }
+        let most = ((n.content_size().y - n.size().y) * n.inverse_scale_factor()).max(0.0);
+        at.0.y = (at.0.y - d).clamp(0.0, most);
+        scrolls.0[which.0] = at.0.y;
+    }
+}
+
+fn on_repair(ev: On<PointerClick>, buttons: Query<&RepairButton>, mut inv: ResMut<Inventory>, mut ui: ResMut<InvUi>, stations: Stations, (mut notify, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::deeds::Deed>), players: Query<&crate::player::Player>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+    let Ok(b) = buttons.get(ev.event_target()) else { return };
+    ui.dirty = true;
+    if !stations.near().bench {
+        notify.write(Notify("Needs a workbench nearby".into()));
+        return;
+    }
+    let Some(cost) = inv.repairs().into_iter().find(|(i, _)| i.uid == b.0).map(|(_, c)| c) else { return };
+    if !inv.has_all(&cost) {
+        notify.write(Notify("Missing materials".into()));
+        return;
+    }
+    for (id, n) in cost {
+        inv.take(id, n as u32);
+    }
+    if let Some(it) = inv.find_mut(b.0) {
+        it.condition = if players.single().is_ok_and(|p| p.knack.top.as_new) { 1.0 } else { crate::items::REPAIRED };
+        deeds.write(crate::deeds::Deed::Repaired);
+        notify.write(Notify(format!("Mended the {}", it.id.def().name.to_lowercase())));
+    }
+    inv.dirty = true;
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+}
+
+/// Clicking a body part's row treats it.
+#[derive(Component)]
+struct PartRow(Part);
+
+/// Your body part by part: the figure, a row for each part, and what ails you.
+fn condition(c: &mut ChildSpawnerCommands, body: &Body, art: &crate::body_hud::BodyArt, inv: &Inventory) {
+    section(c, "CONDITION");
+    c.spawn(Node { column_gap: px(14), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+        crate::body_hud::figure(r, art, body, 206.0);
+        r.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: px(3), ..default() }).with_children(|col| {
+            for p in Part::ALL {
+                let w = body.part(p);
+                let f = body.frac(p);
+                let fix = crate::health::remedy(body, inv, p);
+                col.spawn((
+                    PartRow(p),
+                    Node { flex_direction: FlexDirection::Column, row_gap: px(2), padding: UiRect::axes(px(7), px(3)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if fix.is_some() { 0.06 } else { 0.02 })),
+                    BorderColor::all(if fix.is_some() { ACCENT.with_alpha(0.5) } else { Color::NONE }),
+                ))
+                .observe(on_part)
+                .with_children(|b| {
+                    let mut state = Vec::new();
+                    if w.hp <= 0.0 {
+                        state.push("ruined");
+                    }
+                    match w.bleed {
+                        crate::health::Bleed::Heavy => state.push("heavy bleeding"),
+                        crate::health::Bleed::Light => state.push("bleeding"),
+                        _ => {}
+                    }
+                    if w.broken {
+                        state.push("broken");
+                    }
+                    b.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, Pickable::IGNORE)).with_children(|t| {
+                        t.spawn((Text::new(p.label()), font(11.5), TextColor(TEXT), Pickable::IGNORE));
+                        t.spawn((Text::new(state.join(", ")), font(10.5), TextColor(Color::srgb(0.95, 0.45, 0.30)), Pickable::IGNORE));
+                        t.spawn((Text::new(match &fix {
+                            Some(id) => format!("{}  {:.0}/{:.0}", id.def().short, w.hp, p.max()),
+                            None => format!("{:.0}/{:.0}", w.hp, p.max()),
+                        }), font(11.0), TextColor(if fix.is_some() { ACCENT } else { MUTED }), Pickable::IGNORE));
+                    });
+                    b.spawn((Node { height: px(3), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)), Pickable::IGNORE))
+                        .with_child((Node { width: percent(f * 100.0), height: percent(100), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(crate::body_hud::part_colour(f)), Pickable::IGNORE));
+                });
+            }
+        });
+    });
+    let ails = crate::body_hud::ailment_list(body, 100.0, 100.0);
+    if !ails.is_empty() {
+        c.spawn(Node { column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, margin: UiRect::top(px(5)), ..default() }).with_children(|r| {
+            for (i, col, t) in ails {
+                crate::body_hud::chip(r, art, i, col, &t);
+            }
+        });
+    }
+}
+
+/// Start on a body part with the best thing you have for it; the work happens once the inventory
+/// is closed, so this closes it.
+fn on_part(ev: On<PointerClick>, rows: Query<&PartRow>, body: Res<Body>, inv: Res<Inventory>, mut medic: ResMut<Medic>, mut mode: ResMut<UiMode>, mut notify: MessageWriter<Notify>) {
+    let Ok(r) = rows.get(ev.event_target()) else { return };
+    match crate::health::remedy(&body, &inv, r.0).and_then(|id| inv.packed(id)) {
+        Some(uid) => {
+            medic.request = Some((uid, Some(r.0)));
+            *mode = UiMode::Play;
+        }
+        None => {
+            notify.write(Notify(if body.frac(r.0) >= 1.0 { format!("Nothing wrong with your {}", r.0.label().to_lowercase()) } else { "You've nothing that would help".into() }));
+        }
+    }
 }
 
 /// One character slot, `w` x `h` px: its name (and key), the item's picture scaled to fit, its
@@ -497,13 +919,15 @@ fn gear_slot(c: &mut ChildSpawnerCommands, g: GearSlot, w: f32, h: f32, inv: &In
             t.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, left: px((w - 2.0 - iw) * 0.5), top: px(15.0 + (ah - ih) * 0.5), width: px(iw), height: px(ih), ..default() }, Pickable::IGNORE));
         }
         let shadow = TextShadow { offset: Vec2::splat(1.0), color: Color::srgba(0.0, 0.0, 0.0, 0.9) };
-        t.spawn((Text::new(it.id.def().short), font(10.0), TextColor(TEXT.with_alpha(0.85)), shadow, Node { position_type: PositionType::Absolute, left: px(5), bottom: px(3), ..default() }, Pickable::IGNORE));
-        let right = match it.id.magazine() {
-            Some((cap, _)) => Some(format!("{}/{}", it.loaded, cap)),
+        let short = it.id.def().short;
+        t.spawn((Text::new(if it.mods.is_empty() { short.to_string() } else { format!("{short}  +{}", it.mods.len()) }), font(10.0), TextColor(TEXT.with_alpha(0.85)), shadow, Node { position_type: PositionType::Absolute, left: px(5), bottom: px(4), ..default() }, Pickable::IGNORE));
+        let right = match crate::guns::capacity(&it) {
+            Some(cap) => Some(format!("{}/{cap}", it.loaded)),
             None => extra,
         };
+        wear_bar(t, &it);
         if let Some(r) = right {
-            t.spawn((Text::new(r), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(5), bottom: px(3), ..default() }, Pickable::IGNORE));
+            t.spawn((Text::new(r), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(5), bottom: px(4), ..default() }, Pickable::IGNORE));
         }
         if in_hands {
             // A gold strip along the top: fits even the narrow tool slots, unlike a label.
@@ -544,26 +968,49 @@ fn menu_popup(p: &mut ChildSpawnerCommands, it: &Item, at: Vec2, acts: Vec<(Menu
     });
 }
 
-fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32) {
+/// An item in a grid (or under the mouse): which one, where, and its usual edge.
+#[derive(Component)]
+struct Tile {
+    id: ItemId,
+    at: Option<(GridRef, u8, u8)>,
+    edge: Color,
+}
+
+/// How a gun or a set of plates is holding up: a thin bar in green, amber or red. Nothing while
+/// it's as good as new.
+fn wear_bar(t: &mut ChildSpawnerCommands, it: &Item) {
+    if (it.id.magazine().is_some() || it.id.is_armour()) && it.condition < 0.995 {
+        t.spawn((Node { position_type: PositionType::Absolute, left: px(0), right: px(0), bottom: px(0), height: px(3), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)), Pickable::IGNORE))
+            .with_child((Node { width: percent(it.condition * 100.0), height: percent(100), ..default() }, BackgroundColor(crate::body_hud::part_colour(it.condition)), Pickable::IGNORE));
+    }
+}
+
+fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option<(GridRef, u8, u8)>) {
     let (w, h) = it.size();
     let base = it.id.tile_color();
-    let label = if it.id.def().cat == Category::Weapon {
-        it.id.magazine().map(|(c, _)| format!("{}/{}", it.loaded, c)).unwrap_or_default()
+    let label = if let Some(c) = crate::guns::capacity(it) {
+        format!("{}/{c}", it.loaded)
+    } else if let Some(c) = crate::mags::holds(it.id) {
+        format!("{}/{c}", it.loaded)
     } else if it.count > 1 {
         it.count.to_string()
+    } else if let Some((left, max)) = it.charge_left().filter(|(_, m)| *m > 1) {
+        format!("{left}/{max}")
     } else {
         String::new()
     };
+    // Rare finds get a gold edge, uncommon ones a brighter one.
+    let edge = match it.id.rarity() {
+        crate::items::Rarity::Rare => ACCENT,
+        crate::items::Rarity::Uncommon => base.lighter(0.25),
+        crate::items::Rarity::Common => base.lighter(0.12),
+    };
     let (tw, th) = (w as f32 * CPX - 4.0, h as f32 * CPX - 4.0);
     p.spawn((
+        Tile { id: it.id, at, edge },
         Node { position_type: PositionType::Absolute, left: px(x + 1.0), top: px(y + 1.0), width: px(tw), height: px(th), border: UiRect::all(px(1)), ..default() },
-        BackgroundColor(base.with_alpha(0.85)),
-        // Rare finds get a gold edge, uncommon ones a brighter one.
-        BorderColor::all(match it.id.rarity() {
-            crate::items::Rarity::Rare => ACCENT,
-            crate::items::Rarity::Uncommon => base.lighter(0.25),
-            crate::items::Rarity::Common => base.lighter(0.12),
-        }),
+        BackgroundColor(base.with_alpha(0.96)),
+        BorderColor::all(edge),
         Pickable::IGNORE,
     ))
     .with_children(|t| {
@@ -587,12 +1034,18 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32) {
             Node { position_type: PositionType::Absolute, right: px(3), top: px(1), ..default() },
             Pickable::IGNORE,
         ));
-        t.spawn((Text::new(label), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(3), bottom: px(1), ..default() }, Pickable::IGNORE));
+        let mut count = t.spawn((Text::new(label), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(3), bottom: px(2), ..default() }, Pickable::IGNORE));
+        if let Some(cap) = crate::mags::holds(it.id) {
+            count.insert(RoundsLeft(it.uid));
+            let f = it.loaded as f32 / cap as f32;
+            t.spawn((Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), top: px(0), width: px(4), flex_direction: FlexDirection::ColumnReverse, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)), Pickable::IGNORE))
+                .with_child((RoundsBar(it.uid), Node { width: percent(100), height: percent(f * 100.0), ..default() }, BackgroundColor(BRASS), Pickable::IGNORE));
+        }
+        if !it.mods.is_empty() {
+            t.spawn((Text::new(format!("+{}", it.mods.len())), font(10.0), TextColor(Color::srgb(0.62, 0.78, 0.50)), shadow, Node { position_type: PositionType::Absolute, left: px(3), bottom: px(2), ..default() }, Pickable::IGNORE));
+        }
+        wear_bar(t, it);
     });
-}
-
-fn grid_node(c: &mut ChildSpawnerCommands, g: &Grid, r: GridRef) {
-    grid_node_hidden(c, g, r, &[], None);
 }
 
 /// A grid where items still `hidden` (not yet found by searching) show as dark "?" tiles; the
@@ -606,8 +1059,8 @@ fn grid_node_hidden(c: &mut ChildSpawnerCommands, g: &Grid, r: GridRef, hidden: 
                     gn.spawn((
                         Cell { grid: r, x, y },
                         Node { position_type: PositionType::Absolute, left: px(x as f32 * CPX), top: px(y as f32 * CPX), width: px(CPX - 2.0), height: px(CPX - 2.0), border: UiRect::all(px(1)), ..default() },
-                        BackgroundColor(Color::srgba(0.1, 0.11, 0.1, 0.9)),
-                        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.06)),
+                        BackgroundColor(CELL),
+                        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.018)),
                     ))
                     .observe(on_cell_click)
                     .observe(on_cell_drag_start)
@@ -629,7 +1082,7 @@ fn grid_node_hidden(c: &mut ChildSpawnerCommands, g: &Grid, r: GridRef, hidden: 
                 if hidden.contains(&p.item.uid) {
                     hidden_tile(gn, &p.item, p.x as f32 * CPX, p.y as f32 * CPX, hidden.first() == Some(&p.item.uid));
                 } else {
-                    item_tile(gn, &p.item, p.x as f32 * CPX, p.y as f32 * CPX);
+                    item_tile(gn, &p.item, p.x as f32 * CPX, p.y as f32 * CPX, Some((r, p.x, p.y)));
                     if fresh == Some(p.item.uid) {
                         let (w, h) = p.item.size();
                         let col = if p.item.id.rarity() == crate::items::Rarity::Rare { ACCENT } else { Color::srgb(0.95, 0.93, 0.85) };
@@ -715,7 +1168,8 @@ fn tooltip(
     inv: Res<Inventory>,
     looting: Res<Looting>,
     loot: Query<&LootBox>,
-    mut boxes: Query<&mut Visibility, With<TooltipBox>>,
+    (windows, scale): (Query<&Window>, Res<UiScale>),
+    mut boxes: Query<(&mut Visibility, &mut Node), With<TooltipBox>>,
     mut title: Query<&mut Text, (With<TooltipTitle>, Without<TooltipBody>)>,
     mut body: Query<&mut Text, (With<TooltipBody>, Without<TooltipTitle>)>,
 ) {
@@ -726,8 +1180,15 @@ fn tooltip(
         Some((it.clone(), r == GridRef::Loot && lb.is_some_and(|l| l.is_hidden(it.uid))))
     })
     .or_else(|| ui.hover_gear.and_then(|g| gear_item(&inv, g)).map(|it| (it, false)));
-    for mut v in &mut boxes {
-        *v = if item.is_some() && ui.held.is_none() { Visibility::Inherited } else { Visibility::Hidden };
+    let quiet = ui.held.is_some() || ui.menu.is_some() || ui.slot_menu.is_some() || ui.examine.is_some();
+    for (mut v, mut n) in &mut boxes {
+        v.set_if_neq(if item.is_some() && !quiet { Visibility::Inherited } else { Visibility::Hidden });
+        // Below and right of the mouse, or on its other side near the edges of the screen.
+        if let (Some(at), Some(w)) = (cursor(&windows, &scale), windows.iter().next()) {
+            let size = Vec2::new(w.width(), w.height()) / scale.0;
+            (n.left, n.right) = if at.x < size.x - 390.0 { (px(at.x + 18.0), auto()) } else { (auto(), px(size.x - at.x + 12.0)) };
+            (n.top, n.bottom) = if at.y < size.y - 170.0 { (px(at.y + 18.0), auto()) } else { (auto(), px(size.y - at.y + 12.0)) };
+        }
     }
     let Some((it, hidden)) = item else { return };
     let d = it.id.def();
@@ -737,10 +1198,21 @@ fn tooltip(
         let cat = format!("{:?}", d.cat).to_uppercase();
         let (w, h) = it.size();
         let mut extra = format!("{cat}  |  {w}x{h}");
-        if let Some((cap, ammo)) = it.id.magazine() {
-            extra += &format!("  |  {}/{} {}", it.loaded, cap, ammo.def().short);
+        if let Some(cap) = crate::guns::capacity(&it) {
+            extra += &format!("  |  {}/{cap} {}", it.loaded, it.round().map_or("", |r| r.def().short));
+        } else if let Some(cap) = crate::mags::holds(it.id) {
+            extra += &if it.loaded > 0 { format!("  |  {}/{cap} {}", it.loaded, it.round().map_or("", |r| r.def().short)) } else { format!("  |  empty, holds {cap}") };
         } else if d.stack > 1 {
             extra += &format!("  |  {} / {}", it.count, d.stack);
+        } else if let Some((left, max)) = it.charge_left().filter(|(_, m)| *m > 1) {
+            extra += &format!("  |  {left} / {max} left");
+        }
+        extra += &format!("  |  {} kg", trim((it.weight() * 100.0).round() / 100.0));
+        if it.id.magazine().is_some() || it.id.is_armour() {
+            extra += &format!("\nCondition {:.0}%", it.condition * 100.0);
+        }
+        if !it.mods.is_empty() {
+            extra += &format!("\nFitted: {}", it.mods.iter().map(|m| m.def().name).collect::<Vec<_>>().join(", "));
         }
         (d.name.to_string(), format!("{extra}\n{}", d.desc))
     };
@@ -758,7 +1230,7 @@ fn tooltip(
 
 /// Rummage through the open container: items turn up one at a time.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn search_loot(time: Res<Time>, mode: Res<UiMode>, looting: Res<Looting>, mut loot: Query<&mut LootBox>, mut sfx: MessageWriter<crate::audio::Sfx>, mut notify: MessageWriter<Notify>, mut fresh: ResMut<FreshFind>, mut last_sound: Local<f32>) {
+pub(crate) fn search_loot(time: Res<Time>, mode: Res<UiMode>, looting: Res<Looting>, players: Query<&crate::player::Player>, mut loot: Query<&mut LootBox>, mut sfx: MessageWriter<crate::audio::Sfx>, mut notify: MessageWriter<Notify>, mut fresh: ResMut<FreshFind>, mut last_sound: Local<f32>) {
     if *mode != UiMode::Inventory {
         return;
     }
@@ -768,11 +1240,18 @@ pub(crate) fn search_loot(time: Res<Time>, mode: Res<UiMode>, looting: Res<Looti
     if lb.hidden.iter().any(|u| !uids.contains(u)) {
         lb.hidden.retain(|u| uids.contains(u));
     }
+    // An old hand knows where the good things are.
+    if lb.search_t == 0.0 && players.single().is_ok_and(|p| p.knack.top.rare_first) {
+        let rank = |u: &u32| lb.grid.items.iter().find(|p| p.item.uid == *u).map_or(0, |p| p.item.id.rarity() as u8);
+        if let Some(best) = (0..lb.hidden.len()).max_by_key(|i| (rank(&lb.hidden[*i]), std::cmp::Reverse(*i))).filter(|i| *i > 0) {
+            lb.bypass_change_detection().hidden.swap(0, best);
+        }
+    }
     let Some(&next) = lb.hidden.first() else { return };
     let need = lb.grid.items.iter().find(|p| p.item.uid == next).map(|p| LootBox::search_time(&p.item)).unwrap_or(0.5);
     // The timer ticks without marking the box changed, so the UI only rebuilds when an item turns up.
     let lb_raw = lb.bypass_change_detection();
-    lb_raw.search_t += time.delta_secs();
+    lb_raw.search_t += time.delta_secs() / players.single().map_or(1.0, |p| p.knack.search);
     *last_sound += time.delta_secs();
     if *last_sound > 0.45 {
         *last_sound = 0.0;
@@ -825,8 +1304,72 @@ fn fresh_glow(time: Res<Time>, mut fresh: ResMut<FreshFind>, mut q: Query<(&Fres
     }
 }
 
-fn held_follow(windows: Query<&Window>, mut q: Query<&mut Node, With<HeldNode>>) {
-    let Some(pos) = windows.iter().next().and_then(|w| w.cursor_position()) else { return };
+/// The whole interface is laid out for a screen 900 px high and scaled to whatever it's shown on,
+/// so it's the same size on a small laptop and a big monitor.
+fn fit_screen(windows: Query<&Window>, mut scale: ResMut<UiScale>) {
+    let Some(w) = windows.iter().next() else { return };
+    let k = (w.height() / 900.0).min(w.width() / 1440.0).clamp(0.5, 4.0);
+    if (scale.0 - k).abs() > 0.001 {
+        scale.0 = k;
+    }
+}
+
+/// Where the mouse is, in the interface's own px.
+fn cursor(windows: &Query<&Window>, scale: &UiScale) -> Option<Vec2> {
+    windows.iter().next().and_then(|w| w.cursor_position()).map(|p| p / scale.0)
+}
+
+/// With something on the cursor, the cells it would fill show green, or red if it won't go there.
+fn tint_cells(ui: Res<InvUi>, inv: Res<Inventory>, looting: Res<Looting>, loot: Query<&LootBox>, mut cells: Query<(&Cell, &mut BackgroundColor)>) {
+    let spot = ui.held.as_ref().zip(ui.hover).and_then(|((it, _), (r, x, y))| {
+        let g = if r == GridRef::Loot { looting.0.and_then(|e| loot.get(e).ok()).map(|l| &l.grid) } else { inv.grid(r) }?;
+        let (w, h) = it.size();
+        let stacks = g.at(x, y).is_some_and(|i| g.items[i].item.id == it.id && it.id.def().stack > 1);
+        Some((r, x, y, w, h, stacks || g.fits(w, h, x, y)))
+    });
+    for (c, mut bg) in &mut cells {
+        let col = match spot {
+            Some((r, x, y, w, h, ok)) if r == c.grid && c.x >= x && c.x < x + w && c.y >= y && c.y < y + h => {
+                if ok { Color::srgba(0.24, 0.40, 0.20, 0.95) } else { Color::srgba(0.45, 0.15, 0.11, 0.95) }
+            }
+            _ => CELL,
+        };
+        if bg.0 != col {
+            bg.0 = col;
+        }
+    }
+}
+
+/// Do these two go together: rounds or a part and a gun that takes them?
+fn goes_with(a: ItemId, b: ItemId) -> bool {
+    let one = |gun: ItemId, x: ItemId| gun.rounds().contains(&x) || crate::guns::takes(gun, x);
+    one(a, b) || one(b, a)
+}
+
+/// The item under the mouse gets a bright edge, and so does everything that goes with it: the
+/// rounds and parts for a gun, or the guns that take a part.
+fn light_tiles(ui: Res<InvUi>, inv: Res<Inventory>, looting: Res<Looting>, loot: Query<&LootBox>, mut tiles: Query<(&Tile, &mut BorderColor)>) {
+    let over = ui.hover.and_then(|(r, x, y)| {
+        let g = if r == GridRef::Loot { looting.0.and_then(|e| loot.get(e).ok()).map(|l| &l.grid) } else { inv.grid(r) }?;
+        let p = &g.items[g.at(x, y)?];
+        Some((Some((r, p.x, p.y)), p.item.id))
+    });
+    let over = over.or_else(|| ui.hover_gear.and_then(|g| gear_item(&inv, g)).map(|i| (None, i.id)));
+    for (t, mut b) in &mut tiles {
+        let col = match over {
+            Some((at, _)) if at.is_some() && at == t.at => TEXT,
+            Some((_, id)) if goes_with(id, t.id) => Color::srgb(0.55, 0.78, 0.45),
+            _ => t.edge,
+        };
+        let want = BorderColor::all(col);
+        if *b != want {
+            *b = want;
+        }
+    }
+}
+
+fn held_follow(windows: Query<&Window>, scale: Res<UiScale>, mut q: Query<&mut Node, With<HeldNode>>) {
+    let Some(pos) = cursor(&windows, &scale) else { return };
     for mut n in &mut q {
         n.left = px(pos.x - 12.0);
         n.top = px(pos.y - 12.0);
@@ -834,27 +1377,38 @@ fn held_follow(windows: Query<&Window>, mut q: Query<&mut Node, With<HeldNode>>)
 }
 
 /// Apply a consumable. Returns true if it was used up.
-fn consume(id: ItemId, v: &mut Vitals) -> Option<String> {
-    let (h, e, w) = effects(id)?;
-    v.health = (v.health + h).min(100.0);
+pub(crate) fn consume(id: ItemId, v: &mut Vitals, body: &mut Body) -> Option<String> {
+    let (e, w) = effects(id)?;
+    match id {
+        // Straight from the lake: it does the job, and your stomach pays for it.
+        ItemId::LakeWater => body.pain = (body.pain + 22.0).min(100.0),
+        // Something hot takes the edge off.
+        ItemId::HotStew | ItemId::PineTea => body.pain = (body.pain - 18.0).max(0.0),
+        _ => {}
+    }
     v.energy = (v.energy + e).clamp(0.0, 100.0);
     v.hydration = (v.hydration + w).clamp(0.0, 100.0);
-    Some(format!("Used {}", id.def().name.to_lowercase()))
+    Some(match id {
+        ItemId::LakeWater => "Your stomach cramps. Boil it first next time.".into(),
+        ItemId::HotStew | ItemId::PineTea => "Warm all the way down".into(),
+        _ if w > 0.0 => format!("Drank {}", id.def().name.to_lowercase()),
+        _ => format!("Ate {}", id.def().name.to_lowercase()),
+    })
 }
 
-/// Health, energy and hydration a consumable gives.
-fn effects(id: ItemId) -> Option<(f32, f32, f32)> {
+/// Energy and hydration that food and drink give.
+pub(crate) fn effects(id: ItemId) -> Option<(f32, f32)> {
     Some(match id {
-        ItemId::CannedStew => (0.0, 45.0, 0.0),
-        ItemId::Crackers => (0.0, 20.0, -5.0),
-        ItemId::Water => (0.0, 0.0, 50.0),
-        ItemId::Bandage => (15.0, 0.0, 0.0),
-        ItemId::Medkit => (55.0, 0.0, 0.0),
+        ItemId::CannedStew => (45.0, 0.0),
+        ItemId::Crackers => (20.0, -5.0),
+        ItemId::Water => (0.0, 50.0),
+        ItemId::LakeWater => (0.0, 40.0),
+        ItemId::HotStew => (70.0, 10.0),
+        ItemId::PineTea => (8.0, 45.0),
         _ => return None,
     })
 }
 
-/// Over this many kg you're overweight (shown in red; you move slower).
 /// The load's tier as a word and a colour, shared with the HUD.
 pub fn load_label(load: &crate::items::Load) -> (&'static str, Color) {
     use crate::items::LoadTier::*;
@@ -864,21 +1418,6 @@ pub fn load_label(load: &crate::items::Load) -> (&'static str, Color) {
         Overloaded => ("OVERLOADED", Color::srgb(0.95, 0.55, 0.25)),
         Critical => ("TOO HEAVY TO RUN", Color::srgb(0.95, 0.32, 0.25)),
     }
-}
-
-/// A bar from 0 to the overloaded limit with marks where each step starts.
-fn load_meter(c: &mut ChildSpawnerCommands, load: &crate::items::Load) {
-    let full = load.max * 1.1;
-    let pct = |kg: f32| (kg / full * 100.0).clamp(0.0, 100.0);
-    let col = load_label(load).1;
-    c.spawn(Node { height: px(6), margin: UiRect::top(px(5)), border_radius: BorderRadius::all(px(3)), ..default() })
-        .insert(BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)))
-        .with_children(|b| {
-            b.spawn((Node { width: percent(pct(load.kg)), height: percent(100), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(col.with_alpha(0.85))));
-            for (kg, a) in [(load.comfy, 0.55), (load.heavy, 0.55), (load.max, 0.8)] {
-                b.spawn((Node { position_type: PositionType::Absolute, left: percent(pct(kg)), width: px(2), height: px(10), top: px(-2), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, a))));
-            }
-        });
 }
 
 /// Put the held item down at (x, y) in grid `r`, swapping with a single item underneath if the
@@ -891,6 +1430,40 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
         ui.held = Some((item, origin));
         return;
     };
+    // Rounds dropped on a magazine go into it, and a magazine dropped on a gun goes in that.
+    if let Some(i) = g.at(x, y).filter(|i| g.items[*i].item.uid != item.uid) {
+        let under = &mut g.items[i].item;
+        if crate::mags::holds(under.id).is_some() && under.id.rounds().contains(&item.id) {
+            if r == GridRef::Loot {
+                notify.write(Notify("Take the magazine first".into()));
+                ui.held = Some((item, origin));
+                return;
+            }
+            ui.press.push(Press { mag: under.uid, with: Some(item.id), out: false });
+            // The rounds go back where they were, and are taken from there one by one.
+            let back = match origin.and_then(|(o, x, y)| inv.grid_mut(o).map(|g| (g, x, y))) {
+                Some((g, x, y)) => g.place(item, x, y).err(),
+                None => Some(item),
+            };
+            ui.held = back.and_then(|it| inv.stow(it)).map(|it| (it, None));
+            inv.dirty = true;
+            ui.dirty = true;
+            return;
+        }
+        if crate::mags::goes_in(under.id, item.id) {
+            let mut out = crate::mags::swap(under, item).into_iter();
+            ui.held = out.next().map(|it| (it, None));
+            for it in out {
+                if let Some(it) = inv.stow(it) {
+                    let _ = inv.add(it);
+                }
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+            inv.dirty = true;
+            ui.dirty = true;
+            return;
+        }
+    }
     let placed = match g.place(item, x, y) {
         Ok(()) => true,
         Err(item) => {
@@ -1054,7 +1627,7 @@ fn on_cell_click(
     mut ui: ResMut<InvUi>,
     looting: Res<Looting>,
     mut loot: Query<&mut LootBox>,
-    windows: Query<&Window>,
+    (windows, scale): (Query<&Window>, Res<UiScale>),
     mut notify: MessageWriter<Notify>,
     mut sfx: MessageWriter<crate::audio::Sfx>,
 ) {
@@ -1112,7 +1685,7 @@ fn on_cell_click(
             if g.at(x, y).is_none() {
                 return;
             }
-            let at = windows.iter().next().and_then(|w| w.cursor_position()).unwrap_or(Vec2::new(400.0, 300.0));
+            let at = cursor(&windows, &scale).unwrap_or(Vec2::new(400.0, 300.0));
             ui.menu = Some(ItemMenu { at, r, x, y });
         }
         _ => {}
@@ -1129,14 +1702,27 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     let mut v = vec![(MenuAct::Examine, "Examine")];
     let in_loot = r == GridRef::Loot;
     match it.id.def().cat {
-        Category::Food if it.id == ItemId::Water => v.push((MenuAct::Use, "Drink")),
+        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea) => v.push((MenuAct::Use, "Drink")),
         Category::Food => v.push((MenuAct::Use, "Eat")),
-        Category::Medical => v.push((MenuAct::Use, "Use")),
-        Category::Weapon | Category::Tool if !in_loot => v.push((MenuAct::Equip, "Equip")),
+        Category::Medical if !in_loot => v.push((MenuAct::Use, "Use")),
+        Category::Ammo if matches!(it.id, ItemId::FragGrenade | ItemId::SmokeGrenade) => {}
+        Category::Ammo if !in_loot => v.extend([(MenuAct::LoadAll, "Press into magazines"), (MenuAct::Use, "Load into gun in hands")]),
+        Category::Magazine if !in_loot => {
+            v.push((MenuAct::Load, "Load rounds"));
+            v.push((MenuAct::LoadAll, "Load every magazine"));
+            v.push((MenuAct::Insert, "Reload with this"));
+        }
+        Category::Weapon | Category::Tool | Category::Helmet if !in_loot => v.push((MenuAct::Equip, "Equip")),
         Category::Backpack | Category::Rig => v.push((MenuAct::Use, "Equip")),
         _ => {}
     }
-    if !in_loot && it.id.magazine().is_some() && it.loaded > 0 {
+    if !in_loot && !crate::guns::slots(it.id).is_empty() {
+        v.push((MenuAct::Modify, "Modify"));
+    }
+    if !in_loot && it.id.def().cat == Category::Part {
+        v.push((MenuAct::Modify, "Fit to gun in hands"));
+    }
+    if !in_loot && it.loaded > 0 && (it.id.magazine().is_some() || crate::mags::holds(it.id).is_some()) {
         v.push((MenuAct::Unload, "Unload rounds"));
     }
     v.push(if in_loot { (MenuAct::Take, "Take") } else { (MenuAct::Discard, "Discard") });
@@ -1145,7 +1731,13 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
 
 /// What the right-click menu offers for an equipped weapon or tool.
 fn slot_actions(it: &Item, in_hands: bool) -> Vec<(MenuAct, &'static str)> {
+    if it.id.helmet().is_some() {
+        return vec![(MenuAct::Examine, "Examine"), (MenuAct::Unequip, "Take off"), (MenuAct::Discard, "Discard")];
+    }
     let mut v = vec![(MenuAct::Examine, "Examine"), (MenuAct::Use, if in_hands { "Put away" } else { "Hold in hands" })];
+    if !crate::guns::slots(it.id).is_empty() {
+        v.push((MenuAct::Modify, "Modify"));
+    }
     if it.id.magazine().is_some() && it.loaded > 0 {
         v.push((MenuAct::Unload, "Unload rounds"));
     }
@@ -1191,7 +1783,7 @@ fn slot_act(s: Slot, act: MenuAct, inv: &mut Inventory, ui: &mut InvUi, notify: 
         MenuAct::Examine => ui.examine = Some((it, GridRef::Pockets)),
         MenuAct::Use => inv.hands = if inv.hands == Some(it.uid) { None } else { Some(it.uid) },
         MenuAct::Unload => {
-            let Some((_, ammo)) = it.id.magazine() else { return };
+            let Some(ammo) = it.round() else { return };
             let n = it.loaded;
             if let Some(gun) = inv.find_mut(it.uid) {
                 gun.loaded = 0;
@@ -1229,17 +1821,50 @@ fn slot_act(s: Slot, act: MenuAct, inv: &mut Inventory, ui: &mut InvUi, notify: 
 
 /// Eat, drink, use, hold or equip the item at (x, y).
 #[allow(clippy::too_many_arguments)]
-fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut lb: Option<&mut LootBox>, vitals: &mut Vitals, notify: &mut MessageWriter<Notify>) {
+fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut lb: Option<&mut LootBox>, vitals: &mut Vitals, body: &mut Body, start: &mut Option<(u32, Option<Part>)>, load: &mut Option<ItemId>, notify: &mut MessageWriter<Notify>) {
     let Some(g) = grid_in(r, inv, lb.as_deref_mut()) else { return };
     let Some(i) = g.at(x, y) else { return };
     let it = g.items[i].item.clone();
     match it.id.def().cat {
-        Category::Food | Category::Medical => {
-            if let Some(msg) = consume(it.id, vitals) {
+        Category::Medical => {
+            if r == GridRef::Loot {
+                notify.write(Notify("Take it first".into()));
+                return;
+            }
+            match crate::health::best_part(it.id, body) {
+                Some(p) => *start = Some((it.uid, p)),
+                None => {
+                    notify.write(Notify("You don't need that right now".into()));
+                }
+            }
+        }
+        Category::Ammo => {
+            if r == GridRef::Loot {
+                notify.write(Notify("Take it first".into()));
+                return;
+            }
+            if matches!(it.id, ItemId::FragGrenade | ItemId::SmokeGrenade) {
+                notify.write(Notify("Hold its key in the open, and let go to throw".into()));
+                return;
+            }
+            *load = Some(it.id);
+        }
+        // From your own gear it takes a moment, with your hands full (see `health::medic`).
+        Category::Food if r != GridRef::Loot => {
+            if effects(it.id).is_some() {
+                *start = Some((it.uid, None));
+            }
+        }
+        Category::Food => {
+            if let Some(msg) = consume(it.id, vitals, body) {
                 let p = &mut g.items[i];
                 p.item.count -= 1;
                 if p.item.count == 0 {
                     g.items.remove(i);
+                }
+                // The bottle's worth keeping: it can be filled at the lake.
+                if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea) {
+                    let _ = g.insert(Item::new(ItemId::EmptyBottle, 1));
                 }
                 notify.write(Notify(msg));
             }
@@ -1281,7 +1906,7 @@ fn on_menu(
     mut ui: ResMut<InvUi>,
     looting: Res<Looting>,
     mut loot: Query<&mut LootBox>,
-    mut vitals: ResMut<Vitals>,
+    (mut vitals, mut body, mut medic, mut hands, mut mode): (ResMut<Vitals>, ResMut<Body>, ResMut<Medic>, ResMut<crate::weapons::Hands>, ResMut<UiMode>),
     mut notify: MessageWriter<Notify>,
     mut sfx: MessageWriter<crate::audio::Sfx>,
     mut commands: Commands,
@@ -1290,6 +1915,12 @@ fn on_menu(
     let Ok(&MenuButton(act)) = buttons.get(ev.event_target()) else { return };
     if let Some((s, _)) = ui.slot_menu.take() {
         ui.dirty = true;
+        if act == MenuAct::Modify {
+            // The bench works on whatever is in your hands.
+            inv.hands = inv.slot(s).map(|i| i.uid);
+            *mode = UiMode::Bench;
+            return;
+        }
         let at = player.single().map(|t| t.translation).unwrap_or_default();
         slot_act(s, act, &mut inv, &mut ui, &mut notify, &mut sfx, &mut commands, at);
         return;
@@ -1303,14 +1934,82 @@ fn on_menu(
             let item = grid_in(r, &mut inv, lb.as_deref_mut()).and_then(|g| g.at(x, y).map(|i| g.items[i].item.clone()));
             ui.examine = item.map(|it| (it, r));
         }
-        MenuAct::Use => use_item(r, x, y, &mut inv, &mut ui, lb.as_deref_mut(), &mut vitals, &mut notify),
+        MenuAct::Use => {
+            let (mut start, mut load) = (None, None);
+            use_item(r, x, y, &mut inv, &mut ui, lb.as_deref_mut(), &mut vitals, &mut body, &mut start, &mut load, &mut notify);
+            if start.is_some() {
+                medic.request = start;
+                *mode = UiMode::Play;
+            }
+            if let Some(round) = load {
+                if inv.hand_item().is_some_and(|g| g.id.rounds().contains(&round)) {
+                    hands.next_round = Some(round);
+                    *mode = UiMode::Play;
+                } else {
+                    notify.write(Notify("Hold a gun that takes these first".into()));
+                }
+            }
+        }
         MenuAct::Equip => equip_from(r, x, y, &mut inv, &mut ui, &mut notify),
+        MenuAct::Modify => {
+            let Some(it) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.clone())) else { return };
+            if it.id.def().cat != Category::Part {
+                inv.hands = Some(it.uid);
+                *mode = UiMode::Bench;
+            } else if let Some(uid) = inv.hands.filter(|u| inv.find(*u).is_some_and(|g| crate::guns::takes(g.id, it.id))) {
+                let Some(gun) = inv.find_mut(uid) else { return };
+                match crate::guns::attach(gun, it.id) {
+                    Ok(off) => {
+                        inv.use_up(it.uid);
+                        notify.write(Notify(format!("Fitted the {}", it.id.def().name.to_lowercase())));
+                        let left: Vec<Item> = off.into_iter().filter_map(|o| inv.add(o)).collect();
+                        if !left.is_empty() {
+                            drop_at(&mut commands, player.single().map(|t| t.translation).unwrap_or_default(), left);
+                        }
+                        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+                    }
+                    Err(why) => {
+                        notify.write(Notify(why));
+                    }
+                }
+            } else {
+                let fits: Vec<&str> = crate::items::GUNS.into_iter().filter(|g| crate::guns::takes(*g, it.id)).map(|g| g.def().short).collect();
+                notify.write(Notify(format!("Hold one of these first: {}", fits.join(", "))));
+            }
+        }
         MenuAct::Unequip => {}
+        MenuAct::Load | MenuAct::LoadAll => {
+            let Some(it) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.clone())) else { return };
+            let jobs = if act == MenuAct::Load {
+                crate::mags::loose(&inv, &it, None).map(|_| Press { mag: it.uid, with: None, out: false }).into_iter().filter(|_| crate::mags::holds(it.id).is_some_and(|h| it.loaded < h)).collect()
+            } else {
+                crate::mags::fillable(&inv, (it.id.def().cat == Category::Ammo).then_some(it.id))
+            };
+            if jobs.is_empty() {
+                let full = act == MenuAct::Load && crate::mags::holds(it.id) == Some(it.loaded);
+                notify.write(Notify(if full { "It's full" } else if it.id.def().cat == Category::Ammo { "No magazine for these with room in it" } else { "You've no loose rounds for it" }.into()));
+            }
+            ui.press.extend(jobs);
+        }
+        MenuAct::Insert => {
+            let Some((uid, id)) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| (g.items[i].item.uid, g.items[i].item.id))) else { return };
+            if inv.hand_item().is_some_and(|g| crate::mags::goes_in(g.id, id)) {
+                hands.next_mag = Some(uid);
+                *mode = UiMode::Play;
+            } else {
+                let fits: Vec<&str> = crate::items::GUNS.into_iter().filter(|g| crate::mags::goes_in(*g, id)).map(|g| g.def().short).collect();
+                notify.write(Notify(format!("Hold one of these first: {}", fits.join(", "))));
+            }
+        }
+        MenuAct::Unload if inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.id)).is_some_and(|i| crate::mags::holds(i).is_some()) => {
+            let Some(uid) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.uid)) else { return };
+            ui.press.push(Press { mag: uid, with: None, out: true });
+        }
         MenuAct::Unload => {
             let Some(g) = inv.grid_mut(r) else { return };
             let Some(i) = g.at(x, y) else { return };
             let it = &mut g.items[i].item;
-            let Some((_, ammo)) = it.id.magazine() else { return };
+            let Some(ammo) = it.round() else { return };
             let (n, uid) = (it.loaded, it.uid);
             it.loaded = 0;
             if let Some(rest) = inv.add(Item::new(ammo, n)) {
@@ -1350,6 +2049,37 @@ fn on_menu(
     inv.dirty = true;
 }
 
+/// Hand the magazines you asked to be filled to whoever's pressing (mags.rs).
+fn press_asked(mut ui: ResMut<InvUi>, mut pressing: ResMut<crate::mags::Pressing>) {
+    if !ui.press.is_empty() {
+        for p in std::mem::take(&mut ui.press) {
+            pressing.start(p);
+        }
+    }
+}
+
+/// Counts and bars on magazines, as rounds go in and out of them.
+fn rounds_left(inv: Res<Inventory>, pressing: Res<crate::mags::Pressing>, mut texts: Query<(&RoundsLeft, &mut Text, &mut TextColor)>, mut bars: Query<(&RoundsBar, &mut Node)>) {
+    if !inv.is_changed() && !pressing.is_changed() {
+        return;
+    }
+    let now = |uid: u32| inv.find(uid).and_then(|m| Some((m.loaded, crate::mags::holds(m.id)?)));
+    for (l, mut t, mut c) in &mut texts {
+        if let Some((n, cap)) = now(l.0) {
+            t.set_if_neq(Text::new(format!("{n}/{cap}")));
+            c.set_if_neq(TextColor(if pressing.jobs.front().is_some_and(|j| j.mag == l.0) { Color::srgb(0.98, 0.93, 0.78) } else { ACCENT }));
+        }
+    }
+    for (b, mut n) in &mut bars {
+        if let Some((have, cap)) = now(b.0) {
+            let h = percent(have as f32 / cap as f32 * 100.0);
+            if n.height != h {
+                n.height = h;
+            }
+        }
+    }
+}
+
 fn on_dismiss(ev: On<PointerClick>, d: Query<(), With<Dismiss>>, mut ui: ResMut<InvUi>) {
     if d.contains(ev.event_target()) {
         ui.menu = None;
@@ -1360,9 +2090,9 @@ fn on_dismiss(ev: On<PointerClick>, d: Query<(), With<Dismiss>>, mut ui: ResMut<
 }
 
 /// The examine window: a big picture, what the item is, what it does and what it's for.
-fn examine_window(p: &mut ChildSpawnerCommands, it: &Item, r: GridRef, inv: &Inventory, kit: Option<&crate::guns::GunKit>) {
+fn examine_window(p: &mut ChildSpawnerCommands, it: &Item, r: GridRef, inv: &Inventory) {
     let d = it.id.def();
-    let rows = examine_stats(it, r, inv, kit);
+    let rows = examine_stats(it, r, inv);
     p.spawn((
         Node { position_type: PositionType::Absolute, top: px(70), left: percent(50), width: px(620), margin: UiRect::left(px(-310)), flex_direction: FlexDirection::Column, padding: UiRect::all(px(18)), row_gap: px(8), border: UiRect::all(px(1)), ..default() },
         BackgroundColor(Color::srgba(0.05, 0.055, 0.05, 0.98)),
@@ -1412,13 +2142,8 @@ fn examine_window(p: &mut ChildSpawnerCommands, it: &Item, r: GridRef, inv: &Inv
         if !uses.is_empty() {
             w.spawn((Text::new(format!("USED IN:  {}", uses.join(",  "))), font(11.0), TextColor(MUTED), Node { margin: UiRect::top(px(4)), ..default() }));
         }
-        if let Some(k) = kit {
-            let parts: Vec<&str> = crate::guns::AK_SLOTS
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| k.available(*i) && s.options[k.parts[*i]].0 != "none")
-                .map(|(i, s)| s.options[k.parts[i]].1)
-                .collect();
+        if !it.mods.is_empty() {
+            let parts: Vec<&str> = it.mods.iter().map(|m| m.def().name).collect();
             w.spawn((Text::new(format!("FITTED:  {}", parts.join(",  "))), font(11.0), TextColor(MUTED)));
         }
         w.spawn((Text::new("Esc, or click outside, to close"), font(10.0), TextColor(MUTED.with_alpha(0.7)), Node { align_self: AlignSelf::FlexEnd, ..default() }));
@@ -1426,7 +2151,7 @@ fn examine_window(p: &mut ChildSpawnerCommands, it: &Item, r: GridRef, inv: &Inv
 }
 
 /// The facts shown in the examine window.
-fn examine_stats(it: &Item, r: GridRef, inv: &Inventory, kit: Option<&crate::guns::GunKit>) -> Vec<(String, String)> {
+fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)> {
     let d = it.id.def();
     let mut v: Vec<(String, String)> = Vec::new();
     let kg = it.id.weight();
@@ -1437,28 +2162,73 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory, kit: Option<&crate::gun
     } else {
         v.push(("WEIGHT".into(), format!("{} kg", trim(kg))));
     }
-    if let Some((dmg, rpm, hip, ads, reload)) = crate::weapons::gun_info(it.id) {
-        let (cap, ammo) = it.id.magazine().unwrap_or((0, ItemId::Ammo9));
-        v.push(("CALIBRE".into(), ammo.def().name.trim_end_matches(" rounds").to_string()));
-        v.push(("MAGAZINE".into(), format!("{} / {}", it.loaded, cap)));
-        v.push(("DAMAGE".into(), format!("{dmg:.0} per hit")));
-        v.push(("RATE OF FIRE".into(), format!("{rpm:.0} rpm{}", if crate::weapons::can_auto(it.id) { ", auto" } else if it.id == ItemId::Mr133 { ", pump" } else { ", semi" })));
-        let ads = if kit.is_some_and(|k| k.has_dot()) { format!("{ads:.2} deg, red dot") } else { format!("{ads:.2} deg") };
-        v.push(("SPREAD AIMED".into(), ads));
-        v.push(("SPREAD HIP".into(), format!("{hip:.1} deg")));
-        v.push(("RELOAD".into(), format!("{reload:.1} s")));
-        let spare = inv.count(ammo);
-        v.push(("SPARE ROUNDS".into(), spare.to_string()));
+    if let Some(g) = crate::weapons::stats_of(it) {
+        let ammo = it.round().unwrap_or(ItemId::Ammo9);
+        let b = crate::ballistics::round(ammo);
+        v.push(("LOADED WITH".into(), ammo.def().name.trim_end_matches(" rounds").to_string()));
+        v.push(("MAGAZINE".into(), format!("{} / {}", it.loaded, crate::guns::capacity(it).unwrap_or(0))));
+        v.push(("DAMAGE".into(), if b.pellets > 1 { format!("{} x {:.0}", b.pellets, b.damage) } else { format!("{:.0}", b.damage) }));
+        v.push(("PENETRATION".into(), format!("{:.0}", b.pen)));
+        v.push(("MUZZLE SPEED".into(), format!("{:.0} m/s", b.speed * g.barrel)));
+        v.push(("RATE OF FIRE".into(), format!("{:.0} rpm{}", 60.0 / g.interval, if crate::weapons::can_auto(it.id) { ", auto" } else if it.id == ItemId::Mr133 { ", pump" } else { ", semi" })));
+        v.push(("RECOIL".into(), format!("{:.0} up, {:.0} across", g.rise * 100.0, (g.wander + g.drift) * 100.0)));
+        v.push(("GROUPS AT 100 M".into(), format!("{:.0} cm", (g.spread.to_radians().tan() * 2.0 * 100.0) * 100.0)));
+        v.push(("ERGONOMICS".into(), format!("{:.0} / 100", g.ergo)));
+        v.push(("SIGHTS UP IN".into(), format!("{:.2} s", g.ads_time)));
+        v.push(("RELOAD".into(), format!("{:.1} s", if g.per_shell > 0.0 { g.reload + g.per_shell * it.id.magazine().map_or(1, |(c, _)| c) as f32 } else { g.reload })));
+        v.push(("HEARD FROM".into(), format!("{:.0} m", g.loud)));
+        let jam = crate::weapons::jam_chance(it.condition);
+        v.push(("CONDITION".into(), if jam > 0.0 { format!("{:.0}%  (jams 1 in {:.0})", it.condition * 100.0, 1.0 / jam) } else { format!("{:.0}%", it.condition * 100.0) }));
     }
-    let fits: Vec<ItemId> = crate::items::GUNS.into_iter().filter(|g| g.magazine().is_some_and(|(_, a)| a == it.id)).collect();
-    if let Some(&gun) = fits.first() {
+    let fits: Vec<ItemId> = crate::items::GUNS.into_iter().filter(|g| g.rounds().contains(&it.id)).collect();
+    if !fits.is_empty() {
+        let b = crate::ballistics::round(it.id);
         v.push(("FITS".into(), fits.iter().map(|g| g.def().short).collect::<Vec<_>>().join(", ")));
-        if let Some((dmg, ..)) = crate::weapons::gun_info(gun) {
-            v.push(("DAMAGE".into(), format!("{dmg:.0} per {}", if gun == ItemId::Mr133 { "shell" } else { "hit" })));
+        v.push(("DAMAGE".into(), if b.pellets > 1 { format!("{} x {:.0}", b.pellets, b.damage) } else { format!("{:.0}", b.damage) }));
+        v.push(("PENETRATION".into(), format!("{:.0}", b.pen)));
+        v.push(("SPEED".into(), format!("{:.0} m/s", b.speed)));
+        v.push(("DROP AT 100 M".into(), format!("{:.0} cm", crate::ballistics::drop_at(&b, b.speed, 100.0).0 * 100.0)));
+        v.push(("GOES THROUGH".into(), format!("{:.0} cm of wood", b.wood)));
+    }
+    if let Some(cap) = crate::mags::holds(it.id) {
+        v.push(("ROUNDS".into(), format!("{} / {cap}", it.loaded)));
+        v.push((if it.loaded > 0 { "LOADED WITH" } else { "TAKES" }.into(), it.round().map_or(String::new(), |r| r.def().name.trim_end_matches(" rounds").to_string())));
+        v.push(("TO FILL IT".into(), format!("{:.0} s, before any skill at it", crate::mags::per_round(it.id) * cap as f32)));
+    }
+    if matches!(d.cat, Category::Part | Category::Magazine) {
+        let fits: Vec<&str> = crate::items::GUNS.into_iter().filter(|g| crate::guns::takes(*g, it.id) || crate::mags::goes_in(*g, it.id)).map(|g| g.def().short).collect();
+        v.push(("FITS".into(), fits.join(", ")));
+        let f = crate::guns::effect(it.id);
+        for (k, x) in [("RECOIL", f.rise), ("SIDEWAYS KICK", f.side), ("GROUP SIZE", f.spread), ("HIP SPREAD", f.hip), ("RELOAD TIME", f.reload), ("NOISE", f.loud), ("PATTERN", f.pattern)] {
+            if (x - 1.0).abs() > 0.004 {
+                v.push((k.into(), format!("{:+.0}%", (x - 1.0) * 100.0)));
+            }
+        }
+        let ergo = crate::weapons::ergo_points(f.handling);
+        if ergo.abs() >= 0.5 {
+            v.push(("ERGONOMICS".into(), format!("{ergo:+.0}")));
+        }
+        if f.zoom > 1.0 {
+            v.push(("MAGNIFIES".into(), format!("{:.0}x", f.zoom)));
+        }
+        if f.length > 0.0 {
+            v.push(("LENGTH".into(), format!("+{:.0} cm", f.length * 100.0)));
         }
     }
-    if let Some((h, e, w)) = effects(it.id) {
-        for (k, x) in [("HEALTH", h), ("ENERGY", e), ("HYDRATION", w)] {
+    if let Some(t) = crate::health::use_time(it.id) {
+        v.push(("TAKES".into(), format!("{t} s")));
+        if let Some((c, max)) = it.charge_left() {
+            v.push((if it.id == ItemId::Medkit { "HEALING LEFT" } else { "USES LEFT" }.into(), format!("{c} / {max}")));
+        }
+    }
+    if let Some((rating, covers)) = it.id.armour().map(|(r, belly)| (r, if belly { "chest and belly" } else { "chest" })).or(it.id.helmet().map(|r| (r, "head"))) {
+        v.push(("ARMOUR".into(), format!("{rating:.0}, {covers}")));
+        v.push((if covers == "head" { "SHELL" } else { "PLATES" }.into(), format!("{:.0}%", it.condition * 100.0)));
+        let stops: Vec<&str> = AMMO.into_iter().filter(|a| crate::ballistics::pen_chance(crate::ballistics::round(*a).pen, rating, it.condition) < 0.35).map(|a| a.def().short).collect();
+        v.push(("MOSTLY STOPS".into(), if stops.is_empty() { "Nothing now".into() } else { stops.join(", ") }));
+    }
+    if let Some((e, w)) = effects(it.id) {
+        for (k, x) in [("ENERGY", e), ("HYDRATION", w)] {
             if x != 0.0 {
                 v.push((k.into(), format!("{x:+.0}")));
             }
@@ -1506,6 +2276,22 @@ fn drop_on_gear(g: GearSlot, ui: &mut InvUi, inv: &mut Inventory, notify: &mut M
     let Some((item, origin)) = ui.held.take() else { return false };
     ui.dirty = true;
     inv.dirty = true;
+    if let GearSlot::Weapon(s) = g {
+        if let Some(gun) = inv.slots[s as usize].as_mut().filter(|w| crate::mags::goes_in(w.id, item.id)) {
+            let mut out = crate::mags::swap(gun, item).into_iter();
+            // The old one goes where the new one came from.
+            let old = out.next().and_then(|it| match origin.and_then(|(o, x, y)| inv.grid_mut(o).map(|g| (g, x, y))) {
+                Some((g, x, y)) => g.place(it, x, y).err(),
+                None => Some(it),
+            });
+            for it in out {
+                let _ = inv.stow(it);
+            }
+            ui.held = old.and_then(|it| inv.stow(it)).map(|it| (it, None));
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+            return true;
+        }
+    }
     let res = match g {
         GearSlot::Weapon(s) => inv.equip(s, item).map_err(|it| (it, format!("That doesn't go in the {} slot", s.label().to_lowercase()))),
         GearSlot::Rig | GearSlot::Backpack => {
@@ -1545,7 +2331,7 @@ fn pick_from_slot(s: Slot, ui: &mut InvUi, inv: &mut Inventory, sfx: &mut Messag
 /// Click a character slot: put the held item on it, or pick up what's there. Right-click an
 /// equipped weapon or tool for its menu.
 #[allow(clippy::too_many_arguments)]
-fn on_gear_click(ev: On<PointerClick>, gears: Query<&GearSlot>, mut inv: ResMut<Inventory>, mut ui: ResMut<InvUi>, windows: Query<&Window>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+fn on_gear_click(ev: On<PointerClick>, gears: Query<&GearSlot>, mut inv: ResMut<Inventory>, mut ui: ResMut<InvUi>, windows: Query<&Window>, scale: Res<UiScale>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     let Ok(&g) = gears.get(ev.event_target()) else { return };
     match ev.button {
         PointerButton::Primary => {
@@ -1561,7 +2347,7 @@ fn on_gear_click(ev: On<PointerClick>, gears: Query<&GearSlot>, mut inv: ResMut<
         PointerButton::Secondary => {
             if let (GearSlot::Weapon(s), None) = (g, &ui.held) {
                 if inv.slot(s).is_some() {
-                    let at = windows.iter().next().and_then(|w| w.cursor_position()).unwrap_or(Vec2::new(400.0, 300.0));
+                    let at = cursor(&windows, &scale).unwrap_or(Vec2::new(400.0, 300.0));
                     ui.menu = None;
                     ui.slot_menu = Some((s, at));
                     ui.dirty = true;
@@ -1590,33 +2376,44 @@ fn on_craft(
     buttons: Query<&CraftButton>,
     mut inv: ResMut<Inventory>,
     mut ui: ResMut<InvUi>,
-    player: Query<&Transform, With<Player>>,
-    benches: Query<(&Structure, &GlobalTransform)>,
+    stations: Stations,
     mut notify: MessageWriter<Notify>,
-    mut crafted: MessageWriter<crate::story::Crafted>,
+    (mut crafted, mut rng): (MessageWriter<crate::story::Crafted>, ResMut<crate::WorldRng>),
+    players: Query<&crate::player::Player>,
+    keys: Res<ButtonInput<KeyCode>>,
 ) {
     let Ok(b) = buttons.get(ev.event_target()) else { return };
     let r = &RECIPES[b.0];
     ui.dirty = true;
-    if r.station == Station::Workbench && !near_bench(&player, &benches) {
-        notify.write(Notify("Needs a workbench nearby".into()));
+    if !stations.near().can(r.station) {
+        notify.write(Notify(format!("Needs a {} nearby", needs_station(r.station))));
         return;
     }
     if !inv.has_all(r.needs) {
         notify.write(Notify("Missing materials".into()));
         return;
     }
-    for (id, n) in r.needs {
-        inv.take(*id, *n as u32);
+    let want = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 5 } else { 1 };
+    let mut made = 0;
+    while made < want && inv.has_all(r.needs) {
+        for (id, n) in r.needs {
+            inv.take(*id, *n as u32);
+        }
+        let out = if r.out.magazine().is_some() { Item::loaded(r.out, 0) } else { Item::new(r.out, r.qty) };
+        crafted.write(crate::story::Crafted(r.out, r.qty as u32));
+        made += 1;
+        // Good hands waste less: sometimes there's enough for another.
+        if rand::Rng::random::<f32>(&mut rng.0) < players.single().map_or(0.0, |p| p.knack.extra) && r.out.magazine().is_none() && inv.add(Item::new(r.out, r.qty)).is_none() {
+            notify.write(Notify(format!("Enough left for one more: {}", r.out.def().name.to_lowercase())));
+        }
+        if let Some(rest) = inv.add(out) {
+            ui.held = Some((rest, None));
+            notify.write(Notify("No room: item is on your cursor".into()));
+            return;
+        }
     }
-    let out = if r.out.magazine().is_some() { Item::loaded(r.out, 0) } else { Item::new(r.out, r.qty) };
-    crafted.write(crate::story::Crafted(r.out, r.qty as u32));
-    if let Some(rest) = inv.add(out) {
-        ui.held = Some((rest, None));
-        notify.write(Notify("No room: item is on your cursor".into()));
-    } else {
-        notify.write(Notify(format!("Crafted {}", r.out.def().name.to_lowercase())));
-    }
+    let name = r.out.def().name.to_lowercase();
+    notify.write(Notify(if made > 1 { format!("Crafted {name}, {made} times") } else { format!("Crafted {name}") }));
 }
 
 /// Is the item at (x, y) in this container still unfound?
@@ -1624,3 +2421,11 @@ fn still_hidden(lb: Option<&LootBox>, x: u8, y: u8) -> bool {
     let Some(lb) = lb else { return false };
     lb.grid.at(x, y).is_some_and(|i| lb.is_hidden(lb.grid.items[i].item.uid))
 }
+
+/// Leave things on the ground, to be picked up again.
+pub fn drop_at(commands: &mut Commands, at: Vec3, items: Vec<Item>) {
+    commands.spawn((Name::new("Dropped items"), Transform::from_translation(at), Visibility::default(), LootBox::open("Dropped items", 6, 4, items), Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 }));
+}
+
+/// Every kind of round, for the armour panel.
+const AMMO: [ItemId; 10] = [ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];

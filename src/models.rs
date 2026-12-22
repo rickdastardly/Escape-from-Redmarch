@@ -71,7 +71,6 @@ pub const BRANCHES: ModelSrc = model!("dry_branches_medium_01");
 pub const FIRE_PIT: ModelSrc = model!("stone_fire_pit");
 pub const WOOD_CRATE: ModelSrc = model!("wooden_crate_01");
 pub const MILITARY_CRATE: ModelSrc = model!("old_military_crate");
-pub const COVERED_CAR: ModelSrc = model!("covered_car");
 pub const ROAD_BARRIER: ModelSrc = model!("concrete_road_barrier");
 pub const TRASH_CAN: ModelSrc = model!("metal_trash_can");
 pub const UTILITY_BOX: ModelSrc = model!("utility_box_01");
@@ -100,6 +99,21 @@ pub const CAFE_CHAIRS: ModelSrc = model!("outdoor_table_chair_set_01");
 /// The same set's table, with its own textures (`assets/models/outdoor_table`).
 pub const CAFE_TABLE: ModelSrc = model!("outdoor_table");
 pub const TOOL_CHEST: ModelSrc = model!("metal_tool_chest");
+/// A petrol generator, and a field radio with its microphone, aerial and leads (Poly Haven, CC0).
+pub const GENERATOR: ModelSrc = model!("portable_generator");
+pub const RADIO_SET: ModelSrc = model!("vintage_radio_transceiver");
+pub const RADIO_BITS: ModelSrc = ModelSrc {
+    tex: TexBytes {
+        name: "vintage_radio_transceiver_accessories",
+        diff: include_bytes!("../assets/models/vintage_radio_transceiver/bits_diff.jpg"),
+        nor: include_bytes!("../assets/models/vintage_radio_transceiver/bits_nor.jpg"),
+        arm: include_bytes!("../assets/models/vintage_radio_transceiver/bits_arm.jpg"),
+        alpha: None,
+    },
+    ..RADIO_SET
+};
+/// "Antique Iron Safe" by pixelgrapher (Sketchfab, CC-BY), set up by `tools/build_safe.py`.
+pub const SAFE: ModelSrc = model!("iron_safe");
 pub const CUPBOARD: ModelSrc = model!("painted_wooden_cabinet");
 pub const SIDEBOARD: ModelSrc = model!("modern_wooden_cabinet");
 pub const STASH_CRATE: ModelSrc = model!("wooden_military_crate");

@@ -1,5 +1,6 @@
-//! Base building: grid-snapped foundations, walls, doorways, windows, floors and doors,
-//! plus free-placed deployables (campfire, storage, workbench, sleeping bag).
+//! Base building: grid-snapped foundations, walls, floors, stairs and doors, plus things you put
+//! down anywhere (campfire, storage, sandbags...). Walls and doors start as timber and can be
+//! rebuilt in stone and steel. `carpentry.rs` makes the shapes.
 
 use crate::{
     Interact, Interactable, Notify, UiMode,
@@ -16,12 +17,12 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
+use crate::carpentry::{self, Stuff};
 use std::collections::HashMap;
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 pub const CELL: f32 = 3.0;
 pub const WALL_H: f32 = 2.8;
-const WALL_T: f32 = 0.2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Piece {
@@ -35,9 +36,65 @@ pub enum Piece {
     Storage,
     Workbench,
     SleepingBag,
+    // Added 22 Dec, build 20.
+    Loophole,
+    Stairs,
+    Sandbags,
+    Stakes,
+    Lantern,
+    RainBarrel,
+    // Added 22 Dec, build 24 (power.rs).
+    Cans,
+    Generator,
+    Floodlight,
+    Radio,
+    GunRack,
 }
 
-pub const PIECES: [Piece; 10] = [Piece::Foundation, Piece::Wall, Piece::Doorway, Piece::Window, Piece::Floor, Piece::Door, Piece::Campfire, Piece::Storage, Piece::Workbench, Piece::SleepingBag];
+/// In the order of the build menu, eight to a row: the house, what goes in and round it, then
+/// what keeps watch.
+pub const PIECES: [Piece; 21] = [
+    Piece::Foundation,
+    Piece::Wall,
+    Piece::Doorway,
+    Piece::Door,
+    Piece::Window,
+    Piece::Loophole,
+    Piece::Floor,
+    Piece::Stairs,
+    Piece::Campfire,
+    Piece::Storage,
+    Piece::Workbench,
+    Piece::SleepingBag,
+    Piece::Sandbags,
+    Piece::Stakes,
+    Piece::Lantern,
+    Piece::RainBarrel,
+    Piece::GunRack,
+    Piece::Cans,
+    Piece::Generator,
+    Piece::Floodlight,
+    Piece::Radio,
+];
+
+/// What a wall or door is made of. Bullets go through timber, but not through the others.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash, Default, serde::Serialize, serde::Deserialize)]
+pub enum Make {
+    #[default]
+    Wood,
+    Stone,
+    Steel,
+}
+
+impl Make {
+    pub fn name(self) -> &'static str {
+        match self {
+            Make::Wood => "timber",
+            Make::Stone => "stone",
+            Make::Steel => "steel",
+        }
+    }
+}
 
 impl Piece {
     pub fn name(self) -> &'static str {
@@ -46,12 +103,49 @@ impl Piece {
             Piece::Wall => "Wall",
             Piece::Doorway => "Doorway",
             Piece::Window => "Window wall",
+            Piece::Loophole => "Firing slit",
             Piece::Floor => "Floor / roof",
+            Piece::Stairs => "Stairs",
             Piece::Door => "Door",
             Piece::Campfire => "Campfire",
             Piece::Storage => "Storage box",
             Piece::Workbench => "Workbench",
             Piece::SleepingBag => "Sleeping bag",
+            Piece::Sandbags => "Sandbags",
+            Piece::Stakes => "Stakes",
+            Piece::Lantern => "Lantern",
+            Piece::RainBarrel => "Rain barrel",
+            Piece::Cans => "Can alarm",
+            Piece::Generator => "Generator",
+            Piece::Floodlight => "Floodlights",
+            Piece::Radio => "Radio set",
+            Piece::GunRack => "Gun rack",
+        }
+    }
+    /// What it's for, in the build menu.
+    pub fn about(self) -> &'static str {
+        match self {
+            Piece::Foundation => "What a house stands on. Put them side by side.",
+            Piece::Wall => "Bullets go through timber. Rebuild it in stone or steel to stop them.",
+            Piece::Doorway => "Leaves room for a door.",
+            Piece::Window => "Look out, shoot out, climb out.",
+            Piece::Loophole => "A slit at eye height: you can shoot out, and they've little to shoot at.",
+            Piece::Floor => "A roof over your head, and a floor above it.",
+            Piece::Stairs => "Up to the roof. Leave the space above it open.",
+            Piece::Door => "Goes in a doorway.",
+            Piece::Campfire => "Cook, boil water and keep warm.",
+            Piece::Storage => "Keeps what you can't carry.",
+            Piece::Workbench => "Craft and mend guns, armour and tools.",
+            Piece::SleepingBag => "Sleep through the night, and wake up here if you're killed.",
+            Piece::Sandbags => "Stops every bullet. Crouch behind it, or put it on the roof.",
+            Piece::Stakes => "Keeps raiders off a wall, and hurts whoever pushes through.",
+            Piece::Lantern => "Lights a room or a yard. Press the use key to put it out.",
+            Piece::RainBarrel => "Collects clean water, about a bottle every three minutes.",
+            Piece::Cans => "Tins on a string across a path. They rattle when a scav walks through.",
+            Piece::Generator => "Powers what's within 26 metres. A jerrycan lasts a night. Raiders hear it.",
+            Piece::Floodlight => "Lights the ground in front of it. Needs a generator running nearby.",
+            Piece::GunRack => "Holds four long guns where you can see them, with whatever is fitted to them.",
+            Piece::Radio => "Picks up scav chatter: when a raid is coming, where from and how many. Needs power.",
         }
     }
     pub fn cost(self) -> &'static [(ItemId, u16)] {
@@ -60,29 +154,85 @@ impl Piece {
             // Kept low enough that one tree and one rock make a foundation: building is the
             // heart of the game, not a grind before it.
             Piece::Foundation => &[(Wood, 20), (Stone, 10)],
-            Piece::Wall | Piece::Doorway | Piece::Window => &[(Wood, 15)],
+            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => &[(Wood, 15)],
             Piece::Floor => &[(Wood, 15)],
+            Piece::Stairs => &[(Wood, 25)],
             Piece::Door => &[(Wood, 12), (MetalParts, 2)],
             Piece::Campfire => &[(Wood, 8), (Stone, 5)],
             Piece::Storage => &[(Wood, 20)],
             Piece::Workbench => &[(Wood, 30), (Stone, 10), (MetalParts, 4)],
             Piece::SleepingBag => &[(Cloth, 6), (Fiber, 10)],
+            Piece::Sandbags => &[(Cloth, 3), (Stone, 12)],
+            Piece::Stakes => &[(Wood, 18), (Fiber, 4)],
+            Piece::Lantern => &[(Wood, 5), (MetalParts, 1)],
+            Piece::RainBarrel => &[(Wood, 18), (Cloth, 3), (MetalParts, 1)],
+            Piece::Cans => &[(Wood, 4), (Fiber, 6), (MetalParts, 1)],
+            Piece::Generator => &[(Wood, 10), (MetalParts, 12), (CircuitBoard, 1)],
+            Piece::Floodlight => &[(Wood, 10), (MetalParts, 3), (CircuitBoard, 1)],
+            Piece::Radio => &[(Wood, 12), (CircuitBoard, 2), (Batteries, 4)],
+            Piece::GunRack => &[(Wood, 16), (Cloth, 1), (MetalParts, 2)],
         }
     }
-    fn hp(self) -> f32 {
+    /// What it can be made of, worst first.
+    pub fn makes(self) -> &'static [Make] {
         match self {
-            Piece::Foundation => 1500.0,
-            Piece::Wall | Piece::Doorway | Piece::Window => 600.0,
-            Piece::Floor => 500.0,
-            Piece::Door => 350.0,
-            _ => 200.0,
+            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => &[Make::Wood, Make::Stone, Make::Steel],
+            Piece::Door => &[Make::Wood, Make::Steel],
+            _ => &[Make::Wood],
         }
     }
-    fn is_edge(self) -> bool {
-        matches!(self, Piece::Wall | Piece::Doorway | Piece::Window | Piece::Door)
+    /// The next make up from `now`, and what rebuilding it costs.
+    pub fn upgrade(self, now: Make) -> Option<(Make, &'static [(ItemId, u16)])> {
+        use ItemId::*;
+        let next = *self.makes().iter().find(|m| **m > now)?;
+        Some((
+            next,
+            match (self, next) {
+                (Piece::Door, _) => &[(MetalParts, 5)],
+                (_, Make::Stone) => &[(Stone, 25)],
+                _ => &[(MetalParts, 6)],
+            },
+        ))
     }
-    fn is_free(self) -> bool {
-        matches!(self, Piece::Campfire | Piece::Storage | Piece::Workbench | Piece::SleepingBag)
+    /// All that has gone into one of this make.
+    fn worth(self, make: Make) -> Vec<(ItemId, u16)> {
+        let mut v = self.cost().to_vec();
+        let mut at = Make::Wood;
+        while let Some((next, cost)) = self.upgrade(at).filter(|u| u.0 <= make) {
+            v.extend_from_slice(cost);
+            at = next;
+        }
+        v
+    }
+    /// What mending it costs with `left` of its strength gone or going: up to half the material
+    /// its make is known for.
+    pub fn mend(self, make: Make, left: f32) -> (ItemId, u16) {
+        let (id, n) = match make {
+            Make::Wood => self.cost()[0],
+            Make::Stone => (ItemId::Stone, 25),
+            Make::Steel => (ItemId::MetalParts, 6),
+        };
+        (id, ((n as f32 * 0.5 * (1.0 - left)).ceil() as u16).max(1))
+    }
+    pub fn hp(self, make: Make) -> f32 {
+        let base = match self {
+            Piece::Foundation => 1500.0,
+            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => 600.0,
+            Piece::Floor | Piece::Stairs => 500.0,
+            Piece::Door => 350.0,
+            Piece::Sandbags => 900.0,
+            Piece::Stakes => 400.0,
+            _ => 200.0,
+        };
+        base * match make {
+            Make::Wood => 1.0,
+            Make::Stone => 2.5,
+            Make::Steel => 4.0,
+        }
+    }
+    /// Stops bullets dead.
+    fn solid(self, make: Make) -> bool {
+        self == Piece::Foundation || self == Piece::Sandbags || make > Make::Wood
     }
 }
 
@@ -98,7 +248,13 @@ pub enum Slot {
 #[derive(Component)]
 pub struct Structure {
     pub piece: Piece,
+    pub make: Make,
     pub hp: f32,
+    /// Bottles of water in a rain barrel; 1 in a lantern that's lit; seconds of fuel in a
+    /// generator.
+    pub fill: f32,
+    /// Switched on: a generator, or floodlights.
+    pub on: bool,
     pub slot: Slot,
     pub player_built: bool,
     /// Where and how it was placed, so it can be saved and rebuilt.
@@ -117,6 +273,18 @@ pub struct DoorPanel(pub Entity);
 
 #[derive(Component)]
 pub struct Ghost;
+
+/// The light of a lantern, and the glass that glows, on their way to it.
+#[derive(Component)]
+struct Lamp(Entity);
+
+/// The glass of a floodlight, which glows when it's on.
+#[derive(Component)]
+struct FloodGlass;
+
+/// The timbers, piers or girders where walls meet, by grid corner.
+#[derive(Resource, Default)]
+struct Corners(HashMap<(i32, i32), (Entity, Make, f32)>);
 
 #[derive(Resource, Default)]
 pub struct BaseGrid {
@@ -141,11 +309,34 @@ pub struct BuildState {
     pub active: bool,
     pub sel: usize,
     pub rot: u8,
-    pub ghost: Option<(Entity, Piece)>,
+    /// The see-through piece you're about to place, and how deep its foundation goes.
+    pub ghost: Option<(Entity, Piece, u8)>,
     pub plan: Option<Plan>,
     pub reason: Option<&'static str>,
     /// Why the last click didn't place anything, shown in the build panel for a moment.
     pub fail: Option<(String, f32)>,
+    /// The piece of your own you're looking at.
+    pub over: Option<Over>,
+}
+
+/// A piece of yours in front of you, for mending and rebuilding.
+#[derive(Clone, Copy, Debug)]
+pub struct Over {
+    pub entity: Entity,
+    pub piece: Piece,
+    pub make: Make,
+    /// Share of its strength left.
+    pub left: f32,
+}
+
+impl Over {
+    /// What the upgrade key would do: mend it if it's damaged, or rebuild it in the next make.
+    pub fn work(&self) -> Option<(Option<Make>, Vec<(ItemId, u16)>)> {
+        if self.left < 0.995 {
+            return Some((None, vec![self.piece.mend(self.make, self.left)]));
+        }
+        self.piece.upgrade(self.make).map(|(m, c)| (Some(m), c.to_vec()))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -157,17 +348,39 @@ pub struct Plan {
     pub slot: Slot,
 }
 
+pub const BUILT: &str = "Already built here";
+
+/// The meshes of a piece, and what each is made of.
+type Built = Vec<(Handle<Mesh>, Stuff)>;
+
 #[derive(Resource)]
 pub struct BuildAssets {
-    planks: Handle<StandardMaterial>,
-    stone: Handle<StandardMaterial>,
-    dark_wood: Handle<StandardMaterial>,
-    metal: Handle<StandardMaterial>,
-    cloth: Handle<StandardMaterial>,
+    stuff: HashMap<Stuff, Handle<StandardMaterial>>,
+    glow_out: Handle<StandardMaterial>,
     ghost_ok: Handle<StandardMaterial>,
     ghost_bad: Handle<StandardMaterial>,
     ghost_short: Handle<StandardMaterial>,
-    meshes: HashMap<&'static str, Handle<Mesh>>,
+    shapes: HashMap<(Piece, Make), Built>,
+    /// Foundations a quarter of a metre deeper each time: they stretch down to the ground.
+    foundations: Vec<Built>,
+    posts: HashMap<Make, Built>,
+    /// Flights of one to `MOST_STEPS` doorsteps.
+    doorsteps: Vec<Built>,
+}
+
+const MOST_STEPS: usize = 14;
+
+const DEPTH_STEP: f32 = 0.25;
+
+/// Which of the ready-made foundations reaches `depth` down.
+fn depth_step(depth: f32) -> u8 {
+    (depth / DEPTH_STEP).ceil().clamp(2.0, 18.0) as u8
+}
+
+impl BuildAssets {
+    fn shape(&self, piece: Piece, make: Make, depth: f32) -> &Built {
+        if piece == Piece::Foundation { &self.foundations[depth_step(depth) as usize - 2] } else { &self.shapes[&(piece, make)] }
+    }
 }
 
 pub struct BuildingPlugin;
@@ -177,10 +390,13 @@ impl Plugin for BuildingPlugin {
         app.init_resource::<BaseGrid>()
             .init_resource::<BaseInfo>()
             .init_resource::<BuildState>()
+            .init_resource::<Corners>()
+            .init_resource::<Doorsteps>()
             .add_message::<StructureDamage>()
             .add_systems(Startup, (setup_assets, spawn_cabin).chain().in_set(crate::StartupSet::Late))
-            .add_systems(Update, (build_input, plan_placement, update_ghost, place).chain().run_if(crate::in_play))
-            .add_systems(Update, (hide_ghost_outside_play, doors, apply_damage, update_base_info));
+            .add_systems(Update, (build_input, plan_placement, update_ghost, place, rework).chain().run_if(crate::in_play))
+            .add_systems(Update, (rain, stakes).run_if(crate::in_play))
+            .add_systems(Update, (hide_ghost_outside_play, doors, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle));
     }
 }
 
@@ -220,91 +436,65 @@ pub fn box_mesh(size: Vec3, tex_m: f32) -> Mesh {
     m
 }
 
+/// The scanned machines that stand on some pieces.
+fn scanned(piece: Piece) -> Vec<(Stuff, Mesh)> {
+    use crate::models::{GENERATOR, RADIO_SET, whole};
+    let lift = |m: Mesh, y: f32| m.translated_by(Vec3::Y * y);
+    match piece {
+        Piece::Generator => vec![(Stuff::Genset, lift(whole(&GENERATOR, |_| true), carpentry::PALLET))],
+        Piece::Radio => {
+            let set = |n: &str| n == "vintage_radio_transceiver" || n == "vintage_radio_transceiver_dial";
+            vec![(Stuff::Radio, lift(whole(&RADIO_SET, set), carpentry::RADIO_TOP)), (Stuff::RadioBits, lift(whole(&RADIO_SET, |n| !set(n)), carpentry::RADIO_TOP))]
+        }
+        _ => vec![],
+    }
+}
+
 fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    use crate::textures::{PLANKS, SHUTTER_PAINTED, STONE_WALL, material};
     let ghost = |c: Color, mats: &mut Assets<StandardMaterial>| mats.add(StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
-    let mut m = HashMap::new();
-    m.insert("wall", meshes.add(box_mesh(Vec3::new(CELL, WALL_H, WALL_T), 3.0)));
-    m.insert("post", meshes.add(box_mesh(Vec3::new(0.9, WALL_H, WALL_T), 3.0)));
-    m.insert("lintel", meshes.add(box_mesh(Vec3::new(1.2, 0.6, WALL_T), 3.0)));
-    m.insert("sill", meshes.add(box_mesh(Vec3::new(1.2, 1.0, WALL_T), 3.0)));
-    m.insert("floor", meshes.add(box_mesh(Vec3::new(CELL, 0.2, CELL), 3.0)));
-    m.insert("unit", meshes.add(box_mesh(Vec3::ONE, 1.5)));
-    m.insert("door", meshes.add(box_mesh(Vec3::new(1.16, 2.16, 0.07), 1.5)));
-    m.insert("crate", meshes.add(box_mesh(Vec3::new(1.0, 0.55, 0.6), 1.5)));
-    m.insert("lid", meshes.add(box_mesh(Vec3::new(1.04, 0.06, 0.64), 1.5)));
-    m.insert("top", meshes.add(box_mesh(Vec3::new(1.7, 0.08, 0.8), 1.5)));
-    m.insert("leg", meshes.add(Cuboid::new(0.08, 0.86, 0.08)));
-    m.insert("vise", meshes.add(Cuboid::new(0.14, 0.14, 0.2)));
-    m.insert("bag", meshes.add(Capsule3d::new(0.32, 1.4)));
+    let mut store = |parts: Vec<(Stuff, Mesh)>| -> Built { parts.into_iter().map(|(s, m)| (meshes.add(m), s)).collect() };
+    let mut shapes = HashMap::new();
+    for piece in PIECES {
+        for make in piece.makes() {
+            let mut parts = carpentry::shape(piece, *make, 1.0);
+            parts.extend(scanned(piece));
+            shapes.insert((piece, *make), store(parts));
+        }
+    }
+    let foundations = (2..=18).map(|i| store(carpentry::shape(Piece::Foundation, Make::Wood, i as f32 * DEPTH_STEP))).collect();
+    let posts = [Make::Wood, Make::Stone, Make::Steel].into_iter().map(|m| (m, store(carpentry::post(m)))).collect();
+    let doorsteps = (1..=MOST_STEPS).map(|n| store(carpentry::doorsteps(n))).collect();
+    let mut steel = material(&SHUTTER_PAINTED, &mut images, 0.62);
+    // The photo is a blue-grey shutter; this is older and duller.
+    steel.base_color = Color::LinearRgba(LinearRgba::rgb(0.5, 0.47, 0.42));
+    steel.metallic = 0.35;
+    let stuff = [
+        // New-sawn boards rather than old ones: warmer and lighter than the photo.
+        (Stuff::Planks, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(1.95, 1.72, 1.42)), ..material(&PLANKS, &mut images, 1.0) }),
+        (Stuff::Stone, material(&STONE_WALL, &mut images, 0.72)),
+        (Stuff::Steel, steel),
+        (Stuff::Iron, StandardMaterial { base_color: Color::srgb(0.16, 0.155, 0.15), metallic: 0.6, perceptual_roughness: 0.62, ..default() }),
+        (Stuff::Cloth, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.96, reflectance: 0.25, ..default() }),
+        (Stuff::Water, StandardMaterial { base_color: Color::srgb(0.03, 0.045, 0.045), perceptual_roughness: 0.12, reflectance: 0.5, ..default() }),
+        (Stuff::Genset, crate::models::material(&crate::models::GENERATOR.tex, &mut images, Color::WHITE)),
+        (Stuff::Radio, crate::models::material(&crate::models::RADIO_SET.tex, &mut images, Color::WHITE)),
+        (Stuff::RadioBits, crate::models::material(&crate::models::RADIO_BITS.tex, &mut images, Color::WHITE)),
+        (Stuff::Flood, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(3.4, 3.2, 2.8)), unlit: true, ..default() }),
+        // Unlit, so it's the same picture of a lit lamp by day and by night.
+        (Stuff::Glow, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(2.6, 1.75, 0.85)), unlit: true, ..default() }),
+    ];
     commands.insert_resource(BuildAssets {
-        planks: mats.add(crate::textures::material(&crate::textures::PLANKS, &mut images, 1.0)),
-        stone: mats.add(crate::textures::material(&crate::textures::STONE_WALL, &mut images, 1.0)),
-        dark_wood: mats.add(StandardMaterial { base_color: Color::srgb(0.22, 0.15, 0.1), perceptual_roughness: 0.8, ..default() }),
-        metal: mats.add(StandardMaterial { base_color: Color::srgb(0.1, 0.1, 0.11), metallic: 0.8, perceptual_roughness: 0.5, ..default() }),
-        cloth: mats.add(StandardMaterial { base_color: Color::srgb(0.24, 0.27, 0.16), perceptual_roughness: 0.95, ..default() }),
+        stuff: stuff.into_iter().map(|(s, m)| (s, mats.add(m))).collect(),
+        glow_out: mats.add(StandardMaterial { base_color: Color::srgb(0.34, 0.33, 0.3), perceptual_roughness: 0.25, ..default() }),
         ghost_ok: ghost(Color::srgba(0.45, 0.85, 0.5, 0.35), &mut mats),
         ghost_bad: ghost(Color::srgba(0.95, 0.3, 0.25, 0.35), &mut mats),
         ghost_short: ghost(Color::srgba(0.95, 0.68, 0.2, 0.33), &mut mats),
-        meshes: m,
+        shapes,
+        foundations,
+        posts,
+        doorsteps,
     });
-}
-
-/// Mesh parts of a piece in its local space: (mesh, transform, material).
-fn parts(a: &BuildAssets, piece: Piece, depth: f32) -> Vec<(Handle<Mesh>, Transform, Handle<StandardMaterial>)> {
-    let mesh = |n: &str| a.meshes[n].clone();
-    let at = |x: f32, y: f32, z: f32| Transform::from_xyz(x, y, z);
-    match piece {
-        Piece::Foundation => vec![(mesh("unit"), Transform::from_xyz(0.0, -depth * 0.5, 0.0).with_scale(Vec3::new(CELL, depth, CELL)), a.stone.clone())],
-        Piece::Wall => vec![(mesh("wall"), at(0.0, WALL_H * 0.5, 0.0), a.planks.clone())],
-        Piece::Doorway => vec![
-            (mesh("post"), at(-1.05, WALL_H * 0.5, 0.0), a.planks.clone()),
-            (mesh("post"), at(1.05, WALL_H * 0.5, 0.0), a.planks.clone()),
-            (mesh("lintel"), at(0.0, 2.5, 0.0), a.planks.clone()),
-        ],
-        Piece::Window => vec![
-            (mesh("post"), at(-1.05, WALL_H * 0.5, 0.0), a.planks.clone()),
-            (mesh("post"), at(1.05, WALL_H * 0.5, 0.0), a.planks.clone()),
-            (mesh("lintel"), at(0.0, 2.5, 0.0), a.planks.clone()),
-            (mesh("sill"), at(0.0, 0.5, 0.0), a.planks.clone()),
-        ],
-        Piece::Floor => vec![(mesh("floor"), at(0.0, 0.1, 0.0), a.planks.clone())],
-        Piece::Door => vec![(mesh("door"), at(0.0, 1.08, 0.0), a.dark_wood.clone())],
-        Piece::Storage => vec![(mesh("crate"), at(0.0, 0.275, 0.0), a.planks.clone()), (mesh("lid"), at(0.0, 0.58, 0.0), a.dark_wood.clone())],
-        Piece::Workbench => {
-            let mut v = vec![(mesh("top"), at(0.0, 0.9, 0.0), a.planks.clone()), (mesh("vise"), at(0.6, 1.0, 0.2), a.metal.clone())];
-            for (x, z) in [(-0.75, -0.32), (0.75, -0.32), (-0.75, 0.32), (0.75, 0.32)] {
-                v.push((mesh("leg"), at(x, 0.43, z), a.dark_wood.clone()));
-            }
-            v
-        }
-        Piece::SleepingBag => vec![(mesh("bag"), Transform::from_xyz(0.0, 0.14, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)).with_scale(Vec3::new(1.0, 1.0, 0.4)), a.cloth.clone())],
-        Piece::Campfire => vec![(mesh("unit"), Transform::from_xyz(0.0, 0.1, 0.0).with_scale(Vec3::new(1.1, 0.2, 1.1)), a.stone.clone())],
-    }
-}
-
-/// Collision boxes in local space: (centre, half extents).
-fn local_boxes(piece: Piece, depth: f32) -> Vec<(Vec3, Vec3)> {
-    let ht = WALL_T * 0.5;
-    match piece {
-        Piece::Foundation => vec![(Vec3::new(0.0, -depth * 0.5, 0.0), Vec3::new(CELL * 0.5, depth * 0.5, CELL * 0.5))],
-        Piece::Wall => vec![(Vec3::new(0.0, WALL_H * 0.5, 0.0), Vec3::new(CELL * 0.5, WALL_H * 0.5, ht))],
-        Piece::Doorway => vec![
-            (Vec3::new(-1.05, WALL_H * 0.5, 0.0), Vec3::new(0.45, WALL_H * 0.5, ht)),
-            (Vec3::new(1.05, WALL_H * 0.5, 0.0), Vec3::new(0.45, WALL_H * 0.5, ht)),
-            (Vec3::new(0.0, 2.5, 0.0), Vec3::new(0.6, 0.3, ht)),
-        ],
-        Piece::Window => vec![
-            (Vec3::new(-1.05, WALL_H * 0.5, 0.0), Vec3::new(0.45, WALL_H * 0.5, ht)),
-            (Vec3::new(1.05, WALL_H * 0.5, 0.0), Vec3::new(0.45, WALL_H * 0.5, ht)),
-            (Vec3::new(0.0, 2.5, 0.0), Vec3::new(0.6, 0.3, ht)),
-            (Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.6, 0.5, ht)),
-        ],
-        Piece::Floor => vec![(Vec3::new(0.0, 0.1, 0.0), Vec3::new(CELL * 0.5, 0.1, CELL * 0.5))],
-        Piece::Door => vec![(Vec3::new(0.0, 1.08, 0.0), Vec3::new(0.58, 1.08, 0.05))],
-        Piece::Storage => vec![(Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.5, 0.3, 0.3))],
-        Piece::Workbench => vec![(Vec3::new(0.0, 0.47, 0.0), Vec3::new(0.85, 0.47, 0.4))],
-        Piece::Campfire | Piece::SleepingBag => vec![],
-    }
 }
 
 fn edge_pose(i: i32, j: i32, d: u8) -> (Vec3, f32) {
@@ -319,6 +509,17 @@ fn edge_cells(i: i32, j: i32, d: u8) -> [(i32, i32); 2] {
     if d == 0 { [(i, j - 1), (i, j)] } else { [(i - 1, j), (i, j)] }
 }
 
+/// The two grid corners an edge runs between.
+fn edge_ends(i: i32, j: i32, d: u8) -> [(i32, i32); 2] {
+    if d == 0 { [(i, j), (i + 1, j)] } else { [(i, j), (i, j + 1)] }
+}
+
+/// Turns a wall's outside away from the only foundation beside it. `built` says where they are.
+fn outward(built: impl Fn((i32, i32)) -> bool, i: i32, j: i32, d: u8) -> f32 {
+    let [near, far] = edge_cells(i, j, d);
+    if built(far) && !built(near) { PI } else { 0.0 }
+}
+
 /// Spawn a finished piece. Used by the player, by world generation, and by the showcase.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_piece(
@@ -331,34 +532,73 @@ pub fn spawn_piece(
     player_built: bool,
     loot: Option<LootBox>,
 ) -> Entity {
+    spawn_made(commands, a, world, colliders, grid, plan, Make::Wood, player_built, loot)
+}
+
+/// The same, in stone or steel if you like.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_made(
+    commands: &mut Commands,
+    a: &BuildAssets,
+    world: &WorldAssets,
+    colliders: &mut Colliders,
+    grid: &mut BaseGrid,
+    plan: Plan,
+    make: Make,
+    player_built: bool,
+    loot: Option<LootBox>,
+) -> Entity {
     let Plan { piece, pos, yaw, depth, slot } = plan;
     let rot = Quat::from_rotation_y(yaw);
+    let fill = if piece == Piece::Lantern { 1.0 } else { 0.0 };
+    let structure = Structure { piece, make, hp: piece.hp(make), fill, on: piece == Piece::Floodlight, slot, player_built, plan };
     let e = if piece == Piece::Campfire {
         let e = spawn_campfire(commands, world, pos, true);
-        commands.entity(e).insert(Structure { piece, hp: piece.hp(), slot, player_built, plan });
+        commands.entity(e).insert(structure);
         e
     } else if piece == Piece::Door {
         // The hinge sits at the left edge of the doorway opening.
         let hinge = pos + rot * Vec3::new(-0.6, 0.0, 0.0);
         let e = commands
-            .spawn((Name::new("Door"), Transform::from_translation(hinge).with_rotation(rot), Visibility::default(), Structure { piece, hp: piece.hp(), slot, player_built, plan }, DoorHinge { open: false, angle: 0.0, base_yaw: yaw }))
+            .spawn((Name::new("Door"), Transform::from_translation(hinge).with_rotation(rot), Visibility::default(), structure, DoorHinge { open: false, angle: 0.0, base_yaw: yaw }))
             .id();
-        let mut leaf = None;
         commands.entity(e).with_children(|p| {
-            leaf = Some(p.spawn((Mesh3d(a.meshes["door"].clone()), MeshMaterial3d(a.dark_wood.clone()), Transform::from_xyz(0.59, 1.08, 0.0), DoorPanel(e), Interactable { kind: Interact::Door, label: "Open / close door".into(), radius: 0.55 })).id());
-            p.spawn((Mesh3d(world.pebble.clone()), MeshMaterial3d(a.metal.clone()), Transform::from_xyz(1.05, 1.05, 0.06).with_scale(Vec3::splat(0.25))));
+            p.spawn((Transform::from_xyz(0.59, 1.08, 0.0), Visibility::default(), DoorPanel(e), Interactable { kind: Interact::Door, label: "Open / close door".into(), radius: 0.55 })).with_children(|p| {
+                for (mesh, stuff) in a.shape(piece, make, depth) {
+                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                }
+            });
         });
         e
     } else {
-        let mut ec = commands.spawn((Name::new(piece.name()), Transform::from_translation(pos).with_rotation(rot), Visibility::default(), Structure { piece, hp: piece.hp(), slot, player_built, plan }));
+        let light = (piece == Piece::Lantern).then(|| {
+            commands
+                .spawn((
+                    Lamplight { lit: true, walls: false },
+                    PointLight { color: Color::srgb(1.0, 0.72, 0.42), intensity: 0.0, range: 12.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+                    Transform::from_translation(pos + rot * carpentry::LAMP),
+                ))
+                .id()
+        });
+        let mut ec = commands.spawn((Name::new(piece.name()), Transform::from_translation(pos).with_rotation(rot), Visibility::default(), structure));
         ec.with_children(|p| {
-            for (mesh, tr, mat) in parts(a, piece, depth) {
-                p.spawn((Mesh3d(mesh), MeshMaterial3d(mat), tr));
+            for (mesh, stuff) in a.shape(piece, make, depth) {
+                let mut part = p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                if let (Some(light), Stuff::Glow) = (light, stuff) {
+                    part.insert((Lamp(light), NotShadowCaster));
+                }
+                if *stuff == Stuff::Flood {
+                    part.insert((FloodGlass, NotShadowCaster));
+                }
             }
         });
         match piece {
             Piece::Storage => {
                 ec.insert((loot.unwrap_or_else(|| LootBox::open("Storage box", 6, 5, vec![])), Interactable { kind: Interact::Loot, label: "Open storage box".into(), radius: 0.7 }));
+            }
+            Piece::GunRack => {
+                let (w, h) = crate::rack::GRID;
+                ec.insert((loot.unwrap_or_else(|| LootBox::open("Gun rack", w, h, vec![])), Interactable { kind: Interact::Loot, label: "Open gun rack".into(), radius: 0.8 }));
             }
             Piece::Workbench => {
                 ec.insert(Interactable { kind: Interact::Workbench, label: "Use workbench".into(), radius: 0.8 });
@@ -366,13 +606,40 @@ pub fn spawn_piece(
             Piece::SleepingBag => {
                 ec.insert(Interactable { kind: Interact::SleepingBag, label: "Set respawn point".into(), radius: 0.7 });
             }
+            Piece::Lantern => {
+                ec.insert(Interactable { kind: Interact::Lantern, label: "Light / put out lantern".into(), radius: 0.9 });
+            }
+            Piece::RainBarrel => {
+                ec.insert(Interactable { kind: Interact::RainBarrel, label: barrel_label(0.0), radius: 0.7 });
+            }
+            // (What these say is up to power.rs.)
+            Piece::Generator => {
+                ec.insert(Interactable { kind: Interact::Generator, label: String::new(), radius: 0.7 });
+            }
+            Piece::Floodlight => {
+                ec.insert(Interactable { kind: Interact::Floodlight, label: String::new(), radius: 0.9 });
+            }
+            Piece::Radio => {
+                ec.insert(Interactable { kind: Interact::Radio, label: String::new(), radius: 0.6 });
+            }
             _ => {}
         }
-        ec.id()
+        let e = ec.id();
+        if piece == Piece::Floodlight {
+            crate::power::beam(commands, e, pos, rot);
+        }
+        e
     };
-    for (c, half) in local_boxes(piece, depth) {
-        let center = if piece == Piece::Door { pos + rot * c } else { pos + rot * c };
-        colliders.add(Collider { entity: e, pos: center, shape: Shape::Box { half, yaw }, kind: ColKind::Structure, solid: true });
+    let kind = if piece.solid(make) { ColKind::Rampart } else { ColKind::Structure };
+    let floor = match (piece, make) {
+        (Piece::Sandbags, _) => crate::ground::Ground::Dirt,
+        (Piece::Foundation, _) | (_, Make::Wood) => crate::ground::Ground::Wood,
+        (_, Make::Stone) => crate::ground::Ground::Concrete,
+        (_, Make::Steel) => crate::ground::Ground::Metal,
+    };
+    colliders.paint(e, floor);
+    for (c, half) in carpentry::boxes(piece, depth) {
+        colliders.add(Collider { entity: e, pos: pos + rot * c, shape: Shape::Box { half, yaw }, kind, solid: true });
     }
     if slot != Slot::Free {
         grid.slots.insert(slot, e);
@@ -409,12 +676,16 @@ fn spawn_cabin(mut commands: Commands, a: Res<BuildAssets>, world: Res<WorldAsse
     let edges = [(ci, cj, 0, Piece::Doorway), (ci + 1, cj, 0, Piece::Window), (ci, cj + 2, 0, Piece::Wall), (ci + 1, cj + 2, 0, Piece::Window), (ci, cj, 1, Piece::Wall), (ci, cj + 1, 1, Piece::Window), (ci + 2, cj, 1, Piece::Wall), (ci + 2, cj + 1, 1, Piece::Wall)];
     for (i, j, d, piece) in edges {
         let (p, yaw) = edge_pose(i, j, d);
+        let yaw = yaw + outward(|c| grid.tops.contains_key(&c), i, j, d);
         spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece, pos: p.with_y(top), yaw, depth: 0.0, slot: Slot::Edge(i, j, d) }, false, None);
     }
     let (dp, dyaw) = edge_pose(ci, cj, 0);
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece: Piece::Door, pos: dp.with_y(top), yaw: dyaw, depth: 0.0, slot: Slot::Door(ci, cj, 0) }, false, None);
     let inside = Vec3::new((ci + 1) as f32 * CELL, top, (cj + 1) as f32 * CELL);
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece: Piece::Workbench, pos: inside + Vec3::new(0.9, 0.0, 1.9), yaw: 0.0, depth: 0.0, slot: Slot::Free }, false, None);
+    if let Some(at) = std::env::var("HOLDOUT_YARD").ok().and_then(|v| v.split_once(',').and_then(|(x, z)| Some((x.parse().ok()?, z.parse().ok()?)))) {
+        spawn_yard(&mut commands, &a, &world, &mut colliders, &mut grid, &terrain, at);
+    }
     let loot = LootBox::filled("Storage box", 6, 5, crate::items::roll_loot(crate::items::LootTable::Civilian, &mut rng.0));
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece: Piece::Storage, pos: inside + Vec3::new(-1.6, 0.0, 1.8), yaw: 0.0, depth: 0.0, slot: Slot::Free }, false, Some(loot));
 }
@@ -456,10 +727,15 @@ fn plan_placement(
 ) {
     st.plan = None;
     st.reason = None;
+    st.over = None;
     if !st.active {
         return;
     }
     let (Ok(ct), Ok((ptr, pl))) = (cam.single(), player.single()) else { return };
+    st.over = colliders.raycast(ct.translation(), ct.forward().as_vec3(), 5.0).and_then(|h| h.entity).and_then(|entity| {
+        let s = structures.get(entity).ok().filter(|s| s.player_built)?;
+        Some(Over { entity, piece: s.piece, make: s.make, left: (s.hp / s.piece.hp(s.make)).clamp(0.0, 1.0) })
+    });
     let piece = PIECES[st.sel];
     let (o, d) = (ct.translation(), ct.forward().as_vec3());
     let reach = 7.0;
@@ -495,7 +771,7 @@ fn plan_placement(
             let blocked = colliders.near(center.xz(), CELL).iter().any(|c| matches!(c.kind, ColKind::Tree | ColKind::Rock | ColKind::Ore | ColKind::Prop) && (c.pos.x - center.x).abs() < CELL * 0.5 + 0.3 && (c.pos.z - center.z).abs() < CELL * 0.5 + 0.3);
             let inside = (ptr.translation.x - center.x).abs() < CELL * 0.5 + 0.3 && (ptr.translation.z - center.z).abs() < CELL * 0.5 + 0.3 && ptr.translation.y < top - 0.4;
             if grid.slots.contains_key(&Slot::Cell(i, j)) {
-                st.reason = Some("Already built here");
+                st.reason = Some(BUILT);
             } else if blocked {
                 st.reason = Some("Something is in the way");
             } else if top - lo > 3.4 {
@@ -505,13 +781,15 @@ fn plan_placement(
             }
             Plan { piece, pos: center, yaw: 0.0, depth: top - lo + 0.6, slot: Slot::Cell(i, j) }
         }
-        Piece::Wall | Piece::Doorway | Piece::Window | Piece::Door => {
+        Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole | Piece::Door => {
             let (fx, fz) = (p.x / CELL, p.z / CELL);
             let (i, j) = (fx.floor() as i32, fz.floor() as i32);
             let (u, v) = (fx - i as f32, fz - j as f32);
             let options = [(v, (i, j, 0u8)), (1.0 - v, (i, j + 1, 0)), (u, (i, j, 1)), (1.0 - u, (i + 1, j, 1))];
             let (_, (ei, ej, ed)) = options.iter().cloned().fold((f32::MAX, (0, 0, 0)), |b, o| if o.0 < b.0 { o } else { b });
             let (pos, yaw) = edge_pose(ei, ej, ed);
+            // The boarded side faces out; turning the piece swaps it.
+            let yaw = yaw + outward(|c| grid.tops.contains_key(&c), ei, ej, ed) + (st.rot % 2) as f32 * PI;
             let base = edge_cells(ei, ej, ed).iter().filter_map(|c| grid.tops.get(c)).cloned().fold(None, |m: Option<f32>, t| Some(m.map_or(t, |m| m.max(t))));
             if piece == Piece::Door {
                 let frame = grid.slots.get(&Slot::Edge(ei, ej, ed)).and_then(|e| structures.get(*e).ok()).map(|s| s.piece);
@@ -525,61 +803,68 @@ fn plan_placement(
                 if base.is_none() {
                     st.reason = Some("Walls need a foundation");
                 } else if grid.slots.contains_key(&Slot::Edge(ei, ej, ed)) {
-                    st.reason = Some("Already built here");
+                    st.reason = Some(BUILT);
                 }
                 Plan { piece, pos: pos.with_y(base.unwrap_or(p.y)), yaw, depth: 0.0, slot: Slot::Edge(ei, ej, ed) }
             }
         }
-        Piece::Floor => {
+        Piece::Floor | Piece::Stairs => {
             let (i, j) = ((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32);
             let top = grid.tops.get(&(i, j)).cloned();
+            let stairs = piece == Piece::Stairs;
+            // Stairs come up through where the floor above would be, so they share its place.
             if top.is_none() {
-                st.reason = Some("Floors sit above a foundation");
-            } else if grid.slots.contains_key(&Slot::Roof(i, j)) {
-                st.reason = Some("Already built here");
+                st.reason = Some(if stairs { "Stairs need a foundation" } else { "Floors sit above a foundation" });
+            } else if let Some(e) = grid.slots.get(&Slot::Roof(i, j)) {
+                st.reason = Some(match structures.get(*e).map(|s| s.piece) {
+                    Ok(Piece::Stairs) => "The stairs come up here",
+                    Ok(Piece::Floor) if stairs => "There's a floor above here",
+                    _ => BUILT,
+                });
             }
-            Plan { piece, pos: Vec3::new(i as f32 * CELL + CELL * 0.5, top.unwrap_or(p.y) + WALL_H, j as f32 * CELL + CELL * 0.5), yaw: 0.0, depth: 0.2, slot: Slot::Roof(i, j) }
+            let y = top.unwrap_or(p.y) + if stairs { 0.0 } else { WALL_H };
+            Plan { piece, pos: Vec3::new(i as f32 * CELL + CELL * 0.5, y, j as f32 * CELL + CELL * 0.5), yaw: if stairs { yaw_q } else { 0.0 }, depth: 0.2, slot: Slot::Roof(i, j) }
         }
         _ => {
             let y = colliders.floor_under(p + Vec3::Y * 0.3, 0.2, 0.5).unwrap_or(terrain.height(p.x, p.z)).max(terrain.height(p.x, p.z));
             let pos = Vec3::new(p.x, y, p.z);
             let crowded = colliders.near(pos.xz(), 1.5).iter().any(|c| match c.shape {
                 Shape::Cyl { r, .. } => c.pos.xz().distance(pos.xz()) < r + 0.6,
-                Shape::Box { .. } => c.kind != ColKind::Structure && c.pos.xz().distance(pos.xz()) < 1.0,
+                Shape::Box { .. } => !matches!(c.kind, ColKind::Structure | ColKind::Rampart) && c.pos.xz().distance(pos.xz()) < 1.0,
             });
             if crowded {
                 st.reason = Some("Not enough room");
             } else if terrain.normal(p.x, p.z).y < 0.8 && y <= terrain.height(p.x, p.z) + 0.01 {
                 st.reason = Some("Too steep");
             }
-            Plan { piece, pos, yaw: yaw_q + std::f32::consts::PI, depth: 0.0, slot: Slot::Free }
+            // Cover and stakes go square across the way you're facing, turning a quarter at a time
+            // from there; the rest line up with the walls.
+            let yaw = if matches!(piece, Piece::Sandbags | Piece::Stakes | Piece::Cans | Piece::Floodlight) { (pl.yaw / (PI / 12.0)).round() * PI / 12.0 + st.rot as f32 * FRAC_PI_2 } else { yaw_q + PI };
+            Plan { piece, pos, yaw, depth: 0.0, slot: Slot::Free }
         }
     };
     st.plan = Some(plan);
 }
 
 fn update_ghost(mut commands: Commands, mut st: ResMut<BuildState>, a: Res<BuildAssets>, inv: Res<Inventory>, mut q: Query<(&mut Transform, &mut Visibility), With<Ghost>>, children: Query<&Children>, mut mats: Query<&mut MeshMaterial3d<StandardMaterial>>) {
-    let want = st.plan.map(|p| p.piece);
-    if st.ghost.map(|g| g.1) != want {
-        if let Some((e, _)) = st.ghost.take() {
+    let want = st.plan.map(|p| (p.piece, if p.piece == Piece::Foundation { depth_step(p.depth) } else { 0 }));
+    if st.ghost.map(|g| (g.1, g.2)) != want {
+        if let Some((e, ..)) = st.ghost.take() {
             commands.entity(e).despawn();
         }
-        if let Some(plan) = st.plan {
-            let e = commands.spawn((Ghost, Transform::from_translation(plan.pos), Visibility::default())).id();
-            let piece = if plan.piece.is_free() || plan.piece == Piece::Door { plan.piece } else { plan.piece };
+        if let (Some(plan), Some((piece, step))) = (st.plan, want) {
+            let e = commands.spawn((Ghost, Transform::from_translation(plan.pos).with_rotation(Quat::from_rotation_y(plan.yaw)), Visibility::default())).id();
+            let lift = if piece == Piece::Door { 1.08 } else { 0.0 };
             commands.entity(e).with_children(|p| {
-                for (mesh, mut tr, _) in parts(&a, piece, 1.0) {
-                    if piece == Piece::Door {
-                        tr.translation.x += 0.0;
-                    }
-                    p.spawn((Mesh3d(mesh), MeshMaterial3d(a.ghost_ok.clone()), tr, NotShadowCaster, NotShadowReceiver));
+                for (mesh, _) in a.shape(piece, Make::Wood, plan.depth) {
+                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.ghost_ok.clone()), Transform::from_xyz(0.0, lift, 0.0), NotShadowCaster, NotShadowReceiver));
                 }
             });
-            st.ghost = Some((e, plan.piece));
+            st.ghost = Some((e, piece, step));
         }
         return;
     }
-    let (Some((e, _)), Some(plan)) = (st.ghost, st.plan) else { return };
+    let (Some((e, ..)), Some(plan)) = (st.ghost, st.plan) else { return };
     let mat = if st.reason.is_some() {
         &a.ghost_bad
     } else if !inv.has_all(plan.piece.cost()) {
@@ -588,11 +873,10 @@ fn update_ghost(mut commands: Commands, mut st: ResMut<BuildState>, a: Res<Build
         &a.ghost_ok
     };
     if let Ok((mut t, mut vis)) = q.get_mut(e) {
-        *vis = Visibility::Inherited;
+        // Over a piece that's there already it would only flicker through it.
+        *vis = if st.reason == Some(BUILT) { Visibility::Hidden } else { Visibility::Inherited };
         t.translation = plan.pos;
         t.rotation = Quat::from_rotation_y(plan.yaw);
-        // Foundations stretch down to the ground.
-        t.scale = Vec3::ONE;
     }
     if let Ok(ch) = children.get(e) {
         for c in ch.iter() {
@@ -602,17 +886,12 @@ fn update_ghost(mut commands: Commands, mut st: ResMut<BuildState>, a: Res<Build
                 }
             }
         }
-        if plan.piece == Piece::Foundation {
-            for c in ch.iter() {
-                commands.entity(c).insert(Transform::from_xyz(0.0, -plan.depth * 0.5, 0.0).with_scale(Vec3::new(CELL, plan.depth, CELL)));
-            }
-        }
     }
 }
 
 fn hide_ghost_outside_play(mode: Res<UiMode>, mut st: ResMut<BuildState>, mut commands: Commands) {
     if (*mode != UiMode::Play || !st.active) && st.ghost.is_some() {
-        if let Some((e, _)) = st.ghost.take() {
+        if let Some((e, ..)) = st.ghost.take() {
             commands.entity(e).despawn();
         }
     }
@@ -633,8 +912,8 @@ pub(crate) fn place(
     structures: Query<(&Structure, &GlobalTransform)>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     mut notify: MessageWriter<Notify>,
-    mut sfx: MessageWriter<crate::audio::Sfx>,
-    mut built: MessageWriter<crate::story::Built>,
+    (mut sfx, mut built): (MessageWriter<crate::audio::Sfx>, MessageWriter<crate::story::Built>),
+    (player, mut rng): (Query<&crate::player::Player>, ResMut<crate::WorldRng>),
 ) {
     if !st.active {
         return;
@@ -645,8 +924,8 @@ pub(crate) fn place(
             if let Some(e) = h.entity {
                 if let Ok((s, _)) = structures.get(e) {
                     if s.player_built {
-                        for (id, n) in s.piece.cost() {
-                            inv.add(Item::new(*id, n / 2));
+                        for (id, n) in s.piece.worth(s.make) {
+                            inv.add(Item::new(id, (n / 2).max(1)));
                         }
                         destroy(&mut commands, &mut colliders, &mut grid, e, s);
                         notify.write(Notify(format!("{} demolished, half refunded", s.piece.name())));
@@ -670,21 +949,329 @@ pub(crate) fn place(
         return;
     }
     let cost = plan.piece.cost();
-    if !inv.has_all(cost) {
-        let missing: Vec<String> = cost.iter().filter(|(id, n)| inv.count(*id) < *n as u32).map(|(id, n)| format!("{} more {}", *n as u32 - inv.count(*id), id.def().name.to_lowercase())).collect();
-        st.fail = Some((format!("Not enough materials: need {}", missing.join(" and ")), 3.0));
+    if let Some(short) = missing(&inv, cost) {
+        st.fail = Some((format!("Not enough materials: need {short}"), 3.0));
         sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
         return;
     }
     st.fail = None;
-    for (id, n) in cost {
-        inv.take(*id, *n as u32);
+    // A practised builder sometimes gets one out of the offcuts.
+    if rand::Rng::random::<f32>(&mut rng.0) < player.single().map_or(0.0, |p| p.knack.free_piece) {
+        notify.write(Notify(format!("{}: made from offcuts, nothing used", plan.piece.name())));
+    } else {
+        for (id, n) in cost {
+            inv.take(*id, *n as u32);
+        }
     }
     let at = plan.pos;
     built.write(crate::story::Built(plan.piece));
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, plan, true, None);
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(at) });
 }
+
+/// Mend or rebuild the piece you're looking at.
+#[allow(clippy::too_many_arguments)]
+fn rework(
+    binds: Res<crate::settings::Binds>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut commands: Commands,
+    mut st: ResMut<BuildState>,
+    (a, world): (Res<BuildAssets>, Res<WorldAssets>),
+    mut inv: ResMut<Inventory>,
+    mut colliders: ResMut<Colliders>,
+    mut grid: ResMut<BaseGrid>,
+    mut structures: Query<(&mut Structure, Option<&DoorHinge>)>,
+    player: Query<&crate::player::Player>,
+    (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>),
+) {
+    if !st.active || !binds.just_pressed(&keys, crate::settings::Action::Upgrade) {
+        return;
+    }
+    let Some(over) = st.over else {
+        st.fail = Some(("Look at something you've built".into(), 2.5));
+        return;
+    };
+    let free = player.single().is_ok_and(|p| p.knack.top.free_mending);
+    let Some((next, cost)) = over.work().map(|(n, c)| if n.is_none() && free { (n, Vec::new()) } else { (n, c) }) else {
+        st.fail = Some((format!("This {} is as good as it gets", over.piece.name().to_lowercase()), 2.5));
+        return;
+    };
+    if let Some(short) = missing(&inv, &cost) {
+        st.fail = Some((format!("Not enough materials: need {short}"), 3.0));
+        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
+        return;
+    }
+    let Ok((mut s, hinge)) = structures.get_mut(over.entity) else { return };
+    for (id, n) in &cost {
+        inv.take(*id, *n as u32);
+    }
+    st.fail = None;
+    let (piece, plan, make) = (s.piece, s.plan, s.make);
+    if let Some(next) = next {
+        destroy(&mut commands, &mut colliders, &mut grid, over.entity, &s);
+        let e = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, next, true, None);
+        // A door that stood open still does.
+        if hinge.is_some_and(|h| h.open) {
+            colliders.set_solid(e, false);
+            commands.entity(e).insert(DoorHinge { open: true, angle: 1.6, base_yaw: plan.yaw });
+        }
+        notify.write(Notify(format!("{} rebuilt in {}", piece.name(), next.name())));
+    } else {
+        s.hp = piece.hp(make);
+        notify.write(Notify(format!("{} mended", piece.name())));
+        deeds.write(crate::deeds::Deed::Mended);
+    }
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(plan.pos) });
+}
+
+/// What you're short of, in words, or `None` if you have it all.
+fn missing(inv: &Inventory, cost: &[(ItemId, u16)]) -> Option<String> {
+    let v: Vec<String> = cost.iter().filter(|(id, n)| inv.count(*id) < *n as u32).map(|(id, n)| format!("{} more {}", *n as u32 - inv.count(*id), id.def().name.to_lowercase())).collect();
+    (!v.is_empty()).then(|| v.join(" and "))
+}
+
+/// Things fall when what they stand on goes: walls with their foundations, doors with their frames.
+fn hold_up(grid: Res<BaseGrid>, q: Query<(Entity, &Structure)>, mut breaks: MessageWriter<StructureDamage>) {
+    if !grid.is_changed() {
+        return;
+    }
+    for (e, s) in &q {
+        let held = match s.slot {
+            Slot::Edge(i, j, d) => edge_cells(i, j, d).iter().any(|c| grid.tops.contains_key(c)),
+            Slot::Roof(i, j) => grid.tops.contains_key(&(i, j)),
+            Slot::Door(i, j, d) => grid.slots.contains_key(&Slot::Edge(i, j, d)),
+            Slot::Cell(..) | Slot::Free => true,
+        };
+        if !held {
+            breaks.write(StructureDamage { entity: e, amount: f32::MAX });
+        }
+    }
+}
+
+/// Keep a post at every corner a wall runs to, in the best make of the walls that meet there.
+fn corners(mut commands: Commands, a: Res<BuildAssets>, grid: Res<BaseGrid>, q: Query<&Structure>, added: Query<(), Added<Structure>>, mut posts: ResMut<Corners>) {
+    if !grid.is_changed() && added.is_empty() {
+        return;
+    }
+    let mut want: HashMap<(i32, i32), (Make, f32)> = HashMap::new();
+    for s in &q {
+        let Slot::Edge(i, j, d) = s.slot else { continue };
+        if !grid.slots.contains_key(&s.slot) {
+            continue;
+        }
+        for c in edge_ends(i, j, d) {
+            let w = want.entry(c).or_insert((s.make, s.plan.pos.y));
+            *w = (w.0.max(s.make), w.1.max(s.plan.pos.y));
+        }
+    }
+    posts.0.retain(|c, (e, make, y)| {
+        let stays = want.get(c) == Some(&(*make, *y));
+        if !stays {
+            commands.entity(*e).despawn();
+        }
+        stays
+    });
+    for (c, (make, y)) in want {
+        posts.0.entry(c).or_insert_with(|| {
+            let at = Vec3::new(c.0 as f32 * CELL, y, c.1 as f32 * CELL);
+            let e = commands
+                .spawn((Name::new("Corner post"), Transform::from_translation(at), Visibility::default()))
+                .with_children(|p| {
+                    for (mesh, stuff) in &a.posts[&make] {
+                        p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                    }
+                })
+                .id();
+            (e, make, y)
+        });
+    }
+}
+
+/// The steps outside each doorway, how many there are, and which way they go.
+#[derive(Resource, Default)]
+struct Doorsteps(HashMap<Slot, (Entity, usize, bool)>);
+
+/// How many steps lead down from a sill at `sill` (facing `out`) to the ground.
+fn steps_down(sill: Vec3, out: Vec3, ground: impl Fn(Vec3) -> f32) -> usize {
+    let (rise, run) = carpentry::DOORSTEP;
+    (0..MOST_STEPS).take_while(|k| {
+        let at = sill + out * (0.1 + (*k as f32 + 0.5) * run);
+        sill.y - (*k as f32 + 1.0) * rise > ground(at) + 0.06
+    }).count()
+}
+
+/// A doorway that stands above the ground outside gets steps down to it.
+#[allow(clippy::too_many_arguments)]
+fn doorsteps(mut commands: Commands, a: Res<BuildAssets>, terrain: Res<Terrain>, grid: Res<BaseGrid>, mut colliders: ResMut<Colliders>, q: Query<&Structure>, added: Query<(), Added<Structure>>, mut flights: ResMut<Doorsteps>) {
+    if !grid.is_changed() && added.is_empty() {
+        return;
+    }
+    let mut want: HashMap<Slot, (usize, bool, Vec3)> = HashMap::new();
+    for s in q.iter().filter(|s| s.piece == Piece::Doorway && grid.slots.contains_key(&s.slot)) {
+        let Slot::Edge(i, j, d) = s.slot else { continue };
+        let [near, far] = edge_cells(i, j, d).map(|c| grid.tops.contains_key(&c));
+        // Between two rooms there's nothing to step down to.
+        if near == far {
+            continue;
+        }
+        let out = Quat::from_rotation_y(edge_pose(i, j, d).1) * if near { Vec3::Z } else { Vec3::NEG_Z };
+        let n = steps_down(s.plan.pos, out, |p| terrain.height(p.x, p.z));
+        if n > 0 {
+            want.insert(s.slot, (n, near, s.plan.pos));
+        }
+    }
+    flights.0.retain(|slot, (e, n, near)| {
+        let stays = want.get(slot).is_some_and(|w| (w.0, w.1) == (*n, *near));
+        if !stays {
+            colliders.remove_entity(*e);
+            commands.entity(*e).despawn();
+        }
+        stays
+    });
+    for (slot, (n, near, at)) in want {
+        let Slot::Edge(i, j, d) = slot else { continue };
+        flights.0.entry(slot).or_insert_with(|| {
+            let yaw = edge_pose(i, j, d).1 + if near { 0.0 } else { PI };
+            let rot = Quat::from_rotation_y(yaw);
+            let e = commands
+                .spawn((Name::new("Doorsteps"), Transform::from_translation(at).with_rotation(rot), Visibility::default()))
+                .with_children(|p| {
+                    for (mesh, stuff) in &a.doorsteps[n - 1] {
+                        p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                    }
+                })
+                .id();
+            let (rise, run) = carpentry::DOORSTEP;
+            for k in 0..n {
+                let c = Vec3::new(0.0, -(k as f32 + 1.0) * rise - 0.2, 0.1 + (k as f32 + 0.5) * run);
+                colliders.add(Collider { entity: e, pos: at + rot * c, shape: Shape::Box { half: Vec3::new(carpentry::DOORSTEP_HALF, 0.2, run * 0.5), yaw }, kind: ColKind::Rampart, solid: true });
+            }
+            (e, n, near)
+        });
+    }
+}
+
+/// How many bottles a rain barrel holds, and how long one takes to collect.
+pub const BARREL: f32 = 6.0;
+const BOTTLE_SECS: f32 = 180.0;
+
+fn barrel_label(fill: f32) -> String {
+    match fill as u32 {
+        0 => "Rain barrel: empty for now".into(),
+        1 => "Take water (1 bottle)".into(),
+        n => format!("Take water ({n} bottles)"),
+    }
+}
+
+fn rain(time: Res<Time>, clock: Res<crate::sky::DayClock>, mut q: Query<(&mut Structure, &mut Interactable)>) {
+    for (mut s, mut it) in &mut q {
+        if s.piece == Piece::RainBarrel {
+            let was = s.fill;
+            if was < BARREL {
+                s.fill = (was + time.delta_secs() * clock.speed.max(1.0) / BOTTLE_SECS).min(BARREL);
+            }
+            // (Drinking changes it too, so the words are checked rather than the change.)
+            let label = barrel_label(s.fill);
+            if it.label != label {
+                it.label = label;
+            }
+        }
+    }
+}
+
+/// Pushing through stakes costs blood.
+fn stakes(time: Res<Time>, q: Query<(&Structure, &Transform), Without<crate::ai::Scav>>, mut scavs: Query<(&Transform, &mut crate::ai::Scav)>) {
+    for (s, t) in q.iter().filter(|(s, _)| s.piece == Piece::Stakes) {
+        for (st, mut scav) in &mut scavs {
+            let d = t.rotation.inverse() * (st.translation - t.translation);
+            if !scav.dead && s.player_built && d.x.abs() < 1.3 && d.z.abs() < 0.85 && d.y.abs() < 1.0 {
+                // Never the thing that kills them: they back off or break through first.
+                scav.hp = (scav.hp - 14.0 * time.delta_secs()).max(8.0_f32.min(scav.hp));
+            }
+        }
+    }
+}
+
+/// Low things built on open ground lie with the slope instead of sticking out of it. (Only how they
+/// look: what they stop stays upright.)
+fn settle(terrain: Res<Terrain>, new: Query<(&Structure, &Transform, &Children), Added<Structure>>, mut parts: Query<&mut Transform, (With<Mesh3d>, Without<Structure>)>) {
+    for (s, t, parts_of) in &new {
+        let at = t.translation;
+        if !matches!(s.piece, Piece::Sandbags | Piece::Generator | Piece::SleepingBag | Piece::Stakes) || (at.y - terrain.height(at.x, at.z)).abs() > 0.08 {
+            continue;
+        }
+        let up = t.rotation.inverse() * terrain.normal(at.x, at.z);
+        let lean = Quat::from_rotation_arc(Vec3::Y, up);
+        let lean = Quat::IDENTITY.slerp(lean, (0.28 / lean.angle_between(Quat::IDENTITY).max(1e-3)).min(1.0));
+        for e in parts_of {
+            if let Ok(mut part) = parts.get_mut(*e) {
+                part.rotation = lean;
+            }
+        }
+    }
+}
+
+/// Lanterns light up or go dark, and look equally bright by day and by night, as fires do.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn lamps(
+    a: Res<BuildAssets>,
+    eye: Res<crate::sky::ExposureState>,
+    mut glass: Query<(&Lamp, &ChildOf, &mut MeshMaterial3d<StandardMaterial>), Without<FloodGlass>>,
+    mut floods: Query<(&ChildOf, &mut MeshMaterial3d<StandardMaterial>), With<FloodGlass>>,
+    power: Res<crate::power::Power>,
+    structures: Query<(&Structure, &Transform), Without<Lamplight>>,
+    mut lights: Query<(Entity, &mut PointLight, &mut Lamplight, &Transform)>,
+    player: Query<&Transform, With<Player>>,
+    mut gone: RemovedComponents<Lamp>,
+    mut commands: Commands,
+) {
+    for (lamp, parent, mut mat) in &mut glass {
+        let lit = structures.get(parent.parent()).is_ok_and(|(s, t)| crate::power::lit(s, t.translation, &power));
+        if let Ok((_, _, mut l, _)) = lights.get_mut(lamp.0) {
+            l.lit = lit;
+        }
+        let want = if lit { &a.stuff[&Stuff::Glow] } else { &a.glow_out };
+        if mat.0 != *want {
+            mat.0 = want.clone();
+        }
+    }
+    for (parent, mut mat) in &mut floods {
+        let lit = structures.get(parent.parent()).is_ok_and(|(s, t)| crate::power::lit(s, t.translation, &power));
+        let want = if lit { &a.stuff[&Stuff::Flood] } else { &a.glow_out };
+        if mat.0 != *want {
+            mat.0 = want.clone();
+        }
+    }
+    let bright = LANTERN_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0);
+    let at = player.single().map(|t| t.translation).unwrap_or_default();
+    for (_, mut light, lamp, t) in &mut lights {
+        light.intensity = if lamp.lit { bright } else { 0.0 };
+        // Shadows keep the light in its room, and only matter from close by.
+        let shadows = lamp.walls && t.translation.distance(at) < 30.0;
+        if light.shadow_maps_enabled != shadows {
+            light.shadow_maps_enabled = shadows;
+        }
+    }
+    // A placed lantern's light is its own entity: take it away with the lantern.
+    if gone.read().count() > 0 {
+        for (e, _, l, _) in &lights {
+            if !l.walls && !glass.iter().any(|g| g.0.0 == e) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+}
+
+/// The light a lantern gives, wherever it stands. `walls`: it's in a closed room for good, so
+/// it's worth having the walls stop it.
+#[derive(Component)]
+pub struct Lamplight {
+    pub lit: bool,
+    pub walls: bool,
+}
+
+/// About a third of a campfire.
+const LANTERN_LUMENS: f32 = 3_400.0;
 
 pub fn destroy(commands: &mut Commands, colliders: &mut Colliders, grid: &mut BaseGrid, e: Entity, s: &Structure) {
     colliders.remove_entity(e);
@@ -776,8 +1363,9 @@ pub fn spawn_prefab_base(commands: &mut Commands, a: &BuildAssets, world: &World
         edges.push((i0 + w, j, 1u8));
     }
     for (k, (i, j, d)) in edges.iter().enumerate() {
-        let piece = if k == 2 { Piece::Doorway } else if k % 3 == 1 { Piece::Window } else { Piece::Wall };
+        let piece = if k == 2 { Piece::Doorway } else if k % 6 == 1 { Piece::Window } else if k % 6 == 4 { Piece::Loophole } else { Piece::Wall };
         let (p, yaw) = edge_pose(*i, *j, *d);
+        let yaw = yaw + outward(|c| grid.tops.contains_key(&c), *i, *j, *d);
         spawn_piece(commands, a, world, colliders, grid, Plan { piece, pos: p.with_y(top), yaw, depth: 0.0, slot: Slot::Edge(*i, *j, *d) }, player_built, None);
         if piece == Piece::Doorway {
             spawn_piece(commands, a, world, colliders, grid, Plan { piece: Piece::Door, pos: p.with_y(top), yaw, depth: 0.0, slot: Slot::Door(*i, *j, *d) }, player_built, None);
@@ -788,4 +1376,185 @@ pub fn spawn_prefab_base(commands: &mut Commands, a: &BuildAssets, world: &World
     spawn_piece(commands, a, world, colliders, grid, Plan { piece: Piece::Storage, pos: c + Vec3::new(1.4, 0.0, -1.7), yaw: 0.0, depth: 0.0, slot: Slot::Free }, player_built, None);
     spawn_piece(commands, a, world, colliders, grid, Plan { piece: Piece::SleepingBag, pos: c + Vec3::new(1.5, 0.0, 1.0), yaw: 0.0, depth: 0.0, slot: Slot::Free }, player_built, None);
     c
+}
+
+/// `HOLDOUT_YARD=x,z`: one of everything you can build, with its corner at that spot, to look at
+/// while working on the pieces.
+fn spawn_yard(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, colliders: &mut Colliders, grid: &mut BaseGrid, terrain: &Terrain, at: (f32, f32)) {
+    for (plan, make) in yard(terrain, at) {
+        spawn_made(commands, a, world, colliders, grid, plan, make, true, None);
+    }
+    // A rack on the west wall, with a few guns on it.
+    use crate::items::{Item, ItemId::*};
+    let guns = [(Slr, vec![RailCover, PrismSight]), (Ak74m, vec![Suppressor545]), (Mr133, vec![]), (Rifle, vec![RailHandguard, RedDot])];
+    let guns = guns.map(|(id, mods)| Item { mods, ..Item::loaded(id, 0) }).to_vec();
+    let floor = yard(terrain, at)[0].0.pos;
+    let plan = Plan { piece: Piece::GunRack, pos: floor + Vec3::new(-1.22, 0.0, 0.35), yaw: FRAC_PI_2, depth: 0.0, slot: Slot::Free };
+    spawn_made(commands, a, world, colliders, grid, plan, Make::Wood, true, Some(LootBox::open("Gun rack", crate::rack::GRID.0, crate::rack::GRID.1, guns)));
+    // What keeps watch, with the engine running.
+    let ground = |x: f32, z: f32| Vec3::new(at.0 + x, terrain.height(at.0 + x, at.1 + z), at.1 + z);
+    for (piece, x, z, yaw) in [(Piece::Generator, -1.6, 4.4, 1.4), (Piece::Floodlight, 2.4, 9.8, PI + 0.25), (Piece::Radio, -1.3, 2.4, -FRAC_PI_2), (Piece::Cans, 1.4, 11.5, 0.1)] {
+        let plan = Plan { piece, pos: ground(x, z), yaw, depth: 0.0, slot: Slot::Free };
+        let e = spawn_made(commands, a, world, colliders, grid, plan, Make::Wood, true, None);
+        commands.entity(e).entry::<Structure>().and_modify(|mut s| {
+            if s.piece == Piece::Generator {
+                (s.fill, s.on) = (crate::power::TANK, true);
+            }
+        });
+    }
+}
+
+/// A room with a side in each make, stairs up its outside, and one of everything else round it, in
+/// the order you'd build it. (The trailer puts it up piece by piece.)
+pub fn yard(terrain: &Terrain, at: (f32, f32)) -> Vec<(Plan, Make)> {
+    let (i0, j0) = ((at.0 / CELL).floor() as i32, (at.1 / CELL).floor() as i32);
+    let corners = || (0..=3).flat_map(|i| (0..=2).map(move |j| terrain.height((i0 + i) as f32 * CELL, (j0 + j) as f32 * CELL)));
+    let (top, low) = (corners().fold(f32::MIN, f32::max) + 0.3, corners().fold(f32::MAX, f32::min));
+    let mut list = Vec::new();
+    let mut put = |piece: Piece, pos: Vec3, yaw: f32, slot: Slot, make: Make| list.push((Plan { piece, pos, yaw, depth: top - low + 0.6, slot }, make));
+    let mid = |i: i32, j: i32, y: f32| Vec3::new((i0 + i) as f32 * CELL + CELL * 0.5, y, (j0 + j) as f32 * CELL + CELL * 0.5);
+    use Make::*;
+    use Piece::*;
+    for j in 0..2 {
+        for i in 0..3 {
+            put(Foundation, mid(i, j, top), 0.0, Slot::Cell(i0 + i, j0 + j), Wood);
+        }
+    }
+    let walls = [
+        (0, 0, 0, Wall, Stone), (1, 0, 0, Window, Stone), (2, 0, 0, Loophole, Stone),
+        (3, 0, 1, Loophole, Steel), (2, 1, 0, Wall, Steel), (2, 1, 1, Doorway, Steel),
+        (0, 0, 1, Wall, Wood), (0, 1, 1, Window, Wood), (0, 2, 0, Doorway, Wood), (1, 2, 0, Loophole, Wood),
+    ];
+    for (i, j, d, piece, make) in walls {
+        let (p, yaw) = edge_pose(i0 + i, j0 + j, d);
+        let inside = |c: (i32, i32)| (i0..i0 + 3).contains(&c.0) && (j0..j0 + 2).contains(&c.1);
+        put(piece, p.with_y(top), yaw + outward(inside, i0 + i, j0 + j, d), Slot::Edge(i0 + i, j0 + j, d), make);
+        if piece == Doorway {
+            put(Door, p.with_y(top), yaw, Slot::Door(i0 + i, j0 + j, d), make);
+        }
+    }
+    put(Storage, mid(1, 0, top) + Vec3::new(0.0, 0.0, -0.9), 0.0, Slot::Free, Wood);
+    put(Workbench, mid(0, 0, top) + Vec3::new(0.0, 0.0, -0.95), 0.0, Slot::Free, Wood);
+    put(SleepingBag, mid(2, 0, top) + Vec3::new(0.6, 0.0, 0.0), 0.0, Slot::Free, Wood);
+    put(Lantern, mid(1, 0, top) + Vec3::new(1.1, 0.0, 0.9), 0.0, Slot::Free, Wood);
+    for (i, j) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)] {
+        put(Floor, mid(i, j, top + WALL_H), 0.0, Slot::Roof(i0 + i, j0 + j), Wood);
+    }
+    put(Stairs, mid(2, 1, top), FRAC_PI_2, Slot::Roof(i0 + 2, j0 + 1), Wood);
+    let ground = |x: f32, z: f32| Vec3::new(at.0 + x, terrain.height(at.0 + x, at.1 + z), at.1 + z);
+    put(Sandbags, mid(0, 1, top + WALL_H + 0.2) + Vec3::Z * 0.9, 0.0, Slot::Free, Wood);
+    put(Sandbags, ground(5.6, 8.6), 0.1, Slot::Free, Wood);
+    put(Stakes, ground(9.0, 8.8), -0.2, Slot::Free, Wood);
+    put(RainBarrel, ground(-1.1, 7.0), 0.5, Slot::Free, Wood);
+    put(Lantern, ground(3.4, 7.2), 2.6, Slot::Free, Wood);
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn walls_can_be_rebuilt_up_to_steel_and_give_half_back() {
+        let (stone, _) = Piece::Wall.upgrade(Make::Wood).unwrap();
+        let (steel, _) = Piece::Wall.upgrade(stone).unwrap();
+        assert_eq!((stone, steel), (Make::Stone, Make::Steel));
+        assert!(Piece::Wall.upgrade(steel).is_none());
+        assert_eq!(Piece::Door.upgrade(Make::Wood).unwrap().0, Make::Steel);
+        assert!(Piece::Storage.upgrade(Make::Wood).is_none());
+        // Each make is stronger, and what it's worth grows with what went in.
+        assert!(Piece::Wall.hp(Make::Wood) < Piece::Wall.hp(stone) && Piece::Wall.hp(stone) < Piece::Wall.hp(steel));
+        assert_eq!(Piece::Wall.worth(steel).len(), 3);
+    }
+
+    #[test]
+    fn mending_costs_less_than_building_again() {
+        for piece in PIECES {
+            for make in piece.makes() {
+                let (id, n) = piece.mend(*make, 0.01);
+                let full = piece.worth(*make).iter().filter(|c| c.0 == id).map(|c| c.1).max().unwrap_or(0);
+                assert!(n <= full.max(1), "{piece:?} {make:?}: {n} to mend, {full} to build");
+            }
+        }
+    }
+
+    #[test]
+    fn a_walls_outside_faces_away_from_the_house() {
+        // One foundation at (0, 0): the wall on its south edge (z = 3) faces south, on its north
+        // edge north, and so on.
+        let built = |c: (i32, i32)| c == (0, 0);
+        for (i, j, d, out) in [(0, 0, 0u8, Vec3::NEG_Z), (0, 1, 0, Vec3::Z), (0, 0, 1, Vec3::NEG_X), (1, 0, 1, Vec3::X)] {
+            let yaw = edge_pose(i, j, d).1 + outward(built, i, j, d);
+            assert!((Quat::from_rotation_y(yaw) * Vec3::Z).dot(out) > 0.99, "edge {i} {j} {d}");
+        }
+    }
+
+    /// Two parameters after the same component only show up as a crash when the game starts.
+    #[test]
+    fn systems_can_all_start() {
+        fn starts<M>(system: impl IntoSystem<(), (), M>) {
+            IntoSystem::into_system(system).initialize(&mut World::new());
+        }
+        starts(build_input);
+        starts(plan_placement);
+        starts(update_ghost);
+        starts(place);
+        starts(rework);
+        starts(rain);
+        starts(stakes);
+        starts(doors);
+        starts(apply_damage);
+        starts(hold_up);
+        starts(corners);
+        starts(doorsteps);
+        starts(lamps);
+        starts(settle);
+    }
+
+    #[test]
+    fn doorsteps_reach_the_ground_and_no_further() {
+        let sill = Vec3::Y * 1.3;
+        let flat = steps_down(sill, Vec3::Z, |_| 0.0);
+        let left = 1.3 - flat as f32 * carpentry::DOORSTEP.0;
+        assert!((0.0..=0.3).contains(&left), "{flat} steps leave {left} m");
+        // Level with the ground: none. Falling away: more.
+        assert_eq!(steps_down(Vec3::Y * 0.2, Vec3::Z, |_| 0.0), 0);
+        assert!(steps_down(sill, Vec3::Z, |p| -0.3 * p.z) > flat);
+    }
+
+    /// Walk at `z = from` towards -z over some boxes, as the player does, and say where you end up.
+    fn walk(boxes: &[(Vec3, Vec3)], from: Vec3, metres: f32) -> Vec3 {
+        let mut c = Colliders::default();
+        for (i, (pos, half)) in boxes.iter().enumerate() {
+            c.add(Collider { entity: Entity::from_raw_u32(i as u32 + 1).unwrap(), pos: *pos, shape: Shape::Box { half: *half, yaw: 0.0 }, kind: ColKind::Structure, solid: true });
+        }
+        let mut p = from;
+        for _ in 0..(metres / 0.05) as usize {
+            p.z -= 0.05;
+            c.resolve(&mut p, crate::player::RADIUS, 1.8);
+            p.y = c.floor_under(p, crate::player::RADIUS, 0.55).unwrap_or(from.y).max(from.y);
+        }
+        p
+    }
+
+    #[test]
+    fn you_can_walk_up_the_stairs_and_the_doorsteps() {
+        let top = walk(&carpentry::boxes(Piece::Stairs, 0.0), Vec3::new(0.0, 0.0, CELL * 0.5 + 0.6), CELL + 0.4);
+        assert!((top.y - (WALL_H + 0.2)).abs() < 0.01 && top.z < -1.0, "got stuck at {top}");
+        // Six doorsteps up to a sill 1.3 m off the ground, and in.
+        let (rise, run) = carpentry::DOORSTEP;
+        let mut b: Vec<_> = (0..6).map(|k| (Vec3::new(0.0, 1.3 - (k as f32 + 1.0) * rise - 0.2, 0.1 + (k as f32 + 0.5) * run), Vec3::new(carpentry::DOORSTEP_HALF, 0.2, run * 0.5))).collect();
+        b.push((Vec3::new(0.0, 0.65, -1.5), Vec3::new(1.5, 0.65, 1.5)));
+        let door: Vec<_> = carpentry::boxes(Piece::Doorway, 0.0).into_iter().map(|(c, h)| (c + Vec3::Y * 1.3, h)).collect();
+        b.extend(door);
+        let inside = walk(&b, Vec3::new(0.0, 0.0, 2.6), 4.0);
+        assert!((inside.y - 1.3).abs() < 0.01 && inside.z < -1.0, "got stuck at {inside}");
+    }
+
+    #[test]
+    fn foundations_always_reach_the_ground() {
+        for d in [0.6, 0.85, 1.0, 1.26, 2.9, 4.0] {
+            assert!(depth_step(d) as f32 * DEPTH_STEP >= d);
+        }
+    }
 }

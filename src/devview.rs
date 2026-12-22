@@ -1,0 +1,320 @@
+//! Moves the live game's camera from a script, for checking lighting and materials without
+//! restarting. Does nothing unless `HOLDOUT_LOOK=<file>` is set.
+//!
+//! The file holds one line: `x,z,yaw,pitch,hour` then any of these words, and the view changes
+//! whenever the line does. The clock stands still at the given hour.
+//! - `clear` (procedural sky), `nossao`, `nossr`, `nofog`, `rtx`
+//! - `hud` shows the HUD, `inv` opens the inventory, `bench=<slot label>` the modding screen
+//! - `hold=<weapon>`, `mods=<Part+Part>`, `loaded=<rounds>`, `light`, `ads`
+//! - `prone`, `crouch`, `lean=<-1..1>`, `wounds` (hurt in several places), `dead`, `glance=<radians>`
+//!   (head turned, gun not)
+//! - `give=<Item+Item>` puts things in your bags, `calm` keeps scavs away
+//! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>`,
+//!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
+//!   `skills` the journal's Skills tab with some practice put in
+//! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
+//! - `reload=<0..1>` holds a reload at that point (`dry` for an empty gun), `clearjam=` and `check=` likewise
+//! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
+//! - `pinned=<0..1>` as if rounds were passing close
+//! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
+//! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink)
+//! - `burst=<s>` fires the gun for that long, a second after the view changes (with `freeze` a little
+//!   over a second later, the cases are caught in the air)
+//! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
+//!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
+//!
+//! `HOLDOUT_WALLS=<file>` writes down everything solid within 70 m of the view, for the tests.
+
+use crate::{items::{Inventory, Item, ItemId}, player::Player, rtx::RtxState, settings::Settings, sky::{DayClock, ExposureState}, terrain::Terrain, weapons::Hands};
+use bevy::prelude::*;
+
+const WEAPONS: [ItemId; 10] = [ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
+
+#[derive(Resource)]
+struct LookFile(String);
+
+/// An item by its name in the code, any case.
+fn item(name: &str) -> Option<ItemId> {
+    let all = crate::icons::every_item();
+    all.into_iter().find(|i| format!("{i:?}").eq_ignore_ascii_case(name))
+}
+
+pub struct DevViewPlugin;
+
+impl Plugin for DevViewPlugin {
+    fn build(&self, app: &mut App) {
+        if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
+            app.insert_resource(LookFile(path)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn look(
+    file: Res<LookFile>,
+    terrain: Res<Terrain>,
+    mut clock: ResMut<DayClock>,
+    mut settings: ResMut<Settings>,
+    mut rtx: ResMut<RtxState>,
+    mut exposure: ResMut<ExposureState>,
+    mut player: Query<(&mut Player, &mut Transform)>,
+    (mut inv, mut hands, mut body, mut medic): (ResMut<Inventory>, ResMut<Hands>, ResMut<crate::health::Body>, ResMut<crate::health::Medic>),
+    (mut mode, mut bench, mut inv_ui): (ResMut<crate::UiMode>, ResMut<crate::bench::Bench>, ResMut<crate::inventory_ui::InvUi>),
+    mut scavs: Query<(&mut crate::ai::Scav, &mut Transform), Without<Player>>,
+    (mut deal, mut skills, mut journal, mut level, mut news): (ResMut<crate::trade::Deal>, ResMut<crate::skills::Skills>, ResMut<crate::journal::Journal>, ResMut<crate::level::Level>, ResMut<crate::level::News>),
+    (mut ui, mut hidden): (Query<(Entity, &mut Visibility), (With<Node>, Without<ChildOf>)>, Local<Vec<(Entity, Visibility)>>),
+    (mut last, mut frames): (Local<String>, Local<u32>),
+    (mut throws, mut vtime, mut stop, mut build): (MessageWriter<crate::grenade::Throw>, ResMut<Time<Virtual>>, Local<Option<f32>>, ResMut<crate::building::BuildState>),
+    (mut buttons, mut burst, mut sleep, colliders): (ResMut<ButtonInput<MouseButton>>, Local<Option<(f32, f32)>>, ResMut<crate::rest::Sleep>, Res<crate::physics::Colliders>),
+) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    if stop.is_some_and(|t| vtime.elapsed_secs() >= t) {
+        vtime.pause();
+    }
+    // Hold the trigger between two moments, pulling it again and again for guns that need it.
+    if let Some((from, to)) = *burst {
+        let now = vtime.elapsed_secs();
+        buttons.release(MouseButton::Left);
+        if now >= to {
+            *burst = None;
+        } else if now >= from {
+            buttons.press(MouseButton::Left);
+        }
+    }
+    let mut words = line.split_whitespace();
+    let v: Vec<f32> = words.next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    let words: Vec<&str> = words.collect();
+    let (Ok((mut p, mut tr)), &[x, z, yaw, pitch, hour]) = (player.single_mut(), v.as_slice()) else { return };
+    clock.t = hour / 24.0;
+    let has = |w: &str| words.contains(&w);
+    let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
+    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || val("bench").is_some() || has("scope") || val("trade").is_some() {
+        for (e, v) in hidden.drain(..) {
+            if let Ok((_, mut u)) = ui.get_mut(e) {
+                *u = v;
+            }
+        }
+    } else {
+        for (e, mut u) in &mut ui {
+            if *u != Visibility::Hidden {
+                hidden.push((e, *u));
+                *u = Visibility::Hidden;
+            }
+        }
+    }
+    p.lean = val("lean").and_then(|v| v.parse().ok()).unwrap_or(p.lean);
+    if has("calm") {
+        for (mut s, mut t) in &mut scavs {
+            (s.awareness, s.last_seen) = (0.0, None);
+            if t.translation.with_y(0.0).distance(Vec3::new(x, 0.0, z)) < 14.0 && !s.dead {
+                t.translation.x += 60.0;
+            }
+        }
+    }
+    build.active = val("build").is_some();
+    // `asleep hud`: the screen while you sleep.
+    if has("asleep") {
+        *mode = crate::UiMode::Asleep;
+        sleep.hold();
+    }
+    let part = |k: &str| val(k).and_then(|v| v.parse::<f32>().ok()).map(|v| 2.0 * (1.0 - v));
+    if let Some(left) = part("reload") {
+        (hands.reload, hands.reload_total, hands.shells) = (Some(left), 2.0, 3.0);
+        if let Some(uid) = inv.hand_item().map(|i| i.uid) {
+            hands.dry = has("dry");
+            if let Some(it) = inv.find_mut(uid).filter(|_| has("dry")) {
+                it.loaded = 0;
+            }
+        }
+    }
+    if let Some(left) = part("clearjam") {
+        (hands.clear, hands.reload_total) = (Some(left), 2.0);
+    }
+    if let Some(v) = val("inspect").and_then(|v| v.parse::<f32>().ok()) {
+        hands.inspect = Some(v);
+    }
+    if let Some(left) = part("check") {
+        (hands.check, hands.reload_total) = (Some(left), 2.0);
+    }
+    if let Some((what, u)) = val("aid").and_then(|v| v.split_once('@')) {
+        use ItemId::*;
+        let all = [Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, PineTea, CannedStew, Crackers];
+        if let (Some(id), Ok(u)) = (all.into_iter().find(|i| format!("{i:?}").eq_ignore_ascii_case(what)), u.parse::<f32>()) {
+            let uid = inv.first_of(id).unwrap_or_else(|| {
+                let it = Item::new(id, 1);
+                let uid = it.uid;
+                inv.add(it);
+                uid
+            });
+            // So long that it barely moves on.
+            medic.job = Some(crate::health::Job { uid, id, part: None, t: u * 1000.0, total: 1000.0 });
+        }
+    } else if val("aid").is_none() && medic.job.is_some_and(|j| j.total == 1000.0) {
+        medic.job = None;
+    }
+    if let Some(i) = val("build").and_then(|i| i.parse().ok()) {
+        build.sel = i;
+    }
+    if let (Some(slot), Some(it), true) = (val("bench"), inv.hand_item(), bench.open) {
+        bench.choose(it.id, &slot.replace('_', " "));
+    }
+    if *last == line {
+        if stop.is_some() && !vtime.is_paused() {
+            return;
+        }
+        *frames += 1;
+        if *frames == 5 {
+            info!("settled");
+            if let (Ok(file), Ok((_, t))) = (std::env::var("HOLDOUT_WALLS"), player.single()) {
+                _ = std::fs::write(file, colliders.write_down(t.translation.xz(), 70.0));
+            }
+        }
+        return;
+    }
+    if has("parade") || val("parade").is_some() || has("fell") {
+        let ahead = Quat::from_rotation_y(yaw);
+        let far = val("parade").and_then(|v| v.parse::<f32>().ok()).unwrap_or(5.5);
+        // The Sexton and the guards first, if they're about (`HOLDOUT_GANG`). The two soldiers with
+        // their kit built in come last: there's least to see on them.
+        let mut who: Vec<_> = scavs.iter_mut().filter(|(s, _)| !s.dead).collect();
+        who.sort_by_key(|(s, _)| match s.role {
+            crate::ai::Role::Guard(_) => 0,
+            crate::ai::Role::Sexton => 1,
+            _ if s.vest.map(|v| v.0) == Some(ItemId::TacticalVest) && s.helmet.map(|h| h.0) == Some(ItemId::CompositeHelmet) => 3,
+            _ => 2,
+        });
+        // One either side.
+        if who.len() > 2 && who[2].0.role == crate::ai::Role::Sexton {
+            who.swap(1, 2);
+        }
+        for (n, (mut s, mut t)) in who.into_iter().take(4).enumerate() {
+            let side = n as f32 - 1.5;
+            let mut at = Vec3::new(x, 0.0, z) + ahead * Vec3::new(side * 0.27 * far, 0.0, -far);
+            at.y = terrain.height(at.x, at.z);
+            if !has("fell") {
+                (t.translation, s.home, s.goal) = (at, at, at);
+                (s.yaw, s.awareness) = (yaw + 2.5 + side * 0.9, 0.0);
+            } else {
+                s.hp = 0.0;
+            }
+        }
+    }
+    if let Some(who) = val("trade") {
+        deal.with((who == "corwin") as usize);
+    }
+    p.want_prone = has("prone");
+    p.prone = has("prone") as u8 as f32;
+    // `crouch`, or `crouch=0.5` for halfway.
+    p.stance = val("crouch").and_then(|c| c.parse().ok()).or(has("crouch").then_some(1.0));
+    p.crouch = p.stance.unwrap_or(0.0);
+    hands.light = has("light");
+    if val("inspect").is_none() {
+        hands.inspect = None;
+    }
+    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else { crate::UiMode::Play };
+    inv_ui.dirty = true;
+    for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
+        inv.stow(Item::new(id, (id.def().stack / 2).max(1)));
+    }
+    if let Some(id) = val("wear").and_then(item) {
+        let _ = inv.equip(crate::items::Slot::Head, Item::new(id, 1));
+    }
+    settings.overcast = !has("clear");
+    settings.ambient_occlusion = !has("nossao");
+    settings.reflections = !has("nossr");
+    settings.volumetric_fog = !has("nofog");
+    hands.force_ads = has("ads");
+    if let Some(name) = val("hold") {
+        // By its name in the code (`hold=ak74m`), conjured up if need be.
+        if let Some(id) = item(name).filter(|i| WEAPONS.contains(i)) {
+            if inv.first_of(id).is_none() {
+                let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
+                inv.add(Item::new(id, 1));
+            }
+            inv.hands = inv.first_of(id);
+        }
+    }
+    if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
+        it.mods = val("mods").into_iter().flat_map(|m| m.split('+')).filter_map(item).collect();
+        it.loaded = val("loaded").and_then(|n| n.parse().ok()).unwrap_or_else(|| crate::guns::capacity(it).unwrap_or(0));
+    }
+    *body = crate::health::Body::default();
+    (p.shake, p.kick) = (0.0, Vec2::ZERO);
+    if has("wounds") {
+        use crate::health::{Bleed, Body, Part};
+        *body = Body { blood: 71.0, pain: 46.0, ..default() };
+        body.part_mut(Part::LeftArm).hp = 14.0;
+        body.part_mut(Part::LeftArm).bleed = Bleed::Heavy;
+        body.part_mut(Part::Chest).hp = 52.0;
+        body.part_mut(Part::Chest).bleed = Bleed::Light;
+        body.part_mut(Part::RightLeg).hp = 0.0;
+        body.part_mut(Part::RightLeg).broken = true;
+        body.part_mut(Part::Belly).hp = 40.0;
+    }
+    if has("dead") {
+        body.part_mut(crate::health::Part::Chest).hp = 0.0;
+    }
+    let glance = val("glance").and_then(|g| g.parse().ok());
+    p.glance = Vec2::new(glance.unwrap_or(0.0), 0.0);
+    p.hold_glance = glance.is_some();
+    if let Some(v) = val("pinned").and_then(|v| v.parse::<f32>().ok()) {
+        p.pinned = v;
+    }
+    // `level=9`, and `learned` or `risen` for the cards that say you've gone up.
+    if let Some(n) = val("level").and_then(|v| v.parse().ok()) {
+        level.xp = crate::level::needs(n) + 700;
+        level.life = crate::level::Life { downed: 41, heads: 13, blades: 3, longest: 118.0, shots: 690, hits: 212, days: 6, raids: 2, searched: 87, tasks: 9, pressed: 540, built: 63, deaths: 4 };
+    }
+    if has("learned") || has("risen") {
+        news.sample(has("risen"));
+    }
+    hands.thumb = None;
+    if has("thumb") {
+        if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
+            it.loaded = 11;
+        }
+        hands.thumb = Some(crate::weapons::Thumb { t: 1.0, next: 60.0, every: 1.0 });
+    }
+    // `map` opens the M screen, or `map=<x>/<z>/<metres to a pixel>` that much of it. `zoom=<0..2>` sets
+    // the mini map's.
+    if has("map") || val("map").is_some() {
+        let v: Vec<f32> = val("map").unwrap_or_default().split('/').filter_map(|v| v.parse().ok()).collect();
+        journal.show_map(if let [x, z, mpp] = v[..] { Some((Vec2::new(x, z), mpp)) } else { None });
+        *mode = crate::UiMode::Journal;
+    }
+    if let Some(n) = val("zoom").and_then(|v| v.parse().ok()) {
+        settings.map_zoom = n;
+    }
+    if has("skills") {
+        *skills = crate::skills::Skills::sample();
+        journal.open_at(crate::journal::Tab::Skills);
+        *mode = crate::UiMode::Journal;
+    }
+    // `boom` and `fog` set a grenade off eight metres ahead, `pin` leaves one lying there; `freeze=<s>`
+    // stops time that much later, so the picture can be taken.
+    vtime.unpause();
+    let slow = val("freeze").and_then(|f| f.parse::<f32>().ok());
+    vtime.set_max_delta(std::time::Duration::from_millis(match slow {
+        // Small steps for a flash, big ones for a long wait (frames are slow here).
+        Some(f) if f < 2.0 => 60,
+        Some(_) => 900,
+        None => 250,
+    }));
+    *stop = slow.map(|f| vtime.elapsed_secs() + f);
+    for (word, kind, fuse) in [("boom", ItemId::FragGrenade, 0.05), ("fog", ItemId::SmokeGrenade, 0.05), ("pin", ItemId::FragGrenade, 60.0)] {
+        if has(word) {
+            let at = Vec3::new(x, 0.0, z) + Quat::from_rotation_y(yaw) * Vec3::NEG_Z * if word == "pin" { 2.0 } else { 8.0 };
+            throws.write(crate::grenade::Throw { kind, from: at.with_y(terrain.height(at.x, at.z) + 0.3), vel: Vec3::ZERO, by_player: true, fuse: Some(fuse) });
+        }
+    }
+    // `burst=<s>` fires for that long, once the gun is up.
+    *burst = val("burst").and_then(|b| b.parse::<f32>().ok()).map(|b| (vtime.elapsed_secs() + 1.0, vtime.elapsed_secs() + 1.0 + b));
+    exposure.snap = true;
+    rtx.enabled = has("rtx") && rtx.supported;
+    let up = val("up").and_then(|u| u.parse::<f32>().ok()).unwrap_or(0.0);
+    tr.translation = Vec3::new(x, terrain.height(x, z) + 0.1 + up, z);
+    tr.rotation = Quat::from_rotation_y(yaw);
+    (p.yaw, p.pitch, p.vel) = (yaw, pitch, Vec3::ZERO);
+    info!("looking at {}", line.trim());
+    (*last, *frames) = (line, 0);
+}

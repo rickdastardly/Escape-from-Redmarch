@@ -8,6 +8,8 @@ game shows them at 46 px per cell, so they stay sharp up to about 2x UI scale). 
 free model are built here from simple shapes (cloth, parts, ammo cartons, packs, cash...).
 """
 import bpy, bmesh, sys, os, math, json
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from plain_gear import plain
 from mathutils import Vector, Matrix, Euler
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -166,6 +168,12 @@ def proc_ammo762():
     for i in range(5):
         cartridge((0.03 * i, 0.3 - 0.15 * i, 0.07), (math.pi / 2, 0, math.pi / 2 + 0.05 * (i - 2)), 1.35, steel, tip, 0.62)
 
+def proc_ammo762x51():
+    brass = mat("brass51", (0.72, 0.50, 0.20), 1.0, 0.32)
+    tip = mat("tip51", (0.62, 0.32, 0.16), 1.0, 0.32)
+    for i in range(4):
+        cartridge((0.03 * i, 0.27 - 0.18 * i, 0.075), (math.pi / 2, 0, math.pi / 2 + 0.05 * (i - 2)), 1.7, brass, tip, 0.6)
+
 def proc_cloth():
     cols = [(0.36, 0.33, 0.24), (0.30, 0.31, 0.27), (0.40, 0.36, 0.28)]
     for i, c in enumerate(cols):
@@ -255,6 +263,21 @@ def proc_pack(size, col, pockets, sling=False):
         box("sling", (0.08, 0.05, h * 1.6), (0, d * 0.55, h * 0.7), trim, 0.01, (0, 0.7, 0))
     box("buckle", (w * 0.2, 0.03, 0.06), (0, -d * 0.79, h * 0.5), mat("blk", (0.05, 0.05, 0.05), 0, 0.5), 0.005)
 
+def worn(name):
+    """A helmet from the file scavs wear theirs from (tools/render_loadout.py), turned upright: it's
+    kept in the head bone's space, where x is up and y is forward."""
+    def make():
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, "worn.glb"))
+        for o in [o for o in bpy.data.objects if o not in before]:
+            if not o.name.startswith(name):
+                bpy.data.objects.remove(o, do_unlink=True)
+                continue
+            # The importer has already turned y-up into z-up: (x, y, z) came in as (x, -z, y).
+            o.data.transform(Matrix(((0, -1, 0, 0), (0, 0, -1, 0), (1, 0, 0, 0), (0, 0, 0, 1))) * 0.05)
+            o.data.transform(Matrix.Scale(1.0, 4))
+    return make
+
 def proc_cash():
     note = mat("note", (0.62, 0.66, 0.52), 0, 0.85)
     band = mat("band", (0.85, 0.82, 0.72), 0, 0.8)
@@ -297,6 +320,249 @@ def proc_fiber():
         cyl("s%d" % i, 0.012, 1.1, (r * math.cos(a), r * math.sin(a), 0.1), (math.pi / 2 + random.uniform(-0.05, 0.05), 0, random.uniform(-0.08, 0.08)), straw, 8)
     cyl("tie", 0.11, 0.06, (0, 0, 0.1), (math.pi / 2, 0, 0), mat("tie", (0.35, 0.25, 0.15), 0, 0.8))
 
+# Field medicine and special rounds (22 Dec).
+def proc_tourniquet():
+    web = mat("web", (0.045, 0.045, 0.05), 0, 0.85)
+    red = mat("redtab", (0.62, 0.08, 0.05), 0, 0.7)
+    plastic = mat("windlass", (0.09, 0.09, 0.10), 0.0, 0.42)
+    # A folded strap: two layers of webbing with rounded ends, buckle, windlass rod and clip.
+    for i, z in enumerate((0.05, 0.16)):
+        box("strap%d" % i, (1.0, 0.34, 0.07), (0.03 * i, 0, z), web, 0.03)
+    for x in (-0.5, 0.52):
+        cyl("fold%s" % x, 0.09, 0.34, (x, 0, 0.105), (math.pi / 2, 0, 0), web)
+    box("tab", (0.24, 0.345, 0.03), (0.40, 0, 0.205), red, 0.01)
+    box("plate", (0.52, 0.40, 0.05), (-0.12, 0, 0.215), plastic, 0.02)
+    cyl("rod", 0.045, 0.72, (-0.12, 0, 0.30), (math.pi / 2, 0, 0.5), plastic)
+    for y in (-0.1, 0.1):
+        box("clip%s" % y, (0.10, 0.05, 0.12), (0.06, y, 0.28), plastic, 0.015)
+
+def proc_gauze():
+    foil = mat("foil", (0.33, 0.36, 0.27), 0.35, 0.38)
+    label = mat("lab", (0.86, 0.85, 0.80), 0, 0.75)
+    red = mat("redlab", (0.66, 0.10, 0.07), 0, 0.6)
+    white = mat("gz", (0.90, 0.89, 0.85), 0, 0.95)
+    box("pouch", (0.95, 0.72, 0.16), (0, 0, 0.09), foil, 0.07)
+    for x in (-0.5, 0.5):
+        box("seal%s" % x, (0.10, 0.74, 0.03), (x, 0, 0.09), foil, 0.01)
+    box("label", (0.56, 0.44, 0.012), (0, 0, 0.176), label, 0.004)
+    box("stripe", (0.56, 0.11, 0.014), (0, 0.12, 0.178), red, 0.003)
+    for i in range(4):
+        box("pad%d" % i, (0.46, 0.34, 0.035), (0.34 + 0.012 * i, -0.42, 0.03 + 0.042 * i), white, 0.014, (0, 0, 0.25 + 0.03 * i))
+
+def proc_splint():
+    foam = mat("foam", (0.80, 0.38, 0.12), 0, 0.85)
+    grey = mat("foamback", (0.30, 0.34, 0.40), 0, 0.85)
+    tape = mat("tape", (0.86, 0.84, 0.78), 0, 0.9)
+    # A rolled foam splint standing up, with straps round it.
+    cyl("roll", 0.34, 1.5, (0, 0, 0.75), (0, 0, 0), foam, 48)
+    cyl("core", 0.245, 1.52, (0, 0, 0.75), (0, 0, 0), grey, 48)
+    cyl("hole", 0.14, 1.53, (0, 0, 0.75), (0, 0, 0), mat("dk", (0.05, 0.05, 0.05), 0, 0.9), 48)
+    box("edge", (0.05, 0.10, 1.5), (0.30, -0.18, 0.75), foam, 0.02, (0, 0, -0.5))
+    for z in (0.32, 1.18):
+        cyl("strap%s" % z, 0.352, 0.16, (0, 0, z), (0, 0, 0), tape, 48)
+
+def proc_pills():
+    glass = mat("amber", (0.42, 0.16, 0.03), 0.0, 0.16)
+    cap = mat("cap", (0.88, 0.87, 0.84), 0, 0.5)
+    label = mat("plabel", (0.90, 0.89, 0.84), 0, 0.8)
+    blue = mat("pblue", (0.12, 0.26, 0.46), 0, 0.7)
+    pill = mat("pill", (0.90, 0.90, 0.87), 0, 0.5)
+    cyl("bottle", 0.28, 0.66, (-0.08, 0.05, 0.33), m=glass, verts=48)
+    cyl("cap", 0.245, 0.20, (-0.08, 0.05, 0.78), m=cap, verts=48)
+    cyl("label", 0.287, 0.36, (-0.08, 0.05, 0.33), m=label, verts=48)
+    cyl("band", 0.290, 0.09, (-0.08, 0.05, 0.43), m=blue, verts=48)
+    for i, (x, y) in enumerate([(0.30, -0.22), (0.44, -0.02), (0.18, -0.40)]):
+        cyl("tab%d" % i, 0.085, 0.05, (x, y, 0.03), (0, 0, 0), pill)
+
+def proc_surgical():
+    case = mat("case", (0.16, 0.20, 0.17), 0, 0.75)
+    inner = mat("inner", (0.09, 0.11, 0.10), 0, 0.9)
+    steel = mat("ssteel", (0.80, 0.81, 0.83), 1.0, 0.22)
+    red = mat("scross", (0.70, 0.08, 0.06), 0, 0.6)
+    # An open roll of instruments.
+    box("mat", (2.0, 0.95, 0.06), (0, 0, 0.03), case, 0.03)
+    box("felt", (1.86, 0.80, 0.03), (0, 0, 0.065), inner, 0.01)
+    box("flap", (0.34, 0.95, 0.13), (-0.98, 0, 0.09), case, 0.05)
+    box("c1", (0.17, 0.05, 0.02), (-0.98, 0, 0.165), red, 0.004)
+    box("c2", (0.05, 0.17, 0.02), (-0.98, 0, 0.165), red, 0.004)
+    # Scalpel, forceps, scissors, clamp: long steel shapes.
+    box("sc_h", (0.42, 0.06, 0.03), (-0.45, 0.27, 0.10), steel, 0.012)
+    box("sc_b", (0.20, 0.045, 0.012), (-0.15, 0.275, 0.10), steel, 0.005, (0, 0, 0.08))
+    for k, y in ((-1, 0.08), (1, 0.08)):
+        box("fc%d" % k, (0.78, 0.035, 0.03), (-0.25, y + 0.03 * k, 0.10), steel, 0.01, (0, 0, -0.035 * k))
+    for k in (-1, 1):
+        box("sx%d" % k, (0.62, 0.05, 0.022), (0.50, 0.17, 0.10 + 0.012 * k), steel, 0.01, (0, 0, 0.16 * k))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.085, minor_radius=0.02, location=(0.17, 0.17 - 0.12 * k, 0.10))
+        bpy.context.object.data.materials.append(steel); bpy.ops.object.shade_smooth()
+    for k in (-1, 1):
+        box("cl%d" % k, (0.86, 0.045, 0.025), (0.12, -0.22, 0.10 + 0.012 * k), steel, 0.01, (0, 0, 0.09 * k))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.075, minor_radius=0.018, location=(-0.36, -0.22 - 0.09 * k, 0.10))
+        bpy.context.object.data.materials.append(steel); bpy.ops.object.shade_smooth()
+    cyl("spool", 0.10, 0.10, (0.75, -0.22, 0.12), (0, 0, 0), mat("thread", (0.12, 0.25, 0.55), 0, 0.6))
+
+def turned(name, profile, m, seg=64):
+    """(radius, height) points turned round the upright axis."""
+    bm = bmesh.new()
+    vs = [bm.verts.new((r, 0, z)) for r, z in profile]
+    es = [bm.edges.new(e) for e in zip(vs, vs[1:])]
+    bmesh.ops.spin(bm, geom=vs + es, axis=(0, 0, 1), cent=(0, 0, 0), steps=seg, angle=math.tau)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    for p in me.polygons:
+        p.use_smooth = True
+    me.use_auto_smooth = True
+    me.auto_smooth_angle = math.radians(40)
+    me.materials.append(m)
+    return o
+
+def proc_bottle(liquid, cap):
+    """A clear drinks bottle, with what's in it (or nothing)."""
+    clear = mat("clear", (0.72, 0.80, 0.84), 0.0, 0.08)
+    clear.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.30 if liquid else 0.42
+    clear.blend_method = "BLEND"
+    clear.show_transparent_back = False
+    body = [(0.0, 0.0), (0.24, 0.0), (0.29, 0.04)]
+    for i in range(7):
+        # Ribs round the lower half.
+        z = 0.10 + i * 0.085
+        body += [(0.295, z), (0.295, z + 0.045), (0.278, z + 0.065)]
+    body += [(0.295, 0.72), (0.295, 0.98), (0.27, 1.10), (0.20, 1.24), (0.115, 1.34), (0.10, 1.38), (0.10, 1.47)]
+    turned("bottle", body, clear)
+    if liquid:
+        fill = mat("fill", liquid, 0.0, 0.12)
+        turned("liquid", [(0.0, 0.02), (0.25, 0.03), (0.268, 0.08), (0.268, 0.98), (0.25, 1.09), (0.20, 1.20), (0.0, 1.20)], fill)
+    label = mat("blabel", (0.80, 0.82, 0.80), 0.0, 0.6)
+    turned("label", [(0.298, 0.74), (0.298, 0.96)], label)
+    lid = mat("cap", cap, 0.0, 0.4)
+    turned("cap", [(0.0, 1.55), (0.118, 1.55), (0.125, 1.535), (0.125, 1.42), (0.105, 1.42)], lid)
+
+def proc_hot_stew():
+    """A mess tin of stew with its handle out."""
+    tin = mat("tin", (0.34, 0.35, 0.36), 1.0, 0.38)
+    soot = mat("soot", (0.05, 0.05, 0.05), 0.3, 0.7)
+    gravy = mat("gravy", (0.22, 0.075, 0.018), 0.0, 0.22)
+    meat = mat("meat", (0.16, 0.055, 0.025), 0.0, 0.5)
+    carrot = mat("carrot", (0.62, 0.20, 0.02), 0.0, 0.45)
+    potato = mat("potato", (0.60, 0.44, 0.16), 0.0, 0.5)
+    turned("pan", [(0.0, 0.0), (0.42, 0.0), (0.47, 0.04), (0.50, 0.30), (0.53, 0.30), (0.53, 0.32), (0.49, 0.32), (0.455, 0.06), (0.0, 0.05)], tin)
+    turned("burnt", [(0.0, -0.004), (0.425, -0.004), (0.474, 0.036), (0.480, 0.09)], soot)
+    turned("gravy", [(0.0, 0.235), (0.484, 0.235)], gravy)
+    import random
+    rnd = random.Random(4)
+    for i in range(26):
+        a, r = rnd.uniform(0, math.tau), 0.42 * math.sqrt(rnd.random())
+        m = [meat, meat, carrot, potato][i % 4]
+        box("lump%d" % i, (rnd.uniform(0.07, 0.13), rnd.uniform(0.06, 0.10), 0.07), (r * math.cos(a), r * math.sin(a), 0.235), m, 0.022, (rnd.uniform(-0.4, 0.4), rnd.uniform(-0.4, 0.4), a))
+    box("handle", (0.52, 0.075, 0.018), (0.78, 0.0, 0.29), tin, 0.008, (0, 0.06, 0))
+
+def proc_saline():
+    bag = mat("bag", (0.72, 0.80, 0.86), 0.0, 0.12)
+    label = mat("slabel", (0.93, 0.94, 0.94), 0, 0.7)
+    blue = mat("sblue", (0.10, 0.30, 0.55), 0, 0.6)
+    tube = mat("tube", (0.80, 0.86, 0.90), 0, 0.2)
+    b = box("bag", (0.92, 0.24, 1.3), (0, 0, 1.0), bag, 0.11)
+    md = b.modifiers.new("s", "SUBSURF"); md.levels = 2; md.render_levels = 2
+    box("seam", (0.80, 0.03, 0.16), (0, 0, 1.68), bag, 0.012)
+    cyl("eye", 0.06, 0.05, (0, 0, 1.70), (math.pi / 2, 0, 0), mat("dk2", (0.1, 0.1, 0.1), 0, 0.8))
+    box("label", (0.58, 0.02, 0.62), (0, -0.125, 1.02), label, 0.005)
+    box("bar", (0.58, 0.022, 0.12), (0, -0.127, 1.24), blue, 0.004)
+    for i in range(4):
+        box("ln%d" % i, (0.40 - 0.06 * (i % 2), 0.022, 0.018), (-0.04, -0.127, 1.08 - 0.08 * i), mat("ink", (0.3, 0.32, 0.36), 0, 0.8), 0.0)
+    for x in (-0.16, 0.16):
+        cyl("port%s" % x, 0.05, 0.22, (x, 0, 0.30), m=tube)
+    c = bpy.data.curves.new("line", "CURVE"); c.dimensions = "3D"; c.bevel_depth = 0.022
+    sp = c.splines.new("BEZIER"); sp.bezier_points.add(3)
+    for bp, co in zip(sp.bezier_points, [(-0.16, 0, 0.22), (0.05, -0.25, 0.03), (0.46, -0.05, 0.10), (0.34, -0.34, 0.03)]):
+        bp.co = co; bp.handle_left_type = bp.handle_right_type = "AUTO"
+    o = bpy.data.objects.new("line", c); bpy.context.scene.collection.objects.link(o); c.materials.append(tube)
+
+def proc_adrenaline():
+    body = mat("penbody", (0.86, 0.72, 0.10), 0, 0.42)
+    grey = mat("pengrey", (0.20, 0.21, 0.22), 0, 0.5)
+    orange = mat("penorange", (0.90, 0.30, 0.06), 0, 0.42)
+    label = mat("penlabel", (0.94, 0.93, 0.88), 0, 0.7)
+    rot = (0, math.pi / 2, 0.45)
+    d = Vector((math.cos(0.45), math.sin(0.45), 0))
+    for n, r, l, t, m in (("b", 0.125, 0.78, 0.0, body), ("lab", 0.128, 0.36, -0.02, label), ("cap", 0.135, 0.20, 0.45, grey), ("tip", 0.11, 0.16, -0.46, orange), ("nose", 0.07, 0.08, -0.57, orange)):
+        cyl(n, r, l, tuple(d * t + Vector((0, 0, 0.14))), rot, m, 40)
+
+def proc_key(name, tag=None, turn=0.0):
+    """A key off Sketchfab. The one on a ring has its printed fob made into a plain plastic tag."""
+    def f():
+        objs = [o for o in import_gltf(os.path.join(SKETCHFAB, name, "model.glb")) if o.type == "MESH"]
+        far = max((o.matrix_world @ Vector(c)).length for o in objs for c in o.bound_box)
+        for o in objs:
+            if tag and "KeyChainRWS" in o.name:
+                o.data.materials.clear()
+                o.data.materials.append(mat("tag", tag, 0, 0.45))
+            o.data.transform(Matrix.Rotation(turn, 4, "Y") @ Matrix.Scale(1 / far, 4) @ o.matrix_world)
+            if tag and "KeyChainRWS" in o.name:
+                # Smaller, hanging from the same eye, so the key shows.
+                top = max((v.co.copy() for v in o.data.vertices), key=lambda c: c.z)
+                o.data.transform(Matrix.Translation(top) @ Matrix.Scale(0.62, 4) @ Matrix.Translation(-top))
+            o.parent = None
+            o.matrix_world = Matrix.Identity(4)
+    return f
+
+def ap(case, tip, slim, n, scale):
+    def f():
+        c = mat("apcase", case, 0.85, 0.38); t = mat("aptip", tip, 0.6, 0.4)
+        for i in range(n):
+            cartridge((0.03 * i - 0.06, 0.32 - 0.62 / n * i, 0.07), (math.pi / 2, 0, math.pi / 2 + 0.05 * (i - 2)), scale, c, t, slim)
+    return f
+
+def proc_pistol_mag(depth, steel, bullet):
+    """A single-stack pistol magazine: folded steel body with witness holes, a toe plate, feed lips
+    and the top two rounds."""
+    st = mat("magsteel", steel, 0.9, 0.38); dark = mat("maghole", (0.01, 0.01, 0.01), 0.2, 0.8)
+    br = mat("magbrass", (0.60, 0.42, 0.17), 1.0, 0.28); tip = mat("magtip", bullet, 1.0, 0.3)
+    w, h = 0.0125, 0.092
+    lean = 0.20
+    body = box("body", (w, depth, h), (0, 0, h / 2), st, 0.0022)
+    objs = [body, box("toe", (w * 1.25, depth * 1.28, 0.0055), (0, -0.0015, -0.0015), st, 0.0016)]
+    for i in range(5):
+        for s in (-1, 1):
+            objs.append(cyl("hole", 0.0016, 0.0006, (s * (w / 2), -depth * 0.22, 0.022 + i * 0.013), (0, math.pi / 2, 0), dark, 16))
+    objs.append(box("rib", (w * 1.06, depth * 0.10, h * 0.78), (0, depth * 0.27, h * 0.44), st, 0.001))
+    for s in (-1, 1):
+        objs.append(box("lip", (0.0014, depth * 0.62, 0.009), (s * (w / 2 - 0.0008), depth * 0.14, h + 0.0035), st, 0.0005, (0, s * -0.28, 0)))
+    r = 0.0047
+    for dz, dy in ((h + 0.0025, 0.0),):
+        c = cyl("case", r, depth * 0.62, (0, depth * 0.16 + dy, dz), (math.pi / 2 + 0.06, 0, 0), br, 32)
+        n = cyl("nose", r * 0.92, depth * 0.10, (0, -depth * 0.19 + dy, dz + 0.0007), (math.pi / 2 + 0.06, 0, 0), tip, 32)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=r * 0.92, location=(0, -depth * 0.24 + dy, dz + 0.0012)); o = bpy.context.object
+        o.scale = (1, 1.35, 1); o.data.materials.append(tip); bpy.ops.object.shade_smooth()
+        objs += [c, n, o]
+    for o in objs:
+        o.rotation_euler.x += lean
+        o.location = Matrix.Rotation(lean, 3, "X") @ o.location
+
+def top_rounds(r):
+    """The lips of a double-stack magazine with two rounds showing, on top of what's loaded."""
+    pts = [o.matrix_world @ v.co for o in bpy.context.scene.objects if o.type == "MESH" for v in o.data.vertices]
+    lo = Vector([min(p[i] for p in pts) for i in range(3)]); hi = Vector([max(p[i] for p in pts) for i in range(3)])
+    c = (lo + hi) / 2; long = hi.y - lo.y; st = mat("lipsteel", (0.07, 0.07, 0.075), 0.7, 0.4)
+    br = mat("rbrass", (0.36, 0.30, 0.17), 1.0, 0.33); tip = mat("rtip", (0.42, 0.22, 0.12), 1.0, 0.3)
+    w = 2.9 * r
+    for s in (-1, 1):
+        box("lip", (0.0016, long * 0.72, 0.010), (c.x + s * w * 0.62, c.y + long * 0.06, hi.z + 0.003), st, 0.0005, (0, -0.35 * s, 0))
+    for dx, dz in ((-r * 0.62, 0.0002), (r * 0.62, 0.0046)):
+        cyl("case", r, long * 0.60, (c.x + dx, c.y + long * 0.12, hi.z + dz + r * 0.4), (math.pi / 2, 0, 0), br, 32)
+        bpy.ops.mesh.primitive_cone_add(radius1=r * 0.95, radius2=r * 0.25, depth=long * 0.24, location=(c.x + dx, c.y - long * 0.30, hi.z + dz + r * 0.4), rotation=(math.pi / 2, 0, 0), vertices=32)
+        o = bpy.context.object; o.data.materials.append(tip); bpy.ops.object.shade_smooth()
+
+def proc_slug():
+    hull = mat("shull", (0.10, 0.24, 0.13), 0.0, 0.42); brass = mat("sbrass", (0.78, 0.55, 0.22), 1.0, 0.3); lead = mat("lead", (0.42, 0.43, 0.45), 0.9, 0.45)
+    for i in range(3):
+        y, x = 0.3 - 0.3 * i, 0.05 * (i - 1); rot = (0, math.pi / 2, 0)
+        cyl("hull%d" % i, 0.12, 0.58, (x + 0.02, y, 0.12), rot, hull)
+        cyl("head%d" % i, 0.125, 0.14, (x - 0.25, y, 0.12), rot, brass)
+        cyl("slug%d" % i, 0.095, 0.16, (x + 0.34, y, 0.12), rot, lead)
+
 # ---- the item list ----------------------------------------------------------------------
 # id, cells (w, h), source, extra. View "side" = profile (guns, tools), "tq" = three-quarter.
 ITEMS = [
@@ -312,9 +578,11 @@ ITEMS = [
     ("ammo12g", (1, 1), proc_ammo12g, dict(view="tq")),
     ("ammo9x39", (1, 1), proc_ammo9x39, dict(view="tq")),
     ("ammo9x18", (1, 1), proc_ammo9x18, dict(view="tq")),
+    ("ammo762x51", (1, 1), proc_ammo762x51, dict(view="tq")),
     # Guns normalised by tools/build_gun.py (assets/guns/<name>.glb, muzzle along -Z).
     ("ak74m", (5, 2), "gun:ak74m", dict(view="side", up="z")),
     ("aks74u", (4, 2), "gun:aks74u", dict(view="side", up="z")),
+    ("slr", (5, 2), "gun:slr", dict(light=1.4, view="side", up="z", without=("furniture/black", "Magazine_30"))),
     ("mr133", (5, 1), "gun:mr133", dict(view="side", up="z")),
     ("vss", (5, 2), "gun:vss", dict(view="side", up="z")),
     ("makarov", (2, 1), "gun:makarov", dict(view="side", up="z")),
@@ -324,9 +592,55 @@ ITEMS = [
     ("pickaxe", (3, 1), "picke_dirty_01", dict(view="side")),
     ("bandage", (1, 1), "medical_tape", dict(view="tq")),
     ("medkit", (1, 2), "medical_box", dict(view="tq", turn=90)),
+    ("tourniquet", (1, 1), proc_tourniquet, dict(view="tq")),
+    ("clottinggauze", (1, 1), proc_gauze, dict(view="tq")),
+    ("splint", (1, 2), proc_splint, dict(view="tq")),
+    ("painkillers", (1, 1), proc_pills, dict(view="tq")),
+    ("surgicalkit", (2, 1), proc_surgical, dict(view="tq")),
+    ("salinedrip", (1, 2), proc_saline, dict(view="tq")),
+    ("adrenaline", (1, 1), proc_adrenaline, dict(view="tq")),
+    ("ammo762ap", (1, 1), ap((0.26, 0.28, 0.24), (0.05, 0.05, 0.055), 0.62, 5, 1.35), dict(view="tq")),
+    ("ammo545ap", (1, 1), ap((0.24, 0.26, 0.15), (0.05, 0.05, 0.055), 0.5, 6, 1.4), dict(view="tq")),
+    ("ammo12gslug", (1, 1), proc_slug, dict(view="tq")),
+    # Gun parts: from tools/build_attachments.py, the AKM kit, or a gun's own magazine made longer.
+    ("suppressor762", (2, 1), "part:Suppressor762", dict(light=1.9, view="tq", turn=-74)),
+    ("suppressor545", (2, 1), "part:Suppressor545", dict(light=1.9, view="tq", turn=-74)),
+    ("suppressorpistol", (2, 1), "part:SuppressorPistol", dict(light=1.9, view="tq", turn=-74)),
+    ("muzzlebrake", (1, 1), "part:MuzzleBrake", dict(light=1.9, view="tq", turn=80)),
+    ("choke", (1, 1), "part:Choke", dict(light=1.9, view="tq", turn=80)),
+    ("shelltube", (2, 1), "part:ShellTube", dict(light=1.9, view="tq", turn=-74)),
+    ("reddot", (1, 1), "part:RedDot", dict(light=1.9, view="tq", turn=175)),
+    ("prismsight", (2, 1), "part:PrismSight", dict(light=1.9, view="tq", turn=-74)),
+    ("weaponlight", (1, 1), "part:WeaponLight", dict(light=1.9, view="tq", turn=80)),
+    ("lasersight", (1, 1), "part:LaserSight", dict(light=1.9, view="tq", turn=80)),
+    ("fraggrenade", (1, 1), "part:FragGrenade", dict(light=1.9, view="tq", turn=40)),
+    ("smokegrenade", (1, 1), "part:SmokeGrenade", dict(light=1.9, view="tq", turn=40)),
+    # The magazines the guns come with (mags.rs).
+    ("magakm", (1, 2), "kit:mag/steel", dict(light=1.9, view="tq", turn=60)),
+    ("mag545", (1, 2), "gun:ak74m", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("vssmag10", (1, 1), "part:VssMag20", dict(light=2.3, view="tq", turn=62, stretch=(0.86, 0.92, 0.66), extra=lambda: top_rounds(0.0046))),
+    ("slrmag20", (1, 2), "gun:slr", dict(light=1.9, view="tq", turn=60, keep="Magazine_20")),
+    ("magp38", (1, 1), lambda: proc_pistol_mag(0.0285, (0.10, 0.10, 0.105), (0.62, 0.44, 0.20)), dict(light=1.6, view="tq", turn=50)),
+    ("magpm", (1, 1), lambda: proc_pistol_mag(0.024, (0.055, 0.057, 0.062), (0.45, 0.26, 0.15)), dict(light=1.6, view="tq", turn=50)),
+    ("vssmag20", (1, 2), "part:VssMag20", dict(light=1.9, view="tq", turn=60)),
+    ("railhandguard", (2, 1), "kit:handguard/lider", dict(light=1.9, view="tq", turn=-74)),
+    ("foregrip", (1, 1), "kit:foregrip/rk1", dict(light=1.9, view="tq", turn=60)),
+    ("siderail", (2, 1), "kit:mount/b13", dict(light=1.9, view="tq", turn=-74)),
+    ("railcover", (2, 1), "part:RailCover", dict(light=1.9, view="tq", turn=-74)),
+    ("slrmag30", (1, 2), "gun:slr", dict(light=1.9, view="tq", turn=60, keep="Magazine_30")),
+    ("blackfurniture", (3, 1), "gun:slr", dict(light=1.9, view="side", up="z", keep="furniture/black")),
+    ("rubbergrip", (1, 1), "kit:grip/rk3", dict(light=1.9, view="tq", turn=60)),
+    ("foldingstock", (2, 1), "kit:stock/pt1", dict(light=1.9, view="tq", turn=-74)),
+    ("polymermag", (1, 2), "kit:mag/uspalm", dict(light=1.9, view="tq", turn=60)),
+    ("mag762x45", (1, 2), "kit:mag/steel", dict(light=1.9, view="tq", turn=60, stretch=(1, 1.15, 1.38))),
+    ("mag545x45", (1, 2), "gun:ak74m", dict(light=1.9, view="tq", turn=60, keep="Magazine", stretch=(1, 1.15, 1.38))),
     ("cannedstew", (1, 1), ("long_life_food", "beans"), dict(view="tq")),
     ("crackers", (1, 1), proc_crackers, dict(view="tq")),
-    ("water", (1, 2), "plastic_bottle_gallon", dict(view="tq")),
+    ("water", (1, 2), lambda: proc_bottle((0.30, 0.52, 0.66), (0.10, 0.25, 0.55)), dict(view="tq")),
+    ("emptybottle", (1, 2), lambda: proc_bottle(None, (0.10, 0.25, 0.55)), dict(view="tq")),
+    ("lakewater", (1, 2), lambda: proc_bottle((0.20, 0.17, 0.06), (0.10, 0.25, 0.55)), dict(view="tq")),
+    ("pinetea", (1, 2), lambda: proc_bottle((0.50, 0.36, 0.04), (0.12, 0.30, 0.14)), dict(view="tq")),
+    ("hotstew", (1, 1), proc_hot_stew, dict(view="tq")),
     ("slingbag", (3, 3), lambda: proc_pack((0.6, 0.3, 0.7), (0.17, 0.19, 0.21), False, True), dict(view="tq")),
     # Backpacks and rigs from Sketchfab (CC-BY / Free Standard, see CREDITS.md), downloaded
     # to Game Project/incoming/sketchfab/<name>/model.glb.
@@ -339,9 +653,16 @@ ITEMS = [
     ("tacticalvest", (3, 3), "sketchfab:r2_tactical_vest", dict(view="front")),
     ("platecarrier", (3, 3), "sketchfab:r5_vest_pack", dict(view="front", keep="Vest_Vest_0")),
     ("armorcarrier", (3, 3), "sketchfab:r3_armor_carrier", dict(view="front")),
+    ("steelhelmet", (2, 2), worn("steelhelmet"), dict(view="tq")),
+    ("compositehelmet", (2, 2), worn("compositehelmet"), dict(view="tq")),
+    ("assaulthelmet", (2, 2), worn("assaulthelmet"), dict(view="tq")),
     ("cash", (1, 1), proc_cash, dict(view="tq")),
     ("wristwatch", (1, 1), "digital_wrist_watch", dict(view="tq")),
     ("goldchain", (1, 1), proc_gold, dict(view="top")),
+    ("fuelcan", (2, 2), "metal_jerrycan_green", dict(view="tq")),
+    ("chemistkey", (1, 1), proc_key("key_ring", (0.05, 0.30, 0.14)), dict(view="front", turn=-35)),
+    ("cratekey", (1, 1), proc_key("key_ring", (0.75, 0.46, 0.04)), dict(view="front", turn=-35)),
+    ("safekey", (1, 1), proc_key("key_old", turn=-0.7), dict(view="side", up="z", light=1.5, tint=(2.6, 2.4, 2.2))),
     ("batteries", (1, 1), proc_batteries, dict(view="tq")),
     ("circuitboard", (1, 1), "circuit_board", dict(view="tq")),
     ("intelfolder", (2, 1), ("binder_notebook", "closed"), dict(view="tq", turn=90)),
@@ -356,11 +677,24 @@ def load_source(src, opts=None):
     if callable(src):
         src()
         return
-    if isinstance(src, str) and src.startswith("gun:"):
-        import_gltf(os.path.join(GUNS_DIR, src.split(":", 1)[1] + ".glb"))
+    if isinstance(src, str) and src.split(":")[0] in ("gun", "part", "kit"):
+        kind, name = src.split(":", 1)
+        want = {"gun": (opts or {}).get("keep"), "part": "part/" + name, "kit": name}[kind]
+        path = {"gun": name, "part": "attachments", "kit": "ak_kit"}[kind] + ".glb"
+        import_gltf(os.path.join(GUNS_DIR, path), keep=(lambda n: n.split(".")[0] == want or (kind == "gun" and n.startswith(want))) if want else None)
+        for o in list(bpy.context.scene.objects):
+            if o.name.split(".")[0] in (opts or {}).get("without", ()):
+                bpy.data.objects.remove(o, do_unlink=True)
+        if "stretch" in (opts or {}):
+            for o in bpy.context.scene.objects:
+                if o.type == "MESH":
+                    o.data.transform(o.matrix_world)
+                    o.matrix_world = Matrix.Identity(4)
+                    o.data.transform(Matrix.Diagonal((*opts["stretch"], 1)))
         return
     if isinstance(src, str) and src.startswith("sketchfab:"):
         objs = import_gltf(os.path.join(SKETCHFAB, src.split(":", 1)[1], "model.glb"))
+        plain(src, objs)
         for o in list(objs):
             # The importer's bone-shape sphere is hidden but would still be framed.
             keep = (opts or {}).get("keep")
@@ -504,9 +838,10 @@ def render(item_id, cells, src, opts):
         lo_.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
         return lo_
     key_dir = R @ Vector((-0.6, 0.8, 0.9))
-    light("key", "SUN", 3.2, key_dir, 8, (1.0, 0.97, 0.92))
-    light("rim", "SUN", 1.4, R @ Vector((0.7, 0.5, -0.8)), 10, (0.85, 0.9, 1.0))
-    light("fill", "SUN", 0.6, R @ Vector((0.8, -0.3, 0.6)), 20)
+    lit = opts.get("light", 1.0)
+    light("key", "SUN", 3.2 * lit, key_dir, 8, (1.0, 0.97, 0.92))
+    light("rim", "SUN", 1.4 * lit, R @ Vector((0.7, 0.5, -0.8)), 10, (0.85, 0.9, 1.0))
+    light("fill", "SUN", 0.6 * lit, R @ Vector((0.8, -0.3, 0.6)), 20)
     s = bpy.context.scene
     s.render.resolution_x = PX * cells[0]
     s.render.resolution_y = PX * cells[1]

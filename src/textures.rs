@@ -132,3 +132,85 @@ pub fn detail_material(set: &TexSet, images: &mut Assets<Image>, target: f32) ->
         ..default()
     }
 }
+
+/// The 4K sets built by `tools/tex_pipeline` (assets/textures/pbr and sky) load in this game's
+/// Bevy, in the formats the renderer expects. Slow (it unpacks gigabytes), so run it on purpose:
+/// `cargo test pbr -- --ignored`.
+#[cfg(test)]
+mod pbr_tests {
+    use bevy::{
+        asset::RenderAssetUsages,
+        image::{CompressedImageFormats, Image, ImageSampler, ImageType},
+        render::render_resource::{TextureFormat, TextureViewDimension},
+    };
+    use std::path::Path;
+
+    fn load(path: &Path, is_srgb: bool) -> Image {
+        let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        Image::from_buffer(&bytes, ImageType::Extension("ktx2"), CompressedImageFormats::BC, is_srgb, ImageSampler::Default, RenderAssetUsages::default())
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// Mips and bytes in a chain of 4x4 blocks. The diffuse light map is a single level.
+    fn chain_bytes(mut w: u32, mut h: u32, layers: u32, block: u32, one_level: bool) -> (u32, usize) {
+        let (mut mips, mut bytes) = (0, 0);
+        loop {
+            mips += 1;
+            bytes += (w.div_ceil(4) * h.div_ceil(4) * block * layers) as usize;
+            if one_level || (w == 1 && h == 1) {
+                return (mips, bytes);
+            }
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        }
+    }
+
+    fn check(path: &Path, is_srgb: bool, format: TextureFormat, layers: u32) {
+        let image = load(path, is_srgb);
+        let size = image.texture_descriptor.size;
+        let block = if format == TextureFormat::Bc4RUnorm { 8 } else { 16 };
+        let one_level = path.to_string_lossy().ends_with("_diffuse.ktx2");
+        let (mips, bytes) = chain_bytes(size.width, size.height, layers, block, one_level);
+        assert_eq!(image.texture_descriptor.format, format, "{}", path.display());
+        assert_eq!(size.depth_or_array_layers, layers, "{}", path.display());
+        assert_eq!(image.texture_descriptor.mip_level_count, mips, "{}", path.display());
+        assert_eq!(image.data.as_ref().map(Vec::len), Some(bytes), "{}", path.display());
+        if layers == 6 {
+            assert_eq!(image.texture_view_descriptor.and_then(|v| v.dimension), Some(TextureViewDimension::Cube));
+        }
+    }
+
+    #[test]
+    #[ignore = "reads every 4K set; needs tools/tex_pipeline to have been run"]
+    fn every_pbr_set_and_sky_loads() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures");
+        let (mut sets, mut reliefs) = (0, 0);
+        for dir in std::fs::read_dir(root.join("pbr")).expect("run tools/tex_pipeline first") {
+            let dir = dir.unwrap().path();
+            if !dir.is_dir() {
+                continue;
+            }
+            // ORM and normals are data, not colour: load them with `is_srgb: false`.
+            check(&dir.join("albedo.ktx2"), true, TextureFormat::Bc7RgbaUnormSrgb, 1);
+            check(&dir.join("normal.ktx2"), false, TextureFormat::Bc5RgUnorm, 1);
+            check(&dir.join("orm.ktx2"), false, TextureFormat::Bc7RgbaUnorm, 1);
+            if dir.join("depth.ktx2").exists() {
+                check(&dir.join("depth.ktx2"), false, TextureFormat::Bc4RUnorm, 1);
+                reliefs += 1;
+            }
+            sets += 1;
+        }
+        let mut skies = 0;
+        for f in std::fs::read_dir(root.join("sky")).expect("no sky built") {
+            let f = f.unwrap().path();
+            if f.extension().is_some_and(|e| e == "ktx2") {
+                check(&f, false, TextureFormat::Bc6hRgbUfloat, 6);
+            } else {
+                continue;
+            }
+            skies += 1;
+        }
+        check(&root.join("grunge.ktx2"), false, TextureFormat::Bc7RgbaUnorm, 1);
+        println!("{sets} sets ({reliefs} with relief) and {skies} sky maps load");
+        assert!(sets >= 20 && reliefs >= 20 && skies >= 3);
+    }
+}

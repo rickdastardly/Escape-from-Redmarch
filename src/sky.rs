@@ -1,12 +1,18 @@
-//! Physically based sky and lighting: procedural atmosphere, a sun/moon that crosses the sky,
-//! auto exposure tuned for a dim, desaturated military-sim look, and the camera post stack.
+//! Physically based sky and lighting: an overcast 4K HDRI sky (or the procedural clear one), a
+//! sun/moon that crosses it, exposure tuned for a dim, desaturated military-sim look, and the
+//! camera: HDR, AgX, ambient occlusion, screen-space reflections and volumetric fog.
 
 use bevy::{
     anti_alias::{fxaa::Fxaa, taa::TemporalAntiAliasing},
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, SunDisk, atmosphere::ScatteringMedium, light_consts::lux},
-    pbr::AtmosphereSettings,
+    core_pipeline::prepass::{DeferredPrepass, DepthPrepass, NormalPrepass},
+    image::{ImageLoaderSettings, ImageSampler},
+    light::{
+        Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, EnvironmentMapLight, FogVolume, Skybox, SunDisk, VolumetricFog, VolumetricLight,
+        atmosphere::ScatteringMedium, light_consts::lux,
+    },
+    pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel, ScreenSpaceReflections},
     post_process::{
         bloom::Bloom,
         effect_stack::Vignette,
@@ -53,7 +59,34 @@ pub enum Quality {
 #[derive(Resource, Default)]
 pub struct ExposureState {
     pub ev100: f32,
+    /// How bright daylight is, as the lux of a clear day's sun that would look the same. Indoor
+    /// light follows it.
+    pub daylight: f32,
+    /// Go straight to the right exposure next frame instead of easing to it.
+    pub snap: bool,
 }
+
+/// The overcast sky (`tools/tex_pipeline`): the picture itself, and its light prefiltered for
+/// diffuse and glossy surfaces.
+#[derive(Resource)]
+struct OvercastSky {
+    cube: Handle<Image>,
+    diffuse: Handle<Image>,
+    specular: Handle<Image>,
+}
+
+const OVERCAST_HDRI: &str = "overcast_soil_puresky";
+/// The HDRI is in relative units: this makes it about 18,000 lux on open ground at noon, a real
+/// overcast day. (Its light on flat ground averages 1.49 units, and 1.49 * pi * 3,800 = 17,800.)
+const OVERCAST_NITS: f32 = 3800.0;
+/// Share of the sun that comes through the cloud: enough for soft, direction-giving shadows.
+const OVERCAST_SUN: f32 = 0.085;
+/// Indoor ambient on a cloudy day, as a share of a clear day's.
+const OVERCAST_INDOORS: f32 = 0.3;
+
+/// The box of volumetric fog that travels with the player (metres). Beyond it `DistanceFog`
+/// carries on. Keeping it short keeps the light shafts finely sliced without any jitter.
+const FOG_BOX: Vec3 = Vec3::new(90.0, 40.0, 90.0);
 
 pub struct SkyPlugin;
 
@@ -61,33 +94,72 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(DayClock { t: 0.31, day: 1, day_length: 32.0 * 60.0, speed: 1.0 })
             .insert_resource(Quality::High)
-            .insert_resource(ExposureState { ev100: 13.8 })
+            .insert_resource(ExposureState { ev100: 13.8, daylight: lux::RAW_SUNLIGHT, snap: false })
             .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(ClearColor(Color::BLACK))
             .add_systems(Startup, setup_sky)
             .add_systems(Update, (advance_clock, update_lighting).chain())
-            .add_systems(Update, toggle_quality)
+            .add_systems(Update, (toggle_quality, dress_camera, move_fog))
             .add_systems(Update, debug_nofog.run_if(|| std::env::var("HOLDOUT_NOFOG").is_ok()));
     }
 }
 
-fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
+fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>, server: Res<AssetServer>) {
+    let dir = crate::surface::assets_dir().join("textures/sky");
+    if ["cube", "diffuse", "specular"].iter().all(|m| dir.join(format!("{OVERCAST_HDRI}_{m}.ktx2")).exists()) {
+        let load = |m: &str| {
+            server
+                .load_builder()
+                .with_settings(|s: &mut ImageLoaderSettings| {
+                    s.is_srgb = false;
+                    s.sampler = ImageSampler::linear();
+                    s.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+                })
+                .load(format!("textures/sky/{OVERCAST_HDRI}_{m}.ktx2"))
+        };
+        commands.insert_resource(OvercastSky { cube: load("cube"), diffuse: load("diffuse"), specular: load("specular") });
+    }
+    commands.spawn((
+        Name::new("Ground haze"),
+        FogVolume { density_factor: 0.0, absorption: 0.2, scattering: 0.8, scattering_asymmetry: 0.55, ..default() },
+        Transform::from_scale(FOG_BOX),
+    ));
     commands.spawn((Name::new("Atmosphere"), Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256)))));
     commands.spawn((
         Name::new("Sun"),
         Celestial,
         DirectionalLight { illuminance: lux::RAW_SUNLIGHT, shadow_maps_enabled: true, ..default() },
         SunDisk::EARTH,
+        VolumetricLight,
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: 150.0, overlap_proportion: 0.25 }.build(),
         Transform::default(),
     ));
 }
 
-/// Everything the main camera needs for the look: HDR, atmosphere, TAA, bloom, grading, vignette.
+/// The colour grade: slightly muted colours, with extra contrast (`punch`, 0 to 1) on cloudy days
+/// and hardly any at night, so that dark places stay readable. The contrast is a power curve around
+/// a mid tone. Bevy's own `contrast` takes the same amount of light off every pixel, which turned
+/// everything below 4% grey, such as a shaded plinth, pure black.
 ///
-/// Nothing here may add noise to the image (Megan's standing rule: no film grain). That rules
-/// out Bevy's SSAO (it samples a different noise pattern every frame and leaves TAA to smooth
-/// it, which crawls like grain when you move) and the tonemapper's deband dither.
+/// Every tone gets the same treatment: Bevy 0.20 blends the shadow settings into the highlight ones
+/// by mistake, which draws hard contours across clouds and walls if the two differ.
+///
+/// `cold` (0 to 1) turns the light blue for cloudy nights, whose sky is a grey photo. It never quite
+/// reaches a neutral 0, because switching the white balance on and off rebuilds the shader.
+fn grading(punch: f32, cold: f32) -> ColorGrading {
+    const MID: f32 = 0.3;
+    let power = 1.0 + 0.34 * punch;
+    let gain = MID.powf(1.0 / power - 1.0);
+    let all = ColorGradingSection { saturation: 0.92, gamma: 1.0 / power, gain, ..default() };
+    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.86, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: all, midtones: all, highlights: all }
+}
+
+/// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
+/// `dress_camera` adds the sky, ambient occlusion, reflections and fog to suit the settings.
+///
+/// Nothing here may add noise to the image (Megan's standing rule: no film grain). The tonemapper's
+/// deband dither stays off, and Bevy's screen-space effects, which normally lean on per-frame
+/// noise, run on fixed patterns instead (see `calm_shaders.rs`).
 pub fn camera_components() -> impl Bundle {
     (
         (
@@ -98,27 +170,104 @@ pub fn camera_components() -> impl Bundle {
             Exposure { ev100: 13.8 },
             Tonemapping::AgX,
             DebandDither::Disabled,
-            AtmosphereSettings::default(),
-            AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() },
+            // Everything opaque is drawn to a G-buffer first, which reflections and ray tracing need.
+            (DepthPrepass, NormalPrepass, DeferredPrepass),
         ),
         (
             TemporalAntiAliasing::default(),
             Bloom { intensity: 0.08, ..Bloom::NATURAL },
-            ColorGrading {
-                global: ColorGradingGlobal { post_saturation: 0.82, temperature: -0.04, ..default() },
-                shadows: ColorGradingSection { saturation: 0.85, contrast: 1.05, lift: 0.005, ..default() },
-                midtones: ColorGradingSection { saturation: 0.9, contrast: 1.08, ..default() },
-                highlights: ColorGradingSection { saturation: 0.85, gain: 0.97, ..default() },
-            },
+            grading(1.0, 0.0),
             Vignette { intensity: 0.18, radius: 0.95, smoothness: 3.5, ..default() },
             DistanceFog {
                 color: Color::NONE,
                 directional_light_color: Color::NONE,
                 directional_light_exponent: 24.0,
-                falloff: FogFalloff::Exponential { density: 0.0055 },
+                falloff: FogFalloff::Exponential { density: 0.0042 },
             },
         ),
     )
+}
+
+/// Contact shadows in corners, under eaves and around everything that touches the ground.
+fn occlusion() -> ScreenSpaceAmbientOcclusion {
+    ScreenSpaceAmbientOcclusion {
+        // Four directions, three steps each way: with the 3x3 pattern that's 36 directions.
+        quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Custom { slice_count: 4, samples_per_slice_side: 3 },
+        radius: 0.9,
+        constant_object_thickness: 0.35,
+    }
+}
+
+/// Reflections in puddles, wet tarmac, glass-smooth paint and bare metal. Rougher surfaces use
+/// the sky's light alone.
+fn reflections() -> ScreenSpaceReflections {
+    ScreenSpaceReflections {
+        min_perceptual_roughness: 0.0..0.0,
+        max_perceptual_roughness: 0.38..0.55,
+        thickness: 0.4,
+        // Fine steps, because there's no noise to hide coarse ones (they'd leave ragged edges).
+        linear_steps: 192,
+        bisection_steps: 6,
+        edge_fadeout: 0.0..0.0,
+        ..default()
+    }
+}
+
+/// Put the sky, ambient occlusion, reflections and fog on the camera to match the settings. Ray
+/// tracing does its own occlusion and reflections, so those come off while it's on.
+#[allow(clippy::type_complexity)]
+fn dress_camera(
+    mut commands: Commands,
+    settings: Res<crate::settings::Settings>,
+    rtx: Res<crate::rtx::RtxState>,
+    calm: Res<crate::calm_shaders::CalmShaders>,
+    overcast: Option<Res<OvercastSky>>,
+    cams: Query<(Entity, Has<Skybox>, Has<AtmosphereSettings>), With<Camera3d>>,
+    new: Query<(), Added<Camera3d>>,
+) {
+    if new.is_empty() && !settings.is_changed() && !rtx.is_changed() && !calm.is_changed() {
+        return;
+    }
+    for (e, cloudy, clear) in &cams {
+        let mut cam = commands.entity(e);
+        match overcast.as_ref().filter(|_| settings.overcast) {
+            Some(_) if cloudy => {}
+            None if clear => {}
+            // Dark until `update_lighting` sets it for the time of day.
+            Some(sky) => {
+                cam.remove::<(AtmosphereSettings, AtmosphereEnvironmentMapLight)>().insert((
+                    Skybox { image: Some(sky.cube.clone()), brightness: 0.0, ..default() },
+                    EnvironmentMapLight { diffuse_map: sky.diffuse.clone(), specular_map: sky.specular.clone(), intensity: 0.0, ..default() },
+                ));
+            }
+            None => {
+                cam.remove::<(Skybox, EnvironmentMapLight)>().insert((AtmosphereSettings::default(), AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() }));
+            }
+        }
+        if settings.ambient_occlusion && !rtx.enabled && calm.ok("ssao") {
+            cam.insert(occlusion());
+        } else {
+            cam.remove::<ScreenSpaceAmbientOcclusion>();
+        }
+        if settings.reflections && !rtx.enabled && calm.ok("ssr") {
+            cam.insert(reflections());
+        } else {
+            cam.remove::<ScreenSpaceReflections>();
+        }
+        if settings.volumetric_fog && calm.ok("volumetric_fog") {
+            // No jitter: that's noise. The colour is set by the time of day in `update_lighting`.
+            cam.insert(VolumetricFog { ambient_color: Color::BLACK, ambient_intensity: 1.0, jitter: 0.0, step_count: std::env::var("HOLDOUT_FOG_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(56) });
+        } else {
+            cam.remove::<VolumetricFog>();
+        }
+    }
+}
+
+/// Keep the fog box around the camera, sitting on the ground. The fog inside is even, so nothing
+/// shows as it moves.
+fn move_fog(cam: Query<&GlobalTransform, With<Camera3d>>, mut fog: Query<&mut Transform, With<FogVolume>>) {
+    let (Ok(cam), Ok(mut fog)) = (cam.single(), fog.single_mut()) else { return };
+    fog.translation = cam.translation();
 }
 
 fn advance_clock(time: Res<Time>, mut clock: ResMut<DayClock>) {
@@ -142,7 +291,8 @@ fn update_lighting(
     clock: Res<DayClock>,
     mut exposure_state: ResMut<ExposureState>,
     mut light: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Celestial>>,
-    mut cam: Query<(&mut Exposure, Option<&mut DistanceFog>), With<Camera3d>>,
+    mut cam: Query<(&mut Exposure, &mut ColorGrading, Option<&mut DistanceFog>, Option<&mut VolumetricFog>, Option<(&mut Skybox, &mut EnvironmentMapLight)>), With<Camera3d>>,
+    mut haze_box: Query<&mut FogVolume>,
 ) {
     let theta = (clock.t - 0.25) * TAU;
     let tilt = 35f32.to_radians();
@@ -165,6 +315,18 @@ fn update_lighting(
         *disk = SunDisk { angular_size: 0.009, intensity: 0.6 };
     }
 
+    let overcast = matches!(cam.single(), Ok((_, _, _, _, Some(_))));
+    // (Indoor light is set from this: under cloud the picture is exposed for a darker day.)
+    exposure_state.daylight = if h > -0.02 { dl.illuminance * if overcast { OVERCAST_INDOORS } else { 1.0 } } else { 0.0 };
+    // The cloud layer's light: full by mid morning, a deep blue-grey glow at dusk, and at night
+    // just enough to tell the sky from the rooftops.
+    let glow = smooth(-0.12, 0.35, h) + 0.00015;
+    if overcast {
+        dl.illuminance *= if h > -0.02 { OVERCAST_SUN } else { 0.4 };
+        // Through cloud the sun is a broad patch, not a disc: no hot highlights, softer shadows.
+        dl.color = Color::srgb(1.0, 0.97, 0.93);
+    }
+
     // Exposure follows the light level, but nights still read as dark.
     // Direct sun wants about EV 14-15 ("sunny 16"); 13.8 keeps the forest shade readable.
     let target = if h > 0.15 {
@@ -174,17 +336,43 @@ fn update_lighting(
     } else {
         2.4 + smooth(-0.2, -0.04, h) * 5.6
     };
-    exposure_state.ev100 += (target - exposure_state.ev100) * (1.0 - (-time.delta_secs() * 1.5).exp());
-    if let Ok((mut exp, fog)) = cam.single_mut() {
+    // Under cloud: how bright the picture should be next to midday, so the light really goes at
+    // dusk instead of the eye making it all up (which left evenings a flat bright grey).
+    let target = if overcast {
+        let bright = 0.115 + 0.365 * smooth(-0.16, 0.02, h) + 0.52 * smooth(0.02, 0.3, h);
+        (12.0 + (glow / bright).log2()).clamp(2.3, 12.0)
+    } else {
+        target
+    };
+    let adapt = if std::mem::take(&mut exposure_state.snap) { 1.0 } else { 1.0 - (-time.delta_secs() * 1.5).exp() };
+    exposure_state.ev100 += (target - exposure_state.ev100) * adapt;
+    if let Ok((mut exp, mut grade, fog, volumetric, sky)) = cam.single_mut() {
+        // Sunlight is contrasty enough by itself.
+        *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.2 * day, 0.0) };
         exp.ev100 = exposure_state.ev100 - settings.brightness;
+        if let Some((mut picture, mut env)) = sky {
+            picture.brightness = OVERCAST_NITS * glow;
+            env.intensity = OVERCAST_NITS * glow;
+        }
         let Some(mut fog) = fog else { return };
         // Bevy mixes fog in after exposure has been applied, so the fog colour is in display
         // units (roughly 0..1), not physical ones. Scale it by how bright the lit scene will
         // look at the current exposure, so dawn, dusk and night fog all sit near the sky colour.
         let exposure_mult = 1.0 / (1.2 * 2f32.powf(exposure_state.ev100));
-        let k = (dl.illuminance * exposure_mult * 0.03).clamp(0.004, 0.42);
+        // (The HDRI's horizon is 0.73 units; the clear sky's haze is judged from the sun.)
+        let k = if overcast { OVERCAST_NITS * 0.73 * glow * exposure_mult } else { dl.illuminance * exposure_mult * 0.03 }.clamp(0.004, 0.42);
         let haze = Vec3::new(0.62, 0.67, 0.72).lerp(Vec3::new(0.35, 0.42, 0.6), 1.0 - day);
+        // Cloud light is close to neutral grey.
+        let haze = if overcast { haze.lerp(Vec3::new(0.68, 0.69, 0.7), 0.75 * day) } else { haze };
         fog.color = Color::LinearRgba(LinearRgba::new(haze.x * k, haze.y * k, haze.z * k, 1.0));
+        if let Some(mut v) = volumetric {
+            v.ambient_color = fog.color;
+        }
+        // Thicker mist early and late, thinning by mid morning.
+        for mut f in &mut haze_box {
+            f.density_factor = 0.0024 + 0.0042 * (1.0 - smooth(0.05, 0.5, h));
+            f.light_intensity = if overcast { 1.6 } else { 0.5 };
+        }
         // In-scattering toward the sun is multiplied by the light's colour and the exposure in
         // the shader, so this is only a small warm tint, strongest when the sun is low.
         let warm = (1.0 - smooth(0.05, 0.4, h)) * day;

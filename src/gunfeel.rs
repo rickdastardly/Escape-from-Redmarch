@@ -1,0 +1,540 @@
+//! What a shot leaves behind: the spent case flying out of the gun, the mark where the bullet
+//! went in, the puff of dust it knocks loose, and a curl of smoke at the muzzle.
+
+use crate::{
+    WorldRng,
+    fire::FireMaterial,
+    grenade::{Puff, card},
+    items::ItemId,
+    physics::{ColKind, Colliders},
+    player::Player,
+    sky::DayClock,
+    terrain::Terrain,
+    weapons::{HandKind, Hands, Surface, ViewModel},
+    world::WorldAssets,
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    light::NotShadowCaster,
+    mesh::{Indices, PrimitiveTopology},
+    picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility},
+    prelude::*,
+};
+use rand::{Rng, rngs::StdRng};
+use std::{
+    collections::{HashMap, VecDeque},
+    f32::consts::{PI, TAU},
+};
+
+/// A bullet meeting something solid.
+#[derive(Message, Clone, Copy)]
+pub struct Struck {
+    pub at: Vec3,
+    pub dir: Vec3,
+    pub normal: Vec3,
+    pub surface: Surface,
+    /// What it hit; `None` is the ground.
+    pub kind: Option<ColKind>,
+}
+
+/// The player's gun throwing out an empty.
+#[derive(Message, Clone, Copy)]
+pub struct Ejected(pub ItemId);
+
+const MOST_HOLES: usize = 90;
+const MOST_CASES: usize = 45;
+/// Marks further away than this would only be specks.
+const HOLE_REACH: f32 = 45.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Mark {
+    Stone,
+    Wood,
+    Metal,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Case {
+    R762,
+    R545,
+    R939,
+    R51,
+    P919,
+    P918,
+    Shell,
+}
+
+const CASES: [Case; 7] = [Case::R51, Case::R762, Case::R545, Case::R939, Case::P919, Case::P918, Case::Shell];
+
+impl Case {
+    fn of(round: ItemId) -> Self {
+        match round {
+            ItemId::Ammo762 | ItemId::Ammo762Ap => Case::R762,
+            ItemId::Ammo545 | ItemId::Ammo545Ap => Case::R545,
+            ItemId::Ammo9x39 => Case::R939,
+            ItemId::Ammo762x51 => Case::R51,
+            ItemId::Ammo12g | ItemId::Ammo12gSlug => Case::Shell,
+            ItemId::Ammo9x18 => Case::P918,
+            _ => Case::P919,
+        }
+    }
+
+    /// Radius along its length, from the rim, in millimetres, and its colour from there on.
+    fn profile(self) -> Vec<(f32, f32, Vec3)> {
+        const BRASS: Vec3 = Vec3::new(0.62, 0.42, 0.16);
+        // Lacquered steel, as the old eastern rounds were.
+        const STEEL: Vec3 = Vec3::new(0.20, 0.19, 0.13);
+        const RED: Vec3 = Vec3::new(0.42, 0.028, 0.02);
+        let bottle = |r: f32, neck: f32, shoulder: f32, len: f32, c: Vec3| {
+            vec![(0.0, r, c), (1.4, r, c), (1.5, r - 0.9, c), (2.6, r - 0.9, c), (3.6, r, c), (shoulder, r * 0.93, c), (shoulder + 2.6, neck, c), (len, neck, c)]
+        };
+        match self {
+            Case::R762 => bottle(5.65, 4.3, 30.0, 38.7, STEEL),
+            Case::R545 => bottle(5.0, 3.15, 32.0, 39.8, STEEL),
+            Case::R51 => bottle(5.95, 4.3, 39.0, 51.2, BRASS),
+            Case::R939 => bottle(5.65, 5.15, 30.0, 38.8, STEEL),
+            Case::P919 => bottle(4.95, 4.8, 14.0, 19.1, BRASS),
+            Case::P918 => bottle(4.95, 4.95, 13.0, 18.1, BRASS),
+            Case::Shell => vec![(0.0, 11.2, BRASS), (1.6, 11.2, BRASS), (1.7, 10.4, BRASS), (16.0, 10.4, BRASS), (16.05, 10.2, RED), (62.0, 10.2, RED), (65.0, 9.8, RED)],
+        }
+    }
+
+    fn radius(self) -> f32 {
+        self.profile()[0].1 * 0.001
+    }
+
+    /// A little tube with a dark inside, its length along Y, balanced about its middle.
+    fn mesh(self) -> Mesh {
+        const N: usize = 12;
+        let prof = self.profile();
+        let len = prof.last().unwrap().0;
+        let (mut pos, mut nrm, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::<u32>::new());
+        let ring = |y: f32, r: f32, n: Vec2, c: Vec3, pos: &mut Vec<[f32; 3]>, nrm: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>| {
+            for i in 0..=N {
+                let (s, k) = (i as f32 / N as f32 * TAU).sin_cos();
+                pos.push([k * r * 0.001, (y - len * 0.5) * 0.001, s * r * 0.001]);
+                nrm.push([k * n.x, n.y, s * n.x]);
+                col.push([c.x, c.y, c.z, 1.0]);
+            }
+        };
+        let mut band = |a: (f32, f32), b: (f32, f32), c: Vec3| {
+            // Facing away from the axis as it goes up from `a` to `b`.
+            let n = Vec2::new(b.0 - a.0, a.1 - b.1).normalize_or(Vec2::X);
+            let base = pos.len() as u32;
+            ring(a.0, a.1, n, c, &mut pos, &mut nrm, &mut col);
+            ring(b.0, b.1, n, c, &mut pos, &mut nrm, &mut col);
+            for i in 0..N as u32 {
+                let (p, q) = (base + i, base + i + N as u32 + 1);
+                idx.extend_from_slice(&[p, q, p + 1, p + 1, q, q + 1]);
+            }
+        };
+        let first = prof[0];
+        // The base with its primer, the outside, the lip, and down inside.
+        band((0.0, 0.001), (0.0, 2.6), first.2 * 1.25);
+        band((0.0, 2.6), (0.0, first.1), first.2);
+        for w in prof.windows(2) {
+            band((w[0].0, w[0].1), (w[1].0, w[1].1), w[1].2);
+        }
+        let (_, r, c) = *prof.last().unwrap();
+        band((len, r), (len, r - 0.6), c);
+        band((len, r - 0.6), (len - 9.0, r - 0.7), c * 0.16);
+        band((len - 9.0, r - 0.7), (len - 9.0, 0.001), c * 0.05);
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+            .with_inserted_indices(Indices::U32(idx))
+    }
+}
+
+#[derive(Resource)]
+pub struct Kit {
+    quad: Handle<Mesh>,
+    marks: HashMap<Mark, Handle<StandardMaterial>>,
+    cases: HashMap<Case, Handle<Mesh>>,
+    metal: Handle<StandardMaterial>,
+    plastic: Handle<StandardMaterial>,
+}
+
+impl Kit {
+    /// A shotgun shell, the same as the empty one.
+    pub fn shell(&self) -> impl Bundle + use<> {
+        (Mesh3d(self.cases[&Case::Shell].clone()), MeshMaterial3d(self.plastic.clone()))
+    }
+}
+
+/// Holes and spent cases in the order they were made, so the oldest go first.
+#[derive(Resource, Default)]
+struct Litter {
+    holes: VecDeque<Entity>,
+    cases: VecDeque<Entity>,
+}
+
+/// A case in the air or lying about.
+#[derive(Component)]
+struct Empty {
+    vel: Vec3,
+    spin: Vec3,
+    radius: f32,
+    /// Seconds since it came to rest.
+    lying: Option<f32>,
+}
+
+pub struct GunfeelPlugin;
+
+impl Plugin for GunfeelPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Struck>()
+            .add_message::<Ejected>()
+            .init_resource::<Litter>()
+            .add_systems(Startup, setup)
+            .add_systems(Update, (strikes, eject, tumble, wisps).run_if(crate::in_play));
+    }
+}
+
+/// How one kind of mark looks at a point (-1 to 1 each way): colour and cover.
+fn mark_at(mark: Mark, x: f32, y: f32) -> [f32; 4] {
+    let (r, a) = (x.hypot(y), y.atan2(x));
+    let soft = |lo: f32, hi: f32, v: f32| {
+        let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    // A ragged outline, made of a few slow waves so there's nothing gritty in it.
+    let ragged = 0.5 * (a * 3.0 + 0.6).sin() + 0.3 * (a * 5.0 + 2.1).sin() + 0.2 * (a * 8.0 + 4.0).sin();
+    let (hole, body, cover): (f32, [f32; 3], f32) = match mark {
+        // A dark centre in a pale chipped dish.
+        Mark::Stone => {
+            let edge = 0.66 + 0.16 * ragged;
+            let lit = 0.92 + 0.12 * y;
+            (1.0 - soft(0.10, 0.30, r), [0.31 * lit, 0.29 * lit, 0.26 * lit], 0.9 * (1.0 - soft(edge - 0.26, edge, r)))
+        }
+        // Torn fibres along the grain (up the picture).
+        Mark::Wood => {
+            let rr = (x * 1.75).hypot(y * (1.15 + 0.2 * (x * 14.0).sin()));
+            let edge = 0.74 + 0.12 * ragged;
+            (1.0 - soft(0.16, 0.36, r), [0.36, 0.25, 0.15], 0.8 * (1.0 - soft(edge - 0.3, edge, rr)))
+        }
+        // A punched hole with a bright bent lip, in a ring of missing paint.
+        Mark::Metal => {
+            let lip = 1.0 - soft(0.44, 0.58, r);
+            let c = 0.20 + 0.34 * lip;
+            (1.0 - soft(0.26, 0.38, r), [c, c, c * 0.98], lip.max(0.42 * (1.0 - soft(0.6, 0.95, r + 0.08 * ragged))))
+        }
+    };
+    let c = body.map(|v| v + (0.012 - v) * hole);
+    [c[0], c[1], c[2], cover.max(hole)]
+}
+
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    const SIZE: u32 = 64;
+    let marks = [Mark::Stone, Mark::Wood, Mark::Metal]
+        .into_iter()
+        .map(|m| {
+            let px = (0..SIZE * SIZE)
+                .map(|i| {
+                    let at = |v: u32| (v as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+                    let [r, g, b, a] = mark_at(m, at(i % SIZE), at(i / SIZE));
+                    let c = LinearRgba::rgb(r, g, b);
+                    let c = Srgba::from(c);
+                    [c.red, c.green, c.blue, a].map(|v| (v * 255.0).round() as u8)
+                })
+                .collect();
+            let image = images.add(crate::procgen::image_with_mips(SIZE, px, true));
+            let mat = StandardMaterial { base_color_texture: Some(image), alpha_mode: AlphaMode::Blend, perceptual_roughness: 1.0, reflectance: 0.1, ..default() };
+            (m, mats.add(mat))
+        })
+        .collect();
+    let case_mat = |metallic: f32, rough: f32| StandardMaterial { metallic, perceptual_roughness: rough, reflectance: 0.45, ..default() };
+    commands.insert_resource(Kit {
+        quad: meshes.add(Rectangle::new(1.0, 1.0)),
+        marks,
+        cases: CASES.into_iter().map(|c| (c, meshes.add(c.mesh()))).collect(),
+        metal: mats.add(case_mat(0.85, 0.42)),
+        plastic: mats.add(case_mat(0.0, 0.5)),
+    });
+}
+
+/// A hole where the bullet went in, and dust.
+#[allow(clippy::too_many_arguments)]
+fn strikes(
+    mut commands: Commands,
+    mut struck: MessageReader<Struck>,
+    (kit, world, clock, time): (Res<Kit>, Res<WorldAssets>, Res<DayClock>, Res<Time>),
+    mut fires: ResMut<Assets<FireMaterial>>,
+    mut litter: ResMut<Litter>,
+    mut rng: ResMut<WorldRng>,
+    players: Query<&GlobalTransform, With<Player>>,
+    placed: Query<&GlobalTransform>,
+    unseen: Query<(), With<NotShadowCaster>>,
+    mut caster: MeshRayCast,
+) {
+    let rng = &mut rng.0;
+    let Ok(me) = players.single().map(|p| p.translation()) else { return };
+    let day = (clock.sun_height() * 2.2 + 0.25).clamp(0.0, 1.0);
+    // A shotgun's pellets arrive together: a few are enough to work out.
+    for s in struck.read().take(8) {
+        let off = s.at.distance(me);
+        if off > 90.0 {
+            continue;
+        }
+        let (tint, thick, size) = match (s.kind, s.surface) {
+            (None, _) => (Vec3::new(0.33, 0.27, 0.21), 0.45, 0.62),
+            (_, Surface::Stone) => (Vec3::new(0.40, 0.38, 0.35), 0.42, 0.5),
+            _ => (Vec3::new(0.50, 0.44, 0.36), 0.26, 0.3),
+        };
+        let out = (s.normal - s.dir * 0.35).normalize_or(s.normal);
+        let dust = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (tint * day).extend(thick), time.elapsed_secs_wrapped(), 1.1).soften(0.12));
+        let vel = out * rng.random_range(0.7..1.3) + Vec3::Y * 0.25;
+        card(&mut commands, &world, dust, s.at + s.normal * 0.06 - Vec3::Y * 0.05, Quat::IDENTITY, Puff { vel, slow: 3.0, size: (0.08, size * rng.random_range(0.85..1.25)), grow: 4.5, age: 0.0, life: 1.1 });
+        // The mark itself, on what you can see rather than on the plainer shape bullets hit.
+        let Some(kind) = s.kind else { continue };
+        if off > HOLE_REACH {
+            continue;
+        }
+        let ray = Ray3d::new(s.at - s.dir * 0.4, Dir3::new(s.dir).unwrap_or(Dir3::NEG_Z));
+        let skip = |e: Entity| !unseen.contains(e);
+        let settings = MeshRayCastSettings { visibility: RayCastVisibility::Any, filter: &skip, early_exit_test: &|_| true };
+        let seen = caster.cast_ray(ray, &settings).first().filter(|(_, h)| h.distance < 0.9).map(|(e, h)| (*e, h.point, h.triangle.map_or(h.normal, |t| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or(h.normal))));
+        let flat = matches!(kind, ColKind::Masonry | ColKind::Structure | ColKind::Rampart);
+        let (on, at, n) = match seen {
+            Some((e, p, n)) => (Some(e), p, if n.dot(s.dir) > 0.0 { -n } else { n }),
+            None if flat => (None, s.at, s.normal),
+            None => continue,
+        };
+        let (mark, size) = match kind {
+            ColKind::Prop => (Mark::Metal, 0.045),
+            ColKind::Tree | ColKind::Structure => (Mark::Wood, 0.07),
+            _ => (Mark::Stone, 0.105),
+        };
+        // Wood tears along its grain, which here runs up or across; stone chips any way round.
+        let up = if n.y.abs() > 0.9 { Vec3::Z } else { Vec3::Y };
+        let turn = if mark == Mark::Stone { rng.random_range(0.0..TAU) } else if kind == ColKind::Structure { PI * 0.5 } else { 0.0 };
+        let pose = Transform::from_translation(at + n * 0.004).looking_to(-n, up) * Transform::from_rotation(Quat::from_rotation_z(turn)).with_scale(Vec3::splat(size * rng.random_range(0.85..1.2)));
+        let mut e = commands.spawn((Mesh3d(kit.quad.clone()), MeshMaterial3d(kit.marks[&mark].clone()), NotShadowCaster));
+        // It goes where the thing it's in goes: a door swings, a wall comes down.
+        match on.and_then(|p| placed.get(p).ok().map(|g| (p, g))) {
+            Some((parent, g)) => e.insert((GlobalTransform::from(pose).reparented_to(g), ChildOf(parent))),
+            None => e.insert(pose),
+        };
+        litter.holes.push_back(e.id());
+        while litter.holes.len() > MOST_HOLES {
+            if let Some(old) = litter.holes.pop_front() {
+                commands.entity(old).try_despawn();
+            }
+        }
+    }
+}
+
+/// Where the ejection port is on each gun, in its view model, and which way it throws.
+fn port(kind: HandKind) -> Option<(Vec3, Vec3)> {
+    let model = crate::arsenal::MODELS.iter().find(|m| m.kind == kind);
+    Some(match kind {
+        HandKind::Rifle => (crate::arsenal::RIFLE_GRIP + Vec3::new(0.02, 0.05, -0.10), Vec3::new(2.6, 1.1, -0.9)),
+        // The old service pistol really does throw them out to the left.
+        HandKind::Pistol => (crate::arsenal::PISTOL_GRIP + Vec3::new(-0.012, 0.045, -0.03), Vec3::new(-1.7, 1.6, 0.5)),
+        HandKind::Makarov => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
+        HandKind::Mr133 => (model?.grip() + Vec3::new(0.022, model?.muzzle.y - 0.008, -0.12), Vec3::new(1.9, 0.7, 0.3)),
+        HandKind::Vss => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.2, 1.0, -0.4)),
+        HandKind::Slr => (model?.grip() + Vec3::new(0.02, model?.muzzle.y + 0.012, -0.155), Vec3::new(2.9, 1.2, 0.5)),
+        HandKind::Ak74m | HandKind::Aks74u => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
+        _ => return None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eject(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut fired: MessageReader<Ejected>,
+    (kit, hands): (Res<Kit>, Res<Hands>),
+    vms: Query<(&ViewModel, &GlobalTransform)>,
+    players: Query<&Player>,
+    mut litter: ResMut<Litter>,
+    mut rng: ResMut<WorldRng>,
+    // The pump gun keeps its empty until you work the action.
+    mut later: Local<Vec<(f32, ItemId)>>,
+) {
+    let rng = &mut rng.0;
+    for f in fired.read() {
+        later.push((if hands.kind == HandKind::Mr133 { 0.38 } else { 0.0 }, f.0));
+    }
+    let dt = time.delta_secs();
+    let ready: Vec<ItemId> = {
+        later.iter_mut().for_each(|l| l.0 -= dt);
+        let out = later.iter().filter(|l| l.0 <= 0.0).map(|l| l.1).collect();
+        later.retain(|l| l.0 > 0.0);
+        out
+    };
+    let Some((at, throw)) = port(hands.kind) else { return };
+    let Some(g) = vms.iter().find(|(v, _)| v.0 == hands.kind).map(|(_, g)| *g) else { return };
+    let drift = players.single().map_or(Vec3::ZERO, |p| p.vel);
+    for round in ready {
+        let case = Case::of(round);
+        let wild = |rng: &mut StdRng, k: f32| Vec3::new(rng.random_range(-k..k), rng.random_range(-k..k), rng.random_range(-k..k));
+        let vel = g.rotation() * (throw * rng.random_range(0.85..1.15) + wild(rng, 0.22)) + drift;
+        // It leaves lying along the barrel.
+        let turn = g.rotation() * Quat::from_rotation_x(-PI * 0.5) * Quat::from_euler(EulerRot::XYZ, rng.random_range(-0.3..0.3), 0.0, rng.random_range(-0.3..0.3));
+        let spin = wild(rng, 14.0) + Vec3::Y * 16.0;
+        let e = commands
+            .spawn((
+                Mesh3d(kit.cases[&case].clone()),
+                MeshMaterial3d(if case == Case::Shell { kit.plastic.clone() } else { kit.metal.clone() }),
+                Transform::from_translation(g.transform_point(at)).with_rotation(turn),
+                NotShadowCaster,
+                Empty { vel, spin, radius: case.radius(), lying: None },
+            ))
+            .id();
+        litter.cases.push_back(e);
+        while litter.cases.len() > MOST_CASES {
+            if let Some(old) = litter.cases.pop_front() {
+                commands.entity(old).try_despawn();
+            }
+        }
+    }
+}
+
+/// One moment of a case's flight over a floor at `floor`: true once it has come to rest.
+fn fly(e: &mut Empty, tr: &mut Transform, floor: f32, soft: bool, dt: f32) -> bool {
+    e.vel.y -= 9.81 * dt;
+    tr.translation += e.vel * dt;
+    let w = e.spin.length();
+    if w > 0.01 {
+        tr.rotation = (Quat::from_axis_angle(e.spin / w, w * dt) * tr.rotation).normalize();
+    }
+    if tr.translation.y > floor + e.radius || e.vel.y > 0.0 {
+        return false;
+    }
+    tr.translation.y = floor + e.radius;
+    let (up, along) = if soft { (0.14, 0.3) } else { (0.36, 0.62) };
+    e.vel = Vec3::new(e.vel.x * along, -e.vel.y * up, e.vel.z * along);
+    e.spin *= -0.6;
+    e.vel.y < 0.45
+}
+
+fn tumble(mut commands: Commands, time: Res<Time>, (terrain, colliders): (Res<Terrain>, Res<Colliders>), mut q: Query<(Entity, &mut Empty, &mut Transform)>) {
+    let mut left = time.delta_secs().min(0.25);
+    let whole = left;
+    while left > 0.0 {
+        let dt = left.min(0.012);
+        left -= dt;
+        for (_, mut e, mut tr) in &mut q {
+            if e.lying.is_some() {
+                continue;
+            }
+            let p = tr.translation;
+            // Off a wall it drops with most of its speed gone.
+            let step = e.vel * dt;
+            if let Some(h) = colliders.raycast(p, step.normalize_or(Vec3::NEG_Y), step.length() + 0.01).filter(|h| h.normal.y < 0.5) {
+                let v = e.vel;
+                e.vel = (v - 2.0 * v.dot(h.normal) * h.normal) * 0.35;
+            }
+            let ground = terrain.height(p.x, p.z);
+            let floor = colliders.floor_under(p, 0.0, 0.02);
+            let on_grass = floor.is_none_or(|f| f <= ground);
+            let y = floor.map_or(ground, |f| f.max(ground));
+            if fly(&mut e, &mut tr, y, on_grass, dt) {
+                e.lying = Some(0.0);
+                // On its side, along whichever way it was pointing.
+                let up = if on_grass { terrain.normal(p.x, p.z) } else { Vec3::Y };
+                let axis = (tr.rotation * Vec3::Y).reject_from(up).normalize_or(up.any_orthonormal_vector());
+                tr.rotation = Quat::from_mat3(&Mat3::from_cols(up.cross(axis).normalize(), axis, up.cross(axis).normalize().cross(axis)));
+            }
+        }
+    }
+    for (id, mut e, _) in &mut q {
+        if let Some(t) = &mut e.lying {
+            *t += whole;
+            if *t > 40.0 {
+                commands.entity(id).try_despawn();
+            }
+        }
+    }
+}
+
+/// Smoke curls off the muzzle after a burst.
+fn wisps(
+    mut commands: Commands,
+    (world, clock, time, hands): (Res<WorldAssets>, Res<DayClock>, Res<Time>, Res<Hands>),
+    mut fires: ResMut<Assets<FireMaterial>>,
+    players: Query<&Player>,
+    muzzles: Query<(&GlobalTransform, &ChildOf), With<crate::weapons::Muzzle>>,
+    vms: Query<&ViewModel>,
+    // Rounds fired since the barrel was last quiet, and when the next curl is due.
+    mut hot: Local<(f32, f32)>,
+) {
+    let Ok(p) = players.single() else { return };
+    let dt = time.delta_secs();
+    if p.since_shot < dt * 1.5 {
+        hot.0 = (hot.0 + 1.0).min(14.0);
+        hot.1 = 0.22;
+        return;
+    }
+    hot.0 = (hot.0 - dt * 3.0).max(0.0);
+    hot.1 -= dt;
+    if hot.0 < 1.5 || hot.1 > 0.0 {
+        return;
+    }
+    hot.1 = 0.22;
+    let Some(g) = muzzles.iter().find(|(_, c)| vms.get(c.parent()).is_ok_and(|v| v.0 == hands.kind)).map(|(g, _)| *g) else { return };
+    let day = (clock.sun_height() * 2.2 + 0.25).clamp(0.0, 1.0);
+    let smoke = fires.add(FireMaterial::burst(5.0, time.elapsed_secs() * 7.3 % 40.0, Vec2::ONE, Vec4::new(day * 0.8, day * 0.8, day * 0.82, 0.05 + 0.018 * hot.0), time.elapsed_secs_wrapped(), 1.5).soften(0.05));
+    card(&mut commands, &world, smoke, g.translation() - Vec3::Y * 0.02, Quat::IDENTITY, Puff { vel: Vec3::Y * 0.32 + g.forward() * 0.12, slow: 0.8, size: (0.03, 0.24), grow: 1.5, age: 0.0, life: 1.5 });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cases_are_the_right_size_and_the_right_way_out() {
+        for c in CASES {
+            let m = c.mesh();
+            let pos = m.try_attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+            let Some(Indices::U32(idx)) = m.try_indices().ok() else { panic!() };
+            let v = |i: u32| Vec3::from(pos[i as usize]);
+            let vol: f32 = idx.chunks(3).map(|t| v(t[0]).dot(v(t[1]).cross(v(t[2]))) / 6.0).sum();
+            assert!(vol > 0.0, "{c:?} is inside out");
+            let tall = pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max) * 2.0;
+            assert!((0.018..0.07).contains(&tall), "{c:?} is {tall} m long");
+        }
+    }
+
+    /// A system that borrows the same thing twice stops the game at start-up.
+    #[test]
+    fn systems_can_all_start() {
+        fn starts<M>(system: impl IntoSystem<(), (), M>) {
+            IntoSystem::into_system(system).initialize(&mut World::new());
+        }
+        starts(strikes);
+        starts(eject);
+        starts(tumble);
+        starts(wisps);
+    }
+
+    #[test]
+    fn cases_settle_on_the_floor() {
+        for soft in [false, true] {
+            let mut e = Empty { vel: Vec3::new(2.0, 1.2, 0.0), spin: Vec3::splat(9.0), radius: 0.005, lying: None };
+            let mut tr = Transform::from_xyz(0.0, 1.5, 0.0);
+            let mut t = 0.0;
+            while !fly(&mut e, &mut tr, 0.0, soft, 0.01) {
+                t += 0.01;
+                assert!(t < 4.0, "never lands");
+            }
+            assert!((tr.translation.y - 0.005).abs() < 1e-3);
+            assert!((0.8..5.0).contains(&tr.translation.x), "went {} m", tr.translation.x);
+        }
+    }
+
+    #[test]
+    fn marks_fade_out_before_their_edges() {
+        for m in [Mark::Stone, Mark::Wood, Mark::Metal] {
+            for i in 0..64 {
+                let a = i as f32 / 64.0 * TAU;
+                let k = 1.0 / a.cos().abs().max(a.sin().abs());
+                assert!(mark_at(m, a.cos() * k, a.sin() * k)[3] < 0.02, "{m:?} is cut off");
+            }
+            assert!(mark_at(m, 0.0, 0.0)[3] > 0.95);
+        }
+    }
+}

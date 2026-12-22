@@ -2,9 +2,8 @@
 //! F1 help), each normalised by `tools/build_gun.py` into "grip space": metres, +Y up, muzzle
 //! along -Z, origin at the top of the pistol grip where the web of the shooting hand sits.
 //!
-//! Every rifle is placed so its grip lands where the AKM kit's grip is, so the rifle arms posed
-//! on the AKM (tools/pose_arms.py) close on each rifle's grip; pistols likewise take the
-//! service pistol's place in the pistol arms.
+//! Every rifle is placed so its grip lands where the AKM kit's grip is, and pistols where the
+//! service pistol's is. tools/pose_hands.py fits a pair of hands to each from there.
 
 use crate::weapons::HandKind;
 use bevy::prelude::*;
@@ -16,19 +15,25 @@ pub struct GunModel {
     pub sight: f32,
     /// The muzzle, in grip space.
     pub muzzle: Vec3,
+    /// How much lighter to make its finish: some of the textures are nearly black, and a black gun
+    /// under a grey sky is only an outline.
+    pub lift: f32,
 }
 
 pub const MODELS: &[GunModel] = &[
     // FJH, "AK-74M Assault Rifle" (CC-BY-4.0).
-    GunModel { kind: HandKind::Ak74m, path: "guns/ak74m.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.6525) },
+    GunModel { kind: HandKind::Ak74m, path: "guns/ak74m.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.6525), lift: 1.9 },
     // SpatialNeglect, "AKS-74U" (CC-BY-4.0): the sight line runs through the OKP-7's reticle.
-    GunModel { kind: HandKind::Aks74u, path: "guns/aks74u.glb", sight: 0.095, muzzle: Vec3::new(0.0, 0.034, -0.486) },
+    GunModel { kind: HandKind::Aks74u, path: "guns/aks74u.glb", sight: 0.095, muzzle: Vec3::new(0.0, 0.0303, -0.486), lift: 1.4 },
     // VITALIY MARUSEV, "Shotgun MR-133" (CC-BY-4.0): along the vent rib to the bead.
-    GunModel { kind: HandKind::Mr133, path: "guns/mr133.glb", sight: 0.05, muzzle: Vec3::new(0.0, 0.038, -0.84) },
+    GunModel { kind: HandKind::Mr133, path: "guns/mr133.glb", sight: 0.05, muzzle: Vec3::new(0.0, 0.0332, -0.84), lift: 1.3 },
     // Artem Goyko, "VSS Vintorez" (CC-BY-4.0).
-    GunModel { kind: HandKind::Vss, path: "guns/vss.glb", sight: 0.051, muzzle: Vec3::new(0.0, 0.025, -0.582) },
+    GunModel { kind: HandKind::Vss, path: "guns/vss.glb", sight: 0.051, muzzle: Vec3::new(0.0, 0.0186, -0.582), lift: 1.35 },
+    // Aperture Aerospace, "L1A1 SLR" (CC-BY-4.0), put together by tools/build_slr.py: through the
+    // ring to the tip of the front post.
+    GunModel { kind: HandKind::Slr, path: "guns/slr.glb", sight: 0.0815, muzzle: Vec3::new(0.0, 0.030, -0.829), lift: 1.5 },
     // FractalStructure, "Makarov pistol" (CC-BY-4.0).
-    GunModel { kind: HandKind::Makarov, path: "guns/makarov.glb", sight: 0.0315, muzzle: Vec3::new(0.0, 0.013, -0.1235) },
+    GunModel { kind: HandKind::Makarov, path: "guns/makarov.glb", sight: 0.0315, muzzle: Vec3::new(0.0, 0.0165, -0.1235), lift: 1.3 },
 ];
 
 /// Where the AKM kit's grip sits in the rifle view model (kit space, pushed back by
@@ -38,13 +43,17 @@ pub const RIFLE_GRIP: Vec3 = Vec3::new(0.0, -0.064, 0.121 + crate::guns::AK_NOTC
 pub const PISTOL_GRIP: Vec3 = Vec3::new(0.0, -0.0325, -0.132);
 /// Eye to grip when aiming: the AKM's cheek weld, and the service pistol at arm's length.
 const RIFLE_EYE_TO_GRIP: f32 = 0.339;
-const PISTOL_EYE_TO_GRIP: f32 = 0.252;
+const PISTOL_EYE_TO_GRIP: f32 = 0.412;
 
 pub fn model(kind: HandKind) -> Option<&'static GunModel> {
     MODELS.iter().find(|m| m.kind == kind)
 }
 
 impl GunModel {
+    pub fn item(&self) -> crate::items::ItemId {
+        crate::items::GUNS.into_iter().find(|g| HandKind::from_item(*g) == self.kind).unwrap_or(crate::items::ItemId::Rifle)
+    }
+
     /// Where the gun's grip point goes in its view model.
     pub fn grip(&self) -> Vec3 {
         if self.kind.is_handgun() { PISTOL_GRIP } else { RIFLE_GRIP }
@@ -54,7 +63,12 @@ impl GunModel {
     /// distance.
     pub fn ads_pose(&self) -> Transform {
         let grip = self.grip();
-        let reach = if self.kind.is_handgun() { PISTOL_EYE_TO_GRIP } else { RIFLE_EYE_TO_GRIP };
+        let reach = match self.kind {
+            k if k.is_handgun() => PISTOL_EYE_TO_GRIP,
+            // Its sight is a ring at the back of the receiver, to look through, not over.
+            HandKind::Slr => 0.225,
+            _ => RIFLE_EYE_TO_GRIP,
+        };
         Transform::from_xyz(0.0, -(grip.y + self.sight), -reach - grip.z)
     }
 }
@@ -72,7 +86,7 @@ mod tests {
             assert!(sight.z < -0.1, "{:?}: the sight is in front of the eye", m.kind);
         }
         // The AKM kit (sight line 6.4 cm above its grip) comes out at its hand-tuned pose.
-        let akm = GunModel { kind: HandKind::Rifle, path: "", sight: 0.064, muzzle: Vec3::ZERO };
+        let akm = GunModel { kind: HandKind::Rifle, path: "", sight: 0.064, muzzle: Vec3::ZERO, lift: 1.0 };
         let tuned = Vec3::new(0.0, 0.0, -0.46 - crate::guns::AK_NOTCH_Z);
         assert!(akm.ads_pose().translation.distance(tuned) < 0.002);
     }

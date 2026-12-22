@@ -14,6 +14,10 @@ mara_nothing|4.15|Nothing new for you yet. Rest, then go and see what the forest
 corwin_hello_1|3.07|Customer! Or a robber. Which is it today?
 corwin_hello_2|2.73|Back again? Business is slow, so talk.
 corwin_nothing|4.15|Nothing for you right now. Come back when the world's changed a bit.
+trailer_1|4.02|They say there's still a way out. West, past the last gate.
+trailer_2|2.58|And between you and it, there's Redmarch.
+trailer_3|3.05|Take what you need. Count what you've got left.
+trailer_4|3.09|Nobody's walked out of here with rounds to spare.
 scav_spot_1|1.32|Contact! Over there!
 scav_spot_2|1.73|There! In the trees!
 scav_spot_3|1.32|Got movement!
@@ -30,6 +34,19 @@ scav_search_2|1.56|Come out, little rabbit.
 scav_search_3|1.63|I know you're out there.
 scav_flank_1|1.58|Go round the side!
 scav_flank_2|1.32|Flank them, flank them!
+scav_rush_1|1.69|They're reloading! Go, go!
+scav_rush_2|1.77|They're empty! Move up!
+scav_rush_3|1.90|Now! Push them now!
+scav_heal_1|1.96|I'm bleeding, cover me!
+scav_heal_2|1.90|Patching up, keep them busy!
+scav_pin_1|1.27|Keep their head down!
+scav_pin_2|1.43|Covering fire!
+sexton_spot_1|4.15|This is my street. Nobody walks it for free.
+sexton_spot_2|3.91|Dig another hole, boys. We've got company.
+sexton_hit_1|2.16|Is that all you brought?
+sexton_hit_2|2.27|You'll be buried for that.
+sexton_search_1|2.94|Come out, and I'll make it quick.
+sexton_search_2|3.03|Everyone ends up in my yard.
 task_hp_m01_brief|9.15|The shelter's air is stale and the generator is dead. You'll want a fire before dark. Take the hatchet and chop some wood.
 task_hp_m01_done|6.95|Warmth, and light. Out past the trees to the north-east, someone else's smoke is rising.
 task_hp_m02_brief|7.95|A thin line of smoke over the lake, north-east of the shelter. Someone keeps a fire there. Go carefully.
@@ -150,6 +167,14 @@ task_hp_s29_brief|6.75|A friend of mine needs an AKM. A working one. Bring me on
 task_hp_s29_done|2.73|As promised. Wear it in good health.
 task_hp_s30_brief|5.45|Somebody's been fishing at the far end of the lake. Go and see who. From a distance.
 task_hp_s30_done|2.69|Nobody, eh? Then the fish are mine.
+task_hp_s41_brief|16.45|The man who runs Market Row calls himself the Sexton. What he can't sell, he buries. He walks the street with two guards, and his helmet stops most things. Aim low, or bring something that goes through plate. I'd sleep better with him in the ground.
+task_hp_s41_done|8.55|The Sexton, buried. Somebody else will take the name within the week, but tonight the Row belongs to nobody. Here. You've earned it.
+task_hp_s42_brief|13.45|There's a chemist's on the near side of Market Row. They kept the good things in a cabinet behind the counter, locked. Somebody in that town still has the key. Or take your hatchet to it, but be quick, because they'll hear you at the far end of the street.
+task_hp_s42_done|8.35|You got in. Good. Whatever you found, keep it close. You'll need it before I do. Here, this was in a dead man's coat. It opens something, I'm sure of it.
+task_hp_s43_brief|17.35|The Sexton had an iron key on him. I've seen it. The grocers on the Row had safes behind the counter, the heavy sort, and he never let his men near them. Go and see what he was saving. A pickaxe will do it too, if you've lost the key, but be ready for company.
+task_hp_s43_done|8.15|Money and gold. All that shooting, and he was saving up like anyone else. Keep it. You're the only bank left in this valley.
+task_hp_s44_brief|14.55|You'll have heard the aircraft. Every other day, above the cloud, and never lower. Something comes down after it, under a parachute, with orange smoke pouring off it. I don't know who sends them, or who they're for. I know the scavs run when they see one. Run faster.
+task_hp_s44_done|7.55|All of it new. Never used, no marks, no flag. So somebody out there still has a factory. Keep it, and keep your eyes on the sky.
 task_hp_s31_brief|4.55|Winter will come, even here. Build up a proper woodpile.
 task_hp_s31_done|2.67|A woodpile to last a while.
 task_hp_s32_brief|3.90|Stone makes better walls than wood. Start quarrying.

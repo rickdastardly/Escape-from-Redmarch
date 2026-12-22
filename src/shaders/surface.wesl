@@ -1,0 +1,336 @@
+// Town surfaces: any StandardMaterial (with its relief parallax) plus wear laid over it in world
+// space, so big walls and long roads never show their texture's repeating grid.
+//
+// The wear comes from one smooth, low-frequency texture (tools/tex_pipeline, grunge.ktx2), read
+// at two sizes that never line up and at two angles. Because it's placed by world position, it
+// runs straight across the joins between wall pieces. Nothing in it is finer than about a third
+// of a metre, so it can't speckle.
+import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
+import bevy_pbr::render::pbr_bindings;
+import bevy_pbr::render::mesh_view_bindings::view;
+
+@if(PREPASS_PIPELINE)
+import bevy_pbr::{
+    prepass::io::{VertexOutput, FragmentOutput},
+    deferred::functions::deferred_output,
+};
+@else
+import bevy_pbr::render::{
+    forward_io::{VertexOutput, FragmentOutput},
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+};
+
+struct Wear {
+    // rgb: what grime multiplies the colour by. a: how much of it there is, 0..1.
+    grime: vec4<f32>,
+    // x, y: metres per repeat of the big and small grunge. z: light and dark variation.
+    // w: how strongly rain streaks show on walls.
+    size: vec4<f32>,
+    // x: blend in a second, turned copy of the texture (for surfaces with no courses to line up).
+    // y: share of the ground under puddles. z: how much rougher grime is. w: damp around puddles.
+    ground: vec4<f32>,
+}
+
+struct Surface {
+    wear: Wear,
+    // Metres per repeat of the base textures, how much of their fine contrast to calm away, the
+    // roughness to even them out to, and by how much.
+    base: vec4<f32>,
+    // Brickwork: two shifts that put its courses back on themselves. Zero for the rest.
+    shifts: vec4<f32>,
+    // Tarmac: the road's middle line (z), half its width, and where the zebra crossing is (x).
+    // Zero width for everything that isn't a road.
+    road: vec4<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var grunge_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var grunge_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> surface: Surface;
+
+fn turn(p: vec2<f32>) -> vec2<f32> {
+    // 37 degrees.
+    return vec2<f32>(p.x * 0.7986 - p.y * 0.6018, p.x * 0.6018 + p.y * 0.7986);
+}
+
+fn hash2(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030) + vec2<f32>(0.13, 0.71));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x * 7.31);
+}
+
+/// Smooth noise, 0..1, one lump per unit.
+fn lumps(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x);
+    return mix(a, b, u.y);
+}
+
+/// How much of a line `half` metres either side of `d` = 0 covers a pixel `px` metres wide. Lines
+/// thinner than a pixel fade instead of breaking up.
+fn line(d: f32, half: f32, px: f32) -> f32 {
+    let soft = max(px, half * 0.3);
+    return (1.0 - smoothstep(half - soft * 0.5, half + soft * 0.5, abs(d))) * min(1.0, half * 2.0 / px);
+}
+
+/// Inside a box of half size `b` round the origin (negative inside).
+fn box_edge(p: vec2<f32>, b: vec2<f32>) -> f32 {
+    let q = abs(p) - b;
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+struct Tarmac {
+    // Multiplies the tarmac's colour.
+    shade: f32,
+    // Tar poured over cracks and round repairs: black, smooth, slightly proud.
+    tar: f32,
+    // Newer tarmac, evener than the old.
+    patched: f32,
+    dirt: f32,
+    paint: f32,
+}
+
+/// Everything that has happened to the road: dug up and patched, cracked and sealed, driven on,
+/// painted, and never swept. `u` runs along it, `v` across from the middle.
+fn tarmac(u: f32, v: f32, px: f32) -> Tarmac {
+    let half = surface.road.y;
+    var t: Tarmac;
+    let at = vec2<f32>(u, v);
+    let ragged = (lumps(at * 3.1) - 0.5) * 0.05 + (lumps(at * 11.0) - 0.5) * 0.015;
+
+    // A trench down one side where they laid a pipe, dug and filled in lengths, and patches.
+    let length_ = 14.0;
+    let run = floor(u / length_);
+    let dug = step(0.42, hash2(vec2<f32>(run, 3.0)));
+    let trench = box_edge(vec2<f32>(u - (run + 0.5) * length_, v + 1.45), vec2<f32>(length_ * 0.5 - 0.6 - hash2(vec2<f32>(run, 8.0)) * 3.0, 0.38)) + ragged;
+    var edge = select(9.0, trench, dug > 0.5);
+    var tone = hash2(vec2<f32>(run, 21.0));
+    let cell = floor(u / 5.3);
+    let r = vec3<f32>(hash2(vec2<f32>(cell, 41.0)), hash2(vec2<f32>(cell, 57.0)), hash2(vec2<f32>(cell, 73.0)));
+    if (r.x > 0.45) {
+        let c = vec2<f32>((cell + 0.3 + r.y * 0.4) * 5.3, mix(-0.75, 0.75, r.z) * half);
+        let patch_ = box_edge(at - c, vec2<f32>(0.45 + r.z * 0.75, 0.4 + r.y * 0.55)) + ragged;
+        if (patch_ < edge) {
+            edge = patch_;
+            tone = r.x;
+        }
+    }
+    t.patched = 1.0 - smoothstep(-0.02, 0.02 + px, edge);
+    t.shade = mix(1.0, mix(0.62, 0.85, tone), t.patched);
+    t.tar = line(edge, 0.028, px) * step(0.35, tone);
+
+    // Cracks that were sealed with tar, wandering down the lanes and now and then across.
+    let wander = (lumps(vec2<f32>(u * 0.21, 5.0)) - 0.5) * 1.5 + (lumps(vec2<f32>(u * 1.1, 9.0)) - 0.5) * 0.35 + (lumps(vec2<f32>(u * 4.7, 2.0)) - 0.5) * 0.08;
+    let old = 1.0 - t.patched;
+    let along = line(v - 0.85 - wander, 0.022, px) * smoothstep(0.42, 0.5, lumps(vec2<f32>(u * 0.12, 33.0)));
+    let k = floor(u / 7.9);
+    let sway = (lumps(vec2<f32>(v * 0.7, k * 3.3)) - 0.5) * 1.3 + (lumps(vec2<f32>(v * 3.9, k * 7.1)) - 0.5) * 0.2;
+    let across = line(u - (k + 0.5 + (hash2(vec2<f32>(k, 5.0)) - 0.5) * 0.5) * 7.9 - sway, 0.02, px) * step(0.3, hash2(vec2<f32>(k, 77.0)));
+    t.tar = max(t.tar, max(along, across) * old);
+    // And ones that weren't: thin, dark, with branches near the edges.
+    let fine = (lumps(vec2<f32>(u * 0.6, 51.0)) - 0.5) * 1.1 + (lumps(vec2<f32>(u * 3.3, 57.0)) - 0.5) * 0.3 + (lumps(vec2<f32>(u * 9.0, 61.0)) - 0.5) * 0.09;
+    let open_ = max(line(v + half - 1.15 - fine, 0.008, px), line(v - half + 1.0 + fine * 0.8, 0.008, px) * step(0.5, lumps(vec2<f32>(u * 0.09, 70.0))));
+    t.shade *= 1.0 - 0.6 * open_ * old;
+
+    // Tyres have polished two paler bands down each lane, with a drip of oil between them.
+    let lane = abs(abs(v) - half * 0.5);
+    t.shade *= 1.0 + 0.10 * exp(-pow((lane - 0.72) / 0.3, 2.0)) - 0.16 * exp(-pow(lane / 0.28, 2.0)) * lumps(vec2<f32>(u * 0.35, 90.0));
+
+    // Mud and leaf mould wash into the gutters.
+    let gutter = half - abs(v);
+    t.dirt = smoothstep(0.62, 0.05, gutter + (lumps(at * 0.8) - 0.5) * 0.7 + (lumps(at * 4.0) - 0.5) * 0.18);
+
+    // Paint, last done years before the war: broken centre line, edge lines and a zebra crossing.
+    let zebra = abs(u - surface.road.z);
+    let dash = (fract(u / 6.0) - 0.5) * 6.0;
+    var paint = line(v, 0.055, px) * (1.0 - smoothstep(1.48, 1.5 + px, abs(dash))) * step(3.4, zebra);
+    paint = max(paint, line(abs(v) - half + 0.45, 0.05, px) * step(2.0, zebra));
+    let bar = (fract(v / 1.0) - 0.5) * 1.0;
+    paint = max(paint, (1.0 - smoothstep(0.24, 0.26 + px, abs(bar))) * (1.0 - smoothstep(1.3, 1.32 + px, zebra)) * step(abs(v), half - 0.3));
+    // It goes first where the wheels run, and a repair takes it with it.
+    let thin = lumps(at * 1.7) * 0.45 + lumps(at * 6.3) * 0.3 + lumps(at * 19.0) * 0.25;
+    let worn = 0.30 + 0.16 * exp(-pow((lane - 0.72) / 0.35, 2.0));
+    t.paint = paint * smoothstep(worn, worn + 0.16, thin) * (1.0 - t.patched) * (1.0 - open_) * (1.0 - t.tar);
+    return t;
+}
+
+@if(VERTEX_UVS && VERTEX_TANGENTS && !BINDLESS)
+struct Laid {
+    colour: vec3<f32>,
+    // Occlusion, roughness, metal.
+    orm: vec3<f32>,
+    normal: vec3<f32>,
+}
+
+/// The base textures read at `uv`, with a cheap two-step version of the relief. `slope` is how far
+/// the texture moves per unit of depth.
+@if(VERTEX_UVS && VERTEX_TANGENTS && !BINDLESS)
+fn lay(uv: vec2<f32>, slope: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: vec3<f32>, b: vec3<f32>, n: vec3<f32>) -> Laid {
+    let first = textureSampleGrad(pbr_bindings::depth_map_texture, pbr_bindings::depth_map_sampler, uv, dx, dy).r;
+    let second = textureSampleGrad(pbr_bindings::depth_map_texture, pbr_bindings::depth_map_sampler, uv + slope * first, dx, dy).r;
+    let at = uv + slope * (first + second) * 0.5;
+    var laid: Laid;
+    laid.colour = textureSampleGrad(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, at, dx, dy).rgb * pbr_bindings::material.base_color.rgb;
+    laid.orm = textureSampleGrad(pbr_bindings::metallic_roughness_texture, pbr_bindings::metallic_roughness_sampler, at, dx, dy).rgb;
+    laid.orm.g *= pbr_bindings::material.perceptual_roughness;
+    let nt = textureSampleGrad(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, at, dx, dy).rg * 2.0 - 1.0;
+    laid.normal = normalize(t * nt.x + b * nt.y + n * sqrt(max(0.05, 1.0 - dot(nt, nt))));
+    return laid;
+}
+
+@fragment
+fn fragment(
+    mesh_in: VertexOutput,
+    @builtin(front_facing) is_front: bool,
+) -> FragmentOutput {
+    let wear = surface.wear;
+    var in = mesh_in;
+@if(VERTEX_UVS_A && VERTEX_TANGENTS) {
+    // Buildings are made of separate boxes, each with its texture starting from its own corner.
+    // Laying the texture out by world position instead makes brick courses run straight across
+    // the joins: above a door, along a terrace, round a yard.
+    let tw = normalize(in.world_tangent.xyz);
+    let bw = in.world_tangent.w * cross(normalize(in.world_normal), tw);
+    in.uv = vec2<f32>(dot(in.world_position.xyz, tw), -dot(in.world_position.xyz, bw)) / surface.base.x;
+}
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
+    let wp = in.world_position.xyz;
+    let ng = normalize(in.world_normal);
+
+    // Metres along and down a wall, or across the floor.
+    let level = abs(ng.y) > 0.7;
+    let along = normalize(vec3<f32>(ng.z, 0.0, -ng.x) + vec3<f32>(1e-5, 0.0, 0.0));
+    let p = select(vec2<f32>(dot(wp, along) + dot(wp, vec3<f32>(ng.x, 0.0, ng.z)) * 0.37, -wp.y), wp.xz, level);
+    let big = textureSample(grunge_tex, grunge_sampler, p / wear.size.x).rgb;
+    let small = textureSample(grunge_tex, grunge_sampler, turn(p) / wear.size.y + vec2<f32>(0.37, 0.71)).rgb;
+
+    var albedo = pbr_input.material.base_color.rgb;
+    var rough = pbr_input.material.perceptual_roughness;
+    var n = pbr_input.N;
+
+@if(VERTEX_UVS && VERTEX_TANGENTS && !BINDLESS) {
+    // Ground and bare concrete: swap between the texture and a turned, slightly larger copy of
+    // itself in broad patches. Their edges follow the texture's own light and dark, so the change
+    // from one to the other doesn't show.
+    if (wear.ground.x > 0.0) {
+        let other = turn(in.uv) * 0.83 + vec2<f32>(0.19, 0.43);
+        let c2 = textureSample(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, other).rgb * pbr_bindings::material.base_color.rgb;
+        let r2 = textureSample(pbr_bindings::metallic_roughness_texture, pbr_bindings::metallic_roughness_sampler, other).g * pbr_bindings::material.perceptual_roughness;
+        // The normal map is two-channel (BC5); its bumps turn with the copy.
+        let nt = textureSample(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, other).rg * 2.0 - 1.0;
+        let nt2 = turn(nt);
+        let t = normalize(in.world_tangent.xyz);
+        let b = in.world_tangent.w * cross(ng, t);
+        let n2 = normalize(t * nt2.x + b * nt2.y + ng * sqrt(max(0.05, 1.0 - dot(nt, nt))));
+        let lean = (dot(c2, vec3<f32>(0.33)) - dot(albedo, vec3<f32>(0.33))) * 1.5;
+        let swap = smoothstep(0.42, 0.58, small.r * 0.55 + big.b * 0.45 + lean) * wear.ground.x;
+        albedo = mix(albedo, c2, swap);
+        rough = mix(rough, r2, swap);
+        n = normalize(mix(n, n2, swap));
+    }
+}
+
+@if(VERTEX_UVS && VERTEX_TANGENTS && !BINDLESS) {
+    // Brick can't be turned, but it can be slid along: patches a metre or two wide show the same
+    // texture from another place, shifted by whole courses, so no odd brick comes round in a grid.
+    if (any(surface.shifts != vec4<f32>(0.0))) {
+        let uv = (pbr_bindings::material.uv_transform * vec3<f32>(in.uv, 1.0)).xy;
+        let dx = dpdx(uv);
+        let dy = dpdy(uv);
+        let t = normalize(in.world_tangent.xyz);
+        let b = in.world_tangent.w * cross(ng, t);
+        let facing = max(dot(pbr_input.V, ng), 0.25);
+        // Relief fades out with distance, as in the main parallax.
+        let near = 1.0 - smoothstep(8.0, 16.0, distance(wp, view.world_position.xyz));
+        let slope = -vec2<f32>(dot(pbr_input.V, t), -dot(pbr_input.V, b)) / facing * pbr_bindings::material.parallax_depth_scale * near;
+        let low = smoothstep(0.46, 0.54, small.b);
+        let high = smoothstep(0.46, 0.54, small.r);
+        var occlusion = pbr_input.diffuse_occlusion;
+        if (low > 0.0 && high < 1.0) {
+            let laid = lay(uv + surface.shifts.xy, slope, dx, dy, t, b, ng);
+            albedo = mix(albedo, laid.colour, low);
+            rough = mix(rough, laid.orm.g, low);
+            occlusion = mix(occlusion, vec3<f32>(laid.orm.r), low);
+            n = normalize(mix(n, laid.normal, low));
+        }
+        if (high > 0.0) {
+            let laid = lay(uv + surface.shifts.zw, slope, dx, dy, t, b, ng);
+            albedo = mix(albedo, laid.colour, high);
+            rough = mix(rough, laid.orm.g, high);
+            occlusion = mix(occlusion, vec3<f32>(laid.orm.r), high);
+            n = normalize(mix(n, laid.normal, high));
+        }
+        pbr_input.diffuse_occlusion = occlusion;
+    }
+}
+
+@if(VERTEX_UVS && !BINDLESS) {
+    // Pull bright scratches and specks toward the local colour. On wet ground they'd crawl like
+    // film grain as you move.
+    if (surface.base.y > 0.0) {
+        let local = textureSampleBias(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv, 4.5).rgb * pbr_bindings::material.base_color.rgb;
+        albedo = mix(albedo, local, surface.base.y);
+        n = normalize(mix(n, ng, surface.base.y * 0.6));
+    }
+}
+    rough = mix(rough, surface.base.z, surface.base.w);
+
+    // Broad fading and dirt.
+    let tone = big.r * 0.6 + small.r * 0.4;
+    albedo *= 1.0 + (tone - 0.5) * 2.0 * wear.size.z;
+    let dirt = smoothstep(0.45, 0.85, 1.0 - tone) * wear.grime.a;
+    // Rain streaks: walls only.
+    let streak = select(smoothstep(0.25, 0.9, big.g) * wear.size.w, 0.0, level);
+    let grimy = saturate(dirt + streak * (1.0 - dirt));
+    albedo *= mix(vec3<f32>(1.0), wear.grime.rgb, grimy);
+    rough = saturate(rough + grimy * wear.ground.z);
+
+    if (surface.road.y > 0.0 && level) {
+        let px = max(length(fwidth(wp.xz)), 0.002);
+        let road = tarmac(wp.x, wp.z - surface.road.x, px);
+        // A repair is one even colour, whatever the tarmac round it looks like.
+        let even = vec3<f32>(dot(albedo, vec3<f32>(0.33)));
+        albedo = mix(albedo, even, road.patched * 0.7) * road.shade;
+        albedo = mix(albedo, albedo * vec3<f32>(0.32, 0.32, 0.34), road.tar);
+        rough = mix(rough, 0.5, road.tar);
+        // Paint is a film: the tarmac's own light and dark shows through it.
+        let chalk = vec3<f32>(0.40, 0.39, 0.35) * (0.75 + 0.5 * tone);
+        albedo = mix(albedo, chalk, road.paint * 0.85);
+        rough = mix(rough, 0.75, road.paint);
+        let soil = vec3<f32>(0.075, 0.058, 0.040) * (0.7 + 0.6 * small.g);
+        albedo = mix(albedo, soil, road.dirt * 0.85);
+        rough = mix(rough, 0.92, road.dirt);
+        n = normalize(mix(n, ng, max(road.patched * 0.5, max(road.tar, road.paint * 0.6))));
+    }
+
+    // Standing water on level ground: flat, dark and mirror-smooth, with a damp rim.
+    let dip = big.b * 0.6 + small.b * 0.4;
+    let edge = 1.0 - wear.ground.y;
+    let up = smoothstep(0.96, 0.995, ng.y) * step(0.001, wear.ground.y);
+    let damp = smoothstep(edge - 0.22, edge, dip) * up * wear.ground.w;
+    let water = smoothstep(edge - 0.015, edge + 0.045, dip) * up;
+    albedo *= mix(1.0, 0.62, damp) * mix(1.0, 0.7, water);
+    rough = mix(mix(rough, min(rough, 0.5), damp), 0.07, water);
+    // The ground is under a film of water well before the puddle's edge, so it's already smooth
+    // there. (Bumps under a mirror finish would sparkle.)
+    let film = smoothstep(edge - 0.12, edge - 0.02, dip) * up;
+    n = normalize(mix(n, ng, max(film, damp * 0.4)));
+
+    pbr_input.material.base_color = vec4<f32>(albedo, pbr_input.material.base_color.a);
+    pbr_input.material.perceptual_roughness = rough;
+    pbr_input.material.metallic *= 1.0 - max(grimy, water);
+    pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.36), water);
+    pbr_input.diffuse_occlusion = mix(pbr_input.diffuse_occlusion, vec3<f32>(1.0), water);
+    pbr_input.N = n;
+
+    var out: FragmentOutput;
+@if(PREPASS_PIPELINE) {
+    out = deferred_output(in, pbr_input);
+} @else {
+    out.color = apply_pbr_lighting(pbr_input);
+    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+}
+    return out;
+}

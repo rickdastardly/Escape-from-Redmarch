@@ -131,7 +131,6 @@ fn run_showcase(
     (ba, wa): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>),
     (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
     (mut exit, mut vitals): (MessageWriter<AppExit>, ResMut<crate::player::Vitals>),
-    (mut bench, mut kit): (ResMut<crate::guns::ModPanel>, Query<&mut crate::guns::GunKit, With<crate::guns::PlayerRifle>>),
 ) {
     clock.speed = 0.0;
     // Scavs ignore the photographer (their hits used to flinch the camera skywards).
@@ -188,7 +187,9 @@ fn run_showcase(
     };
     let Ok((mut p, mut tr)) = player.single_mut() else { return };
     let k = sc.frame.saturating_sub(sc.start);
-    bench.open = sc.shot == 8 && k > 3;
+    if sc.shot == 8 && k == 4 {
+        *mode = UiMode::Bench;
+    }
     if k == 1 {
         clock.t = shot.time;
         exposure.ev100 = if shot.time > 0.8 { 2.5 } else if shot.time > 0.7 { 10.5 } else { 13.8 };
@@ -273,8 +274,11 @@ fn run_showcase(
             build.sel = 0;
         }
         // Shots 9-11 show the modular AKM in its Zenitco build, on the bench and in hand.
-        if let Ok(mut k) = kit.single_mut() {
-            *k = if sc.shot >= 8 { crate::guns::GunKit { parts: vec![0, 1, 1, 1, 1, 1, 1, 1] } } else { crate::guns::GunKit::classic() };
+        if let Some(uid) = inv.first_of(ItemId::Rifle) {
+            let full = [ItemId::Suppressor762, ItemId::RailHandguard, ItemId::Foregrip, ItemId::SideRail, ItemId::RedDot, ItemId::RubberGrip, ItemId::FoldingStock, ItemId::PolymerMag, ItemId::WeaponLight];
+            if let Some(it) = inv.find_mut(uid) {
+                it.mods = if sc.shot >= 8 { full.to_vec() } else { Vec::new() };
+            }
         }
         if sc.shot == 7 {
             // Bring one scav in close, walking across the view.

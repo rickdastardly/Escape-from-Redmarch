@@ -15,7 +15,7 @@ const LAKE_R: f32 = 30.0;
 /// How far the water surface reaches from the lake's centre.
 const WATER_R: f32 = LAKE_R * 1.4;
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct Terrain {
     pub n: usize,
     pub heights: Vec<f32>,
@@ -27,7 +27,10 @@ pub struct Terrain {
     forest: Fbm<Perlin>,
 }
 
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+/// The one map: everything is placed on this ground.
+pub const SEED: u32 = 1987;
+
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -103,6 +106,15 @@ impl Terrain {
 
     /// Water surface height at (x, z), or far below the world away from the lake. The water
     /// plane only covers the lake basin, so low ground elsewhere (like the spawn clearing) is dry.
+    /// Level ground at height 0, for tests.
+    #[cfg(test)]
+    pub fn flat() -> Self {
+        let mut t = Self::generate(1);
+        t.heights.fill(0.0);
+        t.water = -50.0;
+        t
+    }
+
     pub fn water_at(&self, x: f32, z: f32) -> f32 {
         if Vec2::new(x, z).distance(LAKE) < WATER_R { self.water } else { f32::MIN / 2.0 }
     }
@@ -164,7 +176,7 @@ pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::terrain_mat::TerrainMaterialPlugin).insert_resource(Terrain::generate(1987)).add_systems(Startup, spawn_terrain);
+        app.add_plugins(crate::terrain_mat::TerrainMaterialPlugin).insert_resource(Terrain::generate(SEED)).add_systems(Startup, spawn_terrain);
     }
 }
 
@@ -175,6 +187,7 @@ fn spawn_terrain(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut tmats: ResMut<Assets<crate::terrain_mat::TerrainMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut surfaces: crate::surface::SurfaceKit,
 ) {
     let n = terrain.n;
     let mut pos = Vec::with_capacity(n * n);
@@ -182,8 +195,8 @@ fn spawn_terrain(
     let mut uv = Vec::with_capacity(n * n);
     let mut col = Vec::with_capacity(n * n);
     let patch = Fbm::<Perlin>::new(77).set_octaves(4).set_frequency(0.05);
-    // Vertex colours carry layer weights for the terrain shader: r grass, g needle litter,
-    // b rock, a mud (see terrain_mat.rs).
+    // Vertex colours carry layer weights for the terrain shader: r meadow, g woodland litter,
+    // b rock, a bare earth (see terrain_mat.rs).
     let mix = |a: [f32; 4], b: [f32; 4], t: f32| [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t);
     let (grass_w, needles_w, rock_w, mud_w) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
     for j in 0..n {
@@ -200,13 +213,13 @@ fn spawn_terrain(
             let mut c = mix(grass_w, needles_w, smoothstep(0.35, 0.9, terrain.forest(x, z) + p * 0.2));
             c = mix(c, mud_w, smoothstep(0.55, 0.85, p) * 0.4);
             c = mix(c, rock_w, smoothstep(0.86, 0.72, nn.y));
-            c = mix(c, mud_w, 1.0 - smoothstep(terrain.water + 0.2, terrain.water + 1.8, y));
-            // Trampled ground round the street, and the dirt track from the clearing to it.
-            c = mix(c, mud_w, crate::street::flatten_weight(x, z) * 0.55);
-            c = mix(c, mud_w, (1.0 - smoothstep(1.2, 3.2, crate::street::track_dist(x, z))) * 0.85);
-            // The village lane and its track back to the clearing, and worn ground by the cottages.
-            c = mix(c, mud_w, (1.0 - smoothstep(1.4, 3.6, crate::village::path_dist(x, z))) * 0.85);
-            c = mix(c, mud_w, crate::village::flatten_weight(x, z) * 0.25);
+            // Mud on the lake shore. (Low ground elsewhere is just low.)
+            let shore = 1.0 - smoothstep(WATER_R, WATER_R + 12.0, LAKE.distance(Vec2::new(x, z)));
+            c = mix(c, mud_w, (1.0 - smoothstep(terrain.water + 0.2, terrain.water + 1.8, y)) * shore);
+            // Trampled ground round the street, and worn ground by the cottages. (The shader draws
+            // the tracks and lanes.)
+            c = mix(c, mud_w, crate::street::flatten_weight(x, z) * 0.62);
+            c = mix(c, mud_w, crate::village::flatten_weight(x, z) * 0.38);
             col.push(c);
         }
     }
@@ -227,14 +240,11 @@ fn spawn_terrain(
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
         .with_inserted_indices(Indices::U32(idx));
     let _ = mesh.generate_tangents();
-    // Poly Haven forest floor (needles, soil, pebbles) under the vertex colours, which still
-    // paint grass, needle beds, rock faces and mud by the lake. Matched to the old texture's
-    // brightness (about 0.64 linear) so the colours read the same.
     let mesh = meshes.add(mesh);
     commands.spawn((
         Name::new("Terrain"),
         Mesh3d(mesh.clone()),
-        MeshMaterial3d(tmats.add(crate::terrain_mat::terrain_material(&mut images))),
+        MeshMaterial3d(tmats.add(crate::terrain_mat::terrain_material(&mut surfaces, &mut images))),
         Transform::default(),
     ));
     // Solari only ray traces StandardMaterial, so the ray tracer gets a hidden twin of the

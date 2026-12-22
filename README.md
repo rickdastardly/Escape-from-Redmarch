@@ -14,19 +14,21 @@ A first-person survival game about scavenging, base building and combat, written
 
 ## Download and play (Windows)
 
-1. Download `EscapeFromRedmarch-demo-windows.zip` from the [latest release](../../releases/latest).
-2. Unzip it anywhere and run `EscapeFromRedmarch.exe`. Keep the `assets` folder next to the exe.
+1. Download **`EscapeFromRedmarch-Windows.zip`** from the [latest release](../../releases/latest). It is the complete game in one file.
+2. Unzip it anywhere and run `EscapeFromRedmarch.exe` from the `EscapeFromRedmarch` folder. Keep the `assets` folder next to the exe.
 3. The exe isn't code-signed yet, so Windows SmartScreen may warn you. Choose **More info**, then **Run anyway**.
 
-You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan. Ray tracing is an optional preview for RTX cards and starts off (F8). Saves and settings go in a `saves` folder next to the game.
+You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan. If it runs slowly, open Esc > Settings and pick the Medium or Low quality preset. Saves, settings and logs go in folders next to the game.
 
 ## Features so far
 
-- **Scavenge:** search shelves, cabinets, cars and bodies. The grid inventory has weight and space limits, and you can equip rigs, plate carriers and backpacks.
-- **Fight:** scavs take cover, aim down their sights and push when they lose you. The guns are the AK-74M (moddable on the bench), AKS-74U, VSS, MR-133 and Makarov.
-- **Build:** chop wood, mine stone, and place foundations, walls and doors. Raiders come for well-built bases at night.
-- **Story:** a voiced intro, plus tasks from Mara and Corwin, with a task log (J) and a map of Redmarch (M).
-- **Front end:** a main menu, a settings menu (graphics and rebindable keys) and save/load.
+- **Scavenge:** search shops, cottages, cars, safes and bodies. Locked cabinets and crates open with keys, or by breaking the lock if you don't mind the whole street hearing it. Supply drops come down under a parachute every other day.
+- **Fight:** eight guns, nineteen attachments, real magazines and visible reloads. Bullets drop and go through thin cover. Scavs fight from cover, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
+- **Survive:** bandages, tourniquets, splints and medicine; food, water, cooking and sleep; what you carry changes how you move.
+- **Build:** sixteen base pieces in timber, stone or steel, plus a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
+- **Grow:** twenty skills, eight weapon masteries and fifty levels, all earned by doing.
+- **Story:** a voiced intro, jobs from Mara and Corwin, trading, the Sexton on Market Row, a task log (J) and a map (M). The villages are Ashcombe and Thornby.
+- **Map:** a rotating mini map drawn from the world, with scavs you've spotted and marks you place yourself.
 
 ## Controls
 
@@ -56,6 +58,8 @@ cargo run --release --features rtx   # with the optional ray-traced lighting (Be
 cargo test                       # unit tests
 ```
 
+The large KTX2 textures (`assets/textures/pbr`, `ground`, `sky` and others) aren't in the repository. `tools/tex_pipeline` downloads the free source scans and builds them (see `HANDOFF.md`), or you can copy them from the `assets` folder of the Windows download.
+
 Linux also needs `libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`. The crate is still named `holdout` (the game's working title), so the binary is `holdout`. Release builds are renamed to `EscapeFromRedmarch.exe`.
 
 To cross-compile the Windows build from Linux:
@@ -77,6 +81,7 @@ Then zip the exe with the `assets` folder, `CREDITS.md`, `PATCH_NOTES.md` and a 
 | `tools/` | Python and Blender scripts that convert and prepare assets |
 | `trailer/` | The trailer's edit, music and sound scripts |
 | `media/` | The trailer video and its music |
+| `tests/` | Test data |
 | `HANDOFF.md` | Detailed development notes: architecture, systems, known issues and next steps |
 | `PATCH_NOTES.md` | Changes per demo build, newest first |
 | `CREDITS.md` | Third-party assets and their licences |

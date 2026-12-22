@@ -17,7 +17,9 @@ use std::collections::HashMap;
 const CHUNK: f32 = 16.0;
 /// Chunks within this many metres of the camera are kept.
 const RADIUS: f32 = 60.0;
-const CLUMPS_PER_CHUNK: u32 = 300;
+const CLUMPS_PER_CHUNK: u32 = 380;
+/// Extra tries along the edges of tracks and lanes.
+const VERGE_CLUMPS: u32 = 260;
 
 #[derive(Resource)]
 pub struct GrassField {
@@ -90,12 +92,20 @@ fn build_chunk(clumps: &[Mesh], terrain: &Terrain, i: i32, j: i32) -> Option<(Me
     let (cx, cz) = (x0 + CHUNK * 0.5, z0 + CHUNK * 0.5);
     let centre = Vec3::new(cx, terrain.height(cx, cz), cz);
     let mut merged: Option<Mesh> = None;
-    for _ in 0..CLUMPS_PER_CHUNK {
+    let on_a_path = |x: f32, z: f32| crate::street::track_dist(x, z).min(crate::village::path_dist(x, z));
+    // Only chunks a path runs through need the extra tries for its verges.
+    let verges = if on_a_path(cx, cz) < CHUNK { VERGE_CLUMPS } else { 0 };
+    for k in 0..CLUMPS_PER_CHUNK + verges {
         let x = x0 + rng.random_range(0.0..CHUNK);
         let z = z0 + rng.random_range(0.0..CHUNK);
-        // Thick in clearings, sparse under the trees, none on the beach.
+        // Thick in clearings and where a path lets the light in, sparse under the trees, none on
+        // the beach.
+        let verge = k >= CLUMPS_PER_CHUNK;
+        if verge && !(1.7..3.4).contains(&on_a_path(x, z)) {
+            continue;
+        }
         let f = terrain.forest(x, z);
-        if rng.random::<f32>() < f * 1.15 || !ok_spot(terrain, x, z, 0.75) || Vec2::new(x, z).distance(LAKE) < 30.0 {
+        if (!verge && rng.random::<f32>() < f * 1.15) || !ok_spot(terrain, x, z, 0.75) || Vec2::new(x, z).distance(LAKE) < 30.0 {
             continue;
         }
         let t = Transform::from_xyz(x - centre.x, terrain.height(x, z) - 0.03 - centre.y, z - centre.z)

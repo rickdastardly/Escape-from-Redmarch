@@ -17,6 +17,11 @@ mara_nothing | mara | Nothing new for you yet. Rest, then go and see what the fo
 corwin_hello_1 | drifter | Customer! Or a robber. Which is it today?
 corwin_hello_2 | drifter | Back again? Business is slow, so talk.
 corwin_nothing | drifter | Nothing for you right now. Come back when the world's changed a bit.
+# Corwin's four lines in the trailer (trailer/timeline.json says when).
+trailer_1 | drifter | They say there's still a way out. West, past the last gate.
+trailer_2 | drifter | And between you and it, there's Redmarch.
+trailer_3 | drifter | Take what you need. Count what you've got left.
+trailer_4 | drifter | Nobody's walked out of here with rounds to spare.
 # Scav callouts.
 scav_spot_1 | scav1 | Contact! Over there!
 scav_spot_2 | scav2 | There! In the trees!
@@ -34,3 +39,17 @@ scav_search_2 | scav2 | Come out, little rabbit.
 scav_search_3 | scav3 | I know you're out there.
 scav_flank_1 | scav2 | Go round the side!
 scav_flank_2 | scav1 | Flank them, flank them!
+scav_rush_1 | scav1 | They're reloading! Go, go!
+scav_rush_2 | scav3 | They're empty! Move up!
+scav_rush_3 | scav2 | Now! Push them now!
+scav_heal_1 | scav2 | I'm bleeding, cover me!
+scav_heal_2 | scav3 | Patching up, keep them busy!
+scav_pin_1 | scav1 | Keep their head down!
+scav_pin_2 | scav3 | Covering fire!
+# The Sexton, who runs Market Row
+sexton_spot_1 | sexton | This is my street. Nobody walks it for free.
+sexton_spot_2 | sexton | Dig another hole, boys. We've got company.
+sexton_hit_1 | sexton | Is that all you brought?
+sexton_hit_2 | sexton | You'll be buried for that.
+sexton_search_1 | sexton | Come out, and I'll make it quick.
+sexton_search_2 | sexton | Everyone ends up in my yard.

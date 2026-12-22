@@ -1,21 +1,19 @@
-//! Terrain material: four PBR layers from ambientCG and Poly Haven (CC0), blended per pixel by
-//! `shaders/terrain.wesl`. Layer weights ride in the terrain mesh's vertex colours.
+//! Terrain material: eight scanned ground layers (Poly Haven, CC0) blended per pixel by
+//! `shaders/terrain.wesl`, with the dirt tracks and lanes drawn in from a map of where they run.
+//! Wide-area weights ride in the terrain mesh's vertex colours.
 //!
-//! | Layer | Source |
-//! |---|---|
-//! | 0 grass | ambientCG Ground037 (damp forest grass and moss) |
-//! | 1 needles | Poly Haven forest_ground_04 (needle litter, soil, pebbles) |
-//! | 2 rock | ambientCG Rock064 (mossy forest rock) |
-//! | 3 mud | ambientCG Ground023 (mud with leaves and sticks) |
-//!
-//! The layers are packed into 2048 px texture arrays with full mip chains at startup.
+//! The layers are packed into three KTX2 texture arrays by `tools/tex_pipeline ground`, which
+//! also lists them. They ship with the game in `assets/textures/ground`.
 
+use crate::{
+    surface::SurfaceKit,
+    terrain::{HALF, smoothstep},
+};
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
-    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension},
+    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
     shader::ShaderRef,
 };
 
@@ -23,19 +21,20 @@ pub type TerrainMaterial = ExtendedMaterial<StandardMaterial, TerrainLayers>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct TerrainLayers {
+    /// Colour, with height in alpha.
     #[texture(100, dimension = "2d_array")]
     #[sampler(101)]
-    pub albedo: Handle<Image>,
+    pub colour: Handle<Image>,
     #[texture(102, dimension = "2d_array")]
     pub normal: Handle<Image>,
+    /// Occlusion and roughness.
     #[texture(103, dimension = "2d_array")]
-    pub arm: Handle<Image>,
-    /// Metres per repeat for grass, needles, rock, mud.
-    #[uniform(104)]
-    pub scales: Vec4,
-    /// x: albedo multiplier, y: normal strength, z: height-blend sharpness.
-    #[uniform(104)]
-    pub tune: Vec4,
+    pub surface: Handle<Image>,
+    #[texture(104, filterable = false)]
+    pub paths: Handle<Image>,
+    /// x: metres from the middle of the map to its edge.
+    #[uniform(105)]
+    pub map: Vec4,
 }
 
 impl MaterialExtension for TerrainLayers {
@@ -56,120 +55,152 @@ impl Plugin for TerrainMaterialPlugin {
     }
 }
 
-macro_rules! layer {
-    ($name:literal) => {
-        [
-            include_bytes!(concat!("../assets/textures/terrain/", $name, "_diff.jpg")).as_slice(),
-            include_bytes!(concat!("../assets/textures/terrain/", $name, "_nor.jpg")).as_slice(),
-            include_bytes!(concat!("../assets/textures/terrain/", $name, "_arm.jpg")).as_slice(),
-        ]
-    };
-}
-
-const LAYERS: [[&[u8]; 3]; 4] = [layer!("grass"), layer!("needles"), layer!("rock"), layer!("mud")];
-
-fn mips(size: u32, base: Vec<[u8; 4]>) -> Vec<Vec<[u8; 4]>> {
-    let mut levels = vec![base];
-    let mut s = size;
-    while s > 1 {
-        let prev = levels.last().unwrap();
-        let ns = s / 2;
-        let mut next = Vec::with_capacity((ns * ns) as usize);
-        for y in 0..ns {
-            for x in 0..ns {
-                let mut acc = [0u32; 4];
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let p = prev[((y * 2 + dy) * s + x * 2 + dx) as usize];
-                    for c in 0..4 {
-                        acc[c] += p[c] as u32;
-                    }
-                }
-                next.push(acc.map(|v| (v / 4) as u8));
-            }
-        }
-        levels.push(next);
-        s = ns;
-    }
-    levels
-}
-
-/// How much fine colour detail each layer keeps (grass, needles, mud less than rock). The
-/// pebbles and twigs in the needle litter and mud are bright specks on dark soil, and at a
-/// distance and in motion they crawl like film grain.
-const CALM: [f32; 4] = [0.8, 0.6, 0.8, 0.65];
-
-/// Pull fine detail toward the local average colour (a blur over 1/32 of the tile), keeping the
-/// pattern but taking the contrast out of the specks.
-fn calm(size: u32, px: &mut [[u8; 4]], keep: f32) {
-    let chain = mips(size, px.to_vec());
-    let lvl = 5.min(chain.len() - 1);
-    let (ls, low) = ((size >> lvl) as i64, &chain[lvl]);
-    let at = |x: i64, y: i64| low[(y.rem_euclid(ls) * ls + x.rem_euclid(ls)) as usize];
-    for y in 0..size {
-        let fy = (y as f32 + 0.5) / size as f32 * ls as f32 - 0.5;
-        let (y0, ty) = (fy.floor() as i64, fy - fy.floor());
-        for x in 0..size {
-            let fx = (x as f32 + 0.5) / size as f32 * ls as f32 - 0.5;
-            let (x0, tx) = (fx.floor() as i64, fx - fx.floor());
-            let (a, b, c, d) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
-            let p = &mut px[(y * size + x) as usize];
-            for k in 0..3 {
-                let top = a[k] as f32 + (b[k] as f32 - a[k] as f32) * tx;
-                let bottom = c[k] as f32 + (d[k] as f32 - c[k] as f32) * tx;
-                let l = top + (bottom - top) * ty;
-                p[k] = (l + (p[k] as f32 - l) * keep).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-}
-
-/// Decode one map (0 colour, 1 normal, 2 ARM) of every layer into a mipped texture array.
-fn array(map: usize, srgb: bool) -> Image {
-    let mut size = 0;
-    let mut data = Vec::new();
-    let mut levels = 0;
-    for (li, layer) in LAYERS.iter().enumerate() {
-        let img = image::load_from_memory_with_format(layer[map], image::ImageFormat::Jpeg).expect("bad terrain texture").to_rgba8();
-        let (w, h) = img.dimensions();
-        assert!(w == h && w.is_power_of_two(), "terrain textures must be square powers of two");
-        assert!(size == 0 || size == w, "terrain layers must all be the same size");
-        size = w;
-        let mut base: Vec<[u8; 4]> = img.pixels().map(|p| p.0).collect();
-        if map == 0 {
-            calm(w, &mut base, CALM[li]);
-        }
-        let chain = mips(w, base);
-        levels = chain.len() as u32;
-        // Layer-major: every mip of layer 0, then layer 1, ...
-        data.extend(chain.into_iter().flatten().flatten());
-    }
-    let format = if srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm };
-    let mut img = Image::new_fill(Extent3d { width: size, height: size, depth_or_array_layers: LAYERS.len() as u32 }, TextureDimension::D2, &[0, 0, 0, 255], format, RenderAssetUsages::RENDER_WORLD);
-    img.texture_descriptor.mip_level_count = levels;
-    img.data = Some(data);
-    img.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
-    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
-        anisotropy_clamp: 8,
-        ..default()
-    });
-    img
-}
-
-pub fn terrain_material(images: &mut Assets<Image>) -> TerrainMaterial {
+pub fn terrain_material(surfaces: &mut SurfaceKit, images: &mut Assets<Image>) -> TerrainMaterial {
     ExtendedMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() },
         extension: TerrainLayers {
-            albedo: images.add(array(0, true)),
-            normal: images.add(array(1, false)),
-            arm: images.add(array(2, false)),
-            scales: Vec4::new(3.2, 3.0, 4.5, 3.5),
-            // Normal detail at 0.45: full-strength bumps on gravel and needles flicker in sunlight.
-            tune: Vec4::new(1.0, 0.45, 1.0, 0.0),
+            colour: surfaces.tiling("textures/ground/colour.ktx2", true),
+            normal: surfaces.tiling("textures/ground/normal.ktx2", false),
+            surface: surfaces.tiling("textures/ground/surface.ktx2", false),
+            paths: images.add(path_map(&paths())),
+            map: Vec4::new(HALF, 0.0, 0.0, 0.0),
         },
+    }
+}
+
+/// A path's middle line. It starts as a stony village lane for the first `lane` metres, then turns
+/// to dirt.
+struct Path {
+    points: Vec<Vec2>,
+    lane: f32,
+}
+
+impl Path {
+    /// 1 on the lane, 0 on the dirt track, changing over a few metres.
+    fn stony(&self, along: f32) -> f32 {
+        if self.lane == 0.0 { 0.0 } else { 1.0 - smoothstep(self.lane - 7.0, self.lane + 5.0, along) }
+    }
+}
+
+fn paths() -> Vec<Path> {
+    let mut all = vec![Path { points: rounded(&crate::street::TRACK), lane: 0.0 }];
+    for v in crate::village::VILLAGES.iter() {
+        // One path from the far end of the lane out along the track, so the ruts run on.
+        let mut points = v.lane.clone();
+        if v.track[0].distance(points[0]) < v.track[0].distance(points[points.len() - 1]) {
+            points.reverse();
+        }
+        let lane = points.windows(2).map(|s| s[0].distance(s[1])).sum();
+        let joined = v.track[0].distance(points[points.len() - 1]) < 0.5;
+        points.extend(v.track.iter().skip(joined as usize));
+        all.push(Path { points: rounded(&points), lane });
+    }
+    all
+}
+
+/// Take the corners off a line by cutting each one three times over (Chaikin).
+fn rounded(line: &[Vec2]) -> Vec<Vec2> {
+    let mut l = line.to_vec();
+    for _ in 0..3 {
+        let mut next = vec![l[0]];
+        for s in l.windows(2) {
+            // Long stretches only bend near their ends.
+            let cut = 0.25f32.min(4.0 / s[0].distance(s[1]).max(0.01));
+            next.extend([s[0].lerp(s[1], cut), s[1].lerp(s[0], cut)]);
+        }
+        next.push(l[l.len() - 1]);
+        l = next;
+    }
+    l
+}
+
+const MAP: usize = 1024;
+/// How far from a path the map knows about it, in metres.
+const REACH: f32 = 7.0;
+
+/// For each spot on the map: metres right of the nearest path (negative is left), metres along it,
+/// and its direction, whose length is 1 for dirt up to 2 for stony.
+fn path_map(paths: &[Path]) -> Image {
+    let metres = HALF * 2.0 / MAP as f32;
+    let mut texels = vec![[99.0f32, 0.0, 1.0, 0.0]; MAP * MAP];
+    let mut start = 0.0;
+    for path in paths {
+        let mut walked = 0.0;
+        for s in path.points.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            let length = a.distance(b);
+            if length < 1e-3 {
+                continue;
+            }
+            let dir = (b - a) / length;
+            let texel = |v: f32| ((v + HALF) / metres).clamp(0.0, MAP as f32 - 1.0) as usize;
+            let (lo, hi) = (a.min(b) - REACH, a.max(b) + REACH);
+            for y in texel(lo.y)..=texel(hi.y) {
+                for x in texel(lo.x)..=texel(hi.x) {
+                    let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * metres - HALF;
+                    let along = (q - a).dot(dir);
+                    let d = q.distance(a + dir * along.clamp(0.0, length));
+                    let t = &mut texels[y * MAP + x];
+                    if d < REACH && d < t[0].abs() {
+                        let side = if (q - a).dot(Vec2::new(-dir.y, dir.x)) < 0.0 { -1.0 } else { 1.0 };
+                        let along = walked + along.clamp(0.0, length);
+                        let v = dir * (1.0 + path.stony(along));
+                        *t = [d * side, start + along, v.x, v.y];
+                    }
+                }
+            }
+            walked += length;
+        }
+        // Keep one path's distances clear of the next one's.
+        start += walked + 50.0;
+    }
+    let bytes = texels.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+    Image::new(Extent3d { width: MAP as u32, height: MAP as u32, depth_or_array_layers: 1 }, TextureDimension::D2, bytes, TextureFormat::Rgba32Float, RenderAssetUsages::RENDER_WORLD)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_path_map_knows_both_sides_and_the_way_along() {
+        let img = path_map(&[Path { points: vec![Vec2::new(-50.0, 10.0), Vec2::new(50.0, 10.0)], lane: 80.0 }]);
+        let at = |x: f32, z: f32| {
+            let i = |v: f32| ((v + HALF) / (HALF * 2.0) * MAP as f32) as usize;
+            let k = (i(z) * MAP + i(x)) * 16;
+            let d = img.data.as_ref().unwrap();
+            [0, 4, 8, 12].map(|o| f32::from_le_bytes(d[k + o..k + o + 4].try_into().unwrap()))
+        };
+        // Facing east, south (+z) is on the right.
+        let (south, north) = (at(0.0, 12.0), at(0.0, 8.0));
+        assert!((south[0] - 2.0).abs() < 0.3 && (north[0] + 2.0).abs() < 0.3, "{south:?} {north:?}");
+        assert!((south[1] - 50.0).abs() < 0.4);
+        assert_eq!([south[2], south[3]], [2.0, 0.0]);
+        // Past the end of the lane it's a dirt track.
+        assert_eq!(at(45.0, 11.0)[2], 1.0);
+        assert_eq!(at(0.0, 40.0)[0], 99.0);
+    }
+
+    #[test]
+    fn rounding_a_corner_stays_close_to_the_line() {
+        let line = [Vec2::ZERO, Vec2::new(30.0, 0.0), Vec2::new(55.0, 12.0)];
+        for p in rounded(&line) {
+            let near = line.windows(2).map(|s| {
+                let t = ((p - s[0]).dot(s[1] - s[0]) / s[0].distance_squared(s[1])).clamp(0.0, 1.0);
+                p.distance(s[0].lerp(s[1], t))
+            });
+            assert!(near.fold(f32::MAX, f32::min) < 1.2);
+        }
+    }
+
+    /// The track and lanes are where everything else (trees, cottages, the mini map) thinks.
+    #[test]
+    fn every_path_is_drawn_where_the_world_says() {
+        for p in paths() {
+            for q in &p.points {
+                let d = crate::street::track_dist(q.x, q.y).min(crate::village::path_dist(q.x, q.y));
+                assert!(d < 1.2, "{q:?} is {d} m off");
+            }
+        }
     }
 }

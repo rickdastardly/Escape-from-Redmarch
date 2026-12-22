@@ -53,6 +53,69 @@ pub enum ItemId {
     Mr133,
     Vss,
     Makarov,
+    // Field medicine added 22 Dec: each wound has its own treatment (health.rs).
+    Tourniquet,
+    ClottingGauze,
+    Splint,
+    Painkillers,
+    SurgicalKit,
+    SalineDrip,
+    Adrenaline,
+    // Special rounds added 22 Dec (ballistics.rs).
+    Ammo762Ap,
+    Ammo545Ap,
+    Ammo12gSlug,
+    // Gun parts added 22 Dec (guns.rs says what each one does and fits).
+    Suppressor762,
+    Suppressor545,
+    SuppressorPistol,
+    MuzzleBrake,
+    Choke,
+    RailHandguard,
+    Foregrip,
+    SideRail,
+    RedDot,
+    PrismSight,
+    RubberGrip,
+    FoldingStock,
+    PolymerMag,
+    Mag762x45,
+    Mag545x45,
+    VssMag20,
+    ShellTube,
+    WeaponLight,
+    LaserSight,
+    // Added 22 Dec (grenade.rs).
+    FragGrenade,
+    SmokeGrenade,
+    // For cooking at a fire.
+    EmptyBottle,
+    LakeWater,
+    HotStew,
+    PineTea,
+    // Helmets added 22 Dec: worn in `Slot::Head`, stop what they can (ballistics.rs).
+    SteelHelmet,
+    CompositeHelmet,
+    AssaultHelmet,
+    // Keys added 22 Dec (locks.rs says what each one opens).
+    ChemistKey,
+    CrateKey,
+    SafeKey,
+    /// Petrol, for a generator (power.rs).
+    FuelCan,
+    // The L1A1 added 22 Dec: a battle rifle, its round and its own parts.
+    Slr,
+    Ammo762x51,
+    RailCover,
+    SlrMag30,
+    BlackFurniture,
+    // The magazines guns come with, added 22 Dec (mags.rs): loaded by hand, changed in a reload.
+    MagAkm,
+    Mag545x30,
+    VssMag10,
+    SlrMag20,
+    PistolMag,
+    MakarovMag,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,8 +135,11 @@ pub enum Category {
     Food,
     Backpack,
     Rig,
+    Helmet,
     Valuable,
     Electronics,
+    Part,
+    Magazine,
 }
 
 pub struct ItemDef {
@@ -107,15 +173,61 @@ impl ItemId {
             Ammo9x39 => d("9x39 SP-5 rounds", "9x39", 1, 1, 40, Ammo, "Heavy subsonic rounds for the VSS."),
             Ammo9x18 => d("9x18 PM rounds", "9x18", 1, 1, 50, Ammo, "Ammunition for the PM pistol."),
             Ak74m => d("AK-74M assault rifle", "AK-74M", 5, 2, 1, Weapon, "5.45x39, 30-round magazine, auto and semi."),
-            Aks74u => d("AKS-74U carbine", "AKS-74U", 4, 2, 1, Weapon, "5.45x39, 30 rounds, auto and semi, with a red dot."),
+            Aks74u => d("AKS-74U carbine", "AKS-74U", 4, 2, 1, Weapon, "5.45x39, 30 rounds, auto and semi. Short, handy and loud."),
             Mr133 => d("MR-133 shotgun", "MR-133", 5, 1, 1, Weapon, "12 gauge pump action, 6 in the tube."),
             Vss => d("VSS Vintorez", "VSS", 5, 2, 1, Weapon, "9x39 suppressed rifle, 10 rounds, auto and semi."),
+            Slr => d("L1A1 self-loading rifle", "L1A1", 5, 2, 1, Weapon, "7.62x51, 20-round magazine, semi only. Reaches further than anything else here."),
+            Ammo762x51 => d("7.62x51 rounds", "7.62N", 1, 1, 40, Ammo, "Full-power rifle ammunition for the L1A1."),
+            RailCover => d("L1A1 railed top cover", "COVER", 2, 1, 1, Part, "Replaces the L1A1's pressed cover. Sights go on it."),
+            SlrMag30 => d("7.62x51 30-round magazine", "30 RD", 1, 2, 1, Magazine, "For the L1A1. Made for the machine gun: long, heavy and slower to change."),
+            BlackFurniture => d("L1A1 synthetic furniture", "FURN", 3, 1, 1, Part, "Stock, grip and handguards in ribbed black plastic, for the L1A1."),
             Makarov => d("PM pistol", "PM", 2, 1, 1, Weapon, "9x18, 8-round magazine."),
             Hatchet => d("Hatchet", "AXE", 2, 1, 1, Tool, "Chops trees. Also a weapon."),
             Pickaxe => d("Pickaxe", "PICK", 3, 1, 1, Tool, "Breaks rock and ore."),
-            Bandage => d("Bandage", "BAND", 1, 1, 5, Medical, "+15 health."),
-            Medkit => d("Medkit", "MED", 1, 2, 1, Medical, "+55 health."),
+            Bandage => d("Bandage", "BAND", 1, 1, 5, Medical, "Stops light bleeding. 2.5 s."),
+            Medkit => d("Medkit", "MED", 1, 2, 1, Medical, "Mends wounded flesh and stops light bleeding, until it runs out. 4 s a go."),
+            Tourniquet => d("Tourniquet", "TQ", 1, 1, 3, Medical, "Stops heavy bleeding on an arm or a leg. 3 s."),
+            ClottingGauze => d("Clotting gauze", "CLOT", 1, 1, 3, Medical, "Stops any bleeding, anywhere on the body. 4 s."),
+            Splint => d("Splint", "SPLINT", 1, 2, 1, Medical, "Sets a broken arm or leg. 6 s."),
+            Painkillers => d("Painkillers", "PAIN", 1, 1, 1, Medical, "Dulls pain for four minutes. 2 s."),
+            SurgicalKit => d("Surgical kit", "SURG", 2, 1, 1, Medical, "Brings a ruined limb back into use. 14 s."),
+            SalineDrip => d("Saline drip", "DRIP", 1, 2, 1, Medical, "Replaces lost blood. 8 s."),
+            Adrenaline => d("Adrenaline pen", "ADREN", 1, 1, 1, Medical, "A minute of strength with no pain, then you pay for it. 1.5 s."),
+            Ammo762Ap => d("7.62x39 AP rounds", "7.62AP", 1, 1, 60, Ammo, "Hardened core: goes through plates. Fits the AKM."),
+            Ammo545Ap => d("5.45x39 AP rounds", "5.45AP", 1, 1, 60, Ammo, "Hardened core: goes through plates. Fits the AK-74M and AKS-74U."),
+            Ammo12gSlug => d("12 gauge slugs", "SLUG", 1, 1, 20, Ammo, "One heavy lead slug a shell. Reaches where buckshot can't."),
+            Suppressor762 => d("7.62 suppressor", "SUP 7.62", 2, 1, 1, Part, "For the AKM. A third of the noise, no flash, a little less kick."),
+            Suppressor545 => d("5.45 suppressor", "SUP 5.45", 2, 1, 1, Part, "For the AK-74M and AKS-74U. A third of the noise and no flash."),
+            SuppressorPistol => d("Pistol suppressor", "SUP 9", 2, 1, 1, Part, "For the P38 and the PM. A third of the noise and no flash."),
+            MuzzleBrake => d("Two-port muzzle brake", "BRAKE", 1, 1, 1, Part, "For the AKM. A fifth less climb, but louder."),
+            Choke => d("Full choke", "CHOKE", 1, 1, 1, Part, "For the MR-133. Keeps the pattern tight: buckshot reaches half as far again."),
+            RailHandguard => d("Railed handguard", "RAILS", 2, 1, 1, Part, "For the AKM. Aluminium, with rails for a foregrip."),
+            Foregrip => d("Vertical foregrip", "GRIP", 1, 1, 1, Part, "For the AKM's railed handguard. Less climb, quicker to swing."),
+            SideRail => d("Side-mount rail", "MOUNT", 2, 1, 1, Part, "Clamps to the receiver of the AKM, AK-74M or VSS. Sights go on it."),
+            RedDot => d("Micro red dot", "RED DOT", 1, 1, 1, Part, "Quick to pick up. Needs a side-mount rail on a rifle; fits the MR-133 as it is."),
+            PrismSight => d("4x prism sight", "4x", 2, 1, 1, Part, "Four times magnification with drop marks. Needs a side-mount rail."),
+            RubberGrip => d("Rubber pistol grip", "R-GRIP", 1, 1, 1, Part, "For the AKM. Quicker to bring up."),
+            FoldingStock => d("Folding metal stock", "STOCK", 2, 1, 1, Part, "For the AKM. Straighter recoil, and a little lighter to handle."),
+            PolymerMag => d("7.62 polymer magazine", "PMAG", 1, 2, 1, Magazine, "30 rounds for the AKM. Lighter, and quicker to change."),
+            Mag762x45 => d("7.62 45-round magazine", "45 RD", 1, 2, 1, Magazine, "For the AKM. Long, heavy and slower to change."),
+            Mag545x45 => d("5.45 45-round magazine", "45 RD", 1, 2, 1, Magazine, "For the AK-74M and AKS-74U. Long, heavy and slower to change."),
+            VssMag20 => d("9x39 20-round magazine", "20 RD", 1, 2, 1, Magazine, "For the VSS. Twice as many as the short one."),
+            MagAkm => d("AKM 30-round magazine", "30 RD", 1, 2, 1, Magazine, "7.62x39. For the AKM."),
+            Mag545x30 => d("5.45 30-round magazine", "30 RD", 1, 2, 1, Magazine, "5.45x39. For the AK-74M and AKS-74U."),
+            VssMag10 => d("VSS 10-round magazine", "10 RD", 1, 1, 1, Magazine, "9x39. For the VSS."),
+            SlrMag20 => d("L1A1 20-round magazine", "20 RD", 1, 2, 1, Magazine, "7.62x51. For the L1A1."),
+            PistolMag => d("P38 magazine", "8 RD", 1, 1, 1, Magazine, "9x19, eight rounds. For the P38."),
+            MakarovMag => d("PM magazine", "8 RD", 1, 1, 1, Magazine, "9x18, eight rounds. For the PM."),
+            ShellTube => d("Shell tube extension", "+2 TUBE", 2, 1, 1, Part, "For the MR-133. Two more shells in the tube."),
+            WeaponLight => d("Weapon light", "LIGHT", 1, 1, 1, Part, "Fits any rifle or shotgun. L switches it on, and everyone can see it."),
+            FragGrenade => d("Frag grenade", "FRAG", 1, 1, 1, Ammo, "Hold V, let go to throw. 3.6 s fuse, deadly to 5 m, dangerous to 15."),
+            SmokeGrenade => d("Smoke grenade", "SMOKE", 1, 1, 1, Ammo, "Hold N, let go to throw. Hides a street's width for 25 seconds."),
+            LaserSight => d("Laser sight", "LASER", 1, 1, 1, Part, "Fits any rifle or shotgun. Tighter shooting from the hip."),
             CannedStew => d("Canned stew", "STEW", 1, 1, 1, Food, "+45 energy."),
+            EmptyBottle => d("Empty bottle", "BOTTLE", 1, 2, 1, Resource, "Fill it at the lake."),
+            LakeWater => d("Lake water", "LAKE", 1, 2, 1, Food, "+40 hydration, and stomach cramps. Boil it at a fire first."),
+            HotStew => d("Hot stew", "HOT", 1, 1, 1, Food, "+70 energy, +10 hydration, and eases pain."),
+            PineTea => d("Pine needle tea", "TEA", 1, 2, 1, Food, "+45 hydration, +8 energy, and eases pain."),
             Crackers => d("Crackers", "CRACK", 1, 1, 3, Food, "+20 energy, -5 hydration."),
             Water => d("Water bottle", "WATER", 1, 2, 1, Food, "+50 hydration."),
             SlingBag => d("Sling bag", "SLING", 3, 3, 1, Backpack, "4x3 storage."),
@@ -125,14 +237,21 @@ impl ItemId {
             FieldRucksack => d("Field rucksack", "FIELD", 5, 5, 1, Backpack, "7x8 storage. Carries 9 kg more comfortably."),
             DuffelBag => d("Duffel bag", "DUFFEL", 5, 3, 1, Backpack, "8x6 storage, but no help with the weight."),
             ChestRig => d("Chest rig", "RIG", 3, 2, 1, Rig, "4x2 quick-access storage. Carries 3 kg more comfortably."),
-            TacticalVest => d("Tactical vest", "VEST", 3, 3, 1, Rig, "5x2 storage. Armour: stops 25% of bullet damage."),
-            PlateCarrier => d("Plate carrier", "PLATES", 3, 3, 1, Rig, "5x3 storage. Armour: stops 30% of bullet damage."),
-            ArmorCarrier => d("Armour carrier", "ARMOUR", 3, 3, 1, Rig, "4x2 storage. Armour: stops 40% of bullet damage."),
+            TacticalVest => d("Tactical vest", "VEST", 3, 3, 1, Rig, "5x2 storage. Soft armour, chest and belly: stops pistol rounds."),
+            PlateCarrier => d("Plate carrier", "PLATES", 3, 3, 1, Rig, "5x3 storage. Steel plates over the chest: stops most rifle rounds."),
+            ArmorCarrier => d("Armour carrier", "ARMOUR", 3, 3, 1, Rig, "4x2 storage. Ceramic plates, chest and belly: the most you can wear."),
+            SteelHelmet => d("Steel helmet", "STEEL", 2, 2, 1, Helmet, "Turns pistol rounds, buckshot and splinters."),
+            CompositeHelmet => d("Composite helmet", "HELMET", 2, 2, 1, Helmet, "Light. Slows rifle rounds, stops most others."),
+            AssaultHelmet => d("Assault helmet", "ASSAULT", 2, 2, 1, Helmet, "Titanium with a visor. Stops common rifle rounds while it's whole."),
             Cash => d("Banknotes", "CASH", 1, 1, 500, Valuable, "Old money. Traders still count it."),
             Wristwatch => d("Wristwatch", "WATCH", 1, 1, 1, Valuable, "Mechanical, still ticking. Good barter."),
             GoldChain => d("Gold chain", "GOLD", 1, 1, 3, Valuable, "Rare. Worth a lot to the right trader."),
             Batteries => d("Batteries", "BATT", 1, 1, 8, Electronics, "AA cells. Torches, radios, barter."),
             CircuitBoard => d("Circuit board", "PCB", 1, 1, 4, Electronics, "Salvaged electronics. Crafting and barter."),
+            FuelCan => d("Jerrycan", "FUEL", 2, 2, 1, Resource, "Five litres of petrol. Runs a generator for a night."),
+            ChemistKey => d("Chemist's key", "CHEMIST", 1, 1, 1, Valuable, "Opens medicine cabinets in chemists' shops."),
+            CrateKey => d("Padlock key", "PADLOCK", 1, 1, 1, Valuable, "Opens the gun crates scavs keep on Market Row."),
+            SafeKey => d("Iron safe key", "SAFE", 1, 1, 1, Valuable, "Rare. Opens the iron safes behind shop counters."),
             IntelFolder => d("Intel folder", "INTEL", 2, 1, 1, Valuable, "Scav orders and maps. Someone will pay for these."),
         }
     }
@@ -158,13 +277,59 @@ impl ItemId {
             Ak74m => "The Russian army's AK-74M in 5.45x39mm, with a folding polymer stock and a side rail. Controllable on full auto and accurate in short bursts.",
             Aks74u => "A cut-down AKS-74U with a folding wire stock and an OKP-7 reflex sight. Short enough for rooms and vehicles, loud and lively on full auto.",
             Mr133 => "A Russian MR-133 pump-action 12 gauge with a wooden stock and pump. Holds six shells in the tube. Rack it, point it, end the argument.",
+            Slr => "The L1A1, the old British service rifle: walnut, blued steel and a full-power 7.62x51 round. It came out of a farmhouse gun cabinet, not an armoury. One shot at a time, and one is usually enough, but it kicks and it's as long as a fence post.",
+            Ammo762x51 => "7.62x51mm ball. Twice the powder of the short 7.62: it shoots flatter, hits harder and goes through timber, car doors and most plates.",
+            RailCover => "A machined cover for the L1A1 with a rail down its spine. It slides in where the pressed one was, and holds its zero.",
+            SlrMag30 => "Thirty rounds of 7.62x51 in a deep curved box, meant for the light machine gun version. It fits the rifle, if you can carry it.",
+            BlackFurniture => "The later pattern of L1A1 stock, grip and handguards, in ribbed black plastic. Lighter than walnut and it doesn't swell in the rain.",
             Vss => "The VSS Vintorez: an integrally suppressed rifle in 9x39mm with a skeleton stock. Quiet, hard-hitting and made for close-in work.",
             Makarov => "The Makarov PM: the Soviet officer's pistol in 9x18mm. Simple, reliable and everywhere. Eight rounds in the grip.",
             Hatchet => "A forged hatchet on a hickory handle. Fells trees for wood, and does real damage up close in a pinch.",
             Pickaxe => "A heavy steel pick. Breaks boulders for stone, and the rusty outcrops for iron ore.",
-            Bandage => "Sterile gauze, rolled tight. Enough for scrapes and grazes. Stacks five to a roll.",
-            Medkit => "A green first-aid tin: dressings, a tourniquet, antiseptic and painkillers. Patches up serious wounds in one go.",
+            Bandage => "Sterile gauze, rolled tight. Stops the slow bleeding from grazes and shallow wounds, but a spurting one will soak straight through it.",
+            Medkit => "A green first-aid tin: dressings, sutures and antiseptic. Works on one wound at a time until the tin is empty. It can't set a bone or stop heavy bleeding.",
+            Tourniquet => "A webbing strap and a windlass. High and tight on an arm or a leg, and the bleeding stops. No use on the head, chest or belly.",
+            ClottingGauze => "Gauze soaked in a clotting agent. Pack it into the wound and lean on it. The only thing that stops heavy bleeding from the body.",
+            Splint => "Two padded aluminium strips and a roll of tape. Enough to put weight on a broken leg, or to hold a rifle with a broken arm.",
+            Painkillers => "Strong tablets in a brown glass bottle. They don't mend anything, but with a few inside you a broken leg will still run.",
+            SurgicalKit => "Clamps, a scalpel, sutures and a head torch. Find somewhere quiet: it takes a while, and you'll want both hands.",
+            SalineDrip => "A bag of saline and a line. Brings your blood volume back up after a bad wound, before the shakes and the grey edges take you.",
+            Adrenaline => "A field injector. For a minute nothing hurts and you don't tire. After that your body wants it all back.",
+            Ammo762Ap => "7.62x39mm with a hardened steel core. Kicks a little harder and does a little less to flesh, but plates won't save anyone from it.",
+            Ammo545Ap => "5.45x39mm with a long hardened core. Rare, and worth saving for men in armour.",
+            Ammo12gSlug => "A single one-ounce lead slug. Turns a shotgun into a rough rifle: slow, heavy and final out to a hundred metres.",
+            Suppressor762 => "A welded stack of baffles in a heavy steel tube, with a knurled collar to lock it on. The crack of the bullet is still there, but nobody can tell where it came from.",
+            Suppressor545 => "A fluted aluminium suppressor made for the small fast 5.45. It takes the bark and the flash off, and hardly changes the balance.",
+            SuppressorPistol => "A short pistol can. Threads onto the barrel and turns a shot into a loud cough.",
+            MuzzleBrake => "A machined steel brake with two big side ports. Sends the gas sideways to hold the muzzle down, and deafens whoever is standing next to you.",
+            Choke => "A screw-in full choke. Squeezes the shot as it leaves the barrel so the pattern stays together for longer.",
+            RailHandguard => "An aluminium handguard with rails all round, in place of the AKM's wooden one. Cooler to hold in a long fight, and there's somewhere to put a grip.",
+            Foregrip => "A stubby vertical grip with a storage plug. Gives your left hand something to pull on when the muzzle wants to climb.",
+            SideRail => "A bracket that locks onto the dovetail on the left of the receiver and carries a rail over the top. Comes off with one lever and goes back in the same place.",
+            RedDot => "A compact tube sight with a small bright dot. Both eyes open, dot on the target, squeeze.",
+            PrismSight => "A rugged fixed-power sight with an etched reticle: a chevron for a hundred metres and bars below it for the drop. Slower to bring up close in.",
+            RubberGrip => "A hand-filling moulded grip at a better angle than the old bakelite one.",
+            FoldingStock => "A tubular metal stock with a rubber pad and a cheek rest. Puts the recoil straight back into your shoulder.",
+            PolymerMag => "A reinforced plastic magazine. Drops free, doesn't dent and doesn't rattle.",
+            Mag762x45 => "The light machine gun's magazine: forty-five rounds in one long curve. You'll know it's there when you go prone.",
+            Mag545x45 => "Forty-five rounds of 5.45 in one long bakelite curve. Fewer reloads, slower ones.",
+            VssMag20 => "A twenty-round polymer magazine for the Vintorez. Ten was never enough.",
+            MagAkm => "Stamped steel, thirty rounds, with ribs down its sides and most of its finish gone. Press rounds into it and it does the rest.",
+            Mag545x30 => "Plum-coloured polymer, thirty rounds. Lighter than the steel ones, and it doesn't rust.",
+            VssMag10 => "Ten heavy subsonic rounds in a short, square box. It lies flat in a pocket.",
+            SlrMag20 => "A straight steel box for twenty full-power rounds. The floor plate has somebody's initials scratched in it.",
+            PistolMag => "Eight rounds in a single stack, with holes down the side to count them by.",
+            MakarovMag => "Eight short rounds. The spring is stiffer than you'd think: mind your thumb.",
+            ShellTube => "A tube, a stronger spring and a clamp to hold it to the barrel. Two more shells before you have to feed it.",
+            WeaponLight => "A thousand lumens in a hard aluminium body, clamped by the barrel. Rooms and cellars stop being a problem. Being seen becomes one.",
+            FragGrenade => "A smooth steel egg with a notched wire coil inside. Get behind something solid: the pieces fly further than you can throw it.",
+            SmokeGrenade => "A grey can that pours out thick smoke. Cross a road behind it, or break off a fight that's going badly.",
+            LaserSight => "A visible red laser in a tan housing, clamped by the barrel. Puts a dot where the gun points, so you needn't get the sights up in a doorway.",
             CannedStew => "Beef stew in a dented tin, years past its date and still the best meal you'll find out here.",
+            EmptyBottle => "A plastic bottle with its cap still on. You'd never have kept one before the war.",
+            LakeWater => "Cold, brown and full of things that swim. Boil it at a campfire and it's as good as any.",
+            HotStew => "The same tin, heated on the embers. It makes all the difference.",
+            PineTea => "Water boiled with green pine needles. Sharp, a bit like lemon, and good for you.",
             Crackers => "Dry army crackers. Filling enough, but they leave you thirsty.",
             Water => "A litre of clean water in a plastic bottle. Drink before you're thirsty.",
             SlingBag => "A small canvas sling bag: better than pockets alone. Drop it on the backpack slot to wear it.",
@@ -176,12 +341,19 @@ impl ItemId {
             ChestRig => "A webbing chest rig with magazine pouches. Its quick-access pockets keep ammunition and meds within reach.",
             TacticalVest => "A multicam plate vest with a row of rifle magazine pouches. Soft armour panels front and back take the edge off a hit.",
             PlateCarrier => "A black plate carrier with steel plates front and back, padded shoulder straps and webbing all over. Heavy, but it can stop a rifle round.",
+            SteelHelmet => "A pressed steel shell older than the war, repainted more than once. It won't stop a rifle, but it has saved plenty of people from everything else.",
+            CompositeHelmet => "A layered fibre helmet in faded camouflage, with rails nobody has lamps for any more. Light enough to forget you're wearing it.",
+            AssaultHelmet => "A heavy titanium helmet with an armoured visor, made for going through doors first. The nearest thing to safety you can put on your head, and it weighs like it.",
             ArmorCarrier => "A coyote armour carrier with thick ceramic plates and only a few pouches. The best protection you'll find, and you'll feel every gram.",
             Cash => "Bundles of old banknotes. The country that printed them is gone, but traders still count them.",
             Wristwatch => "A mechanical wristwatch that still keeps time. Small, light and always worth something in a trade.",
             GoldChain => "A heavy gold chain, taken from someone's neck. Light, compact and worth a great deal to the right trader.",
             Batteries => "AA cells, mostly still holding a charge. Torches, radios and night-vision gear all run on them, so everyone wants them.",
             CircuitBoard => "A salvaged control board with its components intact. Wanted for crafting electronics, and by traders.",
+            FuelCan => "A steel jerrycan with about five litres left in it. The petrol is old, but a generator isn't fussy. One can sees you through a night.",
+            ChemistKey => "A small steel key on a ring with a green tag. It fits the medicine cabinets behind the counter in chemists' shops. It doesn't wear out, so keep it.",
+            CrateKey => "Scavs lock their gun crates with the same padlock all over the valley, and this opens it. The yellow tag has a number nobody remembers.",
+            SafeKey => "A heavy iron key as long as your finger. Shopkeepers locked their takings away with it when the town emptied. Whoever runs Market Row usually has it on them.",
             IntelFolder => "Scav orders, patrol routes and hand-drawn maps in a battered folder. Someone will pay well for what's in here.",
         }
     }
@@ -191,9 +363,97 @@ impl ItemId {
     pub fn rarity(self) -> Rarity {
         use ItemId::*;
         match self {
-            GoldChain | IntelFolder | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | Ak74m | Vss | Ammo9x39 => Rarity::Rare,
-            Wristwatch | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | Aks74u | Mr133 | Ammo545 => Rarity::Uncommon,
+            GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
+            Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
             _ => Rarity::Common,
+        }
+    }
+
+    /// What one is worth, in old banknotes (what traders charge and pay is worked out from this).
+    pub fn value(self) -> u32 {
+        use ItemId::*;
+        match self {
+            Cash | Wood | Stone | Fiber => 1,
+            IronOre => 3,
+            Cloth => 4,
+            MetalParts => 8,
+            Ammo9 | Ammo9x18 => 2,
+            Ammo762 | Ammo545 | Ammo12g => 4,
+            Ammo12gSlug => 6,
+            Ammo9x39 | Ammo762x51 => 9,
+            Ammo762Ap | Ammo545Ap => 11,
+            Rifle => 900,
+            Ak74m => 1000,
+            Aks74u => 800,
+            Mr133 => 480,
+            Vss => 1700,
+            Slr => 1450,
+            Pistol => 180,
+            Makarov => 170,
+            Hatchet | Pickaxe => 60,
+            Bandage => 15,
+            Tourniquet => 30,
+            Splint => 40,
+            ClottingGauze => 45,
+            Painkillers => 60,
+            Medkit => 120,
+            SalineDrip => 140,
+            Adrenaline => 160,
+            SurgicalKit => 320,
+            PolymerMag => 60,
+            MagAkm | Mag545x30 => 38,
+            VssMag10 => 90,
+            SlrMag20 => 70,
+            PistolMag => 18,
+            MakarovMag => 16,
+            RubberGrip => 80,
+            SideRail => 90,
+            Choke => 110,
+            Foregrip | ShellTube => 120,
+            MuzzleBrake => 130,
+            FoldingStock => 160,
+            WeaponLight => 180,
+            SuppressorPistol => 200,
+            LaserSight => 210,
+            FragGrenade => 85,
+            SmokeGrenade => 55,
+            RedDot | Mag762x45 | Mag545x45 | SlrMag30 => 240,
+            RailCover => 170,
+            BlackFurniture => 150,
+            RailHandguard => 260,
+            VssMag20 => 320,
+            Suppressor545 => 400,
+            Suppressor762 => 420,
+            PrismSight => 460,
+            EmptyBottle => 3,
+            LakeWater => 5,
+            HotStew => 32,
+            PineTea => 24,
+            Crackers => 12,
+            Water => 15,
+            CannedStew => 25,
+            SlingBag => 40,
+            HikingPack => 120,
+            ChestRig => 150,
+            DuffelBag => 220,
+            AssaultPack => 260,
+            TacticalVest => 420,
+            RaidPack => 480,
+            FieldRucksack => 750,
+            PlateCarrier => 900,
+            ArmorCarrier => 1300,
+            SteelHelmet => 160,
+            CompositeHelmet => 480,
+            AssaultHelmet => 1100,
+            Batteries => 30,
+            CircuitBoard => 90,
+            Wristwatch => 140,
+            GoldChain => 320,
+            IntelFolder => 450,
+            FuelCan => 110,
+            ChemistKey => 180,
+            CrateKey => 240,
+            SafeKey => 650,
         }
     }
 
@@ -223,9 +483,11 @@ impl ItemId {
             Category::Tool => Color::srgb(0.19, 0.16, 0.13),
             Category::Medical => Color::srgb(0.30, 0.11, 0.11),
             Category::Food => Color::srgb(0.15, 0.21, 0.13),
-            Category::Backpack | Category::Rig => Color::srgb(0.17, 0.19, 0.13),
+            Category::Backpack | Category::Rig | Category::Helmet => Color::srgb(0.17, 0.19, 0.13),
             Category::Valuable => Color::srgb(0.30, 0.25, 0.10),
             Category::Electronics => Color::srgb(0.10, 0.18, 0.24),
+            Category::Part => Color::srgb(0.17, 0.17, 0.19),
+            Category::Magazine => Color::srgb(0.20, 0.19, 0.14),
         }
     }
 
@@ -253,12 +515,58 @@ impl ItemId {
             Aks74u => 2.7,
             Mr133 => 3.4,
             Vss => 2.6,
+            Slr => 4.4,
+            Ammo762x51 => 0.024,
+            RailCover => 0.31,
+            SlrMag30 => 0.45,
+            BlackFurniture => 0.95,
             Makarov => 0.73,
             Hatchet => 0.9,
             Pickaxe => 2.2,
             Bandage => 0.05,
             Medkit => 0.6,
+            Tourniquet => 0.1,
+            ClottingGauze => 0.06,
+            Splint => 0.35,
+            Painkillers => 0.08,
+            SurgicalKit => 0.7,
+            SalineDrip => 0.55,
+            Adrenaline => 0.04,
+            Ammo762Ap => 0.017,
+            Ammo545Ap => 0.012,
+            Ammo12gSlug => 0.048,
+            Suppressor762 => 0.55,
+            Suppressor545 => 0.42,
+            SuppressorPistol => 0.2,
+            MuzzleBrake => 0.11,
+            Choke => 0.09,
+            RailHandguard => 0.48,
+            Foregrip => 0.1,
+            SideRail => 0.17,
+            RedDot => 0.12,
+            PrismSight => 0.41,
+            RubberGrip => 0.11,
+            FoldingStock => 0.52,
+            PolymerMag => 0.19,
+            MagAkm => 0.33,
+            Mag545x30 => 0.23,
+            VssMag10 => 0.12,
+            SlrMag20 => 0.28,
+            PistolMag => 0.08,
+            MakarovMag => 0.05,
+            Mag762x45 => 0.42,
+            Mag545x45 => 0.3,
+            VssMag20 => 0.18,
+            ShellTube => 0.24,
+            WeaponLight => 0.14,
+            LaserSight => 0.1,
+            FragGrenade => 0.38,
+            SmokeGrenade => 0.5,
             CannedStew => 0.45,
+            EmptyBottle => 0.05,
+            LakeWater => 1.05,
+            HotStew => 0.45,
+            PineTea => 1.05,
             Crackers => 0.12,
             Water => 0.6,
             SlingBag => 0.5,
@@ -271,12 +579,18 @@ impl ItemId {
             TacticalVest => 4.2,
             PlateCarrier => 6.5,
             ArmorCarrier => 7.8,
+            SteelHelmet => 1.3,
+            CompositeHelmet => 1.4,
+            AssaultHelmet => 3.6,
             Cash => 0.001,
             Wristwatch => 0.1,
             GoldChain => 0.05,
             Batteries => 0.025,
             CircuitBoard => 0.12,
             IntelFolder => 0.3,
+            FuelCan => 4.4,
+            ChemistKey | CrateKey => 0.03,
+            SafeKey => 0.08,
         }
     }
 
@@ -287,14 +601,40 @@ impl ItemId {
             ItemId::Ak74m | ItemId::Aks74u => Some((30, ItemId::Ammo545)),
             ItemId::Mr133 => Some((6, ItemId::Ammo12g)),
             ItemId::Vss => Some((10, ItemId::Ammo9x39)),
+            ItemId::Slr => Some((20, ItemId::Ammo762x51)),
             ItemId::Makarov => Some((8, ItemId::Ammo9x18)),
+            _ => None,
+        }
+    }
+
+    /// Every round a gun or a magazine takes, the ordinary one first.
+    pub fn rounds(self) -> &'static [ItemId] {
+        use ItemId::*;
+        match self {
+            Rifle | MagAkm | PolymerMag | Mag762x45 => &[Ammo762, Ammo762Ap],
+            Ak74m | Aks74u | Mag545x30 | Mag545x45 => &[Ammo545, Ammo545Ap],
+            Mr133 => &[Ammo12g, Ammo12gSlug],
+            Vss | VssMag10 | VssMag20 => &[Ammo9x39],
+            Slr | SlrMag20 | SlrMag30 => &[Ammo762x51],
+            Pistol | PistolMag => &[Ammo9],
+            Makarov | MakarovMag => &[Ammo9x18],
+            _ => &[],
+        }
+    }
+
+    /// Doses, uses or points of healing in a fresh one, for medicine that isn't used up in one go.
+    pub fn charges(self) -> Option<u16> {
+        match self {
+            ItemId::Medkit => Some(120),
+            ItemId::Painkillers => Some(4),
+            ItemId::SurgicalKit => Some(3),
             _ => None,
         }
     }
 
     /// Rifles and shotguns: they go in the primary and secondary slots.
     pub fn is_long_gun(self) -> bool {
-        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss)
+        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr)
     }
 
     /// Pistols: they go in the sidearm slot.
@@ -304,7 +644,7 @@ impl ItemId {
 }
 
 /// Every gun, for "fits" lists on ammunition.
-pub const GUNS: [ItemId; 7] = [ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Mr133, ItemId::Vss, ItemId::Pistol, ItemId::Makarov];
+pub const GUNS: [ItemId; 8] = [ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Slr, ItemId::Mr133, ItemId::Vss, ItemId::Pistol, ItemId::Makarov];
 
 static NEXT_UID: AtomicU32 = AtomicU32::new(1);
 
@@ -319,18 +659,53 @@ pub struct Item {
     pub id: ItemId,
     pub count: u16,
     pub rot: bool,
-    /// Rounds currently loaded (weapons only).
+    /// Rounds in it (guns and magazines).
     pub loaded: u16,
+    /// Which round is in it (guns and magazines; none means the ordinary one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<ItemId>,
+    /// What's left of a medkit or a bottle of tablets (see `ItemId::charges`).
+    #[serde(default)]
+    pub charge: u16,
+    /// Wear on guns and armour: 1 is new, 0 is scrap.
+    #[serde(default = "new_condition")]
+    pub condition: f32,
+    /// Parts fitted to a gun in place of its factory ones (guns.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<ItemId>,
+}
+
+fn new_condition() -> f32 {
+    1.0
 }
 
 impl Item {
     pub fn new(id: ItemId, count: u16) -> Self {
-        Self { uid: NEXT_UID.fetch_add(1, Ordering::Relaxed), id, count, rot: false, loaded: 0 }
+        Self { uid: NEXT_UID.fetch_add(1, Ordering::Relaxed), id, count, rot: false, loaded: 0, round: None, charge: id.charges().unwrap_or(0), condition: 1.0, mods: Vec::new() }
     }
     pub fn loaded(id: ItemId, rounds: u16) -> Self {
         let mut it = Self::new(id, 1);
         it.loaded = rounds;
         it
+    }
+    /// A gun as found: worn, more or less.
+    pub fn found(id: ItemId, rounds: u16, rng: &mut impl rand::Rng) -> Self {
+        let mut it = Self::loaded(id, rounds);
+        it.condition = rng.random_range(0.45..0.92);
+        it
+    }
+    /// The round in the gun, or the one it would load by default.
+    pub fn round(&self) -> Option<ItemId> {
+        self.round.filter(|r| self.id.rounds().contains(r)).or_else(|| self.id.rounds().first().copied())
+    }
+    /// What's left of it out of what it started with. (Saves from before charges existed say 0
+    /// for a full one; a used-up one is thrown away.)
+    pub fn charge_left(&self) -> Option<(u16, u16)> {
+        self.id.charges().map(|max| (if self.charge == 0 { max } else { self.charge.min(max) }, max))
+    }
+    /// Everything it weighs: the stack, the rounds in it and the parts on it.
+    pub fn weight(&self) -> f32 {
+        self.id.weight() * self.count as f32 + self.round().map_or(0.0, |a| a.weight() * self.loaded as f32) + self.mods.iter().map(|m| m.weight()).sum::<f32>()
     }
     pub fn size(&self) -> (u8, u8) {
         let d = self.id.def();
@@ -437,6 +812,29 @@ impl Grid {
         None
     }
 
+    /// Cells taken up, out of all there are.
+    pub fn used(&self) -> (u16, u16) {
+        let n = self.items.iter().map(|p| p.item.size()).map(|(w, h)| w as u16 * h as u16).sum();
+        (n, self.w as u16 * self.h as u16)
+    }
+
+    /// Tidy up: stacks merged, big things first, like with like. Leaves everything where it was
+    /// if it somehow doesn't all go back in.
+    pub fn tidy(&mut self) {
+        let before = self.items.clone();
+        let mut all: Vec<Item> = std::mem::take(&mut self.items).into_iter().map(|p| p.item).collect();
+        all.sort_by_key(|i| {
+            let d = i.id.def();
+            (std::cmp::Reverse(d.w as u16 * d.h as u16), d.cat as u8, d.name, std::cmp::Reverse(i.count))
+        });
+        for it in all {
+            if self.insert(it).is_some() {
+                self.items = before;
+                return;
+            }
+        }
+    }
+
     pub fn count(&self, id: ItemId) -> u32 {
         self.items.iter().filter(|p| p.item.id == id).map(|p| p.item.count as u32).sum()
     }
@@ -475,10 +873,11 @@ pub enum Slot {
     Sidearm,
     Axe,
     Pick,
+    Head,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 5] = [Slot::Primary, Slot::Secondary, Slot::Sidearm, Slot::Axe, Slot::Pick];
+    pub const ALL: [Slot; 6] = [Slot::Primary, Slot::Secondary, Slot::Sidearm, Slot::Axe, Slot::Pick, Slot::Head];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -487,6 +886,7 @@ impl Slot {
             Slot::Sidearm => "SIDEARM",
             Slot::Axe => "HATCHET",
             Slot::Pick => "PICKAXE",
+            Slot::Head => "HEAD",
         }
     }
 
@@ -498,6 +898,7 @@ impl Slot {
             Slot::Sidearm => id.is_handgun(),
             Slot::Axe => id == ItemId::Hatchet,
             Slot::Pick => id == ItemId::Pickaxe,
+            Slot::Head => id.helmet().is_some(),
         }
     }
 
@@ -514,12 +915,37 @@ pub struct Inventory {
     pub backpack: Option<(Item, Grid)>,
     /// Weapons and tools equipped on the character, indexed by `Slot`. (Older saves have none:
     /// their weapons sit in the grids, and a number key equips them.)
-    #[serde(default)]
-    pub slots: [Option<Item>; 5],
+    #[serde(default, deserialize_with = "some_slots")]
+    pub slots: [Option<Item>; 6],
     /// uid of the item in the player's hands.
     pub hands: Option<u32>,
     #[serde(skip)]
     pub dirty: bool,
+    /// Extra kg your own strength is good for (skills.rs).
+    #[serde(skip)]
+    pub back: f32,
+}
+
+/// Saves from before a slot was added have fewer of them; the rest are empty.
+fn some_slots<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Option<Item>; 6], D::Error> {
+    struct Few;
+    impl<'de> serde::de::Visitor<'de> for Few {
+        type Value = [Option<Item>; 6];
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("up to six equipped items")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out: Self::Value = Default::default();
+            for s in &mut out {
+                match seq.next_element()? {
+                    Some(it) => *s = it,
+                    None => break,
+                }
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_tuple(6, Few)
 }
 
 /// How heavy your load is and where the limits sit. Gentler than Tarkov's: nothing happens until
@@ -609,15 +1035,31 @@ impl ItemId {
         }
     }
 
-    /// Share of bullet damage a worn rig's armour stops.
-    pub fn armour(self) -> f32 {
+    /// How much penetration a worn rig's armour stops when new (ballistics.rs), and whether it
+    /// covers the belly as well as the chest.
+    pub fn armour(self) -> Option<(f32, bool)> {
         use ItemId::*;
         match self {
-            TacticalVest => 0.25,
-            PlateCarrier => 0.30,
-            ArmorCarrier => 0.40,
-            _ => 0.0,
+            TacticalVest => Some((22.0, true)),
+            PlateCarrier => Some((38.0, false)),
+            ArmorCarrier => Some((46.0, true)),
+            _ => None,
         }
+    }
+
+    /// How much penetration a helmet stops when new.
+    pub fn helmet(self) -> Option<f32> {
+        match self {
+            ItemId::SteelHelmet => Some(17.0),
+            ItemId::CompositeHelmet => Some(28.0),
+            ItemId::AssaultHelmet => Some(42.0),
+            _ => None,
+        }
+    }
+
+    /// Something worn that stops bullets, and wears out doing it.
+    pub fn is_armour(self) -> bool {
+        self.armour().is_some() || self.helmet().is_some()
     }
 }
 
@@ -625,22 +1067,22 @@ impl Inventory {
     /// The weight carried and the limits that apply with the backpack and rig worn now.
     pub fn load(&self) -> Load {
         let bonus: f32 = [&self.rig, &self.backpack].into_iter().flatten().map(|(it, _)| it.id.load_bearing()).sum();
-        let comfy = Load::BASE_COMFY + bonus;
+        let comfy = Load::BASE_COMFY + bonus + self.back;
         Load { kg: self.weight(), comfy, heavy: comfy + 20.0, max: comfy + 40.0 }
     }
 
     /// Everything carried, in kg: every item in pockets, rig and backpack, plus the rig and
     /// backpack themselves. Loaded rounds count too.
     pub fn weight(&self) -> f32 {
-        let grid = |g: &Grid| g.items.iter().map(|p| p.item.id.weight() * p.item.count as f32 + p.item.id.magazine().map_or(0.0, |(_, a)| a.weight() * p.item.loaded as f32)).sum::<f32>();
+        let grid = |g: &Grid| g.items.iter().map(|p| p.item.weight()).sum::<f32>();
         let mut w = grid(&self.pockets);
         for (it, g) in [&self.rig, &self.backpack].into_iter().flatten() {
             w += it.id.weight() + grid(g);
         }
         for it in self.slots.iter().flatten() {
-            w += it.id.weight() + it.id.magazine().map_or(0.0, |(_, a)| a.weight() * it.loaded as f32);
+            w += it.weight();
         }
-        w
+        w + 0.0 // an empty sum is -0.0, which would show as "-0.0 kg"
     }
 
     /// The starting kit, plus building materials when `HOLDOUT_DEV_KIT` is set (for testing
@@ -650,7 +1092,7 @@ impl Inventory {
         if std::env::var("HOLDOUT_DEV_KIT").is_ok() {
             let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
             let _ = inv.equip_container(Item::new(ItemId::PlateCarrier, 1));
-            for (id, n) in [(ItemId::Wood, 100), (ItemId::Wood, 100), (ItemId::Stone, 100), (ItemId::MetalParts, 20), (ItemId::Cloth, 20), (ItemId::Fiber, 30)] {
+            for (id, n) in [(ItemId::Wood, 100), (ItemId::Wood, 100), (ItemId::Stone, 100), (ItemId::MetalParts, 20), (ItemId::Cloth, 20), (ItemId::Fiber, 30), (ItemId::FragGrenade, 1), (ItemId::FragGrenade, 1), (ItemId::SmokeGrenade, 1)] {
                 inv.add(Item::new(id, n));
             }
             // One of every gun, loaded, with spare rounds. HOLDOUT_DEV_KIT=2 puts the AKS-74U,
@@ -671,7 +1113,10 @@ impl Inventory {
                 let cap = id.magazine().map_or(0, |(c, _)| c);
                 inv.add(Item::loaded(id, cap));
             }
-            for (id, n) in [(ItemId::Ammo545, 60), (ItemId::Ammo9x39, 40), (ItemId::Ammo12g, 20), (ItemId::Ammo9x18, 24)] {
+            for (id, n) in [(ItemId::Mag545x30, 30), (ItemId::Mag545x30, 17), (ItemId::MagAkm, 0)] {
+                inv.add(Item::loaded(id, n));
+            }
+            for (id, n) in [(ItemId::Ammo545, 60), (ItemId::Ammo9x39, 40), (ItemId::Ammo762x51, 40), (ItemId::Ammo12g, 20), (ItemId::Ammo9x18, 24)] {
                 inv.add(Item::new(id, n));
             }
         }
@@ -686,6 +1131,7 @@ impl Inventory {
             slots: Default::default(),
             hands: None,
             dirty: true,
+            back: 0.0,
         };
         let pistol = Item::loaded(ItemId::Pistol, 8);
         inv.hands = Some(pistol.uid);
@@ -693,8 +1139,11 @@ impl Inventory {
             pistol,
             Item::new(ItemId::Hatchet, 1),
             Item::new(ItemId::Pickaxe, 1),
-            Item::new(ItemId::Ammo9, 24),
-            Item::new(ItemId::Bandage, 2),
+            Item::loaded(ItemId::PistolMag, 8),
+            Item::loaded(ItemId::PistolMag, 8),
+            Item::new(ItemId::Ammo9, 16),
+            Item::new(ItemId::Bandage, 3),
+            Item::new(ItemId::Tourniquet, 1),
             Item::new(ItemId::CannedStew, 1),
             Item::new(ItemId::Water, 1),
         ] {
@@ -745,7 +1194,8 @@ impl Inventory {
     /// Put an item in the grids (never an equipment slot). Returns what did not fit.
     pub fn stow(&mut self, item: Item) -> Option<Item> {
         self.dirty = true;
-        let small = item.size() == (1, 1);
+        // Magazines go where you can get at them.
+        let small = item.size() == (1, 1) || item.id.def().cat == Category::Magazine;
         let mut rest = Some(item);
         // Small things prefer the rig and pockets, big things go straight to the backpack.
         let order: [GridRef; 3] = if small {
@@ -791,7 +1241,37 @@ impl Inventory {
         if let Some(i) = self.slots.iter().position(|s| s.as_ref().is_some_and(|i| i.uid == uid)) {
             return self.slots[i].as_mut();
         }
-        self.grids_mut().flat_map(|g| g.items.iter_mut()).map(|p| &mut p.item).find(|i| i.uid == uid)
+        let Inventory { pockets, rig, backpack, .. } = self;
+        let mut grids = vec![pockets];
+        for (it, g) in [rig, backpack].into_iter().flatten() {
+            if it.uid == uid {
+                return Some(it);
+            }
+            grids.push(g);
+        }
+        grids.into_iter().flat_map(|g| g.items.iter_mut()).map(|p| &mut p.item).find(|i| i.uid == uid)
+    }
+
+    /// Everything carried that has seen better days, worn things first, with what mending takes.
+    pub fn repairs(&self) -> Vec<(&Item, Vec<(ItemId, u16)>)> {
+        let worn = self.slots.iter().flatten().chain([&self.rig, &self.backpack].into_iter().flatten().map(|(i, _)| i));
+        worn.chain(self.grids().flat_map(|g| g.items.iter()).map(|p| &p.item)).filter_map(|i| repair_cost(i).map(|c| (i, c))).collect()
+    }
+
+    /// One fewer of the item `uid` in the grids, gone when it was the last.
+    pub fn use_up(&mut self, uid: u32) {
+        for g in self.grids_mut() {
+            if let Some(p) = g.items.iter_mut().find(|p| p.item.uid == uid) {
+                p.item.count = p.item.count.saturating_sub(1);
+            }
+            g.items.retain(|p| p.item.count > 0);
+        }
+        self.dirty = true;
+    }
+
+    /// The first `id` in the grids.
+    pub fn packed(&self, id: ItemId) -> Option<u32> {
+        self.grids().flat_map(|g| g.items.iter()).find(|p| p.item.id == id).map(|p| p.item.uid)
     }
 
     /// The first `id` carried, equipped ones first.
@@ -887,6 +1367,8 @@ impl Inventory {
 pub enum Station {
     Hand,
     Workbench,
+    /// Any fire will do.
+    Fire,
 }
 
 pub struct Recipe {
@@ -898,6 +1380,9 @@ pub struct Recipe {
 
 use ItemId::*;
 pub const RECIPES: &[Recipe] = &[
+    Recipe { out: Water, qty: 1, needs: &[(LakeWater, 1)], station: Station::Fire },
+    Recipe { out: PineTea, qty: 1, needs: &[(LakeWater, 1), (Fiber, 3)], station: Station::Fire },
+    Recipe { out: HotStew, qty: 1, needs: &[(CannedStew, 1)], station: Station::Fire },
     Recipe { out: Cloth, qty: 1, needs: &[(Fiber, 3)], station: Station::Hand },
     Recipe { out: Bandage, qty: 2, needs: &[(Cloth, 1)], station: Station::Hand },
     Recipe { out: Pickaxe, qty: 1, needs: &[(Wood, 10), (Fiber, 5)], station: Station::Hand },
@@ -908,18 +1393,89 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: Ammo9, qty: 10, needs: &[(MetalParts, 2), (Stone, 2)], station: Station::Workbench },
     Recipe { out: Ammo762, qty: 10, needs: &[(MetalParts, 3), (Stone, 2)], station: Station::Workbench },
     Recipe { out: Ammo545, qty: 10, needs: &[(MetalParts, 3), (Stone, 2)], station: Station::Workbench },
+    Recipe { out: Ammo762x51, qty: 5, needs: &[(MetalParts, 3), (Stone, 2)], station: Station::Workbench },
     Recipe { out: Ammo9x18, qty: 10, needs: &[(MetalParts, 2), (Stone, 2)], station: Station::Workbench },
     Recipe { out: Ammo12g, qty: 6, needs: &[(MetalParts, 2), (Stone, 2), (Cloth, 1)], station: Station::Workbench },
+    Recipe { out: PistolMag, qty: 1, needs: &[(MetalParts, 2)], station: Station::Workbench },
+    Recipe { out: MakarovMag, qty: 1, needs: &[(MetalParts, 2)], station: Station::Workbench },
+    Recipe { out: MagAkm, qty: 1, needs: &[(MetalParts, 5)], station: Station::Workbench },
+    Recipe { out: Mag545x30, qty: 1, needs: &[(MetalParts, 5)], station: Station::Workbench },
+    Recipe { out: SlrMag20, qty: 1, needs: &[(MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: Tourniquet, qty: 1, needs: &[(Cloth, 1), (MetalParts, 1)], station: Station::Hand },
+    Recipe { out: Splint, qty: 1, needs: &[(Wood, 2), (Cloth, 1)], station: Station::Hand },
     Recipe { out: Medkit, qty: 1, needs: &[(Cloth, 4), (Bandage, 2)], station: Station::Workbench },
+    Recipe { out: Ammo12gSlug, qty: 5, needs: &[(MetalParts, 3), (Stone, 2)], station: Station::Workbench },
+    Recipe { out: SideRail, qty: 1, needs: &[(MetalParts, 8)], station: Station::Workbench },
+    Recipe { out: MuzzleBrake, qty: 1, needs: &[(MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: ShellTube, qty: 1, needs: &[(MetalParts, 8)], station: Station::Workbench },
     Recipe { out: RaidPack, qty: 1, needs: &[(Cloth, 16), (MetalParts, 6)], station: Station::Workbench },
     Recipe { out: Pistol, qty: 1, needs: &[(MetalParts, 12), (Wood, 4)], station: Station::Workbench },
     Recipe { out: Rifle, qty: 1, needs: &[(MetalParts, 25), (Wood, 10)], station: Station::Workbench },
 ];
 
+impl Recipe {
+    /// Which heading it's found under in the crafting panel.
+    pub fn group(&self) -> CraftGroup {
+        match self.out.def().cat {
+            Category::Medical => CraftGroup::Medical,
+            Category::Food => CraftGroup::Food,
+            Category::Ammo => CraftGroup::Ammo,
+            Category::Weapon | Category::Tool | Category::Part | Category::Magazine => CraftGroup::Guns,
+            _ => CraftGroup::Gear,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CraftGroup {
+    #[default]
+    All,
+    Medical,
+    Food,
+    Ammo,
+    Guns,
+    Gear,
+    Repair,
+}
+
+impl CraftGroup {
+    pub const ALL: [CraftGroup; 7] = [CraftGroup::All, CraftGroup::Medical, CraftGroup::Food, CraftGroup::Ammo, CraftGroup::Guns, CraftGroup::Gear, CraftGroup::Repair];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CraftGroup::All => "ALL",
+            CraftGroup::Medical => "MEDICAL",
+            CraftGroup::Food => "FOOD",
+            CraftGroup::Ammo => "ROUNDS",
+            CraftGroup::Guns => "GUNS & TOOLS",
+            CraftGroup::Gear => "GEAR",
+            CraftGroup::Repair => "REPAIR",
+        }
+    }
+}
+
+/// As good as a workbench can make something again.
+pub const REPAIRED: f32 = 0.96;
+
+/// What it takes to put a worn gun or damaged armour right at a workbench. None if it's fine, or
+/// isn't something that wears.
+pub fn repair_cost(it: &Item) -> Option<Vec<(ItemId, u16)>> {
+    let armour = it.id.is_armour();
+    if (it.id.magazine().is_none() && !armour) || it.condition >= REPAIRED - 0.01 {
+        return None;
+    }
+    let worn = REPAIRED - it.condition;
+    let n = |k: f32| (worn * k).ceil().max(1.0) as u16;
+    Some(if armour { vec![(MetalParts, n(10.0)), (Cloth, n(4.0))] } else { vec![(MetalParts, n(8.0)), (Cloth, 1)] })
+}
+
 /// Random loot tables for crates and bodies.
 pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
     let mut out = Vec::new();
     let notes: u16 = rng.random_range(40..260);
+    // Guns turn up worn, more or less.
+    let wear: f32 = rng.random_range(0.45..0.92);
+    let worn = |id, rounds| Item { condition: wear, ..Item::loaded(id, rounds) };
     let mut maybe = |p: f32, it: Item, out: &mut Vec<Item>| {
         if rng.random::<f32>() < p {
             out.push(it);
@@ -929,8 +1485,17 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
         LootTable::Military => {
             maybe(0.85, Item::new(Ammo762, 30), &mut out);
             maybe(0.5, Item::new(Ammo9, 25), &mut out);
-            maybe(0.35, Item::loaded(Rifle, 0), &mut out);
-            maybe(0.5, Item::new(Medkit, 1), &mut out);
+            maybe(0.35, worn(Rifle, 0), &mut out);
+            maybe(0.4, Item::new(Medkit, 1), &mut out);
+            maybe(0.35, Item::new(Tourniquet, 1), &mut out);
+            maybe(0.25, Item::new(ClottingGauze, 1), &mut out);
+            maybe(0.12, Item::new(Adrenaline, 1), &mut out);
+            maybe(0.35, Item::new(FragGrenade, 1), &mut out);
+            maybe(0.2, Item::new(FragGrenade, 1), &mut out);
+            maybe(0.3, Item::new(SmokeGrenade, 1), &mut out);
+            maybe(0.18, Item::new(Ammo762Ap, 20), &mut out);
+            maybe(0.18, Item::new(Ammo545Ap, 20), &mut out);
+            maybe(0.1, Item::new(Ammo12gSlug, 6), &mut out);
             maybe(0.4, Item::new(MetalParts, 8), &mut out);
             maybe(0.2, Item::new(RaidPack, 1), &mut out);
             maybe(0.25, Item::new(ChestRig, 1), &mut out);
@@ -939,11 +1504,20 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.15, Item::new(TacticalVest, 1), &mut out);
             maybe(0.1, Item::new(PlateCarrier, 1), &mut out);
             maybe(0.05, Item::new(ArmorCarrier, 1), &mut out);
+            maybe(0.14, Item::new(SteelHelmet, 1), &mut out);
+            maybe(0.09, Item::new(CompositeHelmet, 1), &mut out);
+            maybe(0.04, Item::new(AssaultHelmet, 1), &mut out);
             maybe(0.12, Item::new(IntelFolder, 1), &mut out);
-            maybe(0.18, Item::loaded(Ak74m, 0), &mut out);
-            maybe(0.12, Item::loaded(Aks74u, 0), &mut out);
-            maybe(0.05, Item::loaded(Vss, 0), &mut out);
+            maybe(0.18, worn(Ak74m, 0), &mut out);
+            maybe(0.12, worn(Aks74u, 0), &mut out);
+            maybe(0.05, worn(Vss, 0), &mut out);
+            maybe(0.08, worn(Slr, 0), &mut out);
+            maybe(0.2, Item::new(Ammo762x51, 20), &mut out);
             maybe(0.5, Item::new(Ammo545, 30), &mut out);
+            maybe(0.35, Item::new(MagAkm, 1), &mut out);
+            maybe(0.3, Item::new(Mag545x30, 1), &mut out);
+            maybe(0.1, Item::new(SlrMag20, 1), &mut out);
+            maybe(0.06, Item::new(VssMag10, 1), &mut out);
             maybe(0.15, Item::new(Ammo9x39, 20), &mut out);
             maybe(0.2, Item::new(Ammo12g, 12), &mut out);
         }
@@ -962,9 +1536,13 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
         }
         LootTable::Medical => {
             maybe(0.8, Item::new(Bandage, 3), &mut out);
-            maybe(0.45, Item::new(Medkit, 1), &mut out);
+            maybe(0.4, Item::new(Medkit, 1), &mut out);
+            maybe(0.4, Item::new(Painkillers, 1), &mut out);
+            maybe(0.35, Item::new(Tourniquet, 1), &mut out);
+            maybe(0.3, Item::new(Splint, 1), &mut out);
+            maybe(0.25, Item::new(ClottingGauze, 1), &mut out);
+            maybe(0.2, Item::new(SalineDrip, 1), &mut out);
             maybe(0.3, Item::new(Water, 1), &mut out);
-            maybe(0.25, Item::new(Bandage, 2), &mut out);
         }
         LootTable::Industrial => {
             maybe(0.7, Item::new(MetalParts, 6), &mut out);
@@ -974,9 +1552,10 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.25, Item::new(Ammo9, 20), &mut out);
             maybe(0.15, Item::new(Ammo762, 20), &mut out);
             maybe(0.2, Item::new(Ammo12g, 8), &mut out);
-            maybe(0.06, Item::loaded(Mr133, 0), &mut out);
+            maybe(0.06, worn(Mr133, 0), &mut out);
             maybe(0.3, Item::new(CircuitBoard, 1), &mut out);
             maybe(0.3, Item::new(Batteries, 4), &mut out);
+            maybe(0.22, Item::new(FuelCan, 1), &mut out);
         }
         LootTable::Scav => {
             maybe(0.6, Item::new(CannedStew, 1), &mut out);
@@ -984,19 +1563,22 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.4, Item::new(Bandage, 1), &mut out);
             maybe(0.35, Item::new(MetalParts, 3), &mut out);
             maybe(0.3, Item::new(Cloth, 3), &mut out);
-            maybe(0.15, Item::new(Medkit, 1), &mut out);
+            maybe(0.12, Item::new(Medkit, 1), &mut out);
+            maybe(0.2, Item::new(Tourniquet, 1), &mut out);
+            maybe(0.12, Item::new(Painkillers, 1), &mut out);
+            maybe(0.1, Item::new(Splint, 1), &mut out);
             maybe(0.15, Item::new(Cash, 60), &mut out);
-            // Some scavs were wearing something worth taking.
+            // (Armour and packs aren't rolled here: a scav drops what they were wearing, see ai.rs.)
             maybe(0.12, Item::new(ChestRig, 1), &mut out);
-            maybe(0.06, Item::new(TacticalVest, 1), &mut out);
-            maybe(0.03, Item::new(PlateCarrier, 1), &mut out);
-            maybe(0.08, Item::new(AssaultPack, 1), &mut out);
-            maybe(0.05, Item::new(HikingPack, 1), &mut out);
             maybe(0.25, Item::new(Ammo545, 15), &mut out);
             maybe(0.25, Item::new(Ammo9x18, 12), &mut out);
-            maybe(0.06, Item::loaded(Makarov, 0), &mut out);
+            maybe(0.06, worn(Makarov, 0), &mut out);
+            maybe(0.05, Item::new(ChemistKey, 1), &mut out);
+            maybe(0.05, Item::new(CrateKey, 1), &mut out);
         }
         LootTable::Till => {
+            maybe(0.07, Item::new(ChemistKey, 1), &mut out);
+            maybe(0.05, Item::new(SafeKey, 1), &mut out);
             maybe(0.9, Item::new(Cash, notes), &mut out);
             maybe(0.25, Item::new(Batteries, 4), &mut out);
             maybe(0.1, Item::new(Wristwatch, 1), &mut out);
@@ -1012,12 +1594,30 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
         }
         LootTable::MedCabinet => {
             maybe(0.85, Item::new(Bandage, 4), &mut out);
-            maybe(0.6, Item::new(Medkit, 1), &mut out);
-            maybe(0.2, Item::new(Medkit, 1), &mut out);
+            maybe(0.55, Item::new(Medkit, 1), &mut out);
+            maybe(0.6, Item::new(Painkillers, 1), &mut out);
+            maybe(0.4, Item::new(ClottingGauze, 2), &mut out);
+            maybe(0.4, Item::new(Splint, 1), &mut out);
+            maybe(0.35, Item::new(SalineDrip, 1), &mut out);
+            maybe(0.22, Item::new(SurgicalKit, 1), &mut out);
+            maybe(0.15, Item::new(Adrenaline, 1), &mut out);
             maybe(0.2, Item::new(Water, 1), &mut out);
             maybe(0.1, Item::new(Cash, 40), &mut out);
         }
+        LootTable::Fuel => maybe(0.6, Item::new(FuelCan, 1), &mut out),
+        LootTable::Safe => {
+            maybe(1.0, Item::new(Cash, notes + 160), &mut out);
+            maybe(0.7, Item::new(GoldChain, 1), &mut out);
+            maybe(0.35, Item::new(GoldChain, 2), &mut out);
+            maybe(0.6, Item::new(Wristwatch, 1), &mut out);
+            maybe(0.45, Item::new(IntelFolder, 1), &mut out);
+            maybe(0.3, Item::new(Adrenaline, 1), &mut out);
+            maybe(0.35, worn(Makarov, 8), &mut out);
+            maybe(0.3, Item::new(Ammo545Ap, 30), &mut out);
+            maybe(0.3, Item::new(Ammo762Ap, 30), &mut out);
+        }
         LootTable::Tools => {
+            maybe(0.06, Item::new(CrateKey, 1), &mut out);
             maybe(0.8, Item::new(MetalParts, 8), &mut out);
             maybe(0.4, Item::new(MetalParts, 4), &mut out);
             maybe(0.2, Item::new(Hatchet, 1), &mut out);
@@ -1035,7 +1635,8 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.12, Item::new(Wristwatch, 1), &mut out);
             maybe(0.05, Item::new(GoldChain, 1), &mut out);
             // Someone kept a pistol in the wardrobe.
-            maybe(0.05, Item::loaded(Makarov, 4), &mut out);
+            maybe(0.05, worn(Makarov, 4), &mut out);
+            maybe(0.06, Item::loaded(MakarovMag, 6), &mut out);
         }
         LootTable::Suitcase => {
             maybe(0.6, Item::new(Cloth, 4), &mut out);
@@ -1052,14 +1653,19 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.6, Item::new(Cash, notes), &mut out);
             maybe(0.3, Item::new(IntelFolder, 1), &mut out);
             maybe(0.35, Item::new(Medkit, 1), &mut out);
-            maybe(0.2, Item::loaded(Pistol, 0), &mut out);
+            maybe(0.2, worn(Pistol, 0), &mut out);
             maybe(0.1, Item::new(GoldChain, 1), &mut out);
-            maybe(0.15, Item::loaded(Mr133, 0), &mut out);
-            maybe(0.25, Item::loaded(Makarov, 0), &mut out);
+            maybe(0.15, worn(Mr133, 0), &mut out);
+            maybe(0.25, worn(Makarov, 0), &mut out);
             maybe(0.4, Item::new(Ammo9x18, 24), &mut out);
+            maybe(0.3, Item::new(MakarovMag, 1), &mut out);
+            maybe(0.3, Item::new(PistolMag, 1), &mut out);
+            maybe(0.35, Item::new(MagAkm, 1), &mut out);
             maybe(0.3, Item::new(Ammo12g, 10), &mut out);
         }
         LootTable::Desk => {
+            maybe(0.07, Item::new(ChemistKey, 1), &mut out);
+            maybe(0.06, Item::new(SafeKey, 1), &mut out);
             maybe(0.5, Item::new(Cash, 30), &mut out);
             maybe(0.4, Item::new(Batteries, 2), &mut out);
             maybe(0.3, Item::new(CircuitBoard, 1), &mut out);
@@ -1068,8 +1674,30 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.3, Item::new(Crackers, 1), &mut out);
         }
     }
+    // Gun parts turn up where guns and tools do, and some guns come with parts already on them.
+    let mut p: f32 = match kind {
+        LootTable::Military => 0.55,
+        LootTable::Stash => 0.5,
+        LootTable::Safe => 0.7,
+        LootTable::Tools | LootTable::Industrial => 0.2,
+        LootTable::Scav => 0.12,
+        _ => 0.0,
+    };
+    while rng.random::<f32>() < p {
+        out.push(Item::new(PARTS[rng.random_range(0..PARTS.len())], 1));
+        p *= 0.45;
+    }
+    for it in &mut out {
+        it.mods = crate::guns::random_parts(it.id, 0.3, rng);
+    }
     out
 }
+
+/// Every gun part, for loot.
+pub const PARTS: [ItemId; 22] = [
+    Suppressor762, Suppressor545, SuppressorPistol, MuzzleBrake, Choke, RailHandguard, Foregrip, SideRail, RedDot, PrismSight, RubberGrip, FoldingStock, PolymerMag, Mag762x45,
+    Mag545x45, VssMag20, ShellTube, WeaponLight, LaserSight, RailCover, SlrMag30, BlackFurniture,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LootTable {
@@ -1096,6 +1724,10 @@ pub enum LootTable {
     Suitcase,
     /// Scav stashes: ammunition, money and the odd intel folder.
     Stash,
+    /// Iron safes in the shops: takings, jewellery, and what somebody hid there since.
+    Safe,
+    /// Jerrycans standing about in garages: some still have something in them.
+    Fuel,
 }
 
 /// A container in the world: supply crates, bodies, storage boxes.
@@ -1187,7 +1819,7 @@ mod tests {
     #[test]
     fn every_container_table_turns_things_up() {
         let mut rng = rand::rng();
-        for t in [LootTable::Groceries, LootTable::MedCabinet, LootTable::Tools, LootTable::Wardrobe, LootTable::Suitcase, LootTable::Stash] {
+        for t in [LootTable::Groceries, LootTable::MedCabinet, LootTable::Tools, LootTable::Wardrobe, LootTable::Suitcase, LootTable::Stash, LootTable::Safe] {
             let n: usize = (0..200).map(|_| roll_loot(t, &mut rng).len()).sum();
             assert!(n > 150, "{t:?} is nearly always empty");
             // Everything rolled fits a stack.

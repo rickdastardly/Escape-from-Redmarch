@@ -1,6 +1,4 @@
-# Escape from Redmarch: handoff notes
-
-The game was called Holdout until 20 Dec 2026; the crate, the source and the save file are still named `holdout`. The demo exe is `EscapeFromRedmarch.exe`, in `builds/EscapeFromRedmarch-demo-windows.zip`.
+# Holdout: handoff notes
 
 Single-player, first-person survival base-builder in Rust on **Bevy 0.20.1**. The look is meant to be gritty and realistic, like Escape from Tarkov, and the code is laid out so multiplayer can be added later.
 
@@ -9,33 +7,16 @@ Single-player, first-person survival base-builder in Rust on **Bevy 0.20.1**. Th
 | Area | Status |
 |---|---|
 | Compiles | **Yes**, with and without `--features rtx`. Only dead-code warnings. |
-| Unit tests | **16 pass**, including scav callouts, modular gun kit rules, grid inventory stacking and rotation, taking items across containers, equipping a bigger backpack, save file round trip (with task progress), synthesised sounds, embedded 3D models, and every task file parsing with its links (givers, prerequisites, items) checked. |
+| Unit tests | **145 pass** (`cargo test`), over the rules of inventory, magazines, skills, ballistics, sound, saves, tasks and more. |
 | Launched | **Yes**, in a software renderer (Mesa lavapipe under Xvfb): the screenshot tour runs to the end with no panics, in both raster and ray-traced mode. Not yet played on a real GPU. |
 | Screenshots | `HOLDOUT_SHOWCASE=shots cargo run` produces the tour. Software rendering is slow and grainy, so judge final colour on real hardware. |
-
-### Session 5 (20 Dec 2026, evening): Escape from Redmarch, demo build 13
-
-* **Name and story.** Megan chose *Escape from Redmarch*. The story plan (eight territories, ~600 tasks: 250 main and 350 side, three endings, free roam afterwards, hundreds of towns and eight large lootable cities) is the story design document "Escape from Redmarch: story, map and tasks".
-* **Tasks** (`story.rs`, `assets/tasks/*.ron`): tasks are data. Each file is a list of `TaskDef` (id, title, Main/Side, giver, requires, brief, objectives, optional turn_in, done line, rewards). Objectives: Reach, Have, Deliver, Kill (optionally near a spot), Build, Craft, Search, Gather, Survive nights, Talk. `track` updates progress from kills, opened containers, inventory gains, `Built`/`Crafted` messages and position; `talk` hands in or offers tasks. Narrator and Kestrel (radio) tasks start by themselves. Saved in `SaveFile.tasks` and `tracked`. The test `task_files_parse_and_link` checks every file. Hollow Pines has 70 (30 main, 40 side). To add a territory: write `assets/tasks/<name>.ron` and add it to `story::TERRITORIES`.
-* **People** (`story::PEOPLE`): Mara at (18, -30), Corwin at (26, 58), each with a camp. Their talk point is an `Interactable` with `Interact::Talk`. Models are Rocketbox `Female_Adult_08` / `Male_Adult_05` in `assets/characters/`.
-* **Voices** (`voice.rs`, `tools/make_voices.py`): Kokoro TTS lines in `assets/voices/*.ogg`; `manifest.txt` (id, seconds, subtitle) is compiled in. `Say::line(id, who)` plays a dialogue line with a subtitle (a new one cuts the old); `Say { at: Some(pos) }` plays a positional callout. `barks` makes scavs call out (spotted, lost you, hit, man down). Regenerate after editing `assets/voices/lines.txt` or task briefs: `/tmp/ttsenv/bin/python -I tools/make_voices.py` (needs the Kokoro ONNX model files).
-* **Cinematics** (`cinema.rs`): the intro reel (8 narrated shots, title card), the menu reel and the loading drift are lists of `Shot`s (camera and look-at, eased) over the real world with letterbox bars. Dev: `HOLDOUT_CINE_AT=<secs>` pins the reel clock, `HOLDOUT_START_AT=x,z,yaw` starts play elsewhere, `HOLDOUT_DEV_TASKS=id,id` marks tasks done.
-* **Task log and map** (`journal.rs`): J opens the log, M the map (Hollow Pines relief with places, camps, the followed objective and you, plus the eight territories).
-* **Shelter** (`shelter.rs`): the bunker entrance you start at.
-* **Type** (`fonts.rs`): Barlow and Barlow Condensed (OFL) are embedded; `fonts::title`, `fonts::with`.
-* The modding bench moved to **K**; the lake surface is a disc now.
-* **Building kit, first pass (demo build 14)** (`street.rs`): each plot gets a `Look` (wall material and texture scale, optional pitched roof covering, fascia paint, window frame paint, roller shutters). Bricks and renders are handed out in turn so neighbours never match; `pitched_roof` adds slopes, gables (`gable_mesh`), ridge tiles and a chimney. New Poly Haven sets are fetched with `tools/ph_tex.sh <id>...` and registered in `textures.rs`. Roofs use the matte (no normal map) treatment; textures with high-contrast specks read as grain from the air, so avoid them (brick_wall_005 and roof_slates_02 were tried and dropped). Next: per-territory palettes, then a town generator built on the same kit.
-* **Villages and the village generator** (`village.rs`, end of `street::spawn_street`): `village::VILLAGES` lists every village. Each has a lane (a polyline), a track out towards the clearing, a level shelf (`r`, easing out over 16 m) and its buildings (`Cottage`: where along the lane, which side, width, floors, brick or render, and use: cottage, shop or garage). Ashcombe, at about (-108, -22) west of the shelter, is laid out by hand. Thornby, at about (122, 34) in the east, comes from `village::generate(&THORNBY)`: a `Spec` gives a seed, centre, heading, lane length and bend, and the generator puts buildings down both sides wherever they fit (clear of the lane, the track and each other), makes the one nearest the middle the village shop and, in bigger places, one end a garage. A seed always gives the same village (SplitMix64, not `rand`). To add a village, add a `Spec` and push `generate(&SPEC)` onto `VILLAGES`; the tests check it stands clear of the lake, Market Row and the other villages and stays on the map. The terrain is flattened per village (`terrain.village_ys`), paths are painted as mud, trees, rocks and scav spawns keep off, each village gets a scav camp in its lane, and it is labelled on the M map. Cottages use `street::Kind::House` (pitched roofs, painted front doors, garden walls with a gate gap).
-* **Trailer filming** (`trailer.rs`): `HOLDOUT_TRAILER=shot,shot|all HOLDOUT_TRAILER_OUT=dir` films scripted shots as 24 fps PNG sequences (the game clock steps exactly 1/24 s a frame, so slow rendering still gives smooth motion). Shots are data in `PLANS`. `HOLDOUT_TRAILER_PREVIEW=1` saves one frame a shot (the first few frames of a shot can render the ground black; real takes are fine). Each shot also gets `shots.txt`, one "frame who" line per gunshot, for lining up sound. Camera moves hide trees within 3.5 m of their path. In camera shots, scavs only fire at the player, so put the player off-frame with `decoy`. Village buildings are skipped while filming to save memory. Footage goes to `footage/<shot>/`.
-* **Muzzle flashes and campfire flames**: flashes are additive glow sprites (a star face plus two side fins) for the player and scavs (`weapons::spawn_muzzle_flash`); campfires use crossed flame cards instead of the old cone.
-* Memory note: the game uses about 12 GB of RAM in the software renderer here. Don't run a build or a debugger next to it.
 
 ### Session 4 (20 Dec 2026): real guns and textured arms
 
 * **Modular AKM** (`guns.rs`, `assets/guns/ak_kit.glb`). Built by `tools/build_ak_kit.py` from suspensy's AKMN and AKMN ZENITCO (Sketchfab, **CC-BY-4.0: the credit must stay in the game**, see the F1 help and `assets/textures/CREDITS.md`). Real scale, 2k PBR textures, 46k to 84k triangles depending on parts. Both source models share the receiver, so every part from either fits one base. Each glTF node is one part named `slot/option`. A `GunKit` component on the scene root picks an option per slot (`AK_SLOTS`), and `apply_kits` shows only those nodes. Slots: muzzle (slant brake or none), handguard (wood or LIDER with rails), foregrip (RK-1, LIDER only), top rail (B-13), sight (micro red dot, B-13 only), pistol grip (bakelite or RK-3), stock (wood, PT-1 or none), magazine (steel or US Palm).
 * **Modding bench:** press M with the rifle out. The gun turns side-on, the arms hide, Up/Down picks a slot and Left/Right swaps the part. Not saved yet, and parts aren't inventory items yet.
 * **Scavs** carry the same kit with a random build.
-* **First-person arms** are the Rocketbox soldier's own sleeves and gloves with the 2k body textures, posed on each weapon by `tools/pose_arms.py` (analytic two-bone IK to grip points, curled fingers, one subdivision level), exported as `assets/characters/arms_{rifle,pistol,tool}.glb` in that weapon's view-model space. Re-run it for a new gun: add a pose with the grip and handguard points. Needs the Rocketbox body textures (sparse clone, see the script).
+* **First-person arms** are scanned gloves and sleeves ("Gloves for fps game" by bobeer, CC-BY-4.0), one mesh per weapon in `assets/characters/arms/<weapon>.glb` in that weapon's view-model space, sharing one KTX2 material (`guns::ARMS`). `tools/dump_guns.py` writes each weapon's triangles to `.npz`, then `tools/pose_hands.py` places the right hand, then the left against gun and right hand, using a voxel distance field so nothing passes through anything (worst overlap about 1.5 mm). Add a gun by adding its pose to `POSES`. The AKM has three pairs (wood, rail, foregrip) that `guns::KitArms` picks between.
 * The pistol is still the Quaternius low-poly model; it needs a realistic replacement. The `ak-47.zip` Megan supplied (ikagogava, CC-BY-4.0, 95k triangles, one texture set, no named parts) is unused for now.
 
 ### Session 3 (19 Dec 2026): realism pass
@@ -76,34 +57,44 @@ Terrain, boulders and ore, campfire stones, building walls and floors, and found
 * Procedural meshes now get box-projected UVs and tangents, so any of them can take a texture.
 * Trees, grass, logs, crates, tents and weapons still use flat colours. Good next candidates: `pine_bark` and `bark_brown_02` for trunks and logs (logs need UVs that don't stretch with their scale), `forest_leaves_02` and `leafy_grass` for a second terrain layer (needs a splat-map shader), `rusty_metal_02` for crates and weapons.
 
-### Windows release builds
-
-* Release builds on Windows use the GUI subsystem (`#![cfg_attr(..., windows_subsystem = "windows")]` in `main.rs`), so no console window opens. `LogPlugin::custom_layer` writes the log to `logs/redmarch.log` next to the exe, and a panic hook writes `logs/crash.txt` with a backtrace. Debug builds keep the console.
-* SmartScreen still warns ("unknown publisher") because the exe isn't code signed. See the build 16 notes in the project thread for the options (Microsoft Store, paid signing).
-
 ### RTX mode (`--features rtx`, F8)
 
 Hardware ray-traced lighting through **Bevy Solari**: direct light, soft shadows and multi-bounce global illumination, replacing shadow maps, SSAO and the environment map. It needs a GPU with hardware ray queries (NVIDIA RTX, AMD RX 6000+, Intel Arc).
 
-* It starts **off** (Solari has no denoiser); F8 toggles it; `HOLDOUT_RTX=1` starts with it on. Without the feature, or on an unsupported GPU, F8 just says so.
+* It is on by default when the GPU supports it; F8 toggles it; `HOLDOUT_RTX=0` starts with it off. Without the feature, or on an unsupported GPU, F8 just says so.
 * Every opaque shadow-casting mesh gets a `RaytracingMesh3d` that points at a stripped copy (Solari needs exactly position, normal, UV and tangent with u32 indices). The visible mesh keeps its vertex colours. Grass, view models and ghosts are left out.
 * Solari ignores point lights, so each campfire gets an invisible emissive sphere only the ray tracer sees.
-* Renderer swap (build 16): Solari forces every material **deferred**. `RtxPlugin::finish` puts the forward renderer back unless RTX starts on, and `apply_camera` swaps `DefaultOpaqueRendererMethod` on F8 and touches every `StandardMaterial` and `TerrainMaterial` (`iter_mut`), which re-prepares them and re-specialises every mesh. The camera gets the deferred prepass when RTX goes on and keeps it after (harmless with forward materials). Switching off also strips `RaytracingMesh3d`/`SkipRt` and clears the mesh cache, so the BLASes are freed.
-* Ray budget (build 16): `solari::lighting()` uses ReSTIR with 2 primary and 1 secondary light samples, 1 bounce and a 12,000-cell world cache budget (Bevy's defaults are tuned for a desktop 4080 with DLSS-RR). Megan's laptop is an RTX 3070 Laptop GPU.
-* Mesh slabs are capped at 96 MiB (`MeshAllocatorSettings`), because Solari binds each slab whole and lavapipe (and some drivers) cap a binding at 128 MiB. Before that, F8 quit here with a validation error.
-* View models are kept out of the ray traced scene by checking ancestors for `PlayerCamera`/`ViewRoot`/`ViewModel` (glb parts arrive before `no_view_shadows` marks them). `HOLDOUT_RT_STATS=1` logs ray-tracing mesh copies over 5,000 vertices and running totals (lite world: ~1,100 meshes, ~690k vertices).
+* Every opaque material renders **deferred**, with or without RTX, so the camera always has the deferred prepass (a missing prepass panicked in `bevy_pbr::prepass`).
 * Known limits: no denoiser yet, so it's grainy; distance fog isn't applied in RT mode (the atmosphere's aerial perspective still is); bounce light off vertex-coloured meshes is untinted.
 * **Next:** DLSS Ray Reconstruction (Bevy's `dlss` feature). It needs NVIDIA's DLSS SDK, and in this environment its `bindgen` dependency didn't compile, so it was left out rather than shipped untested.
 
-### Sound (`audio.rs`)
+### Sound (`audio.rs`, `clips.rs`, `hearing.rs`)
 
-Every sound is synthesised into WAV in memory at startup (bevy `wav` feature), so there are no audio files yet. Swap any handle in `Sounds` for a recorded sample later.
+The sounds are recordings in `assets/audio/`, one folder per kind (`footsteps/concrete`, `weapons/shots/ak545`, `weapons/foley/rifle`, `ambience`...). `clips::Bank` reads whatever is there when the game starts and plays a folder's files at random, never the same one twice running. **To add or replace a sound, drop a .wav in its folder** and run `python3 tools/audio_normalize.py`, which trims it, sets its loudness and makes the .ogg (`--watch` keeps doing it as files arrive). Where a folder holds several kinds of sound, the start of the name says which (`mag_in.ogg`, `mag_out.ogg`; `near_`, `far_` and `own_` for shots).
 
-* Your shots are loud and dry. Scav shots are now sent as `Gunshot { by_player: false }`, placed in 3D, quieter with distance, and past 70 m switch to a muffled far crack with a long echo. (They are placed 1 m from the listener in the true direction and use our own distance curve, because rodio's inverse-square falloff makes gunfire inaudible past ~20 m.)
-* Footsteps follow the head bob (softer crouched, louder sprinting, splashes in water); reloads, dry fire, swings, hits on wood, stone, dirt and flesh, building, getting hurt.
-* Wind loops all the time; crickets fade in at night.
-* Gameplay code requests sounds with the `Sfx` message.
-* Untested by ear: the build machine had no audio device. Levels will need tuning.
+* It's Bevy's own `AudioPlayer` with a source of our own (`clips::Voice`), not kira: each voice has live `Knobs` for loudness and a low-pass cutoff, plus pitch, delay and a room tail.
+* `hearing::between` counts what's in the way in brick walls, trying round the sides and over the top as well as straight through. `hearing::Path` turns that and the distance into loudness and cutoff. Gunfire arrives late, at the speed of sound.
+* Footsteps: `ground::under` casts a ray down and names the surface. Pitch and loudness vary by 6%, load makes a step lower and louder, and cloth and buckles shift with it.
+* Gameplay code asks for sounds with the `Sfx` message; reload sounds are timed by `audio::cues` to the hand animation.
+* `Settings::mix` holds a slider each for guns, hands and feet, the world and voices; `audio::sort_of` says which one a folder answers to.
+* Untested by ear: the build machine has no audio device. Levels will need tuning by someone who can hear it.
+* Every recording's source and licence is in `assets/textures/CREDITS.md`.
+
+### The map (`carto.rs`, `minimap.rs`, demo build 27)
+
+* **The sheet** (`carto.rs`): drawn once, on a background thread, on the first frame, from the terrain and everything in `Colliders`: 2048 px for 400 m, with mips. Walls are drawn where a solid box reaches from the floor past head height, so doorways come out as gaps by themselves. New buildings need nothing but a footprint in `street::footprints` or `village::footprints` for their floor colour. `HOLDOUT_MAP=/tmp/m.raw cargo test it_draws` writes the sheet (raw RGBA) without starting the game.
+* **What you build** is on a second, small sheet (`carto::plan`), redrawn when `BaseInfo` changes.
+* **Panes** (`minimap::Pane`): a piece of the sheet on screen, turned and zoomed by `shaders/map.wesl`, which also draws the rim, your view and task areas. The mini map and the M screen (`journal.rs::explore`) are each one pane, and `pins` puts the same `Marks` on both. To mark something new, push a `Mark` in `gather`; pictures are in `assets/icons/map.png` (`tools/map_icons.py`).
+* **Who you know about** is `Contacts`: seen in front of you with nothing in the way, or heard. `Settings::map_scavs` 2 marks everyone near.
+
+### How scavs fight (`ai.rs`, demo build 27)
+
+* `find_cover` returns a `Cover`: a spot out of sight (`at`), a spot a step away with a clear shot (`peek`), and whether it's `low` (stand up to shoot instead of stepping out). It works out candidates behind trees, rocks, long boxes (walls and cars, near either end) and small ones, then checks the likeliest with rays. There's no path finding: they run straight there, so it skips anything with a wall or a car in the way, or that would take them right past you.
+* `Scav::peek` is the in and out. They stay in while suppressed, reloading or dressing a wound.
+* `think` spreads the word when one of them sees you, and sets `rush` when your gun's out of action. `act` does the pinning fire, flanking, healing and looking round. `shout` is what they want to call out; `voice.rs` says it if nobody else is talking.
+* `Skill::at` is the difficulty setting.
+* **Finding the way** (`nav.rs`): squares of 0.4 m, each looked at once (is there floor, is there room for a body) and kept until something solid near it comes, goes, opens or shuts (`Colliders::changes`). `Route::steer` gives the direction to walk now; at most one new route is worked out per frame. Straight lines are tried first, so in open country it costs next to nothing. Raiders only follow a route that gets all the way there: if your base is shut, they come through the wall.
+* **Trying it without the game**: the tests run whole fights in a second. `HOLDOUT_FIGHT=/tmp/f cargo test a_fight` also writes where everyone went, and `tests/market_row.txt` is the real street's walls (`HOLDOUT_WALLS=<file>` with `HOLDOUT_LOOK` writes such a file for wherever the view is).
 
 ### Save and load (`save.rs`)
 
@@ -120,18 +111,16 @@ All keyboard keys can be rebound in Settings (Esc > Settings > Controls); they'r
 | Esc | Pause menu (resume, save, settings, quit); closes the inventory or the modding bench |
 | WASD | Move |
 | Shift | Sprint |
-| C (and Left Ctrl, optional) | Crouch |
+| C (and Left Ctrl, optional) | Crouch. Hold it and turn the mouse wheel for how low |
 | Space | Jump |
 | Mouse / RMB | Look / aim down sights |
 | LMB | Fire or swing |
-| R | Reload (rotates the held item in the inventory; rotates the piece in build mode) |
+| R | Change magazine, or press loose rounds in by hand if none is loaded (rotates the held item in the inventory; rotates the piece in build mode) |
 | B | Rifle fire mode |
-| 1 / 2 / 3 / 4 / 5 | Primary / sidearm / hatchet / pickaxe / secondary |
+| 1 / 2 / 3 / 4 | Rifle / pistol / hatchet / pickaxe |
 | H | Holster |
-| K | Modding bench for the rifle (Up/Down slot, Left/Right part) |
-| E | Interact / search / talk (E or Enter accepts a task offer, Esc declines) |
-| J | Task log |
-| M | Map of Redmarch |
+| M | Modding bench for the rifle (Up/Down slot, Left/Right part) |
+| E | Interact / search |
 | Tab | Inventory and crafting |
 | G | Build mode (mouse wheel or [ ] to pick a piece, LMB to place, X to demolish) |
 | F1 | Help |
@@ -153,7 +142,10 @@ All keyboard keys can be rebound in Settings (Esc > Settings > Controls); they'r
 | `trees.rs` | Procedural firs: bark trunk plus twig cards from the Poly Haven fir atlas. |
 | `grass.rs` | Grass streamed in 16 m merged chunks around the camera. |
 | `world.rs` | Scatters about 2,600 firs, scanned boulders and ore, logs, stumps, ferns and branches, fibre plants, 3 scav camps (tent, fire, weapon crates) and loot stashes. Resource nodes deplete (trees fall and leave stumps) and regrow after 300 s. Campfires flicker. |
-| `sky.rs` | Bevy procedural `Atmosphere`, one directional light that is the sun by day and the moon by night, cascaded shadows, exposure that follows the time of day, fog scaled to physical light units. Camera post stack: HDR, AgX, SSAO, TAA, subtle bloom, desaturated colour grading, vignette, chromatic aberration. The day is 32 minutes and nights run at 2× speed. |
+| `sky.rs` | Overcast HDRI sky or Bevy's procedural `Atmosphere`, one directional light that is the sun by day and the moon by night, cascaded shadows, exposure that follows the time of day, distance and volumetric fog. Camera: HDR, AgX, SSAO, SSR, TAA, subtle bloom, colour grading, light vignette. The day is 32 minutes and nights run at 2× speed. |
+| `surface.rs` | 4K scanned materials with relief parallax, and the `Grunge` material extension (`shaders/surface.wesl`): world-space wear, puddles, texture-size setting. |
+| `calm_shaders.rs` | Patches Bevy's SSAO, SSR, volumetric fog and parallax shaders so none of them use per-frame noise. |
+| `devview.rs` | `HOLDOUT_LOOK=<file>`: a script can move the live camera and switch effects. |
 | `player.rs` | First-person controller (stamina, crouch, jump, wading, head bob, recoil recovery), vitals (health, energy, hydration), interaction raycast and E actions (loot, gather fibre, doors, workbench, sleeping bag, drinking from the lake). On death your body becomes a lootable container with all your gear and you respawn with a starter kit. |
 | `guns.rs` | Modular gun kits (`GunKit`, `AK_SLOTS`), the modding bench, textured first-person arms. |
 | `weapons.rs` | View models: modular AKM kit and Quaternius pistol, procedural hatchet and pickaxe, textured soldier arms. ADS with an FOV change, sway, kick, recoil climb, spread, magazines stored on the item, reload, auto/semi. Hitscan against scavs (head ×2.6), colliders and terrain. Tracers, impact particles, muzzle flash and light. Melee harvesting goes through `world::harvest_hit`. |
@@ -166,15 +158,10 @@ All keyboard keys can be rebound in Settings (Esc > Settings > Controls); they'r
 | `save.rs` | F5/F9 save and load to `saves/holdout.ron`, autosave. The main menu's Continue loads it. |
 | `settings.rs` | `Settings` (display mode, resolution, vsync, shadows, AO+TAA, RTX, FOV, brightness, sensitivity, volume) and `Binds` (rebindable keys per `Action`), saved to `saves/settings.ron` and applied live. |
 | `menu.rs` | Intro card, main menu over the live world, loading screen with tips, pause menu, settings window with key rebinding. Pauses virtual time while open. `HOLDOUT_SKIP_MENU=1` (or the showcase) starts straight in play. |
-| `street.rs` | The high street, about 90 m south of spawn (+Z, down on the mini map) along a dirt track: 13 buildings (shops, pharmacies, flats, garages, cafes) with searchable shelves, cabinets and boxes, covered cars, bins, a scav checkpoint with weapon crates, street lights. Flattened into the terrain; two scav camp points. |
+| `street.rs` | The high street, about 90 m south of spawn (+Z, down on the mini map) along a dirt track: 13 buildings (shops, pharmacies, flats, garages, cafes) with searchable shelves, cabinets and boxes, wrecked vehicles, bins, a scav checkpoint with weapon crates, power poles. Road markings, repairs and gutter dirt are drawn by `surface.wesl` (`SurfaceKit::mark_road`); kerb stones are `kerb_mesh`. Flattened into the terrain; two scav camp points. |
 | `minimap.rs` | Mini map (relief, street, hostiles within 110 m, your base) and the red hit-direction markers round the crosshair. |
-| `terrain_mat.rs` + `shaders/terrain.wesl` | Splat terrain material: four ambientCG 2k layers (grass, forest floor, mossy rock, gravel dirt) blended by vertex weights with anti-tiling and triplanar rock. |
-| `story.rs` | Tasks (data in `assets/tasks/`), people and their camps, progress tracking, offers and hand-ins, the HUD tracker and the ! / ? markers. |
-| `journal.rs` | Task log (J) and map (M). |
-| `voice.rs` | Voiced lines with subtitles, and scav callouts. |
-| `cinema.rs` | Intro, menu and loading camera reels, letterbox, captions and title card. |
-| `fonts.rs` | Embedded Barlow type. |
-| `shelter.rs` | The bunker entrance at the start. |
+| `terrain_mat.rs` + `shaders/terrain.wesl` | The ground: eight Poly Haven layers in three KTX2 texture arrays (`assets/textures/ground`, built and colour-matched by `tex_pipeline ground`), blended by vertex weights and each layer's height. Tracks and lanes are drawn per pixel from `path_map` (distance across, along, direction, stoniness): ruts, puddles, weeds, verges. |
+| `scans.rs` + `shaders/wire.wesl` | Scanned vehicles, power poles and skips (`assets/vehicles`, from `tools/build_vehicles.py`; `tools/number_plate.py` repaints the BMW's plate before its textures are packed), their colliders and loot, and the overhead cables, which are never drawn thinner than a pixel. |
 | `showcase.rs` | F12 screenshots, plus the `HOLDOUT_SHOWCASE` scripted tour. It stages a base, gives you gear, keeps the player invulnerable, and shoots forest, scav camp with ADS, base at evening, lake, camp at night, inventory and build mode. |
 
 ## Session 4b (20 Dec): street, menus, settings, NPCs
@@ -221,7 +208,85 @@ Hourly improvement runs while Megan sleeps; player-facing notes are in `PATCH_NO
   * **Vests** (`render_loadout.py`): arms posed 11 degrees out (`ARMS_OUT`), straps laid over the shoulders by raycasting onto the body (`strap_onto_shoulders`), anything inside the body pushed out (`push_out_of_body`). The plate carrier is now 00amza's vest pack (`keep="Vest_Vest_0"`); Megan rejected the old one's hoop round the neck and wants straps clearly over the shoulders.
   * **Next**: per-gun arm poses (left hand on the MR-133 pump), per-gun slung layers in the character view, modding for the new guns, more guns (the Saiga-9 needs a ~5 degree tilt fix; the M1911 download is field-stripped).
 
-* **Film grain removed (20 Dec), demo build 12 at 4 PM** (`sky.rs`, `settings.rs`, `menu.rs`, `rtx.rs`, `world.rs`, `terrain_mat.rs`, `shaders/terrain.wesl`, `procgen.rs`): no `ScreenSpaceAmbientOcclusion` anywhere (it re-noises every frame and leans on TAA; it crawled like grain in motion), `DebandDither::Disabled` on the camera, `vis_range` margins are zero-width (Bevy's crossfade is a 4x4 ordered dither), `Settings.rtx` is never loaded as on (Solari has no denoiser), terrain normal strength 0.6 and roughness >= 0.85, and the dead `grain_texture` is deleted. The settings row is now "Anti-aliasing" (TAA/FXAA); F7 toggles it. Don't add any of these back.
+* **Film grain removed (20 Dec), demo build 12 at 4 PM** (`sky.rs`, `settings.rs`, `menu.rs`, `rtx.rs`, `world.rs`, `terrain_mat.rs`, `shaders/terrain.wesl`, `procgen.rs`): no `ScreenSpaceAmbientOcclusion` anywhere (it re-noises every frame and leans on TAA; it crawled like grain in motion), `DebandDither::Disabled` on the camera, `vis_range` margins are zero-width (Bevy's crossfade is a 4x4 ordered dither), `Settings.rtx` is never loaded as on (Solari has no denoiser), terrain normal strength 0.6 and roughness >= 0.85, and the dead `grain_texture` is deleted. The settings row is now "Anti-aliasing" (TAA/FXAA); F7 toggles it. Don't add any of these back (SSAO came back on 21 Dec in a noise-free form, see below).
+
+* **Photoreal materials, lighting and camera (21 Dec evening)** (`surface.rs`, `shaders/surface.wesl`, `calm_shaders.rs`, `sky.rs`, `street.rs`, `settings.rs`, `menu.rs`, `rtx.rs`, `devview.rs`, `tools/tex_pipeline`):
+  * **Loader**: `surface::pbr_material(&assets, &Set4k)` turns a set from `assets/textures/pbr` into a `StandardMaterial` with colour, normal, packed ORM (roughness, metal and occlusion), `depth_map` and `ParallaxMappingMethod::Relief { max_steps: 4 }`. Each `Set4k` const says how many metres a repeat covers and how deep the relief is. If the files are missing, `SurfaceKit::set` falls back to the old JPEG materials.
+  * **Wear**: `SurfaceMaterial = ExtendedMaterial<StandardMaterial, Grunge>`. World-building code keeps using `Handle<StandardMaterial>` and registers the worn ones through `SurfaceKit`; `wear_in` swaps them on spawn. `surface.wesl` lays UVs out in world space (so courses join across wall pieces), then adds soft grunge at two sizes, fading, rain streaks, a turned second copy of ground textures, and puddles. Brick can't be turned, so patches of wall slide the texture by whole courses instead (`Set4k::shifts`, found by autocorrelating the depth map). `Finish` consts (`Wear::WALL`, `RENDER`, `PAVING`, `ROAD`...) set the strengths and how much fine contrast to calm away.
+  * **Camera** (`sky::camera_components`, `dress_camera`): HDR, AgX, depth, normal and deferred prepasses, SSAO, SSR, volumetric fog, and the overcast HDRI as `Skybox` + `EnvironmentMapLight` (or the procedural atmosphere). Settings add and remove each part live. `OVERCAST_NITS` and `OVERCAST_SUN` set the cloudy light; `ExposureState.daylight` feeds indoor probes.
+  * **No noise** (`calm_shaders.rs`): SSAO, SSR, volumetric fog and parallax in Bevy 0.20.1 are patched by exact text replacement when their shaders load (fixed sample patterns, mirror ray plus a fixed blur disc for reflections, no temporal jitter). The SSR patch also fixes a Bevy bug: surfaces too rough for reflections got the environment map's highlights twice, which washed everything out. It also swaps Bevy's ray march for one that only accepts surfaces the ray really crosses, so reflections don't have frayed edges. The march ignores the reflecting surface itself (far puddles are seen edge-on and used to hit themselves), treats distant things as thicker, spends up to 192 steps on the first `SSR_REACH` (40 m) of the ray (64 coarse steps drew stripes under eaves), and stops there, because distant firs glittered in small puddles. `sky::grading` keeps shadows, midtones and highlights identical because Bevy 0.20 mixes the wrong pair at the shadow cutoff and draws hard contours. It gets its contrast from `gamma` and `gain`, not `contrast`: Bevy's `contrast` subtracts a flat amount, which made everything under 4% grey pure black. White balance is `temperature` plus `tint`; temperature alone turns nights teal. If a Bevy update changes the text, `CalmShaders::ok` keeps that effect off and `patches_fit_this_bevy` fails. **Megan hates film grain: check two still frames ~30 s apart before changing any of this.**
+  * Opaque materials are now always deferred (SSR needs it, and Solari does too), so F8 no longer swaps renderers. Solari only reads `StandardMaterial`, so worn surfaces get a `SurfaceProxy` child with the plain material.
+  * `HOLDOUT_TEXTURES=0/1/2` = 1K/2K/4K. `HOLDOUT_LOOK=<file>` lets a script move the live camera, set the hour and switch effects (see `devview.rs`). In the software renderer the first two minutes show flat haze while pipelines compile.
+* **Vehicles, ground, roads, walls and hands (22 Dec)**: see the rows for `terrain_mat.rs`, `scans.rs` and `street.rs` above. The `plaster` and `paving` themes in `tools/tex_pipeline/themes.json` are shipped at 2K (`size`). `HOLDOUT_LOOK` also takes `ads` and `hold=<weapon>`. **Shipping:** `assets/textures/ground`, `assets/textures/street`, `assets/vehicles` and `assets/characters/arms` are loaded from disk, so a build needs them next to the exe (without `ground` the terrain isn't drawn). The demo is three zips that merge: `demo-windows` (exe, characters, guns, voices, sky, grunge, `ground`, `street`), `4K-textures` (unchanged since build 17: the 8 older sets, one of them, `cracked_concrete`, no longer used) and `vehicles-and-walls` (vehicles, `Road015C`, `Bricks097`, `brick_wall_001`, the 5 plasters and `concrete_tiles_02`). The project folder refuses files near 1 GB, hence the split.
+
+## Overnight 22 Dec (Megan's list, 2:32 AM)
+
+She asked for improvements all night, "MORE like Tarkov without being an exact copy", with screenshots, in this order. The hourly task works down this list. **No sound work**: that's for daytime, with her. Never add grain, noise or dithering.
+
+- [x] Meds: `health.rs`, `body_hud.rs`. Check the treatment bar in play.
+- [x] Gun physics: `ballistics.rs`, jams in `weapons.rs`. Check in play.
+- [x] Movement and aiming: lean, prone, vault, pace, arm stamina in `player.rs`. Check prone and vault in play.
+- [x] Modular guns: `guns.rs`, `bench.rs`, `optics.rs`, `tools/build_attachments.py`. Check every gun with its parts on.
+- [x] Inventory: `inventory_ui.rs`.
+- [x] Main menu, pause, settings: `menu.rs`.
+- [x] Intro: `cinema.rs`, and the furnished shelter in `shelter.rs`.
+- [x] Textures and graphics pass (villages, forest, shop interiors, night light), then a grain check.
+- [x] Demo build 19 (add `assets/guns/attachments.glb` to the demo zip), patch notes, screenshots from 48 on.
+- [x] Base building (demo build 20): `building.rs`, shapes in `carpentry.rs`.
+- [ ] Trailer and website: on hold. Megan is making the trailer elsewhere from `trailer/`.
+
+### Notes on tonight's systems
+
+- **Fire** (`fire.rs`, `shaders/fire.wesl`): one card mesh, four materials (flames, sparks, ember bed, smoke). `fire::burn(commands, parts, root, at, size)` sets any entity alight; campfires use size 1, the oil drums on Market Row 0.6. A fire's light is scaled with the camera's exposure so it shows at dusk and doesn't blow out at night.
+- **Camp tents** (`camp.rs`): built from code, follow the ground under them; the door is on the local -Z side.
+- **Scav moves**: `tools/scav_clips.py` makes `assets/characters/scav_clips.glb` (three rifle-carrying clips, three falls) from Rocketbox's own idle, walk and run. If a carry offset changes there, change `carry()` in `ai.rs` to match. The demo zip needs the file.
+- **Scav fighting** (`ai.rs`): `flinch`, `mag`/`reload_t`, `flank`, and `hear_shots` now brings friends to a fight. A lit torch at night is seen from 75 m instead of 30.
+- **Trading** (`trade.rs`): prices from `ItemId::value()`, stock seeded by day and trader, 2.5% off per finished task (25% at most). A test checks you can't buy something and sell it back at a profit.
+- **Dusk**: `update_lighting` in `sky.rs` sets the exposure from how bright the picture should be next to midday (`bright`), so evenings really get dark.
+- **Edge of the map**: `world.rs` plants coarser firs (`trees::far_fir`) on the steep rim, with their own random seed so nothing else moves.
+- **Grenades** (`grenade.rs`; fireball, dust, smoke and scorch are kinds 4 to 6 in `fire.wesl`): send a `Throw` message and it flies. `blast()` works out who the fragments reach. Scavs' sight checks `smoked()`. The two models are in `attachments.glb`. The blast sound is a slowed-down shotgun until the sound session.
+- **Skills** (`skills.rs`): `learn` watches what the player does, `apply` sets `Player::knack` and `Inventory::back`. To add a skill: a `Skill` variant, its text, a line in `learn` and a field in `Knack`. Saved as eight numbers.
+- **Cooking**: `Station::Fire` recipes work near any `Flame` (`Stations` in `inventory_ui.rs`). Water, tea and lake water leave an `EmptyBottle`, which E fills at the lake.
+- **Free look**: `Player::glance` turns the camera only; `gun_turn` is where bullets go, `gun_view()` where the gun is drawn.
+- **Death**: `Outing` in `player.rs` keeps the cause, time and count; `collapse` drops the camera; the screen is `death_screen` in `hud.rs`.
+- **Controls screen**: `controls()` in `hud.rs` groups the key bindings for F1.
+- **Modding screen**: the gun, backdrop and lamps are drawn at a fifth of their size, right in front of the eye (`SMALL` in `bench.rs`), so walls and ground can't cut into them.
+- **Inventory pictures**: after `tools/render_icons.py`, run `tools/lift_icons.py`: it brightens black guns and optics so they show on the dark tiles.
+- **Bodies**: `director` in `ai.rs` keeps six (`MAX_BODIES`) and clears the furthest beyond 45 m.
+- **Building** (`building.rs` for rules, `carpentry.rs` for shapes): every piece is made board by board into one mesh per material (`Stuff`), with its collision boxes in `carpentry::boxes`. Walls come in three makes (`Make`); stone, steel and sandbags use `ColKind::Rampart`, which stops bullets and can still be broken. Corner posts are kept by `corners`, and `hold_up` drops whatever has lost its foundation or frame. To add a piece: a `Piece` variant, its text and cost, a `shape` and `boxes`. `HOLDOUT_YARD=x,z` puts one of everything there.
+- **Gun feel** (`gunfeel.rs`): `Struck` (from `ballistics.rs`) makes a hole and dust, `Ejected` (from `weapons.rs`) throws out a case. Holes are placed with a ray against the visible meshes, then parented to what they hit. Ports and throws per gun are in `port`. See it with `HOLDOUT_LOOK` words `burst=0.6 freeze=1.5`.
+- **Hands and moving parts** (`gun_anim.rs`): each `assets/characters/arms/<weapon>.glb` is split into a right arm (with the gun) and a left arm that moves. Magazines, bolts, slides and the pump are found by node name (`NAMED`) or, where a gun is one lump, by the box of a loose piece (`CUT`). `swap`, `feed`, `look`, `rack` and `pumped` give a `Pose` for a moment from 0 to 1; where the hand goes on each gun is in `works`. Look at any moment with the `HOLDOUT_LOOK` words `reload=0.65`, `check=0.5`, `clearjam=0.5` and `dry`. Point the view at the sky (pitch 1.25) for a quick clear picture.
+- **Hands for treating, eating and drinking** (`aid.rs`): `act(item, u)` gives where both hands, the item and the dressing are at a moment from 0 to 1. Items and dressings come from `tools/build_aid.py` (`assets/items/aid.glb`, `wraps.glb`), the four hands from `tools/pose_hands.py` (`aid_thin`, `aid_mid`, `aid_wide`, `aid_arm`; the arms source is bobeer's "Gloves for fps game"). Order: build_aid, pose_hands, then build_aid's `wraps` form, which fits the bandage to the sleeve. See any moment with the `HOLDOUT_LOOK` word `aid=bandage@0.5`.
+- **Helmets and worn gear** (`ai.rs::dress`): `Slot::Head` holds a helmet; `ItemId::helmet()` is its rating and `ballistics::through_armour` / `ai::hit_scav` use it for head hits. `assets/characters/worn.glb` has the three helmets, three vests and two packs, each in the space of the bone it rides on (`WORN=... tools/render_loadout.py` writes it along with the character layers; `basebare` is the figure without his cap). `HOLDOUT_GEARED=1` dresses every scav; `HOLDOUT_LOOK` takes `wear=steelhelmet`. Saves with five slots still load (`some_slots`). `tools/fit_packs.py` moves the two packs against a scav's back and lays their straps over his shoulders (`--look x.png` draws the result); run it on a fresh `worn.glb`, once.
+- **Clothes** (`tools/dress_soldiers.py`): run it on the original glbs only (from `tools/rocketbox_to_glb.py`, or a build 21 zip); twice over is too dark.
+- **The Sexton** (`ai.rs`): `Role::{Scav, Sexton, Guard(leader)}` on each `Scav`; `spawn_gang` puts the three on Market Row and `director` brings them back two days after the Sexton dies. `HOLDOUT_GANG=1` has them there at once. The task is `hp_s41` (`Kill(sexton: true)`), the voice lines are `sexton_*`.
+- **The L1A1** (`Slr`): `tools/build_slr.py` makes `assets/guns/slr.glb` from a file with two rifles in it; both patterns of furniture and both magazines are nodes in that one file, shown or hidden in `guns.rs::dress_guns`. Its cocking handle is `Role::Handle` in `gun_anim.rs`: it moves in reloads but not when firing. The railed cover is `rail_cover` in `tools/build_attachments.py`.
+- **Locks** (`locks.rs`): a `Locked` on a container keeps `player.rs::interact` out until `Lock::key` is in your bags, or `strike` (called from `weapons.rs::melee`) has broken it. `work_locks` writes the prompts and opens what gave way. Breaking in sets `Player::clatter`, a noise that fades within a second, which `ai.rs` hears like footsteps. Locked so far: medicine cabinets (`Lock::Cabinet`), garage gun crates (`Crate`) and the grocers' safes (`Safe`), all placed in `street.rs::furnish`. The safe comes from `tools/build_safe.py`.
+- **Power** (`power.rs`): generators burn `Structure::fill` seconds of fuel while `on`; `Power` lists the running ones, and `Power::live(at)` says if a spot has current. Floodlights are a `SpotLight` (`Beam`) that follows its post, with shadows for the nearest two. The radio only matters to `ai.rs::director`, which settles each raid at 20:00 (`Director::omen`) and tells you if one is listening, and to `minimap.rs`. The scanned machines are added to a piece's mesh list in `building.rs::scanned`. `HOLDOUT_YARD=x,z` has all four, running.
+- **Sleep** (`rest.rs`): `UiMode::Asleep` with `DayClock::speed` turned up to about an hour a second once the screen is dark. Anything that fills, burns or grows with time should multiply by `clock.speed.max(1.0)`, as the rain barrel and generator do. `hours_from` decides how long, `restless` what stops you.
+- **Quick slots** (`quick.rs`): `Quick` holds four item kinds, keys are `Action::Quick1` to `Quick4`. In the inventory the key binds what the mouse is over (`InvUi::hover`); in play it sets `Medic::request`, the same way as clicking a body part does. Saved as `SaveFile::quick`.
+- **Supply drops** (`airdrop.rs`): `hour(day)` says when one comes (odd days, 9:30 to 16:00). `fall` brings the crate down, then makes it a `LootBox` called `NAME`, starts the smoke (`FireMaterial::column`) and sends two to four scavs in. The parachute's lines are a set of meshes, thicker with distance, so they never break into dots. A `Search` objective with `drop: true` counts only these. `HOLDOUT_DROP=x,z` brings one down at once; the trailer asks through `ASK`.
+- **Gun rack** (`rack.rs`): a storage piece whose first four long guns are spawned on its hooks (`carpentry::RACK_ROWS`) with their parts, whenever its `LootBox` changes.
+- **Trees** (`trees.rs`): `Geo::trunk` makes the trunk with roots and an uneven girth; its luck comes from rolls already made, so changing it doesn't move the forest. Bark is `tools/bark_make.py` on Poly Haven's `bark_brown_02`.
+- **Look over your gun**: `Hands::inspect` counts up, `hands_over` in `weapons.rs` eases the pose; `inspect=<s>` shows it.
+- **Pinned down**: `under_fire` in `player.rs` turns near misses into `Player::pinned`, which adds sway and darkens the edges of the picture.
+- **Resting the gun**: `gun_rest` in `weapons.rs` looks for something just under or beside the barrel while you aim and stand still. `Player::rest` (0 to 1) then cuts sway, recoil and arm strain.
+- **Filming** (`trailer.rs`): shaders are compiled on the spot while filming, each shot holds still until its scenery is in, and `name:69` in `HOLDOUT_TRAILER` stops a shot early. On a slow computer `HOLDOUT_SHADOW_MAP=2048` and `HOLDOUT_FOG_STEPS=40` nearly halve the time a frame takes, and `HOLDOUT_TIMES=1` logs how long each render pass took.
+- **Test display**: under Xvfb the window sometimes stays black after start. It isn't still loading: change the window's size with `xdotool windowsize` and it draws.
+- `HOLDOUT_LOOK` has new words: `parade` (scavs in front of you), `fell` (shoots them), `trade=mara|corwin`, `skills`, `glance=1.1`, `dead`, `boom`, `fog`, `pin` with `freeze=<s>` to stop time for the picture, and the log says `settled` once a view has had time to draw.
+
+### Demo build 26 (22 Dec, evening): movement, guns, sound, skills
+
+- **Springs** (`spring.rs`): one exact damped spring, the same at any frame rate. The gun, the lean, the crouch and the landing all hang on these.
+- **The rig** (`rig.rs`): the gun as a weight on springs (`swing`, `sway`, `climb`, `push`, `roll`, `carry`, `wall`, `aim`). Where the springs are is where the gun is, for the picture and for the bullets.
+- **Ergonomics** (`guns.rs`): a number per gun and part. It sets `aim` time, sway and how fast arms tire.
+- **Muzzle** (`weapons.rs`, `ballistics.rs`): rounds start at the muzzle and converge on what the sights are on. If something is in front of the muzzle they hit that.
+- **Movement** (`player.rs`): speed eases in and out by weight carried and by what's underfoot. `ground.rs` has grip and going for each surface.
+- **Magazines** (`mags.rs`): items with `loaded` rounds. `spare` finds the best one to put in, `change` swaps it and hands back the old one, `one_round` presses a round in or out. `Hands::thumb` is pressing rounds into the gun's own magazine. `HOLDOUT_LOOK` word `thumb` shows it.
+- **Deeds** (`deeds.rs`): systems write a `Deed` for anything worth something. `skills.rs` turns them into practice, `level.rs` into experience. To make something count, write a `Deed`.
+- **Skills** (`skills.rs`): 28 of them, ten ranks each. `Player::knack` holds what they come to; the rest of the game reads only that. Pictures come from `tools/skill_icons.py`.
+- **Levels** (`level.rs`): `needs(n)` is the curve, `OPENS` what each opens, `trusted_with(item)` the level a trader wants, `kit(level)` what you get up with. `HOLDOUT_LOOK` words: `level=N`, `learned`, `risen`, `skills`.
+- **Trailer tools** (`trailer/`): shots and edit are data now. See `trailer/README.md`.
 
 ## Known issues and things to tune
 
@@ -229,13 +294,12 @@ Hourly improvement runs while Megan sleeps; player-facing notes are in `PATCH_NO
 2. **View-model clipping.** The view models are children of the single world camera (near plane 0.03). If they clip into walls, use the two-camera `RenderLayers` approach from Bevy's `examples/camera/first_person_view_model.rs`.
 3. **Performance.** About 2,600 trees at roughly 3,000 triangles each, plus ferns, branches and streamed grass. If it's slow, lower the tree count or card count in `trees.rs`, the grass `RADIUS` or `CLUMPS_PER_CHUNK` in `grass.rs`, or the shadow cascade distance (150 m). The game uses about 5.5 GB of RAM in the software renderer; on a real GPU most of that is in video memory.
 4. **Mouse lock.** It is applied when `UiMode` changes (`player::cursor_lock`). Locking from the first frame may need a click on some platforms.
-5. **Small known gaps:** scav bodies never despawn; the raid check is `hour == 23` (it could be skipped at very high time speeds); foundations don't destroy the walls on top of them; door open/closed state isn't saved; `Piece::is_edge` and a few fields are unused; in the showcase, scavs can still shoot the "invulnerable" player, which tints night shots red.
+5. **Small known gaps:** the raid check is `hour == 23` (it could be skipped at very high time speeds); door open/closed state isn't saved; in the showcase, scavs can still shoot the "invulnerable" player, which tints night shots red.
 
 ## Suggested next steps
 
 1. Play it on the real machine (`cargo run --release --features rtx`), tune fog, exposure and sound levels.
 2. DLSS Ray Reconstruction for the RTX mode (denoising and upscaling).
-3. Realism, next: rifle-holding and death animations for the scavs (Mixamo has free ones, but needs Megan's Adobe sign-in, then retarget to the Rocketbox skeleton), a realistic pistol, gun parts as loot items with the bench saved per rifle, a splat-map terrain shader, a scanned tent, and recorded sounds.
-4. Per-limb health, bleeding and painkillers, and magazines as items: the Tarkov depth.
-5. Hunger and thirst are there; add cooking at the campfire and water purification.
-6. Multiplayer later: keep simulation and presentation split, move `Inventory` from a resource to a per-player component, and replicate with `bevy_replicon` or `lightyear`.
+3. Weather, more building types to search, and the next territory.
+4. Go through the sounds by ear with Megan and set their levels.
+5. Multiplayer later: keep simulation and presentation split, move `Inventory` from a resource to a per-player component, and replicate with `bevy_replicon` or `lightyear`.

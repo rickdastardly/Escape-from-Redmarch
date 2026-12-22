@@ -1,0 +1,523 @@
+{
+  "sky": "overcast_soil_puresky",
+  "themes": [
+    {
+      "name": "concrete",
+      "relief": 0.008,
+      "count": 6,
+      "polyhaven_categories": [
+        "Concrete/Cast Walls & Floors"
+      ],
+      "ambientcg_queries": [
+        "concrete"
+      ],
+      "want": [
+        "concrete",
+        "weathered",
+        "worn",
+        "stained",
+        "damaged",
+        "cracked",
+        "dirty",
+        "old",
+        "wall"
+      ],
+      "avoid": [
+        "clean",
+        "new",
+        "tiles",
+        "paving",
+        "pavement",
+        "paver",
+        "stamped",
+        "decorative",
+        "snow",
+        "moss",
+        "asphalt",
+        "pebbles",
+        "aggregate",
+        "gravel"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "concrete_wall_007"
+        },
+        {
+          "source": "polyhaven",
+          "id": "concrete_layers"
+        },
+        {
+          "source": "polyhaven",
+          "id": "concrete_slab_wall"
+        },
+        {
+          "source": "polyhaven",
+          "id": "cracked_concrete"
+        },
+        {
+          "source": "polyhaven",
+          "id": "concrete_floor_damaged_01"
+        },
+        {
+          "source": "polyhaven",
+          "id": "rebar_reinforced_concrete"
+        },
+        {
+          "source": "polyhaven",
+          "id": "concrete_wall_009"
+        }
+      ]
+    },
+    {
+      "name": "painted_metal",
+      "count": 6,
+      "polyhaven_categories": [
+        "Metal/Cladding & Shutters",
+        "Metal/Sheet & Corrugated/Flat Sheet"
+      ],
+      "ambientcg_queries": [
+        "painted metal",
+        "paint peeling"
+      ],
+      "want": [
+        "paint",
+        "peeling",
+        "rust",
+        "weathered",
+        "worn",
+        "industrial",
+        "damaged",
+        "old"
+      ],
+      "avoid": [
+        "clean",
+        "new",
+        "gold",
+        "copper",
+        "brushed",
+        "wood",
+        "plaster",
+        "brick",
+        "corrugated"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "rusty_metal_03"
+        },
+        {
+          "source": "polyhaven",
+          "id": "green_metal_rust"
+        },
+        {
+          "source": "polyhaven",
+          "id": "painted_concrete"
+        },
+        {
+          "source": "ambientcg",
+          "id": "CorrugatedSteel008C"
+        },
+        {
+          "source": "ambientcg",
+          "id": "PaintedMetal006"
+        },
+        {
+          "source": "ambientcg",
+          "id": "PaintedMetal016"
+        }
+      ]
+    },
+    {
+      "name": "corrugated",
+      "count": 5,
+      "polyhaven_categories": [
+        "Metal/Sheet & Corrugated/Corrugated Iron"
+      ],
+      "ambientcg_queries": [
+        "corrugated",
+        "rust"
+      ],
+      "want": [
+        "corrugated",
+        "rust",
+        "rusty",
+        "weathered",
+        "old",
+        "sheet"
+      ],
+      "avoid": [
+        "clean",
+        "new",
+        "gold",
+        "plastic",
+        "cardboard",
+        "ground"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "rusty_corrugated_iron"
+        },
+        {
+          "source": "polyhaven",
+          "id": "rusty_painted_metal"
+        },
+        {
+          "source": "polyhaven",
+          "id": "factory_wall"
+        },
+        {
+          "source": "polyhaven",
+          "id": "corrugated_iron_02"
+        },
+        {
+          "source": "polyhaven",
+          "id": "rusted_shutter"
+        },
+        {
+          "source": "polyhaven",
+          "id": "box_profile_metal_sheet"
+        }
+      ]
+    },
+    {
+      "name": "gunmetal",
+      "count": 5,
+      "polyhaven_categories": [
+        "Metal/Plate & Grating",
+        "Metal/Sheet & Corrugated/Flat Sheet"
+      ],
+      "ambientcg_queries": [
+        "scratched metal",
+        "metal"
+      ],
+      "want": [
+        "scratched",
+        "scratches",
+        "steel",
+        "iron",
+        "dark",
+        "worn",
+        "metal"
+      ],
+      "avoid": [
+        "gold",
+        "copper",
+        "brass",
+        "bronze",
+        "corrugated",
+        "clean",
+        "new",
+        "paint",
+        "grating",
+        "tiles"
+      ],
+      "picks": [
+        {
+          "source": "ambientcg",
+          "id": "Metal046A"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Metal027"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Metal003"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Metal063"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Metal038"
+        }
+      ]
+    },
+    {
+      "name": "asphalt",
+      "relief": 0.006,
+      "count": 5,
+      "polyhaven_categories": [
+        "Asphalt & Bitumen/Asphalt",
+        "Asphalt & Bitumen/Roads"
+      ],
+      "ambientcg_queries": [
+        "asphalt",
+        "road"
+      ],
+      "want": [
+        "asphalt",
+        "wet",
+        "cracked",
+        "worn",
+        "damaged",
+        "road",
+        "patched"
+      ],
+      "avoid": [
+        "clean",
+        "fresh",
+        "gravel",
+        "pebbles",
+        "aggregate",
+        "snow",
+        "aerial",
+        "markings",
+        "lines",
+        "cobblestone",
+        "paving"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "asphalt_01"
+        },
+        {
+          "source": "polyhaven",
+          "id": "asphalt_02"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Road012B"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Road012C"
+        },
+        {
+          "source": "ambientcg",
+          "id": "Road015C"
+        }
+      ],
+      "wetness": 0.7
+    },
+    {
+      "name": "mud",
+      "relief": 0.025,
+      "count": 5,
+      "polyhaven_categories": [
+        "Ground & Terrain/Soil & Mud"
+      ],
+      "ambientcg_queries": [
+        "mud"
+      ],
+      "want": [
+        "mud",
+        "wet",
+        "dirt",
+        "tracks",
+        "trampled",
+        "soil"
+      ],
+      "avoid": [
+        "snow",
+        "grass",
+        "sand",
+        "pebbles",
+        "gravel",
+        "rocks",
+        "stones",
+        "leaves",
+        "brick"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "brown_mud_02"
+        },
+        {
+          "source": "polyhaven",
+          "id": "brown_mud_03"
+        },
+        {
+          "source": "polyhaven",
+          "id": "muddy_tracks"
+        },
+        {
+          "source": "polyhaven",
+          "id": "aerial_mud_1"
+        },
+        {
+          "source": "polyhaven",
+          "id": "dry_mud_field_001"
+        }
+      ]
+    },
+    {
+      "name": "brick",
+      "relief": 0.012,
+      "count": 6,
+      "polyhaven_categories": [
+        "Brick & Block/Clay Brick/Running-Bond"
+      ],
+      "ambientcg_queries": [
+        "brick wall"
+      ],
+      "want": [
+        "brick",
+        "weathered",
+        "worn",
+        "damaged",
+        "dirty",
+        "old",
+        "wall",
+        "factory"
+      ],
+      "avoid": [
+        "clean",
+        "new",
+        "floor",
+        "paving",
+        "pavement",
+        "decorative",
+        "herringbone",
+        "snow"
+      ],
+      "picks": [
+        {
+          "source": "ambientcg",
+          "id": "Bricks097"
+        },
+        {
+          "source": "polyhaven",
+          "id": "factory_brick"
+        },
+        {
+          "source": "polyhaven",
+          "id": "worn_brick_wall"
+        },
+        {
+          "source": "polyhaven",
+          "id": "brick_wall_001"
+        },
+        {
+          "source": "polyhaven",
+          "id": "broken_brick_wall"
+        },
+        {
+          "source": "polyhaven",
+          "id": "white_bricks"
+        }
+      ]
+    },
+    {
+      "name": "wood",
+      "count": 6,
+      "polyhaven_categories": [
+        "Wood/Boards & Planks/Weathered Planks",
+        "Wood/Boards & Planks/Painted Planks",
+        "Wood/Boards & Planks/Raw Sawn Timber"
+      ],
+      "ambientcg_queries": [
+        "wood planks"
+      ],
+      "want": [
+        "weathered",
+        "worn",
+        "old",
+        "damaged",
+        "planks",
+        "dirty"
+      ],
+      "avoid": [
+        "clean",
+        "new",
+        "varnished",
+        "polished",
+        "parquet",
+        "veneer",
+        "laminate",
+        "bamboo"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "weathered_brown_planks"
+        },
+        {
+          "source": "polyhaven",
+          "id": "old_planks_02"
+        },
+        {
+          "source": "polyhaven",
+          "id": "wood_planks_grey"
+        },
+        {
+          "source": "polyhaven",
+          "id": "wood_peeling_paint_weathered"
+        },
+        {
+          "source": "polyhaven",
+          "id": "distressed_painted_planks"
+        },
+        {
+          "source": "polyhaven",
+          "id": "planks_brown_10"
+        }
+      ]
+    },
+    {
+      "name": "plaster",
+      "relief": 0.008,
+      "size": 2048,
+      "count": 5,
+      "polyhaven_categories": [
+        "Concrete/Plaster & Stucco"
+      ],
+      "ambientcg_queries": [],
+      "want": [
+        "plaster"
+      ],
+      "avoid": [
+        "snow"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "painted_plaster_wall"
+        },
+        {
+          "source": "polyhaven",
+          "id": "damaged_plaster"
+        },
+        {
+          "source": "polyhaven",
+          "id": "rough_plaster_broken"
+        },
+        {
+          "source": "polyhaven",
+          "id": "concrete_wall_003"
+        },
+        {
+          "source": "polyhaven",
+          "id": "plastered_wall_03"
+        }
+      ]
+    },
+    {
+      "name": "paving",
+      "relief": 0.008,
+      "size": 2048,
+      "count": 1,
+      "polyhaven_categories": [
+        "Brick & Block/Concrete Block & Paver"
+      ],
+      "ambientcg_queries": [],
+      "want": [
+        "paving"
+      ],
+      "avoid": [
+        "snow"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "concrete_tiles_02"
+        }
+      ]
+    }
+  ]
+}

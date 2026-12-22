@@ -9,10 +9,11 @@
 
 use crate::{
     Notify, UiMode,
-    building::{BaseGrid, BuildAssets, Piece, Plan, Slot, Structure, destroy, spawn_piece},
+    building::{BaseGrid, BuildAssets, Make, Piece, Plan, Slot, Structure, destroy, spawn_made},
     items::{Grid, Inventory, LootBox, reserve_uids_above},
     physics::Colliders,
     player::{Player, SpawnPoint, Vitals},
+    skills::Skills,
     sky::DayClock,
     world::WorldAssets,
 };
@@ -20,7 +21,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const SAVE_DIR: &str = "saves";
-const SAVE_FILE: &str = "saves/holdout.ron";
+pub const SAVE_FILE: &str = "saves/holdout.ron";
 const VERSION: u32 = 1;
 const AUTOSAVE_SECS: f32 = 180.0;
 
@@ -38,6 +39,22 @@ struct SaveFile {
     tasks: Vec<crate::story::TaskSave>,
     #[serde(default)]
     tracked: Option<String>,
+    /// Practice in the first eight skills, from demo build 25 and before.
+    #[serde(default, skip_serializing)]
+    skills: [f32; 8],
+    /// Practice in each skill, by name.
+    #[serde(default)]
+    practice: std::collections::BTreeMap<String, f32>,
+    #[serde(default)]
+    level: crate::level::Level,
+    /// Places found (deeds.rs).
+    #[serde(default)]
+    been: Vec<usize>,
+    /// Places you've marked on the map.
+    #[serde(default)]
+    flags: Vec<Vec2>,
+    #[serde(default)]
+    quick: Option<[Option<crate::items::ItemId>; 4]>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -48,6 +65,9 @@ struct PlayerSave {
     health: f32,
     energy: f32,
     hydration: f32,
+    /// Wounds and all (older saves have only `health`).
+    #[serde(default)]
+    body: Option<crate::health::Body>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -58,8 +78,49 @@ struct StructureSave {
     depth: f32,
     slot: Slot,
     hp: f32,
+    // Added in build 20; older saves are all timber.
+    #[serde(default)]
+    make: Make,
+    #[serde(default)]
+    fill: f32,
+    #[serde(default)]
+    on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     storage: Option<Grid>,
+}
+
+/// What the main menu shows of the last game.
+pub struct Summary {
+    pub day: u32,
+    pub time: (u32, u32),
+    pub at: Vec2,
+    /// Hydration, energy and health, 0 to 1.
+    pub health: f32,
+    pub energy: f32,
+    pub hydration: f32,
+    pub inventory: Inventory,
+    pub built: usize,
+    pub tasks_done: usize,
+    pub tracked: Option<String>,
+}
+
+/// Look at the saved game without loading it.
+pub fn peek() -> Option<Summary> {
+    let f: SaveFile = ron::from_str(&std::fs::read_to_string(SAVE_FILE).ok()?).ok()?;
+    let mins = (f.time_of_day.rem_euclid(1.0) * 24.0 * 60.0) as u32;
+    let hp = f.player.body.as_ref().map_or(f.player.health / 100.0, |b| b.overall() / 100.0);
+    Some(Summary {
+        day: f.day,
+        time: (mins / 60, mins % 60),
+        at: Vec2::new(f.player.pos[0], f.player.pos[2]),
+        health: hp.clamp(0.0, 1.0),
+        energy: f.player.energy / 100.0,
+        hydration: f.player.hydration / 100.0,
+        built: f.structures.len(),
+        tasks_done: f.tasks.iter().filter(|t| t.status == crate::story::Status::Done).count(),
+        tracked: f.tracked,
+        inventory: f.inventory,
+    })
 }
 
 #[derive(Message, Clone, Copy, PartialEq, Eq)]
@@ -116,13 +177,13 @@ fn save_game(
     mut reqs: MessageReader<SaveRequest>,
     clock: Res<DayClock>,
     player: Query<(&Player, &Transform)>,
-    vitals: Res<Vitals>,
+    (vitals, body): (Res<Vitals>, Res<crate::health::Body>),
     inv: Res<Inventory>,
     spawn: Res<SpawnPoint>,
     mode: Res<UiMode>,
     structures: Query<(&Structure, Option<&LootBox>)>,
     mut notify: MessageWriter<Notify>,
-    story: Res<crate::story::Story>,
+    (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if *mode == UiMode::Dead {
@@ -134,7 +195,7 @@ fn save_game(
         version: VERSION,
         day: clock.day,
         time_of_day: clock.t,
-        player: PlayerSave { pos: tr.translation.to_array(), yaw: p.yaw, pitch: p.pitch, health: vitals.health, energy: vitals.energy, hydration: vitals.hydration },
+        player: PlayerSave { pos: tr.translation.to_array(), yaw: p.yaw, pitch: p.pitch, health: vitals.health, energy: vitals.energy, hydration: vitals.hydration, body: Some(body.clone()) },
         spawn: spawn.0.to_array(),
         inventory: inv.clone(),
         structures: structures
@@ -147,11 +208,20 @@ fn save_game(
                 depth: s.plan.depth,
                 slot: s.slot,
                 hp: s.hp,
-                storage: loot.filter(|_| s.piece == Piece::Storage).map(|l| l.grid.clone()),
+                make: s.make,
+                fill: s.fill,
+                on: s.on,
+                storage: loot.filter(|_| matches!(s.piece, Piece::Storage | Piece::GunRack)).map(|l| l.grid.clone()),
             })
             .collect(),
         tasks: story.save(),
         tracked: story.tracked_id(),
+        skills: [0.0; 8],
+        practice: skills.to_save(),
+        level: level.clone(),
+        been: been.0.iter().copied().collect(),
+        flags: flags.0.clone(),
+        quick: Some(quick.0),
     };
     let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .map_err(|e| e.to_string())
@@ -180,13 +250,13 @@ fn load_game(
     mut reqs: MessageReader<SaveRequest>,
     mut clock: ResMut<DayClock>,
     mut player: Query<(&mut Player, &mut Transform)>,
-    (mut vitals, mut inv, mut spawn, mut mode): (ResMut<Vitals>, ResMut<Inventory>, ResMut<SpawnPoint>, ResMut<UiMode>),
+    (mut vitals, mut body, mut inv, mut spawn, mut mode): (ResMut<Vitals>, ResMut<crate::health::Body>, ResMut<Inventory>, ResMut<SpawnPoint>, ResMut<UiMode>),
     structures: Query<(Entity, &Structure)>,
     (ba, wa): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>),
     (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
     mut looting: ResMut<crate::Looting>,
     mut notify: MessageWriter<Notify>,
-    mut story: ResMut<crate::story::Story>,
+    (mut story, mut skills, mut level, mut been, mut quick, mut flags): (ResMut<crate::story::Story>, ResMut<Skills>, ResMut<crate::level::Level>, ResMut<crate::deeds::Been>, ResMut<crate::quick::Quick>, ResMut<crate::minimap::Flags>),
 ) {
     if !reqs.read().any(|r| *r == SaveRequest::Load) {
         return;
@@ -213,7 +283,12 @@ fn load_game(
         p.pitch = file.player.pitch;
         p.vel = Vec3::ZERO;
     }
-    vitals.health = file.player.health.max(1.0);
+    *body = file.player.body.clone().filter(|b| !b.dead()).unwrap_or_else(|| {
+        let mut b = crate::health::Body::default();
+        b.set_overall(file.player.health.max(5.0));
+        b
+    });
+    vitals.health = body.overall();
     vitals.energy = file.player.energy;
     vitals.hydration = file.player.hydration;
     vitals.hurt = 0.0;
@@ -221,11 +296,20 @@ fn load_game(
     *mode = UiMode::Play;
     looting.0 = None;
     story.load(&file.tasks, file.tracked.as_deref());
+    let old = file.practice.is_empty() && file.level == crate::level::Level::default();
+    *skills = if file.practice.is_empty() { Skills::from_eight(file.skills) } else { Skills::from_save(&file.practice) };
+    *level = file.level.clone();
+    been.0 = file.been.iter().copied().collect();
+    flags.0.clone_from(&file.flags);
+    if let Some(q) = file.quick {
+        quick.0 = q;
+    }
 
     // Item ids must stay unique after loading.
     let mut max_uid = 0;
     let mut note = |g: &Grid| g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
     note(&file.inventory.pockets);
+    file.inventory.slots.iter().flatten().for_each(|it| max_uid = max_uid.max(it.uid));
     for (it, g) in file.inventory.rig.iter().chain(file.inventory.backpack.iter()) {
         max_uid = max_uid.max(it.uid);
         g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
@@ -237,6 +321,13 @@ fn load_game(
     }
     reserve_uids_above(max_uid);
     *inv = file.inventory;
+    // From before there were magazines to carry: one spare for each gun, already loaded.
+    if old {
+        let guns: Vec<_> = inv.slots.iter().flatten().map(|i| i.id).collect();
+        for m in guns.into_iter().filter_map(crate::mags::factory) {
+            let _ = inv.stow(crate::items::Item::loaded(m, crate::mags::holds(m).unwrap_or(0)));
+        }
+    }
     inv.dirty = true;
 
     // Replace whatever you'd built this session with the saved base.
@@ -257,9 +348,9 @@ fn load_game(
     info!("Loading {SAVE_FILE}: day {}, {count} built pieces", clock.day);
     for s in list {
         let plan = Plan { piece: s.piece, pos: Vec3::from_array(s.pos), yaw: s.yaw, depth: s.depth, slot: s.slot };
-        let loot = s.storage.map(|grid| LootBox { name: "Storage box".into(), grid, hidden: Vec::new(), search_t: 0.0 });
-        let e = spawn_piece(&mut commands, &ba, &wa, &mut colliders, &mut grid, plan, true, loot);
-        commands.entity(e).insert(Structure { piece: s.piece, hp: s.hp, slot: s.slot, player_built: true, plan });
+        let loot = s.storage.map(|grid| LootBox { name: if s.piece == Piece::GunRack { "Gun rack" } else { "Storage box" }.into(), grid, hidden: Vec::new(), search_t: 0.0 });
+        let e = spawn_made(&mut commands, &ba, &wa, &mut colliders, &mut grid, plan, s.make, true, loot);
+        commands.entity(e).insert(Structure { piece: s.piece, make: s.make, hp: s.hp, fill: s.fill, on: s.on, slot: s.slot, player_built: true, plan });
     }
     notify.write(Notify(format!("Loaded day {} ({} built pieces)", clock.day, count)));
 }
@@ -268,6 +359,31 @@ fn load_game(
 mod tests {
     use super::*;
     use crate::items::{Item, ItemId};
+
+    /// A save as demo build 18.1 wrote it: no wounds, wear, gun parts or skills.
+    #[test]
+    fn saves_from_build_18_still_load() {
+        let old = r#"(
+            version: 1, day: 4, time_of_day: 0.5,
+            player: (pos: (1.0, 2.0, 3.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
+            spawn: (0.0, 5.0, 4.0),
+            inventory: (
+                pockets: (w: 4, h: 1, items: [(item: (uid: 9, id: Bandage, count: 2, rot: false, loaded: 0), x: 0, y: 0)]),
+                rig: None,
+                backpack: Some(((uid: 3, id: HikingPack, count: 1, rot: false, loaded: 0), (w: 5, h: 5, items: []))),
+                slots: (Some((uid: 7, id: Ak74m, count: 1, rot: false, loaded: 22)), None, None, None, None),
+                hands: Some(7),
+            ),
+            structures: [(piece: Foundation, pos: (3.0, 1.0, 3.0), yaw: 0.0, depth: 1.2, slot: Cell(1, 1), hp: 1400.0)],
+            tasks: [], tracked: None,
+        )"#;
+        let f: SaveFile = ron::from_str(old).unwrap();
+        let gun = f.inventory.slots[0].clone().unwrap();
+        assert_eq!((gun.id, gun.loaded, gun.mods.len()), (ItemId::Ak74m, 22, 0));
+        assert!(gun.condition > 0.5, "an old gun isn't scrap: {}", gun.condition);
+        assert!(f.player.body.is_none() && f.skills == [0.0; 8]);
+        assert_eq!(f.structures.len(), 1);
+    }
 
     #[test]
     fn save_file_round_trips() {
@@ -280,15 +396,21 @@ mod tests {
             version: VERSION,
             day: 3,
             time_of_day: 0.71,
-            player: PlayerSave { pos: [1.0, 2.0, 3.0], yaw: 0.5, pitch: -0.1, health: 64.0, energy: 50.0, hydration: 40.0 },
+            player: PlayerSave { pos: [1.0, 2.0, 3.0], yaw: 0.5, pitch: -0.1, health: 64.0, energy: 50.0, hydration: 40.0, body: None },
             spawn: [0.0, 5.0, 4.0],
             inventory: inv.clone(),
             structures: vec![
-                StructureSave { piece: Piece::Foundation, pos: [3.0, 1.0, 3.0], yaw: 0.0, depth: 1.2, slot: Slot::Cell(1, 1), hp: 1400.0, storage: None },
-                StructureSave { piece: Piece::Storage, pos: [3.5, 1.5, 3.2], yaw: 1.57, depth: 0.0, slot: Slot::Free, hp: 200.0, storage: Some(storage) },
+                StructureSave { piece: Piece::Foundation, pos: [3.0, 1.0, 3.0], yaw: 0.0, depth: 1.2, slot: Slot::Cell(1, 1), hp: 1400.0, make: Make::Wood, fill: 0.0, on: false, storage: None },
+                StructureSave { piece: Piece::Storage, pos: [3.5, 1.5, 3.2], yaw: 1.57, depth: 0.0, slot: Slot::Free, hp: 200.0, make: Make::Wood, fill: 0.0, on: false, storage: Some(storage) },
             ],
             tasks: vec![crate::story::TaskSave { id: "hp_m01".into(), status: crate::story::Status::Active, progress: vec![9, 0], start_day: 1 }],
             tracked: Some("hp_m01".into()),
+            skills: [0.0; 8],
+            practice: Skills::from_eight([12.0, 0.0, 3.5, 0.0, 0.0, 8.0, 0.0, 0.0]).to_save(),
+            level: crate::level::Level { xp: 1234, ..default() },
+            been: vec![0, 2],
+            flags: vec![Vec2::new(4.0, -60.5)],
+            quick: None,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();
@@ -296,6 +418,8 @@ mod tests {
         assert_eq!(back.structures.len(), 2);
         assert_eq!(back.tasks[0].progress, vec![9, 0]);
         assert_eq!(back.tracked.as_deref(), Some("hp_m01"));
+        assert_eq!((Skills::from_save(&back.practice).0[0], back.practice.len(), back.level.xp, back.been.as_slice()), (12.0, 3, 1234, &[0, 2][..]));
+        assert_eq!(back.flags, vec![Vec2::new(4.0, -60.5)]);
         assert_eq!(back.structures[1].storage.as_ref().unwrap().count(ItemId::Wood), 80);
         assert_eq!(back.inventory.count(ItemId::Ammo9), inv.count(ItemId::Ammo9));
         assert_eq!(back.inventory.hands, Some(pistol));
