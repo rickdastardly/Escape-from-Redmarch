@@ -419,7 +419,7 @@ Screenshots: `screenshots/22_character_gear.png` (your gear on the character), `
 **Coming next**
 - The new guns. 13 rifles and shotguns and 4 pistols are downloaded (AK-74M, AKS-74U, VSS, MR-133, Saiga-9, M4 and MP5 kits, Makarov, M1911 and more); the next runs bring them into the game a few at a time.
 
-### 20 Dec, 1:50 PM: character view (Megan's ask), weathered walls, demo build 9
+### 20 Dec, 1:50 PM: character view, weathered walls, demo build 9
 
 Screenshots: `screenshots/21_character.png` (the new character view) and `screenshots/19_back_alley_weathered.png`. Demo build 9 has this and run 11.
 
