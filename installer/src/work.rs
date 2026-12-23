@@ -1,6 +1,8 @@
 //! The work itself: fetch the game, unpack it, and put it in place of whatever version is there.
 //! Nothing in here is about windows and buttons, so it can be tested on any computer.
 
+use ureq::ResponseExt;
+
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -95,15 +97,29 @@ impl Job {
         Ok(())
     }
 
+    /// Wait, but not in one long sleep, or Cancel would seem dead.
+    fn pause(&self, long: Duration) -> Res<()> {
+        let until = Instant::now() + long;
+        while Instant::now() < until {
+            self.go_on()?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
     /// Download `url` to `to`, carrying on from whatever part of it is already there.
     fn fetch(&self, url: &str, to: &Path, room: impl Fn(u64, u64) -> Res<()>) -> Res<()> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_global(Some(Duration::from_secs(600)))
             .user_agent("game-setup/1.0")
+            .http_status_as_error(false)
             .build()
             .into();
         let mut misses = 0;
+        // GitHub sends you on to where the file really is. Later pieces are asked for there: it turns
+        // away anyone who comes to the front door for every one of them.
+        let mut at = url.to_string();
         let mut asked_for_room = false;
         // Speed over the last few seconds.
         let mut marks: std::collections::VecDeque<(Instant, u64)> = Default::default();
@@ -111,34 +127,50 @@ impl Job {
             self.go_on()?;
             let have = fs::metadata(to).map_or(0, |m| m.len());
             let known = fs::read_to_string(tag_of(to)).unwrap_or_default();
-            let answer = agent.get(url).header("Range", format!("bytes={have}-{}", have + PIECE - 1)).call();
+            let answer = agent.get(&at).header("Range", format!("bytes={have}-{}", have + PIECE - 1)).call();
             let missed = |why: String, misses: &mut u32| -> Res<()> {
                 *misses += 1;
                 if *misses > 6 {
                     return Err(format!("The download keeps stopping: {why}. Check your internet connection and try again; it carries on from where it got to."));
                 }
-                // (Not one long sleep, or Cancel would seem dead.)
-                for _ in 0..*misses * 10 {
-                    self.go_on()?;
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                Ok(())
+                self.pause(Duration::from_secs(*misses as u64))
             };
             let answer = match answer {
                 Ok(a) => a,
-                Err(ureq::Error::StatusCode(404)) => return Err("The game isn't there to download just now. Try again later.".into()),
-                // More is there than there should be: some other version's.
-                Err(ureq::Error::StatusCode(416)) => {
-                    fs::remove_file(to).map_err(|e| e.to_string())?;
-                    missed("the server and this file don't agree".into(), &mut misses)?;
-                    continue;
-                }
                 Err(e) => {
+                    at = url.into();
                     missed(e.to_string(), &mut misses)?;
                     continue;
                 }
             };
             let head = |n: &str| answer.headers().get(n).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            match answer.status().as_u16() {
+                200 | 206 => at = answer.get_uri().to_string(),
+                // The place it was sent to is only good for a while. Ask at the front again.
+                401 | 403 | 404 | 410 if at != url => {
+                    at = url.into();
+                    continue;
+                }
+                404 => return Err("The game isn't there to download just now. Try again later.".into()),
+                // More is there than there should be: some other version's.
+                416 => {
+                    fs::remove_file(to).map_err(|e| e.to_string())?;
+                    missed("the server and this file don't agree".into(), &mut misses)?;
+                    continue;
+                }
+                // Too busy, or too many asking from here: it often says how long to leave it.
+                429 | 503 if misses < 6 => {
+                    misses += 1;
+                    let wait = head("retry-after").parse().unwrap_or(5 * misses as u64);
+                    self.pause(Duration::from_secs(wait.clamp(1, 90)))?;
+                    continue;
+                }
+                code => {
+                    at = url.into();
+                    missed(format!("the server answered {code}"), &mut misses)?;
+                    continue;
+                }
+            }
             let tag = head("etag");
             let part = answer.status().as_u16() == 206;
             let total: Option<u64> = if part { head("content-range").rsplit('/').next().and_then(|t| t.parse().ok()) } else { head("content-length").parse().ok() };
@@ -350,13 +382,20 @@ mod tests {
     /// A server like GitHub's: it moves you on to another address, and gives out pieces. Every
     /// `drops`th answer breaks off half way.
     fn serve(file: Arc<Mutex<(Vec<u8>, String)>>, drops: u32) -> (String, Arc<AtomicU32>) {
+        let (at, _, asked) = serve_like(file, drops, 0, 0);
+        (at, asked)
+    }
+
+    /// The same, but the front door is too busy the first `busy` times, and the address it gives out
+    /// stops working at the `stale`th thing asked of it. Also counts who came to the front door.
+    fn serve_like(file: Arc<Mutex<(Vec<u8>, String)>>, drops: u32, busy: u32, stale: u32) -> (String, Arc<AtomicU32>, Arc<AtomicU32>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = format!("http://{}", l.local_addr().unwrap());
-        let asked = Arc::new(AtomicU32::new(0));
-        let (count, base) = (asked.clone(), at.clone());
+        let (door, asked) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let (knocks, count, base) = (door.clone(), asked.clone(), at.clone());
         std::thread::spawn(move || {
             for c in l.incoming().flatten() {
-                let (file, count, base) = (file.clone(), count.clone(), base.clone());
+                let (file, knocks, count, base) = (file.clone(), knocks.clone(), count.clone(), base.clone());
                 std::thread::spawn(move || {
                     let mut r = BufReader::new(c.try_clone().unwrap());
                     let mut w = c;
@@ -373,10 +412,18 @@ mod tests {
                         }
                     }
                     if first.contains("/latest") {
+                        if knocks.fetch_add(1, SeqCst) < busy {
+                            _ = write!(w, "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                            return;
+                        }
                         _ = write!(w, "HTTP/1.1 302 Found\r\nLocation: {base}/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         return;
                     }
                     let n = count.fetch_add(1, SeqCst) + 1;
+                    if n == stale {
+                        _ = write!(w, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        return;
+                    }
                     let (all, tag) = file.lock().unwrap().clone();
                     let (a, b) = range.unwrap();
                     if a >= all.len() {
@@ -390,7 +437,7 @@ mod tests {
                 });
             }
         });
-        (format!("{at}/latest"), asked)
+        (format!("{at}/latest"), door, asked)
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -427,6 +474,25 @@ mod tests {
         assert_eq!(remove(&d, true), Ok(false));
         assert!(!installed(&d) && !d.join("assets").exists() && read(d.join("saves/holdout.ron")) == "day 9" && d.join("mine.txt").exists());
         assert!(remove(&d, false).is_err(), "it isn't there any more");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// GitHub turns you away if you come to its front door too often: the first try at the whole game
+    /// from the real release stopped three quarters of the way through.
+    #[test]
+    fn it_asks_the_way_once_and_waits_when_told_to() {
+        let game: Vec<u8> = (0..3 * PIECE as u32 + 5).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        let file = Arc::new(Mutex::new((game.clone(), "v1".to_string())));
+        let d = folder("door");
+        fs::create_dir_all(&d).unwrap();
+        for (busy, stale, knocks) in [(0, 0, 1), (2, 0, 3), (0, 3, 2)] {
+            let (url, door, asked) = serve_like(file.clone(), 0, busy, stale);
+            Job::default().fetch(&url, &d.join("download.part"), |_, _| Ok(())).unwrap();
+            assert!(fs::read(d.join("download.part")).unwrap() == game);
+            assert_eq!(door.load(SeqCst), knocks);
+            assert!(asked.load(SeqCst) >= 4, "it came in fewer pieces than it should");
+            fs::remove_file(d.join("download.part")).unwrap();
+        }
         fs::remove_dir_all(&d).unwrap();
     }
 

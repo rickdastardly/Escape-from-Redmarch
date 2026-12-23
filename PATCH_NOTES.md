@@ -9,6 +9,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **A new armour carrier:** a coyote plate carrier with a waist belt and buckles, on you, on scavs and in your inventory. It protects as well as the old one did.
 - **Heads are hit where you see them.** When a scav kneels, leans or ducks, the part of him that counts as his head now moves with it.
 - **Tracers can be seen at any distance.** Far-off ones used to be thinner than a pixel and vanish.
+- **The installer** asks GitHub the way once instead of for every piece. Asking too often got it turned away part of the way through.
 
 ### 23 Dec: a map a hundred times the size, and fights that look like fights, demo build 28
 
