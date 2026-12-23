@@ -333,6 +333,8 @@ pub struct Land {
     camps: Arc<Vec<Vec3>>,
     swap: f32,
     thin: bool,
+    /// Every square in sight has its trees, as far as it goes.
+    pub resting: bool,
 }
 
 impl Land {
@@ -404,7 +406,7 @@ pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<
     let thin = std::env::var("HOLDOUT_LITE").is_ok() && !crate::trailer::active();
     let swap = if thin { 55.0 } else { SWAP };
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
-    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin });
+    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, resting: false });
 }
 
 /// Keep note of what's been taken, so it's still gone if you walk off and come back.
@@ -453,7 +455,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     let p = cam.translation().xz();
     let now = time.elapsed_secs();
     let hurry = !land.ready(p);
-    let Land { kit, patches, taken, camps, swap, thin } = &mut *land;
+    let Land { kit, patches, taken, camps, swap, thin, resting } = &mut *land;
     let reach = |r: usize| [SOLID, *swap + 8.0, FLOOR][r];
 
     patches.retain(|s, q| {
@@ -506,11 +508,13 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
         }
     }
     const HANDS: usize = 8;
+    *resting = busy == 0;
     if busy < HANDS {
         let c = (p / SQUARE).floor().as_ivec2();
         let n = (FAR / SQUARE).ceil() as i32;
         let mut wanted: Vec<(f32, Square)> = (-n..=n).flat_map(|j| (-n..=n).map(move |i| (c.x + i, c.y + j))).filter(|s| on_the_map(*s) && !patches.contains_key(s)).map(|s| (away(s, p), s)).filter(|(d, _)| *d < FAR).collect();
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+        *resting &= wanted.is_empty();
         for (_, s) in wanted.into_iter().take(HANDS - busy) {
             let (terrain, camps, thin) = (terrain.clone(), camps.clone(), *thin);
             let coming = AsyncComputeTaskPool::get().spawn(async move { plant(&terrain, &camps, s, thin) });
@@ -543,6 +547,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
             }
         }
         if left == 0 {
+            *resting = false;
             break;
         }
     }

@@ -9,6 +9,7 @@ Each hand starts just off the weapon and slides in until the palm touches it. Th
 curls joint by joint until it meets the weapon (or the other hand) and stops there. The forearm
 takes up the hand's roll along its length, the way a real one does, so the wrist never pinches.
 """
+from mathutils.bvhtree import BVHTree
 import bpy, bmesh, math, sys, os
 import numpy as np
 from mathutils import Matrix, Vector
@@ -63,6 +64,17 @@ def handgun(z):
     left = dict(knuckles=V(-0.045, -0.106, z - 0.062), at=V(0, -0.10, z - 0.06), fingers=f, palm=unit(V(0.86, 0.30, 0.40)), axis=up, trigger=False, curl=(25, 60, 35),
                 give=(0.005, 0.0006), tips=[V(0.044, y, z - 0.064) for y in (-0.090, -0.107, -0.123, -0.137)], thumb_tip=V(-0.033, -0.048, z - 0.066))
     return dict(hip=PISTOL_HIP, size=0.94, seed=8, R=right, L=left)
+# The pickup's steering wheel (drive.rs): its axis, towards the driver, and its middle from their eyes.
+WHEEL_UP, WHEEL_HIP = unit(V(0, 0.617, 0.787)), V(-0.004, -0.344, -0.553)
+def rim(right, angle=20, r=0.189):
+    """A hand on the rim of a steering wheel that lies about its own axis at the origin, `angle` degrees above level."""
+    out = 1 if right else -1
+    away = unit(np.cross(WHEEL_UP, V(1, 0, 0))); level = np.cross(away, WHEEL_UP)
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    spoke = level * c * out + away * s; along = away * c - level * s * out          # out from the middle, and round to the top
+    f = unit(-WHEEL_UP * 0.9 + along * 0.42 - spoke * 0.12)
+    return dict(at=spoke * r, fingers=f, palm=unit(np.cross(along, f)) * out, axis=along, trigger=False, curl=(40, 70, 45),
+                shoulder=V(0.21 * out, -0.27, 0.06), tries=200)
 POSES = {
     "pistol": handgun(-0.108), "makarov": handgun(-0.098),
     "rifle": dict(hip=RIFLE_HIP, R=grip((0, -0.108, 0.196)), L=under((0, -0.03, -0.125))),
@@ -77,6 +89,7 @@ POSES = {
     # Holding something small, and the arm you work on: a loose fist, thumb up.
     **{f"aid_{k}": dict(hip=(V(0.10, -0.16, -0.36), np.eye(3)), R=grip((0, 0, 0), trig=False, lean=0, roll=12), L=None) for k in ("thin", "mid", "wide")},
     "aid_arm": dict(hip=(V(-0.10, -0.16, -0.36), np.eye(3)), R=None, L=dict(grip((0, 0, 0), trig=False, lean=0, roll=-12), palm=V(1, 0, 0), far=(V(0.016, 0, 0), V(1, 0, 0)))),
+    "wheel": dict(hip=(WHEEL_HIP, np.eye(3)), R=rim(True), L=rim(False)),
     "pickaxe": dict(hip=(V(0.22, -0.28, -0.40), turn(-0.45, 0.3, 0.22)), R=grip((0, 0.0, 0.0), trig=False, lean=0, roll=10), L=None),
 }
 
@@ -160,6 +173,8 @@ class Hand:
         self.pads = facing & (self.palm_verts | self.finger[1] | self.finger[2] | self.finger[3])
         self.thumb_pads = thumb
 
+    # Where the shoulder is, from the eyes, for an arm that shows all the way up (else it comes in from the corner).
+    shoulder = None
     def place(self, R, wrist, R_hip):
         """Hand rotation and wrist position in the weapon's space; lay the arm out behind it."""
         self.R, self.wrist = R, wrist
@@ -172,6 +187,13 @@ class Hand:
         fore = want; e = wrist - fore * b
         up = R_hip.T @ unit(V(-0.10 * out, 0.55, -0.65))      # upper arm: straight down out of view
         a = np.linalg.norm(h[J["elbow"]] - h[J["shoulder"]])
+        if self.shoulder is not None:
+            # Both bones their own length, elbow hanging down and a little out.
+            to = self.shoulder - wrist; d = min(np.linalg.norm(to), (a + b) * 0.995); to = unit(to)
+            k = (d * d + b * b - a * a) / (2 * d); drop = V(0.35 * out, -1, 0); drop = unit(drop - to * (drop @ to))
+            e = wrist + to * k + drop * math.sqrt(max(b * b - k * k, 0))
+            fore, up = unit(wrist - e), unit(e - (wrist + to * d))
+            self.bend = math.degrees(math.acos(np.clip(fore @ f, -1, 1)))
         self.elbow, self.shoulder_at = e, e - up * a
         self.R_up = between(h[J["elbow"]] - h[J["shoulder"]], up)
         fore0 = unit(h[J["wrist"]] - h[J["elbow"]])
@@ -370,6 +392,7 @@ def fold_thumb(H, trees, pick, tries, start=None, far=None, to=None):
 
 def solve(side, P, hip, trees):
     H = Hand(side); J = H.J; R_hip = hip[1]
+    if "shoulder" in P: H.shoulder = R_hip.T @ (P["shoulder"] - hip[0])
     f, p = unit(P["fingers"]), P["palm"]; p = unit(p - f * (p @ f)); axis = unit(P["axis"])
     base = basis(f, p) @ basis(H.f0, H.p0).T
     coarse = np.zeros(len(H.v), bool); coarse[rng.permutation(len(H.v))[: len(H.v) // 5]] = True
@@ -425,6 +448,71 @@ def solve(side, P, hip, trees):
     print(f"  {side}: wrist at {H.wrist.round(4).tolist()} elbow at {H.elbow.round(4).tolist()}")
     return H, X
 
+def longer_sleeve(bm, elbow, shoulder, past=0.05, steps=9, dome=5, fold=0.13):
+    """Carry a sleeve on past where the scan was cut off, for an arm you can see all the way up: from the
+    slanting cut to a rounded shoulder. The cloth is the last stretch again, mirrored to and fro across the
+    cut, so that its pattern runs on without a seam."""
+    up = (shoulder - elbow).normalized(); side = up.orthogonal().normalized(); over = up.cross(side)
+    at = lambda p: (p - elbow).dot(up)
+    out = lambda p: (p - elbow) - up * at(p)
+    bm.normal_update(); bm.edges.ensure_lookup_table(); bm.faces.ensure_lookup_table(); bm.faces.index_update()
+    tree = BVHTree.FromBMesh(bm); uv = bm.loops.layers.uv.active; faces = list(bm.faces)
+    # The cut: the longest loop of open edges that lies round this arm, above the elbow.
+    open_ = [e for e in bm.edges if e.is_boundary and all(at(v.co) > 0.02 and out(v.co).length < 0.16 for v in e.verts)]
+    links = {}
+    for e in open_:
+        for v in e.verts: links.setdefault(v, []).append(e)
+    loops, seen = [], set()
+    for v in links:
+        if v in seen: continue
+        ring, e = [v], links[v][0]; seen.add(v)
+        while (n := e.other_vert(ring[-1])) not in seen:
+            ring.append(n); seen.add(n); e = next((x for x in links[n] if x is not e), e)
+        loops.append(ring)
+    ring = max(loops, key=len); n = len(ring)
+    level = [at(v.co) for v in ring]; end = max(level) + past
+    middle = sum((out(v.co) for v in ring), Vector()) / n
+    width = sum((out(v.co) - middle).length for v in ring) / n
+    print(f"  sleeve: {len(loops)} openings, {n} round the cut, from {min(level):.3f} to {max(level):.3f}, {width*2000:.0f} mm across, now to {end:.3f}")
+    material = links[ring[0]][0].link_faces[0].material_index
+    def cloth(p, i):
+        """The place on the scanned cloth for a point past the cut at rim vertex i."""
+        past_cut = at(p) - level[i % n]; m = abs((past_cut + fold) % (2 * fold) - fold)
+        c = elbow + up * (level[i % n] - 0.004 - m) + middle; ray = (out(p) - middle)
+        ray = ray.normalized() if ray.length > 1e-4 else side
+        hit, _, f, _ = tree.ray_cast(c + ray * 0.2, -ray, 0.35)
+        return (hit, f) if hit else None
+    def reads(f, p):
+        t = faces[f]; a, b, c = (l.vert.co for l in t.loops[:3]); u = [l[uv].uv for l in t.loops[:3]]
+        x, y, w = b - a, c - a, p - a; d = x.dot(x) * y.dot(y) - x.dot(y) ** 2
+        if abs(d) < 1e-16: return u[0].copy()
+        r = (y.dot(y) * w.dot(x) - x.dot(y) * w.dot(y)) / d; q = (x.dot(x) * w.dot(y) - x.dot(y) * w.dot(x)) / d
+        return u[0] + (u[1] - u[0]) * r + (u[2] - u[0]) * q
+    rows = [ring]
+    for k in range(1, steps + dome):
+        row = []
+        for i, v in enumerate(ring):
+            o = out(v.co) - middle; o = o.lerp(o.normalized() * width, min(k / 3, 1.0))
+            if k <= steps: h, r = level[i] + (end - level[i]) * k / steps, 1.0
+            else: t = (k - steps) / dome * math.pi / 2; h, r = end + math.sin(t) * width, math.cos(t)
+            row.append(bm.verts.new(elbow + up * h + middle + o * r))
+        rows.append(row)
+    tip = bm.verts.new(elbow + up * (end + width) + middle)
+    first = links[ring[0]]; e = next(x for x in first if ring[1] in x.verts); l = e.link_loops[0]
+    flip = l.vert is ring[0]    # the scan's own face runs this edge the same way, so ours runs it back
+    def skin(vs, rim):
+        vs = list(reversed(vs)) if flip else vs
+        f = bm.faces.new(vs); f.material_index = material; f.smooth = True
+        mid = cloth(sum((v.co for v in vs), Vector()) / len(vs), rim)
+        for l in f.loops:
+            here = cloth(l.vert.co, rim)
+            if mid is None or here is None: continue
+            own = reads(*reversed(here)); l[uv].uv = own if (own - reads(*reversed(mid))).length < 0.06 else reads(mid[1], here[0])
+        return f
+    for a, b in zip(rows, rows[1:]):
+        for i in range(n): skin([a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]], i)
+    for i in range(n): skin([rows[-1][i], rows[-1][(i + 1) % n], tip], i)
+
 chosen = argv[3:] or list(POSES)
 made = []
 full_rest, full_heads = rest, heads
@@ -435,11 +523,12 @@ for name in chosen:
     rng = np.random.default_rng(P.get("seed", 7))
     size = P.get("size", 1.0); rest = full_rest * size; heads = {k: v * size for k, v in full_heads.items()}
     held = [(z["v"], z["f"])]
-    pos = rest.copy(); used = np.zeros(len(rest), bool)
+    pos = rest.copy(); used = np.zeros(len(rest), bool); arms = []
     for side in ("R", "L"):
         if not P[side]: continue
         H, X = solve(side, P[side], P["hip"], [Solid(held, P[side]["at"])])
         pos[H.verts] = X; used[H.verts] = True
+        if H.shoulder is not None: arms.append((H.elbow, H.shoulder_at))
         full = used[tris].all(1)
         remap = np.where(np.isin(np.arange(len(rest)), H.verts))[0]
         own = np.isin(tris, H.verts).all(1)
@@ -452,6 +541,10 @@ for name in chosen:
     # Drop the arm that isn't used, and the top of each sleeve (behind the camera).
     t_hip, R_hip = P["hip"]; eye = -(R_hip.T @ t_hip); ahead = R_hip.T @ V(0, 0, -1)
     bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.where(~used)[0]], context="VERTS")
+    # The scan's vertices are doubled along the seams of its cloth: whole first, or the cut isn't one loop.
+    if arms: bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.00002)
+    for elbow, shoulder in arms: longer_sleeve(bm, *((G2B @ Vector(p).to_4d()).to_3d() for p in (elbow, shoulder)))
+    bm.normal_update()
     bm.to_mesh(m); bm.free()
     for q in m.polygons: q.use_smooth = True
     made.append((name, o))

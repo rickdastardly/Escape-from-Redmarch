@@ -296,6 +296,16 @@ impl SurfaceKit<'_> {
         m
     }
 
+    /// A 4K set without the wear, for a model with its own UVs in metres. (None if it isn't installed.)
+    pub fn unworn(&mut self, s: &Set4k) -> Option<StandardMaterial> {
+        if !assets_dir().join("textures/pbr").join(s.id).join("albedo.ktx2").exists() {
+            return None;
+        }
+        let m = pbr_material(&self.server, s);
+        self.surfaces.images.extend([&m.base_color_texture, &m.normal_map_texture, &m.occlusion_texture].into_iter().flatten().cloned());
+        Some(StandardMaterial { uv_transform: Affine2::from_scale(Vec2::new(1.0, s.aspect) / s.metres), ..m })
+    }
+
     /// A tiling KTX2 texture, or array of them.
     pub fn tiling(&mut self, path: &str, srgb: bool) -> Handle<Image> {
         let map = load(&self.server, path.to_string(), srgb);

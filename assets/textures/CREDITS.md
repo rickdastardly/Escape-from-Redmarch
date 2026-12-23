@@ -161,7 +161,7 @@ All from Sketchfab under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 | `sedan_a` | "Abandoned Generic Sedan 1 - Game Ready" (https://sketchfab.com/3d-models/abandoned-generic-sedan-1-game-ready-6a2169dafc254f399387a679305bb1bf) | Rashad Ibrahimli (https://sketchfab.com/rashad-ibrahimli) |
 | `sedan_b` | "Abandoned Generic Sedan 2 - Game Ready" (https://sketchfab.com/3d-models/abandoned-generic-sedan-2-game-ready-db2df46c49f9441286c84c66208ef7ac) | Rashad Ibrahimli |
 | `crashed` | "Crashed Abandoned Car - Game Ready" (https://sketchfab.com/3d-models/crashed-abandoned-car-game-ready-66ef51a84c9843dda53bf0b4b9020011) | Rashad Ibrahimli |
-| `pickup` | "Rusty Abandoned Truck with Interior - Game Ready" (https://sketchfab.com/3d-models/rusty-abandoned-truck-with-interior-game-ready-68f715c39c07464db59e099bb8dc2d4e) | Rashad Ibrahimli |
+| `pickup`, `truck*` | "Rusty Abandoned Truck with Interior - Game Ready" (https://sketchfab.com/3d-models/rusty-abandoned-truck-with-interior-game-ready-68f715c39c07464db59e099bb8dc2d4e) | Rashad Ibrahimli |
 | `van` | "Marmon Herrington Delivery Van" (https://sketchfab.com/3d-models/marmon-herrington-delivery-van-9afec7ad1f5c460a8828682cb1981e22) | Rashad Ibrahimli |
 | `bmw` | "Abandoned Car - BMW E30 Sedan" (https://sketchfab.com/3d-models/abandoned-car-bmw-e30-sedan-32498418a32d43a78d0847ce4c55fcb0) | ROH3D (https://sketchfab.com/roh3d) |
 | `fiat` | "Abandoned Car - Fiat 132" (https://sketchfab.com/3d-models/abandoned-car-fiat-132-40ecf745664846bba3f7331b11cd99f8) | ROH3D |
@@ -198,3 +198,11 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - Stone walls (`assets/textures/pbr/old_stone_wall`, `sandstone_blocks_05`, `rough_block_wall`): Poly Haven, CC0.
 - The dog tag's picture is modelled and drawn by `tools/render_icons.py`.
 - The voices for the new tasks are made the same way as the others, by `tools/make_voices.py`.
+
+# After build 28.1 (23 Dec 2026)
+
+- The pickup you can drive (`assets/vehicles/truck*.glb`) is the `pickup` above by Rashad Ibrahimli (CC-BY-4.0), split into parts and changed by `tools/build_truck.py`: doors, wheels and steering wheel of their own, new materials in the cab.
+- The leather on its bench (`assets/vehicles/cab/`): "Fabric Leather 02" from Poly Haven (https://polyhaven.com/a/fabric_leather_02), CC0.
+- Its engine, starter, doors and tyres (`assets/audio/vehicle/`, `assets/audio/world/truck/`): made for this game in code by `tools/make_truck_sounds.py`.
+- The hands on its wheel are the hands above, posed by `tools/pose_hands.py`.
+- The bags you put down (`assets/items/ground.glb`): the duffel bag, raid pack and field rucksack named above (Sousinho, yronthal, InReality Solutions, all CC-BY-4.0), made lighter and stood on the ground by `tools/build_dropped.py`.

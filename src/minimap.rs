@@ -184,6 +184,7 @@ pub enum Icon {
     Shelter,
     Ring,
     Dot,
+    Truck,
 }
 
 /// Something worth showing.
@@ -487,7 +488,7 @@ fn gather(
     known: Res<Contacts>,
     flags: Res<Flags>,
     base: Res<BaseInfo>,
-    (drops, errands): (Res<crate::airdrop::Drops>, Res<crate::errands::Errands>),
+    (drops, errands, trucks, driving): (Res<crate::airdrop::Drops>, Res<crate::errands::Errands>, Query<&crate::drive::Truck>, Res<crate::drive::Driving>),
     (story, inv, clock): (Res<Story>, Res<crate::items::Inventory>, Res<crate::sky::DayClock>),
     mut wait: Local<u32>,
     mut spots: Local<Vec<Vec3>>,
@@ -523,6 +524,12 @@ fn gather(
     }
     if let Some(c) = base.center {
         marks.all.push(still(Icon::Home, c.xz(), BLUE, 18.0, true, "Your base"));
+    }
+    // The pickups you've driven, where you left them.
+    if driving.truck.is_none() {
+        for at in crate::drive::known(trucks.iter()) {
+            marks.all.push(still(Icon::Truck, at, BLUE, 20.0, false, "Pickup"));
+        }
     }
     for (e, c) in &known.known {
         let a = (1.0 - (c.age - 0.4).max(0.0) / (STALE - 0.4)).clamp(0.0, 1.0);

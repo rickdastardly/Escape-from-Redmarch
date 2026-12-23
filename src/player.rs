@@ -9,7 +9,7 @@ use crate::{
     health::{Body, Part},
     Interact, Interactable, Looting, Notify, UiMode, WorldRng,
     ground::Ground,
-    items::{Inventory, Item, ItemId, LootBox},
+    items::{Inventory, Item, ItemId},
     physics::Colliders,
     sky,
     spring::Spring,
@@ -294,9 +294,9 @@ impl Plugin for PlayerPlugin {
             .add_systems(Startup, spawn_player.in_set(crate::StartupSet::Player))
             .add_systems(Update, cursor_lock)
             .init_resource::<Outing>()
-            .add_systems(Update, (look, movement, camera_motion).chain().run_if(crate::in_play))
+            .add_systems(Update, (look, movement.run_if(crate::drive::on_foot), camera_motion).chain().run_if(crate::in_play))
             .add_systems(Update, (tally, collapse, under_fire))
-            .add_systems(Update, (vitals, take_damage, focus, interact).chain())
+            .add_systems(Update, (vitals, take_damage, focus, interact.run_if(crate::drive::on_foot)).chain())
             .add_systems(Update, respawn);
     }
 }
@@ -868,7 +868,6 @@ fn vitals(time: Res<Time>, mode: Res<UiMode>, mut v: ResMut<Vitals>, mut body: R
 
 #[allow(clippy::too_many_arguments)]
 fn take_damage(
-    mut commands: Commands,
     mut msgs: MessageReader<Damage>,
     (mut v, mut body): (ResMut<Vitals>, ResMut<Body>),
     mut mode: ResMut<UiMode>,
@@ -877,6 +876,7 @@ fn take_damage(
     mut looting: ResMut<Looting>,
     (mut rng, mut outing): (ResMut<WorldRng>, ResMut<Outing>),
     (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<Deed>),
+    (driving, mut trucks): (Option<Res<crate::drive::Driving>>, Query<&mut crate::drive::Truck>),
 ) {
     let Ok((mut p, tr)) = q.single_mut() else { return };
     // Filming the trailer: scavs shoot at the camera, which mustn't flinch or die.
@@ -886,6 +886,13 @@ fn take_damage(
     }
     for d in msgs.read() {
         if *mode == UiMode::Dead {
+            continue;
+        }
+        // In a truck, what would have hit you low down hits the door.
+        if let Some(mut t) = driving.as_ref().and_then(|w| w.truck).filter(|_| crate::drive::shields(d.part)).and_then(|e| trucks.get_mut(e).ok()) {
+            t.hp = (t.hp - d.amount * 0.12).max(0.0);
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Clang, at: Some(tr.translation + Vec3::Y * 0.7) });
+            p.shake = p.shake.max(0.25);
             continue;
         }
         // Plates stop what they can, where they cover you.
@@ -912,18 +919,7 @@ fn take_damage(
         v.health = 0.0;
         *mode = UiMode::Dead;
         looting.0 = None;
-        let items = inv.drain_all();
-        let mut body = LootBox::open("Your body", 8, 8, Vec::new());
-        for it in items {
-            let _ = body.grid.insert(it);
-        }
-        commands.spawn((
-            Name::new("Your body"),
-            Transform::from_translation(tr.translation),
-            Visibility::default(),
-            body,
-            Interactable { kind: Interact::Loot, label: "Recover your gear".into(), radius: 1.0 },
-        ));
+        // What you had stays on you till you get up again somewhere else (`respawn`).
     }
 }
 
@@ -962,11 +958,12 @@ fn focus(
     mut focus: ResMut<Focus>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     things: Query<(Entity, &GlobalTransform, &Interactable, Option<&Visibility>)>,
+    driving: Option<Res<crate::drive::Driving>>,
 ) {
     focus.target = None;
     focus.water = false;
     focus.at = None;
-    if *mode != UiMode::Play {
+    if *mode != UiMode::Play || !crate::drive::on_foot(driving) {
         return;
     }
     let Ok(ct) = cam.single() else { return };
@@ -1023,6 +1020,7 @@ pub(crate) fn interact(
     mut doors: MessageWriter<DoorToggle>,
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
     (mut structures, mut locks): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>),
+    mut truck: MessageWriter<crate::drive::Use>,
 ) {
     if *mode != UiMode::Play {
         return;
@@ -1084,6 +1082,9 @@ pub(crate) fn interact(
             Interact::Talk => {}
             Interact::Errand => {
                 errand.write(crate::errands::Begin(*e));
+            }
+            Interact::Drive | Interact::Refuel | Interact::Mend | Interact::Take | Interact::Wear => {
+                truck.write(crate::drive::Use(*e, *kind));
             }
             Interact::Lantern => {
                 if let Ok(mut s) = structures.get_mut(*e) {

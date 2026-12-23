@@ -394,8 +394,8 @@ mod tests {
         assert!(left.is_some_and(|c| c < 1.0));
         assert!(through_armour(&mut inv, Part::Head, 46.0, round(ItemId::Ammo762).pen, 0.5, 1.0).1);
         assert_eq!(through_armour(&mut inv, Part::Chest, 30.0, 10.0, 0.5, 1.0), (30.0, true, None));
-        // It's gear like any other: it comes off, weighs something and is dropped when you die.
-        assert!(inv.drain_all().iter().any(|i| i.id == ItemId::SteelHelmet));
+        // It's gear like any other: it's still there, and worth less for it.
+        assert!(inv.slots.iter().flatten().any(|i| i.id == ItemId::SteelHelmet && i.condition < 1.0));
     }
 
     #[test]

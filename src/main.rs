@@ -25,6 +25,7 @@ mod cinema;
 mod clips;
 mod deeds;
 mod devview;
+mod drive;
 mod drops;
 mod errands;
 mod fire;
@@ -158,6 +159,13 @@ pub enum Interact {
     Talk,
     /// Something a task wants seen to (errands.rs).
     Errand,
+    /// A truck's door, fuel cap and bonnet (drive.rs).
+    Drive,
+    Refuel,
+    Mend,
+    /// One thing lying there, and a pack put down (drops.rs).
+    Take,
+    Wear,
 }
 
 /// Anything you can press E on.
@@ -293,7 +301,7 @@ fn main() {
             save::SavePlugin,
         ))
         .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), grenade::GrenadePlugin, gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
-        .add_plugins((quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
+        .add_plugins((drive::DrivePlugin, quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))

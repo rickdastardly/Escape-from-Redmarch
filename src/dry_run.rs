@@ -4,6 +4,10 @@
 //! Last, it saves in a far town, goes home, loads, and looks whether everything's as it was.
 //! `HOLDOUT_MONKEY=walk,<x>/<z>` walks about there for two minutes instead, and says how long the
 //! processor takes over a frame.
+//! `HOLDOUT_MONKEY=drive[,<seconds>]` gets into every pickup in turn and drives it that long towards
+//! the next one, backing off whatever it gets stuck on; then it saves at the wheel and loads.
+//! `HOLDOUT_MONKEY=drops` puts the pack down and on again, drops a rifle and takes it back, dies,
+//! gets up, saves, loads and fetches everything, and adds up whether any of it went missing.
 //! No window and nothing drawn, like the monkey (monkey.rs), whose rules it runs by.
 
 use crate::{
@@ -109,10 +113,10 @@ fn go(
         *mode = UiMode::Play;
     }
     if r.goals.is_empty() {
-        r.goals = (0..story.defs.len()).filter(|i| only.0.split('+').any(|p| story.defs[*i].id.contains(p))).flat_map(|i| story.defs[i].objectives.iter().enumerate().filter(|(_, o)| o.spot().is_some() && !matches!(o, Objective::Search { .. })).map(move |(k, _)| (i, k)).collect::<Vec<_>>()).collect();
+        r.goals = (0..story.defs.len()).filter(|i| only.0.split('+').any(|p| story.defs[*i].id.contains(p))).flat_map(|i| story.defs[i].objectives.iter().enumerate().filter(|(_, o)| o.spot().is_some() && !matches!(o, Objective::Search { .. } | Objective::Drive { .. })).map(move |(k, _)| (i, k)).collect::<Vec<_>>()).collect();
         info!("DRY {} goals to try", r.goals.len());
     }
-    let mut press = |a: Action, frames: u32, keys: &mut Vec<(KeyCode, u32)>, send: &mut Send| {
+    let press = |a: Action, frames: u32, keys: &mut Vec<(KeyCode, u32)>, send: &mut Send| {
         let k = binds.key(a);
         if !keys.iter().any(|x| x.0 == k) {
             send.set(Held::Key(k), true, w);
@@ -121,7 +125,7 @@ fn go(
     };
     r.t += STEP;
     r.all += STEP;
-    let mut put = |tr: &mut Transform, p: &mut Player, at: Vec3| {
+    let put = |tr: &mut Transform, p: &mut Player, at: Vec3| {
         tr.translation = at;
         p.vel = Vec3::ZERO;
     };
@@ -450,5 +454,336 @@ fn stroll(
         if k.said == 4 {
             exit.write(AppExit::Success);
         }
+    }
+}
+
+/// Every pickup, driven.
+#[derive(Resource, Default)]
+struct Drive {
+    secs: f32,
+    n: usize,
+    /// Seconds with this one, and since it was last getting anywhere.
+    t: f32,
+    stuck: f32,
+    /// Backing off for this much longer, turning this way.
+    back: f32,
+    way: f32,
+    held: Vec<Action>,
+    top: f32,
+    far: f32,
+    last: Vec2,
+    jams: u32,
+    failed: Vec<String>,
+    /// Where it was saved.
+    saved: Option<Vec2>,
+}
+
+pub fn drive(app: &mut App, secs: f32) {
+    app.insert_resource(Drive { secs, way: 1.0, ..default() }).add_systems(First, motor.after(bevy::ecs::message::MessageUpdateSystems));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn motor(
+    mut d: ResMut<Drive>,
+    mut send: Send,
+    window: Query<Entity, With<PrimaryWindow>>,
+    mut player: Query<(&mut Player, &mut Transform)>,
+    (binds, mode, driving, focus): (Res<Binds>, Res<UiMode>, Res<crate::drive::Driving>, Res<Focus>),
+    (mut body, mut vitals): (ResMut<crate::health::Body>, ResMut<Vitals>),
+    mut trucks: ParamSet<(Query<(Entity, &crate::drive::Truck, &Children)>, Query<&mut crate::drive::Truck>)>,
+    (things, place): (Query<&Interactable>, crate::menu::Place),
+    mut exit: MessageWriter<AppExit>,
+) {
+    let (Ok(w), Ok((mut p, mut tr))) = (window.single(), player.single_mut()) else { return };
+    let d = &mut *d;
+    let all = crate::drive::doors(&trucks.p0(), &things);
+    if all.is_empty() || (*mode != UiMode::Play && d.n < all.len()) {
+        return;
+    }
+    *body = default();
+    *vitals = default();
+    let was = d.t;
+    d.t += STEP;
+    let now = d.t;
+    let hits = |at: f32| was < at && now >= at;
+    let mut want: Vec<Action> = Vec::new();
+    let (e, _, m) = all[d.n % all.len()];
+    let done = d.n >= all.len();
+    if !done && driving.truck != Some(e) && d.t < 3.5 {
+        // To the driver's door, and in.
+        let side = Vec2::new(-m.yaw.cos(), m.yaw.sin());
+        let fwd = crate::drive::ahead(m.yaw);
+        let at = m.at + side * 1.75 + fwd * 0.4;
+        if d.t < 2.0 {
+            tr.translation = Vec3::new(at.x, m.y + 0.4, at.y);
+            p.vel = Vec3::ZERO;
+            if !place.ready(at) {
+                d.t = 0.0;
+            }
+        }
+        let door = m.at + side * 1.02 + fwd * 0.45;
+        let to = Vec3::new(door.x, m.y + 0.85, door.y) - (tr.translation + Vec3::Y * crate::player::STAND_EYE);
+        (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), to.y.atan2(to.xz().length()));
+        if d.t > 3.0 {
+            want.push(Action::Interact);
+        }
+        d.last = m.at;
+    } else if !done {
+        if hits(4.0) && driving.truck != Some(e) {
+            d.failed.push(format!("couldn't get into pickup {} at {:.0}: looking at {:?}", d.n, m.at, focus.target.is_some()));
+            d.t = d.secs + 20.0;
+        }
+        if hits(4.2) && let Ok(mut t) = trucks.p1().get_mut(e) {
+            (t.fuel, t.hp) = (60.0, 100.0);
+        }
+        // Towards the next one, as the crow flies.
+        let to = all[(d.n + 1) % all.len()].2.at - m.at;
+        let off = crate::drive::ahead(m.yaw).perp_dot(to.normalize_or_zero());
+        let behind = crate::drive::ahead(m.yaw).dot(to) < 0.0;
+        let speed = m.vel.length();
+        if !(m.at.is_finite() && m.vel.is_finite() && m.y.is_finite()) {
+            d.failed.push(format!("pickup {} has gone to {:?} {}", d.n, m.at, m.y));
+            d.t = d.secs + 20.0;
+        }
+        d.top = d.top.max(speed);
+        d.far += m.at.distance(d.last);
+        d.last = m.at;
+        if d.t > 6.0 && d.t < d.secs + 6.0 {
+            d.back -= STEP;
+            d.stuck = if speed < 0.6 { d.stuck + STEP } else { 0.0 };
+            if d.stuck > 1.6 && d.back < 0.0 {
+                (d.stuck, d.back, d.way) = (0.0, 1.8, -d.way);
+                d.jams += 1;
+            }
+            if d.back > 0.0 {
+                want.extend([Action::Back, if d.way > 0.0 { Action::Left } else { Action::Right }]);
+            } else {
+                want.push(Action::Forward);
+                if behind || off.abs() > 0.12 {
+                    want.push(if off > 0.0 { Action::Right } else { Action::Left });
+                }
+            }
+        } else if d.t < d.secs + 9.0 {
+            want.push(Action::Jump);
+        } else if d.t < d.secs + 9.2 {
+            want.push(Action::Interact);
+        }
+        if hits(d.secs + 10.0) || d.t > d.secs + 20.0 {
+            let mut p1 = trucks.p1();
+            let t = p1.get_mut(e).unwrap();
+            info!("DRIVE pickup {} from {:.0?}: {:.0} m, at best {:.0} km/h, stuck {} times, engine {:.0}%, used {:.1} l, {}", d.n, crate::drive::home(d.n), d.far, d.top * 3.6, d.jams, t.hp, 60.0 - t.fuel, if driving.truck.is_none() { "got out" } else { "STILL IN IT" });
+            if driving.truck.is_some() {
+                d.failed.push(format!("couldn't get out of pickup {}", d.n));
+            }
+            if d.far < 60.0 {
+                d.failed.push(format!("pickup {} only went {:.0} m", d.n, d.far));
+            }
+            (d.n, d.t, d.top, d.far, d.jams, d.back, d.stuck) = (d.n + 1, 0.0, 0.0, 0.0, 0, 0.0, 0.0);
+        }
+    } else {
+        // In the first again; save at the wheel, drive off, load.
+        let m = all[0].2;
+        if d.t < 2.0 {
+            let side = Vec2::new(-m.yaw.cos(), m.yaw.sin());
+            let at = m.at + side * 1.75;
+            tr.translation = Vec3::new(at.x, m.y + 0.4, at.y);
+            p.vel = Vec3::ZERO;
+            if !place.ready(at) {
+                d.t = 0.0;
+            }
+        }
+        if d.t < 3.6 && driving.truck.is_none() {
+            let to = Vec3::new(m.at.x, m.y + 0.85, m.at.y) + Quat::from_rotation_y(m.yaw) * Vec3::new(-1.02, 0.0, -0.45) - (tr.translation + Vec3::Y * crate::player::STAND_EYE);
+            (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), to.y.atan2(to.xz().length()));
+            if d.t > 3.0 {
+                want.push(Action::Interact);
+            }
+        }
+        if (6.0..6.1).contains(&d.t) {
+            want.push(Action::QuickSave);
+            d.saved = Some(m.at);
+        }
+        if (7.5..12.0).contains(&d.t) {
+            want.push(Action::Forward);
+        }
+        if (12.5..12.6).contains(&d.t) {
+            want.push(Action::QuickLoad);
+        }
+        if d.t > 20.0 && *mode == UiMode::Play && d.t < 90.0 || d.t > 90.0 {
+            let from = d.saved.unwrap_or_default();
+            let me = tr.translation.xz();
+            info!("DRIVE loaded: the pickup is {:.2} m from where it was saved, you're {:.1} m from it, driving: {}", m.at.distance(from), me.distance(m.at), driving.truck.is_some());
+            if m.at.distance(from) > 0.5 || !(1.0..5.0).contains(&me.distance(m.at)) || driving.truck.is_some() {
+                d.failed.push("loading didn't put it back".into());
+            }
+            info!("DRIVE finished: {} failed", d.failed.len());
+            for f in &d.failed {
+                info!("DRIVE FAILED {f}");
+            }
+            exit.write(AppExit::Success);
+        }
+    }
+    for a in d.held.iter().filter(|a| !want.contains(a)) {
+        send.set(Held::Key(binds.key(*a)), false, w);
+    }
+    for a in want.iter().filter(|a| !d.held.contains(a)) {
+        send.set(Held::Key(binds.key(*a)), true, w);
+    }
+    d.held = want;
+}
+
+/// Your things, put down, picked up, died with and loaded.
+#[derive(Resource, Default)]
+struct Belongings {
+    step: usize,
+    t: f32,
+    held: Vec<Action>,
+    /// What everything weighed to begin with, and with the pack off.
+    kg: f32,
+    lay: Vec3,
+    failed: u32,
+}
+
+pub fn belongings(app: &mut App) {
+    app.init_resource::<Belongings>().add_systems(First, handle.after(bevy::ecs::message::MessageUpdateSystems));
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn handle(
+    mut b: ResMut<Belongings>,
+    mut send: Send,
+    window: Query<Entity, With<PrimaryWindow>>,
+    mut player: Query<(&mut Player, &mut Transform), Without<crate::drops::Dropped>>,
+    (binds, mut mode, focus): (Res<Binds>, ResMut<UiMode>, Res<Focus>),
+    (mut inv, mut body, terrain): (ResMut<Inventory>, ResMut<crate::health::Body>, Option<Res<Terrain>>),
+    mut bags: Query<(&Transform, &mut LootBox, &Interactable), With<crate::drops::Dropped>>,
+    (mut commands, mut exit): (Commands, MessageWriter<AppExit>),
+) {
+    let (Ok(w), Ok((mut p, mut tr)), Some(terrain)) = (window.single(), player.single_mut(), terrain) else { return };
+    let b = &mut *b;
+    // Once you're let out of the loading screen.
+    if b.step == 0 && *mode != UiMode::Play {
+        return;
+    }
+    let was = b.t;
+    b.t += STEP;
+    let now = b.t;
+    let at = |s: f32| was < s && now >= s;
+    let mut want: Vec<Action> = Vec::new();
+    let mut space = false;
+    let kg = inv.weight();
+    let lying: f32 = bags.iter().map(|x| x.1.grid.items.iter().map(|i| i.item.weight()).sum::<f32>()).sum();
+    let mut check = |ok: bool, what: String| {
+        info!("DROPS {} {what}", if ok { "ok    " } else { "FAILED" });
+        b.failed += !ok as u32;
+    };
+    // Eyes on the nearest thing lying there.
+    let near = bags.iter().min_by(|a, c| a.0.translation.distance(tr.translation).total_cmp(&c.0.translation.distance(tr.translation))).map(|x| x.0.translation);
+    if let Some(n) = near {
+        let to = n + Vec3::Y * 0.3 - (tr.translation + Vec3::Y * p.eye());
+        (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), to.y.atan2(to.xz().length()));
+    }
+    let mut next = false;
+    match b.step {
+        0 => {
+            if at(3.0) {
+                tr.translation = Vec3::new(0.0, terrain.height(0.0, 14.0) + 0.3, 14.0);
+                *inv = crate::level::kit(24);
+            }
+            if at(4.0) {
+                b.kg = kg;
+                next = true;
+            }
+        }
+        // The pack, off and on.
+        1 => {
+            if (0.2..0.3).contains(&b.t) {
+                want.push(Action::DropPack);
+            }
+            if at(1.5) {
+                check(inv.backpack.is_none() && bags.iter().len() == 1, format!("pack off: {kg:.1} of {:.1} kg on you, {} lying there", b.kg, bags.iter().len()));
+            }
+            if (2.0..2.1).contains(&b.t) {
+                want.push(Action::Interact);
+            }
+            if at(4.0) {
+                check((kg - b.kg).abs() < 0.01 && bags.is_empty(), format!("pack on again: {kg:.2} of {:.2} kg (looking at {:?})", b.kg, focus.target.as_ref().map(|f| &f.2)));
+                next = true;
+            }
+        }
+        // The rifle, down and up again.
+        2 => {
+            if at(0.2) {
+                let gun = inv.slots[0].take().expect("a rifle in the kit");
+                inv.hands = None;
+                crate::drops::drop_at(&mut commands, tr.translation, vec![gun]);
+            }
+            if at(1.2) {
+                check(bags.iter().len() == 1 && bags.iter().all(|x| x.1.grid.items.len() == 1 && x.0.translation.distance(tr.translation) < 1.6), format!("rifle down: {:?}", bags.iter().map(|x| x.2.label.clone()).collect::<Vec<_>>()));
+            }
+            if (2.0..2.1).contains(&b.t) {
+                want.push(Action::Interact);
+            }
+            if at(4.0) {
+                check((kg - b.kg).abs() < 0.01 && bags.is_empty() && inv.slots[0].is_some(), format!("rifle back: {kg:.2} of {:.2} kg", b.kg));
+                next = true;
+            }
+        }
+        // Killed, up again at home, saved.
+        3 => {
+            if at(0.2) {
+                body.part_mut(crate::health::Part::Chest).hp = 0.0;
+                b.lay = tr.translation;
+            }
+            if at(2.0) {
+                check(*mode == UiMode::Dead, "killed".into());
+            }
+            space = (3.0..3.1).contains(&b.t);
+            if at(5.0) {
+                let pouch: f32 = inv.pouch.items.iter().map(|i| i.item.weight()).sum();
+                check(*mode == UiMode::Play && (lying - b.kg).abs() < 0.01 + pouch, format!("got up; {lying:.2} of {:.2} kg is where you fell", b.kg));
+            }
+            if (6.0..6.1).contains(&b.t) {
+                want.push(Action::QuickSave);
+            }
+            if at(8.0) {
+                next = true;
+            }
+        }
+        // Something else goes missing after the save, and comes back with it.
+        4 => {
+            if at(0.2) {
+                for (_, mut l, _) in &mut bags {
+                    l.grid.items.clear();
+                }
+            }
+            if at(2.0) {
+                check(bags.is_empty(), "the bag goes when it's empty".into());
+            }
+            if (3.0..3.1).contains(&b.t) {
+                want.push(Action::QuickLoad);
+            }
+            if at(12.0) {
+                check(bags.iter().len() == 1 && (lying - b.kg).abs() < 0.5, format!("loaded: {} bag, {lying:.2} of {:.2} kg in it, {:.1} m from where you fell", bags.iter().len(), b.kg, near.map_or(-1.0, |n| n.distance(b.lay))));
+                next = true;
+            }
+        }
+        _ => {
+            info!("DROPS finished: {} failed", b.failed);
+            exit.write(AppExit::Success);
+        }
+    }
+    if next {
+        (b.step, b.t) = (b.step + 1, 0.0);
+    }
+    for a in b.held.iter().filter(|a| !want.contains(a)) {
+        send.set(Held::Key(binds.key(*a)), false, w);
+    }
+    for a in want.iter().filter(|a| !b.held.contains(a)) {
+        send.set(Held::Key(binds.key(*a)), true, w);
+    }
+    b.held = want;
+    if *mode == UiMode::Dead {
+        send.set(Held::Key(KeyCode::Space), space, w);
     }
 }

@@ -1,35 +1,113 @@
-//! Things put down on the ground: what you drop or have no room for, and everything you had on
-//! you when you were killed (all but what's in the pouch). A duffel bag shows where they are; it
-//! goes when it's empty.
+//! Things put down on the ground: what you drop or have no room for, the pack off your back when
+//! you want to fight without it, and everything you had on you when you were killed (all but
+//! what's in the pouch). A single thing that has a model lies there as itself; anything else is in a
+//! duffel bag, which goes when it's empty. All of it is in the save.
 
-use crate::{Interact, Interactable, items::{Inventory, Item, LootBox}, physics::Colliders, terrain::Terrain, world::WorldAssets};
-use bevy::prelude::*;
+use crate::{
+    Interact, Interactable, Notify, UiMode,
+    audio::{Sfx, SfxKind},
+    guns::GunKit,
+    items::{Category, Grid, Inventory, Item, ItemId, LootBox},
+    physics::Colliders,
+    player::Player,
+    settings::{Action, Binds},
+    terrain::Terrain,
+    weapons::HandKind,
+};
+use bevy::{gltf::{Gltf, GltfAssetLabel, GltfMesh}, prelude::*};
+use serde::{Deserialize, Serialize};
+use std::f32::consts::{FRAC_PI_2, TAU};
 
-/// A bag of things lying about.
+/// Things lying about.
 #[derive(Component)]
 pub struct Dropped;
 
-/// The one with what you had when you were last killed.
+/// The bag with what you had when you were last killed.
 #[derive(Component)]
 pub struct Yours;
+
+/// A backpack put down with everything still in it: the pack itself.
+#[derive(Component)]
+pub struct Pack(Item);
+
+/// What can be seen of it, for telling when that changes.
+#[derive(Component)]
+struct Shown(Look);
+
+#[derive(Clone, PartialEq, Debug)]
+enum Look {
+    Duffel,
+    /// A pack, a vest or a helmet: as it's worn.
+    Worn(ItemId),
+    Gun(ItemId, Vec<ItemId>),
+    /// Something small out of the first aid and food models, by name.
+    Aid(&'static str),
+    /// Or one of the things that stand about in towns.
+    Prop(&'static str),
+}
+
+/// The bags as they stand on the ground (tools/build_dropped.py), and first aid and food.
+const BAGS: &str = "items/ground.glb";
+const AID: &str = "items/aid.glb";
+
+#[derive(Resource)]
+struct Lying([Handle<Gltf>; 2]);
+
+/// How a small thing lies: what it's called in the file, whether it's on its side (about x, or about
+/// z) or stands, and how high its middle is then.
+fn small(id: ItemId) -> Option<(&'static str, Vec3, f32)> {
+    use ItemId::*;
+    let (up, about_x, about_z) = (Vec3::ZERO, Vec3::X, Vec3::Z);
+    Some(match id {
+        Bandage | ClottingGauze => ("Roll", up, 0.024),
+        Medkit | SurgicalKit => ("Medkit", about_x, 0.018),
+        Tourniquet => ("Tourniquet", about_z, 0.014),
+        Splint => ("Splint", about_z, 0.039),
+        Painkillers => ("Pills", up, 0.033),
+        SalineDrip => ("Saline", about_x, 0.029),
+        Adrenaline => ("Pen", about_z, 0.015),
+        Water => ("Water", up, 0.095),
+        PineTea => ("Tea", up, 0.095),
+        CannedStew => ("Can", up, 0.054),
+        Crackers => ("Crackers", about_x, 0.023),
+        _ => return None,
+    })
+}
 
 pub struct DropsPlugin;
 
 impl Plugin for DropsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (show, clear_empty));
+        app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID)])));
+        app.add_systems(Update, (put_down, pick_up, settle, show, name, clear_empty).chain());
     }
 }
 
-fn bag(name: &str, at: Vec3, items: Vec<Item>, label: &str) -> impl Bundle {
-    // Big enough for all of it.
+/// Everything that's to go in one, in as few rows as it takes. (Nothing's ever left out.)
+fn hold_all(items: Vec<Item>) -> Grid {
     let cells: usize = items.iter().map(|i| i.size()).map(|(w, h)| w as usize * h as usize).sum();
-    let rows = (cells as f32 * 1.35 / 8.0).ceil().clamp(4.0, 18.0) as u8;
-    (Name::new(name.to_string()), Dropped, Transform::from_translation(at), Visibility::default(), LootBox::open(name, 8, rows, items), Interactable { kind: Interact::Loot, label: label.into(), radius: 0.6 })
+    let mut rows = (cells as f32 * 1.35 / 8.0).ceil().clamp(4.0, 60.0) as u8;
+    loop {
+        let mut g = Grid::new(8, rows);
+        if rows > 200 || items.iter().all(|i| g.insert(i.clone()).is_none()) {
+            return g;
+        }
+        rows += 2;
+    }
 }
 
+fn bag(name: &str, at: Vec3, grid: Grid) -> impl Bundle {
+    (Name::new(name.to_string()), Dropped, Transform::from_translation(at), Visibility::default(), LootBox { name: name.into(), grid, hidden: Vec::new(), search_t: 0.0 }, Interactable { kind: Interact::Loot, label: name.into(), radius: 0.6 })
+}
+
+const LOOSE: &str = "Dropped items";
+const GEAR: &str = "Your gear";
+const PACK: &str = "Your pack";
+
 pub fn drop_at(commands: &mut Commands, at: Vec3, items: Vec<Item>) {
-    commands.spawn(bag("Dropped items", at, items, "Pick up dropped items"));
+    if !items.is_empty() {
+        commands.spawn(bag(LOOSE, at, hold_all(items)));
+    }
 }
 
 /// Everything out of your pockets, off your back and out of your hands.
@@ -40,6 +118,8 @@ fn empty_out(inv: &mut Inventory) -> Vec<Item> {
         all.extend(grid.items.into_iter().map(|p| p.item));
     }
     all.extend(std::mem::take(&mut inv.pockets.items).into_iter().map(|p| p.item));
+    inv.hands = None;
+    inv.dirty = true;
     // The biggest first, or they don't all fit.
     all.sort_by_key(|i| std::cmp::Reverse(i.size().0 as u16 * i.size().1 as u16));
     all
@@ -53,33 +133,228 @@ pub fn fall(commands: &mut Commands, inv: &mut Inventory, at: Vec3, last: impl I
     }
     let all = empty_out(inv);
     if !all.is_empty() {
-        commands.spawn((bag("Your gear", at, all, "Get your gear back"), Yours));
+        commands.spawn((bag(GEAR, at, hold_all(all)), Yours));
     }
 }
 
-/// A duffel for each, lying on whatever's under it.
-fn show(mut commands: Commands, assets: Option<Res<WorldAssets>>, terrain: Res<Terrain>, colliders: Res<Colliders>, mut meshes: ResMut<Assets<Mesh>>, mut shape: Local<Option<(Handle<Mesh>, Handle<Mesh>)>>, mut new: Query<(Entity, &mut Transform), Added<Dropped>>) {
-    let Some(a) = assets else { return };
-    for (e, mut t) in &mut new {
-        let (body, strap) = shape.get_or_insert_with(|| {
-            let uv = |m: Mesh| m.with_generated_tangents().unwrap_or_else(|_| Capsule3d::new(0.15, 0.36).into());
-            (meshes.add(uv(Capsule3d::new(0.15, 0.36).mesh().build())), meshes.add(uv(Torus::new(0.150, 0.164).mesh().build())))
-        });
-        let p = t.translation;
+/// The key that slips your pack off your shoulders.
+fn put_down(
+    (keys, binds, mode): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<UiMode>),
+    driving: Res<crate::drive::Driving>,
+    mut inv: ResMut<Inventory>,
+    player: Query<&Transform, With<Player>>,
+    (mut sfx, mut notify): (MessageWriter<Sfx>, MessageWriter<Notify>),
+    mut commands: Commands,
+) {
+    if *mode != UiMode::Play || driving.truck.is_some() || !binds.just_pressed(&keys, Action::DropPack) {
+        return;
+    }
+    let Ok(at) = player.single() else { return };
+    let Some((pack, grid)) = inv.backpack.take() else {
+        notify.write(Notify("You've no pack on".into()));
+        return;
+    };
+    inv.dirty = true;
+    sfx.write(Sfx { kind: SfxKind::Thud, at: None });
+    notify.write(Notify(format!("You drop your {}", pack.id.def().name.to_lowercase())));
+    commands.spawn((bag(PACK, at.translation, grid), Pack(pack)));
+}
+
+/// F on a pack that's lying there puts it on; F on a single thing takes it.
+fn pick_up(
+    mut uses: MessageReader<crate::drive::Use>,
+    mut bags: Query<(&mut LootBox, Option<&Pack>, &Transform), With<Dropped>>,
+    mut inv: ResMut<Inventory>,
+    (mut looting, mut mode): (ResMut<crate::Looting>, ResMut<UiMode>),
+    (mut sfx, mut notify): (MessageWriter<Sfx>, MessageWriter<Notify>),
+    mut commands: Commands,
+) {
+    for crate::drive::Use(e, kind) in uses.read().copied() {
+        let Ok((mut b, pack, at)) = bags.get_mut(e) else { continue };
+        match (kind, pack) {
+            (Interact::Wear, Some(p)) => {
+                let on = std::mem::take(&mut b.grid.items);
+                // The one you've got on goes down in its place.
+                if let Some((was, grid)) = inv.backpack.replace((p.0.clone(), Grid { items: on, ..b.grid.clone() })) {
+                    commands.spawn((bag(PACK, at.translation, grid), Pack(was)));
+                }
+                inv.dirty = true;
+                commands.entity(e).despawn();
+                sfx.write(Sfx { kind: SfxKind::ItemPick, at: None });
+            }
+            (Interact::Take, _) => {
+                let Some(it) = b.grid.items.pop().map(|p| p.item) else { continue };
+                let (id, n) = (it.id, it.count as u32);
+                match inv.add(it) {
+                    None => {
+                        sfx.write(Sfx { kind: SfxKind::ItemPick, at: None });
+                        notify.write(Notify(format!("Picked up {}", id.counted(n))));
+                    }
+                    Some(rest) => {
+                        // No room: your bags open beside it, to make some.
+                        b.grid.insert(rest);
+                        notify.write(Notify("No room for it".into()));
+                        looting.0 = Some(e);
+                        *mode = UiMode::Inventory;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// New ones land a step in front of you, not under your boots, and lie on whatever's there.
+fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>), (Added<Dropped>, Without<Shown>)>) {
+    for (mut t, yours) in &mut new {
+        let mut p = t.translation;
+        if let Ok((me, pl)) = player.single()
+            && !yours
+            && me.translation.xz().distance(p.xz()) < 0.4
+        {
+            let ahead = Quat::from_rotation_y(pl.yaw) * Vec3::NEG_Z;
+            let chest = me.translation + Vec3::Y * 0.7;
+            let room = colliders.raycast(chest, ahead, 1.2).map_or(1.2, |h| h.dist);
+            p = me.translation + ahead * (room - 0.35).clamp(0.0, 0.8);
+            // Beside what's there already, not in it.
+            for i in 1..9 {
+                if others.iter().all(|o| o.translation.distance(p) > 0.38) {
+                    break;
+                }
+                let round = Quat::from_rotation_y(pl.yaw + i as f32 * TAU * 0.382) * Vec3::NEG_Z * (0.3 + 0.05 * i as f32);
+                if colliders.raycast(chest, round, 0.6).is_none() {
+                    p = me.translation + ahead * (room - 0.35).clamp(0.0, 0.8) + round;
+                }
+            }
+        }
         let ground = terrain.height(p.x, p.z);
-        t.translation.y = colliders.floor_under(p + Vec3::Y * 0.4, 0.15, 0.5).map_or(ground, |f| f.max(ground));
-        t.rotation = Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0);
-        commands.entity(e).with_children(|c| {
-            // Slumped: wider than it's high.
-            c.spawn((Mesh3d(body.clone()), MeshMaterial3d(a.cloth_mat.clone()), Transform { translation: Vec3::Y * 0.115, rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), scale: Vec3::new(0.80, 1.0, 1.05) }));
-            for x in [-0.13, 0.13] {
-                c.spawn((Mesh3d(strap.clone()), MeshMaterial3d(a.rock_mat.clone()), Transform { translation: Vec3::new(x, 0.115, 0.0), rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), scale: Vec3::new(0.80, 1.6, 1.05) }));
+        let floor = colliders.floor_under(p + Vec3::Y * 0.5, 0.15, 0.6).filter(|f| *f > ground);
+        p.y = floor.unwrap_or(ground);
+        let lie = if floor.is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
+        *t = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+    }
+}
+
+fn look(b: &LootBox, pack: Option<&Pack>) -> Look {
+    if let Some(p) = pack {
+        return Look::Worn(p.0.id);
+    }
+    match &b.grid.items[..] {
+        [one] => match one.item.id {
+            id if id == ItemId::Rifle || crate::arsenal::model(HandKind::from_item(id)).is_some() => Look::Gun(id, one.item.mods.clone()),
+            id if crate::icons::worn_layer(id).is_some() => Look::Worn(id),
+            ItemId::FuelCan => Look::Prop("jerrycan"),
+            id => match (small(id), id.def().cat) {
+                (Some((name, ..)), _) => Look::Aid(name),
+                (_, Category::Ammo | Category::Magazine | Category::Part | Category::Valuable) => Look::Prop("box"),
+                _ => Look::Duffel,
+            },
+        },
+        _ => Look::Duffel,
+    }
+}
+
+/// The meshes of one named thing in a file, with what they're made of.
+fn named(file: &str, name: &str, g: &Gltf, meshes: &Assets<GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
+    let Some(m) = g.named_meshes.get(name).and_then(|m| meshes.get(m)) else { return Vec::new() };
+    m.primitives.iter().filter_map(|p| Some((p.mesh.clone(), server.load(format!("{file}#{}/std", p.material.as_ref()?.path()?.label()?))))).collect()
+}
+
+/// The thing itself, or a duffel bag.
+fn show(
+    mut commands: Commands,
+    (lying, scavs, props, server): (Res<Lying>, Option<Res<crate::ai::ScavAssets>>, Option<Res<crate::street::Masonry>>, Res<AssetServer>),
+    (gltfs, meshes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>),
+    bags: Query<(Entity, &LootBox, Option<&Pack>, Option<&Shown>), (With<Dropped>, Or<(Changed<LootBox>, Without<Shown>)>)>,
+) {
+    if bags.is_empty() {
+        return;
+    }
+    let (Some(ground), Some(aid)) = (gltfs.get(&lying.0[0]), gltfs.get(&lying.0[1])) else { return };
+    for (e, b, pack, shown) in &bags {
+        let want = look(b, pack);
+        if shown.is_some_and(|s| s.0 == want) || (shown.is_some() && b.grid.items.is_empty()) {
+            continue;
+        }
+        let duffel = || (named(BAGS, "Duffel", ground, &meshes, &server), Transform::default());
+        // On its side, as deep as half a receiver.
+        if let Look::Gun(gun, mods) = &want {
+            let (path, within) = match crate::arsenal::model(HandKind::from_item(*gun)) {
+                Some(m) => (m.path, Transform::default()),
+                None => (crate::guns::AK_KIT, Transform::from_translation(crate::guns::AK_GRIP_OFFSET)),
+            };
+            commands.entity(e).despawn_children().insert(Shown(want.clone())).with_children(|c| {
+                c.spawn((Transform::from_xyz(0.0, 0.03, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)), Visibility::default())).with_children(|g| {
+                    g.spawn((GunKit::new(*gun, mods), WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(path))), within));
+                });
+            });
+            continue;
+        }
+        let (parts, lies) = match &want {
+            Look::Worn(ItemId::DuffelBag) => duffel(),
+            Look::Worn(id) => {
+                let whole = match id {
+                    ItemId::RaidPack => Some("RaidPack"),
+                    ItemId::FieldRucksack => Some("FieldRucksack"),
+                    _ => None,
+                };
+                if let Some(name) = whole {
+                    (named(BAGS, name, ground, &meshes, &server), Transform::default())
+                } else {
+                    // One that's worn is in the chest's or head's space: centimetres, up along +X, out
+                    // in front along +Y. Packs and helmets stand, a vest lies on its back with nobody in it.
+                    let Some(g) = scavs.as_ref().and_then(|s| gltfs.get(&s.worn)) else { continue };
+                    let stands = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_Z, Vec3::NEG_X));
+                    let flat = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X));
+                    let (y, rotation) = match id {
+                        ItemId::HikingPack => (0.392, stands),
+                        ItemId::AssaultPack => (0.35, stands),
+                        ItemId::SteelHelmet => (-0.115, stands),
+                        ItemId::CompositeHelmet => (-0.073, stands),
+                        ItemId::AssaultHelmet => (-0.02, stands),
+                        ItemId::PlateCarrier => (0.194, flat),
+                        ItemId::ArmorCarrier => (0.245, flat),
+                        _ => (0.273, flat),
+                    };
+                    let slump = if rotation == flat { 0.55 } else { 1.0 };
+                    (crate::ai::worn_parts(*id, g, &meshes, &server), Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
+                }
+            }
+            Look::Aid(name) => {
+                let Some((_, about, lift)) = b.grid.items.first().and_then(|p| small(p.item.id)) else { continue };
+                let turn = if about == Vec3::ZERO { Quat::IDENTITY } else { Quat::from_axis_angle(about, FRAC_PI_2) };
+                (named(AID, name, aid, &meshes, &server), Transform::from_xyz(0.0, lift, 0.0).with_rotation(turn))
+            }
+            Look::Prop(name) => {
+                let Some(p) = props.as_ref().and_then(|p| p.0.props.get(name)) else { continue };
+                // (A box for something small is a small box.)
+                let scale = if *name == "box" { 0.24 / p.size.max_element() } else { 1.0 };
+                (vec![(p.close.clone(), p.mat.clone())], Transform::from_scale(Vec3::splat(scale)))
+            }
+            _ => duffel(),
+        };
+        let (parts, lies) = if parts.is_empty() { duffel() } else { (parts, lies) };
+        commands.entity(e).despawn_children().insert(Shown(want)).with_children(|c| {
+            for (mesh, mat) in parts {
+                c.spawn((Mesh3d(mesh), MeshMaterial3d(mat), lies));
             }
         });
     }
 }
 
-fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query<(Entity, &LootBox), (With<Dropped>, Changed<LootBox>)>, all: Query<(Entity, &LootBox), With<Dropped>>) {
+/// What it says when you look at it.
+fn name(mut bags: Query<(&LootBox, Option<&Pack>, Has<Yours>, &mut Interactable), (With<Dropped>, Changed<LootBox>)>) {
+    for (b, pack, yours, mut it) in &mut bags {
+        (it.kind, it.label) = match (pack, &b.grid.items[..]) {
+            (Some(p), _) => (Interact::Wear, format!("Put your {} back on", p.0.id.def().name.to_lowercase())),
+            (_, [one]) if !yours => (Interact::Take, format!("Pick up {}", one.item.id.counted(one.item.count as u32))),
+            (_, all) if yours => (Interact::Loot, format!("Get your gear back ({})", all.len())),
+            (_, all) => (Interact::Loot, format!("Pick up dropped items ({})", all.len())),
+        };
+    }
+}
+
+fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query<(), (With<Dropped>, Changed<LootBox>)>, all: Query<(Entity, &LootBox), (With<Dropped>, Without<Pack>)>) {
     // (Not from under your hands.)
     if bags.is_empty() && !looting.is_changed() {
         return;
@@ -91,10 +366,55 @@ fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query
     }
 }
 
+/// One of them in the save file.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct BagSave {
+    at: Vec3,
+    grid: Grid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pack: Option<Item>,
+    #[serde(default)]
+    yours: bool,
+}
+
+impl BagSave {
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.grid.items.iter().map(|p| &p.item).chain(&self.pack)
+    }
+}
+
+/// Everything lying about, for save.rs.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Bags<'w, 's> {
+    all: Query<'w, 's, (Entity, &'static Transform, &'static LootBox, Option<&'static Pack>, Has<Yours>), (With<Dropped>, Without<Player>, Without<crate::drive::Truck>, Without<crate::mason::Stocked>)>,
+}
+
+impl Bags<'_, '_> {
+    pub fn save(&self) -> Vec<BagSave> {
+        self.all.iter().map(|(_, t, b, p, yours)| BagSave { at: t.translation, grid: b.grid.clone(), pack: p.map(|p| p.0.clone()), yours }).filter(|b| b.pack.is_some() || !b.grid.items.is_empty()).collect()
+    }
+
+    /// What's lying about now was in the other game.
+    pub fn load(&self, saved: Vec<BagSave>, commands: &mut Commands) {
+        for (e, ..) in &self.all {
+            commands.entity(e).despawn();
+        }
+        for s in saved {
+            let name = if s.yours { GEAR } else if s.pack.is_some() { PACK } else { LOOSE };
+            let mut e = commands.spawn(bag(name, s.at, s.grid));
+            if s.yours {
+                e.insert(Yours);
+            }
+            if let Some(p) = s.pack {
+                e.insert(Pack(p));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::ItemId;
 
     #[test]
     fn you_keep_the_pouch_and_nothing_else() {
@@ -109,9 +429,78 @@ mod tests {
         let out: f32 = all.iter().map(|i| i.weight()).sum();
         assert!((out + left - kg).abs() < 0.01);
         // And it all goes in the bag.
-        let n = all.len();
-        let mut world = World::new();
-        let e = world.spawn(bag("x", Vec3::ZERO, all, "x")).id();
-        assert!(world.get::<LootBox>(e).unwrap().grid.items.len() >= n - 3, "stacks may merge, but nothing's lost");
+        let held: f32 = hold_all(all).items.iter().map(|p| p.item.weight()).sum();
+        assert!((held - out).abs() < 0.01, "{held} of {out} kg in the bag");
+    }
+
+    /// It once went in a box of four by four, which no rifle fits, and was gone.
+    #[test]
+    fn every_single_thing_can_be_dropped() {
+        for id in crate::icons::every_item() {
+            assert_eq!(hold_all(vec![Item::new(id, 1)]).count(id), 1, "{id:?} is lost");
+        }
+        // As can more than anybody could carry.
+        let lots: Vec<Item> = (0..40).map(|_| Item::loaded(ItemId::Slr, 0)).collect();
+        assert_eq!(hold_all(lots).count(ItemId::Slr), 40);
+    }
+
+    #[test]
+    fn a_lone_gun_shows_itself_and_a_pack_does_too() {
+        let of = |items: Vec<Item>| LootBox { name: String::new(), grid: hold_all(items), hidden: Vec::new(), search_t: 0.0 };
+        let mut gun = Item::loaded(ItemId::Ak74m, 0);
+        gun.mods = vec![ItemId::PrismSight];
+        assert_eq!(look(&of(vec![gun.clone()]), None), Look::Gun(ItemId::Ak74m, vec![ItemId::PrismSight]));
+        assert_eq!(look(&of(vec![gun, Item::new(ItemId::Bandage, 1)]), None), Look::Duffel);
+        assert_eq!(look(&of(Vec::new()), Some(&Pack(Item::new(ItemId::HikingPack, 1)))), Look::Worn(ItemId::HikingPack));
+    }
+
+    /// Every name asked for is in its file, so nothing's a duffel that shouldn't be.
+    #[test]
+    fn everything_has_a_shape_on_the_ground() {
+        let names = |file: &str| {
+            let b = std::fs::read(format!("{}/assets/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+            String::from_utf8_lossy(&b[20..20 + n]).into_owned()
+        };
+        let (bags, aid, worn) = (names(BAGS), names(AID), names("characters/worn.glb"));
+        let has = |text: &str, name: &str| assert!(text.contains(&format!("\"name\":\"{name}\"")), "no {name}");
+        for name in ["Duffel", "RaidPack", "FieldRucksack"] {
+            has(&bags, name);
+        }
+        for id in crate::icons::every_item() {
+            let b = LootBox { name: String::new(), grid: hold_all(vec![Item::new(id, 1)]), hidden: Vec::new(), search_t: 0.0 };
+            match look(&b, None) {
+                Look::Aid(name) => has(&aid, name),
+                Look::Worn(ItemId::DuffelBag | ItemId::RaidPack | ItemId::FieldRucksack | ItemId::ChestRig) => {}
+                Look::Worn(id) => has(&worn, crate::icons::worn_layer(id).unwrap()),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn whats_lying_about_is_saved_and_there_once() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        let mut c = w.commands();
+        drop_at(&mut c, Vec3::X, vec![Item::loaded(ItemId::Slr, 3)]);
+        let mut inv = crate::level::kit(24);
+        fall(&mut c, &mut inv, Vec3::Z, std::iter::empty());
+        let mut pack = Grid::new(5, 5);
+        pack.insert(Item::new(ItemId::Wood, 9));
+        c.spawn((bag(PACK, Vec3::Y, pack), Pack(Item::new(ItemId::HikingPack, 1))));
+        w.flush();
+        let text = w.run_system_once(|b: Bags| ron::to_string(&b.save()).unwrap()).unwrap();
+        let count = |t: &str| ron::from_str::<Vec<BagSave>>(t).unwrap().iter().map(|b| (b.items().count(), b.yours, b.pack.is_some())).collect::<Vec<_>>();
+        assert_eq!(count(&text).len(), 3);
+        // Loading puts back what was saved, in place of what's there.
+        let saved: Vec<BagSave> = ron::from_str(&text).unwrap();
+        w.run_system_once(move |b: Bags, mut c: Commands| b.load(saved.clone(), &mut c)).unwrap();
+        w.flush();
+        let again = w.run_system_once(|b: Bags| ron::to_string(&b.save()).unwrap()).unwrap();
+        let (mut a, mut b) = (count(&text), count(&again));
+        a.sort();
+        b.sort();
+        assert_eq!(a, b);
     }
 }

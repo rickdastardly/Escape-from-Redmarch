@@ -22,6 +22,9 @@
 //! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink)
 //! - `burst=<s>` fires the gun for that long, a second after the view changes (with `freeze` a little
 //!   over a second later, the cases are caught in the air)
+//! - `truck=<n>` puts you at the wheel of the nth pickup (yaw and pitch from straight ahead), with
+//!   `do=<forward|back|left|right|jump|light>+...` held down (light is a tap); `bytruck=<n>` stands you where x,z,yaw
+//!   say, measured from it
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
 //!
@@ -46,7 +49,77 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire));
+            app.insert_resource(LookFile(path)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(PreUpdate, truck.after(bevy::input::InputSystems));
+        }
+    }
+}
+
+/// `truck=`, `bytruck=` and `dropped=`.
+#[allow(clippy::too_many_arguments)]
+fn truck(
+    mut commands: Commands,
+    file: Res<LookFile>,
+    trucks: Query<(Entity, &crate::drive::Truck, &Children)>,
+    things: Query<&crate::Interactable>,
+    driving: Res<crate::drive::Driving>,
+    binds: Res<crate::settings::Binds>,
+    terrain: Option<Res<Terrain>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut uses: MessageWriter<crate::drive::Use>,
+    mut player: Query<(&mut Player, &mut Transform)>,
+    mut was: Local<String>,
+    mut n: Local<u32>,
+) {
+    use crate::settings::Action;
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k)).map(str::to_string);
+    let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
+    let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    let &[x, z, yaw, pitch, _] = v.as_slice() else { return };
+    // After `look` has had its turn with a new line.
+    *n = if *was == line { *n + 1 } else { 0 };
+    was.clone_from(&line);
+    // `dropped=<id>+<id>`: things lying in a row in front of you, as if you'd put them down.
+    if *n == 3 {
+        let ids: Vec<_> = val("dropped=").into_iter().flat_map(|d| d.split('+').filter_map(item).collect::<Vec<_>>()).collect();
+        for (i, id) in ids.iter().enumerate() {
+            let at = tr.translation + Quat::from_rotation_y(yaw) * Vec3::new((i as f32 - (ids.len() as f32 - 1.0) * 0.5) * 0.9, 0.0, -1.9);
+            crate::drops::drop_at(&mut commands, at.with_y(terrain.height(at.x, at.z)), vec![Item::new(*id, 1)]);
+        }
+    }
+    let all = crate::drive::doors(&trucks, &things);
+    let of = |k: &str| val(k).and_then(|v| v.parse::<usize>().ok()).and_then(|i| all.get(i).copied());
+    if of("bytruck=").is_some() {
+        // Out of it first, if you were at the wheel.
+        let k = binds.key(Action::Interact);
+        if *n == 1 && driving.truck.is_some() {
+            keys.press(k);
+        } else if *n == 2 {
+            keys.release(k);
+        }
+    }
+    if let Some((_, _, m)) = of("bytruck=").filter(|_| (3..7).contains(&*n)) {
+        let at = m.at + (Quat::from_rotation_y(m.yaw) * Vec3::new(x, 0.0, z)).xz();
+        info!("by the pickup at {:.1}, {:.1}: standing at {at:.1}, driving {}", m.at.x, m.at.y, driving.truck.is_some());
+        tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.1, at.y);
+        (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
+    }
+    if let Some((e, door, m)) = of("truck=") {
+        if *n == 2 && driving.truck != Some(e) {
+            tr.translation = Vec3::new(m.at.x, m.y, m.at.y);
+            uses.write(crate::drive::Use(door, crate::Interact::Drive));
+        }
+        if *n > 1 {
+            (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
+        }
+        for (name, a) in [("forward", Action::Forward), ("back", Action::Back), ("left", Action::Left), ("right", Action::Right), ("jump", Action::Jump), ("light", Action::Light)] {
+            let down = val("do=").is_some_and(|d| d.split('+').any(|w| w == name)) && (name != "light" || (8..10).contains(&*n));
+            let k = binds.key(a);
+            if down && !keys.pressed(k) {
+                keys.press(k);
+            } else if !down && keys.pressed(k) {
+                keys.release(k);
+            }
         }
     }
 }
@@ -325,9 +398,12 @@ fn look(
     exposure.snap = true;
     rtx.enabled = has("rtx") && rtx.supported;
     let up = val("up").and_then(|u| u.parse::<f32>().ok()).unwrap_or(0.0);
-    tr.translation = Vec3::new(x, terrain.height(x, z) + 0.1 + up, z);
-    tr.rotation = Quat::from_rotation_y(yaw);
-    (p.yaw, p.pitch, p.vel) = (yaw, pitch, Vec3::ZERO);
+    // By a pickup, `truck` puts you there.
+    if val("bytruck").is_none() {
+        tr.translation = Vec3::new(x, terrain.height(x, z) + 0.1 + up, z);
+        tr.rotation = Quat::from_rotation_y(yaw);
+        (p.yaw, p.pitch, p.vel) = (yaw, pitch, Vec3::ZERO);
+    }
     info!("looking at {}", line.trim());
     (*last, *frames) = (line, 0);
 }

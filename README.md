@@ -4,7 +4,7 @@
 
 A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, build somewhere to hold, take on tasks from the survivors and fight the scavs who run the streets.
 
-**Status:** early development, demo build 28.1. The first of eight territories, the Hollow Pines, is playable: four kilometres across, with a city, five towns and sixteen villages.
+**Status:** early development, demo build 28.2. The first of eight territories, the Hollow Pines, is playable: four kilometres across, with a city, five towns and sixteen villages.
 
 ![Trailer still](media/trailer_still.jpg)
 
@@ -30,10 +30,11 @@ You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan
 - **Scavenge:** search shops, houses, sheds, cars, safes and bodies. Locked cabinets and crates open with keys, or by breaking the lock if you don't mind the whole street hearing it. Supply drops come down under a parachute every other day.
 - **Fight:** eight guns, twenty-two parts to fit, and real magazines that go in and out by hand, round by round if you have to. Bullets drop and go through thin cover. Scavs fight from cover, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
 - **Move:** crouch to any height, walk as quietly as you like, lean, climb and lie down. What you carry changes all of it.
+- **Drive:** ten old pickups stand by the roads. They need fuel and repairs, carry what you can't, and tell every scav for a hundred metres that you're coming.
 - **Survive:** bandages, tourniquets, splints and medicine; food, water, cooking and sleep.
 - **Build:** twenty-one base pieces in timber, stone or steel, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
 - **Grow:** twenty skills, eight weapon masteries and fifty levels, all earned by doing.
-- **Take on work:** 123 voiced tasks from Mara, Corwin and Varley, a trade with each of them, and the Sexton to deal with on Market Row.
+- **Take on work:** 126 voiced tasks from Mara, Corwin and Varley, a trade with each of them, and the Sexton to deal with on Market Row.
 - **Find your way:** a mini map and a full map, both drawn from the world, with scavs you've spotted and marks you place yourself.
 
 ## Controls
@@ -49,7 +50,8 @@ You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan
 | 1 / 2 / 3 | Primary, secondary, sidearm |
 | 4 to 8 | Whatever you put there: point at it in the inventory and press the number |
 | 9 / 0, H | Hatchet, pickaxe, holster |
-| F | Use, search, talk |
+| F | Use, search, talk, get in and out of a pickup |
+| N | Drop your backpack |
 | Tab | Inventory and crafting |
 | G | Build mode (wheel picks a piece, R rotates, LMB places, X demolishes) |
 | J, M, K | Task log, map, weapon modding bench |

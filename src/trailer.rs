@@ -61,13 +61,21 @@ fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(
     let Some(&plan_i) = st.shots.get(st.cur) else { return };
     let View::Rail(keys) = &plans()[plan_i].view else { return };
     let path: Vec<Vec2> = keys.iter().map(|k| ground_at(&terrain, k.at).xz()).collect();
+    // And what the camera looks along, as far as whatever it's looking at or 14 m of the way.
+    let sight: Vec<[Vec2; 2]> = keys
+        .iter()
+        .map(|k| {
+            let (a, b) = (ground_at(&terrain, k.at).xz(), ground_at(&terrain, k.look).xz());
+            [a, a + (b - a).clamp_length_max(14.0)]
+        })
+        .collect();
     for (node, mut vis) in &mut trees {
         if node.kind != crate::world::NodeKind::Tree {
             continue;
         }
         let q = node.collider.pos.xz();
         let near = |a: Vec2, b: Vec2| q.distance(a + (b - a) * ((q - a).dot(b - a) / (b - a).length_squared().max(1e-4)).clamp(0.0, 1.0));
-        if path.windows(2).any(|w| near(w[0], w[1]) < 3.5) {
+        if path.windows(2).any(|w| near(w[0], w[1]) < 3.5) || sight.iter().any(|w| near(w[0], w[1]) < 1.6) {
             vis.set_if_neq(Visibility::Hidden);
         }
     }
@@ -208,6 +216,9 @@ struct Foe {
     /// One of the Garrison's, in their kit.
     #[serde(default)]
     garrison: bool,
+    /// What he carries, instead of whatever he'd have picked up.
+    #[serde(default)]
+    gun: Option<ItemId>,
 }
 
 fn whole() -> f32 {
@@ -223,6 +234,20 @@ struct Lob {
     from: [f32; 3],
     to: [f32; 3],
     fuse: f32,
+}
+
+/// The pickup, with its lamps on, going along the road between two places at `speed` metres a second.
+/// `inside` puts you at the wheel, looking `look` radians up (or down) from level; otherwise the
+/// camera's wherever `view` has it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct Outing {
+    from: Vec2,
+    to: Vec2,
+    speed: f32,
+    #[serde(default)]
+    inside: bool,
+    #[serde(default)]
+    look: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -273,6 +298,9 @@ struct Plan {
     /// The raid base stands in the clearing (for the whole run of shots).
     #[serde(default)]
     base: bool,
+    /// The pickup goes along the road by itself.
+    #[serde(default)]
+    drive: Option<Outing>,
     /// Every point above is counted from here instead of the middle of the map, along (x) and
     /// across (z) something turned this far from east towards south: a town's streets, say.
     #[serde(default)]
@@ -372,6 +400,7 @@ impl Plugin for TrailerPlugin {
             .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0 })
             .add_systems(Update, hold_still.before(direct))
             .add_systems(Update, direct.before(crate::player::look).before(crate::weapons::aim_and_fire).before(crate::building::place))
+            .add_systems(Update, drive_pickup.after(direct).before(crate::player::look))
             .add_systems(Update, frame_camera.after(crate::player::camera_motion).after(crate::weapons::aim_and_fire))
             // (After everything that builds panels, or a new one shows for a single frame.)
             .add_systems(PostUpdate, hide_hud.before(bevy::ui::UiSystems::Layout))
@@ -397,7 +426,7 @@ fn hold_still(
         // First whatever stands there: a town takes a few hundred frames to go up, and none of
         // them are worth drawing.
         *raised += 1;
-        let up = *raised > 4 && cam.single().is_ok_and(|c| place.ready(c.translation().xz()));
+        let up = *raised > 4 && cam.single().is_ok_and(|c| place.ready_far(c.translation().xz()));
         (st.holding, st.raising) = (true, !up && *raised < 6000);
         if !st.raising {
             info!("trailer: the place is up after {} frames", *raised);
@@ -499,7 +528,7 @@ fn direct(
                 let at = plan.camp + f.at;
                 let at = Vec3::new(at.x, terrain.height(at.x, at.y), at.y);
                 let role = if f.garrison { crate::ai::Role::Garrison } else { crate::ai::Role::Scav };
-                let e = crate::ai::spawn_as(&mut commands, people, &terrain, at, at, f.raid, role, &mut rng.0);
+                let e = crate::ai::spawn_armed(&mut commands, people, &terrain, at, at, f.raid, role, f.gun, &mut rng.0);
                 if f.target {
                     st.target = Some(e);
                 }
@@ -753,6 +782,48 @@ fn direct(
     }
     st.last = saved.map(|k| (plan_i, k));
     st.k += 1;
+}
+
+/// Gets the pickup going for a shot that wants it, and keeps your eyes on the road.
+#[allow(clippy::type_complexity)]
+fn drive_pickup(
+    mut commands: Commands,
+    st: Res<Trailer>,
+    terrain: Res<Terrain>,
+    mut trucks: ParamSet<(Query<(Entity, &crate::drive::Truck, &Children)>, Query<(&mut crate::drive::Truck, &mut Transform), Without<Player>>)>,
+    things: Query<&Interactable>,
+    mut uses: MessageWriter<crate::drive::Use>,
+    mut player: Query<&mut Player>,
+    mut going: Local<Option<usize>>,
+) {
+    let Some((cur, d)) = st.shots.get(st.cur).and_then(|&i| Some((st.cur, plans()[i].drive?))) else {
+        if going.take().is_some() {
+            commands.remove_resource::<crate::drive::Chauffeur>();
+        }
+        return;
+    };
+    // (`direct` has just set the shot up, and time stands still until the place is there.)
+    if st.k == 1 && *going != Some(cur) {
+        let door = crate::drive::doors(&trucks.p0(), &things).first().map(|d| d.1);
+        let c = crate::drive::Chauffeur::new(d.from, d.to, d.speed);
+        for (mut t, mut tr) in &mut trucks.p1() {
+            if t.is_first() {
+                c.set_off(&mut t, &mut tr, &terrain);
+            }
+        }
+        commands.insert_resource(c);
+        if let (true, Some(door)) = (d.inside, door) {
+            uses.write(crate::drive::Use(door, Interact::Drive));
+        }
+        *going = Some(cur);
+    }
+    if d.inside && *going == Some(cur) {
+        let Some(m) = crate::drive::doors(&trucks.p0(), &things).first().map(|d| d.2) else { return };
+        for mut p in &mut player {
+            // A little into the bend, as you look where you're going.
+            (p.yaw, p.pitch) = (m.yaw - m.steer * 0.35, d.look);
+        }
+    }
 }
 
 /// Where a rail has the camera on saved frame `f` of `frames`, what it looks at, and its lens.

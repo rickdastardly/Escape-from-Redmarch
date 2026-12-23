@@ -297,3 +297,9 @@ task_hp_s85_brief|10.75|Three churches stand in Hollow Pines. St Osyth's, Moor C
 task_hp_s85_done|4.75|Nobody rings the bells. It would only tell someone where you are.
 task_hp_s86_brief|3.63|Three nights was luck. Ten would be a habit.
 task_hp_s86_done|5.15|Ten nights. You've stopped counting the noises, and started knowing them.
+task_hp_s87_brief|11.95|There's a pickup on the Border Road, just past the Row. The key's still in it. Nobody took it, because nobody had the petrol to be greedy with. Bring it up here, on its own wheels.
+task_hp_s87_done|7.75|Listen to that. Three cylinders out of four. Keep it. Keep a jerrycan in the back, too, and keep it out of the ditches.
+task_hp_s88_brief|9.95|The rain's coming in at St Osyth's, and there are people's names on those walls. Eighty lengths of wood would close it up. Don't carry them. That's what the back of the pickup is for.
+task_hp_s88_done|2.58|Good. I was married in there. It should have a roof.
+task_hp_s89_brief|14.85|There's a clinic running in the middle of Pinewick. No sign on the door. Its generator drinks a can a night, and they're down to the last. Two jerrycans and four medkits, by road. Don't stop for anyone, and drive with your lamps off if you can stand it.
+task_hp_s89_done|6.35|The lights stayed on. A girl was born at four in the morning. They don't know your name, and it's better that way.

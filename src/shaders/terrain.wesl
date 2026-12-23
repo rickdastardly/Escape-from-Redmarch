@@ -407,7 +407,9 @@ fn fragment(
 
     // --- shape ---
     // The bumps soften with distance and under a film of water.
-    let bumps = mix(0.75, 0.3, smoothstep(6.0, 45.0, away)) * (1.0 - damp * 0.6) * (1.0 - water);
+    // By night too: a torch or headlamps skim the ground, and every grain of it would throw a shadow.
+    let dark = 1.0 - smoothstep(7.5, 10.0, -log2(view.exposure * 1.2));
+    let bumps = mix(0.75, 0.3, smoothstep(6.0, 45.0, away)) * (1.0 - damp * 0.6) * (1.0 - water) * (1.0 - 0.55 * dark);
     var lean = vec2<f32>(mixed.lean.x, -mixed.lean.y) * bumps + tilt * (1.0 - water);
     var shade = mix(1.0, mixed.surface.x, 0.85) * (1.0 - 0.3 * ruts);
     var wet = max(water, damp * 0.6);

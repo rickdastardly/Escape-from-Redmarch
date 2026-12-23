@@ -15,7 +15,7 @@ use crate::{
     building::Piece,
     deeds::{Blow, Foe},
     hud::font,
-    items::{Inventory, Item, ItemId, LootBox},
+    items::{Inventory, Item, ItemId},
     player::{Player, PlayerCamera},
     sky::DayClock,
     terrain::Terrain,
@@ -27,7 +27,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const TERRITORIES: [&str; 1] = [include_str!("../assets/tasks/hollow_pines.ron")];
+pub const TERRITORIES: [&str; 1] = [include_str!("../assets/tasks/hollow_pines.ron")];
 
 const INK: Color = Color::srgb(0.9, 0.88, 0.8);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.6);
@@ -157,6 +157,8 @@ pub enum Objective {
     Work { at: Spot, secs: f32, what: String, label: String },
     /// Stay there for `secs` while `waves` lots of them come at you.
     Hold { at: Spot, secs: u32, waves: u32, #[serde(default)] garrison: bool, label: String },
+    /// Come to a stop there at the wheel of a pickup, with this much in the back of it (unloaded then).
+    Drive { at: Spot, #[serde(default)] load: Vec<(ItemId, u32)>, label: String },
     /// Pick up this many after taking the task (chopping, mining, picking or looting).
     Gather { item: ItemId, count: u32 },
     Survive { nights: u32 },
@@ -171,7 +173,7 @@ fn leaving() -> f32 {
 impl Objective {
     pub(crate) fn target(&self) -> u32 {
         match self {
-            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } => 1,
+            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } | Objective::Drive { .. } => 1,
             Objective::Have { count, .. } | Objective::Deliver { count, .. } | Objective::Kill { count, .. } | Objective::Build { count, .. } => *count,
             Objective::Craft { count, .. } | Objective::Search { count, .. } | Objective::Gather { count, .. } => *count,
             Objective::Survive { nights } => *nights,
@@ -182,7 +184,7 @@ impl Objective {
     /// Where it has to be done, if that matters.
     pub fn spot(&self) -> Option<&Spot> {
         match self {
-            Objective::Reach { at, .. } | Objective::Leave { at, .. } | Objective::Work { at, .. } | Objective::Hold { at, .. } => Some(at),
+            Objective::Reach { at, .. } | Objective::Leave { at, .. } | Objective::Work { at, .. } | Objective::Hold { at, .. } | Objective::Drive { at, .. } => Some(at),
             Objective::Find { near, .. } => Some(near),
             Objective::Kill { near, .. } | Objective::Search { near, .. } => near.as_ref(),
             _ => None,
@@ -193,7 +195,7 @@ impl Objective {
         let n = |c: u32, i: &ItemId| i.counted(c);
         match self {
             Objective::Reach { label, .. } | Objective::Kill { label, .. } | Objective::Search { label, .. } | Objective::Talk { label } => label.clone(),
-            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } => label.clone(),
+            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } | Objective::Drive { label, .. } => label.clone(),
             Objective::Have { item: i, count } => format!("Carry {}", n(*count, i)),
             Objective::Deliver { item: i, count } => match contact {
                 Some(c) => format!("Bring {} {}", name_of(c), n(*count, i)),
@@ -786,13 +788,7 @@ fn drop_spill(commands: &mut Commands, at: Vec3, spill: Vec<Item>, notify: &mut 
         return;
     }
     notify.write(Notify("No room for everything: the rest is at your feet".into()));
-    commands.spawn((
-        Name::new("Dropped items"),
-        Transform::from_translation(at + Vec3::Y * 0.1),
-        Visibility::default(),
-        LootBox::open("Dropped items", 6, 6, spill),
-        Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 },
-    ));
+    crate::drops::drop_at(commands, at + Vec3::Y * 0.1, spill);
 }
 
 /// Pressing E on someone: hand in what's done, else offer a new task, else a greeting.

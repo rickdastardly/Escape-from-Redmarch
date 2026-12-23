@@ -366,7 +366,7 @@ pub struct ScavAssets {
     others: Vec<(ItemId, Handle<WorldAsset>)>,
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
-    worn: Handle<Gltf>,
+    pub worn: Handle<Gltf>,
 }
 
 /// On a scav until what they wear has been put on them.
@@ -560,12 +560,18 @@ fn spawn_gang(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, rng: &
 
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_as(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: Vec3, home: Vec3, raid: bool, role: Role, rng: &mut impl Rng) -> Entity {
-    let weapon = match role {
+    spawn_armed(commands, a, terrain, at, home, raid, role, None, rng)
+}
+
+/// The same, with a gun of our choosing if there's one named.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: Vec3, home: Vec3, raid: bool, role: Role, gun: Option<ItemId>, rng: &mut impl Rng) -> Entity {
+    let weapon = gun.unwrap_or_else(|| match role {
         Role::Scav => pick_weapon(rng),
         Role::Garrison => if rng.random::<f32>() < 0.6 { [ItemId::Ak74m, ItemId::Aks74u, ItemId::Rifle][rng.random_range(0..3)] } else { pick_weapon(rng) },
         Role::Guard(_) => if rng.random() { ItemId::Ak74m } else { ItemId::Aks74u },
         Role::Sexton => ItemId::Ak74m,
-    };
+    });
     let y = terrain.height(at.x, at.z);
     let mut s = Scav::new(home, weapon, raid);
     s.yaw = rng.random_range(0.0..6.28);
@@ -689,17 +695,24 @@ fn attach_guns(bones: Query<(Entity, &Name), Added<Name>>, parents: Query<&Child
 
 const WORN: &str = "characters/worn.glb";
 
+/// What a vest, a helmet or a pack is made of, in the space of the bone it rides on.
+pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
+    let Some(m) = crate::icons::worn_layer(id).and_then(|n| g.named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
+    let part = |p: &bevy::gltf::GltfPrimitive| {
+        let label = p.material.as_ref()?.path()?.label()?.to_owned();
+        Some((p.mesh.clone(), server.load(format!("{WORN}#{label}/std"))))
+    };
+    m.primitives.iter().filter_map(part).collect()
+}
+
 /// Put a scav's vest, helmet and pack on them, once both the skeleton and the gear are in.
 fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>) {
     let Some(g) = gltfs.get(&a.worn) else { return };
     for (e, s, h) in &scavs {
         let (Some(chest), Some(head)) = (h.chest, h.head) else { continue };
         for (bone, id) in [(chest, s.vest.map(|v| v.0)), (head, s.helmet.map(|h| h.0)), (chest, s.pack)].into_iter().filter_map(|(b, id)| Some((b, id?))) {
-            let Some(m) = crate::icons::worn_layer(id).and_then(|n| g.named_meshes.get(n)).and_then(|m| meshes.get(m)) else { continue };
-            for p in &m.primitives {
-                let Some(label) = p.material.as_ref().and_then(|m| m.path()?.label().map(str::to_owned)) else { continue };
-                let mat: Handle<StandardMaterial> = server.load(format!("{WORN}#{label}/std"));
-                commands.spawn((Worn { scav: e, id }, Mesh3d(p.mesh.clone()), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
+            for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
+                commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
             }
         }
         commands.entity(e).remove::<Undressed>();

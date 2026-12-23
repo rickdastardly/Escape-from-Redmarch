@@ -188,7 +188,7 @@ fn witness(
     }
     if let Some(e) = looting.0 {
         if let Ok((b, g, kept)) = boxes.get(e) {
-            let new = !matches!(b.name.as_str(), "Dropped items" | "Your body" | "Storage box" | "Gun rack") && match kept {
+            let new = !matches!(b.name.as_str(), "Dropped items" | "Your gear" | "Your pack" | "Pickup bed" | "Storage box" | "Gun rack") && match kept {
                 Some(k) => seen.kept.insert(*k),
                 None => seen.boxes.insert(e),
             };

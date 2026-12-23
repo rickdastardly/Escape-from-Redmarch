@@ -26,10 +26,10 @@ pub enum How {
 impl How {
     pub fn of(kind: Interact) -> Option<Self> {
         Some(match kind {
-            Interact::Door => How::Handle,
+            Interact::Door | Interact::Drive => How::Handle,
             Interact::Loot | Interact::Workbench | Interact::SleepingBag => How::Open,
-            Interact::Fiber => How::Pick,
-            Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand => How::Press,
+            Interact::Fiber | Interact::Take | Interact::Wear => How::Pick,
+            Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand | Interact::Refuel | Interact::Mend => How::Press,
             Interact::RainBarrel => How::Dip,
             Interact::Talk => return None,
         })

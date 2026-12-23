@@ -251,7 +251,7 @@ fn toggle(
             if let Some(it) = rest {
                 if let Some(it) = inv.add(it) {
                     let pos = player.single().map(|t| t.translation).unwrap_or_default();
-                    commands.spawn((Name::new("Dropped items"), Transform::from_translation(pos), Visibility::default(), LootBox::open("Dropped items", 4, 4, vec![it]), Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 }));
+                    drop_at(&mut commands, pos, vec![it]);
                 }
             }
         }
@@ -1617,9 +1617,9 @@ fn on_take_all(_ev: On<PointerClick>, mut inv: ResMut<Inventory>, mut ui: ResMut
 
 /// Container prompts say what's left: "Search shelves" until it's been searched, then
 /// "Loot shelves", or "Shelves: empty".
-fn loot_labels(mut q: Query<(&LootBox, &mut Interactable), Changed<LootBox>>) {
+fn loot_labels(mut q: Query<(&LootBox, &mut Interactable), (Changed<LootBox>, Without<crate::drops::Dropped>)>) {
     for (lb, mut it) in &mut q {
-        if it.kind != Interact::Loot || lb.name == "Dropped items" {
+        if it.kind != Interact::Loot {
             continue;
         }
         let name = lb.name.to_lowercase();
@@ -1834,7 +1834,7 @@ fn slot_act(s: Slot, act: MenuAct, inv: &mut Inventory, ui: &mut InvUi, notify: 
         MenuAct::Discard => {
             let Some(item) = inv.unequip(s) else { return };
             let name = item.id.def().name.to_lowercase();
-            commands.spawn((Name::new("Dropped items"), Transform::from_translation(at), Visibility::default(), LootBox::open("Dropped items", 4, 4, vec![item]), Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 }));
+            drop_at(commands, at, vec![item]);
             notify.write(Notify(format!("Dropped {name}")));
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
         }
@@ -2065,7 +2065,7 @@ fn on_menu(
             }
             let name = it.id.def().name.to_lowercase();
             let pos = player.single().map(|t| t.translation).unwrap_or_default();
-            commands.spawn((Name::new("Dropped items"), Transform::from_translation(pos), Visibility::default(), LootBox::open("Dropped items", 4, 4, vec![it]), Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 }));
+            drop_at(&mut commands, pos, vec![it]);
             notify.write(Notify(format!("Dropped {name}")));
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
         }

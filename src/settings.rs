@@ -69,13 +69,15 @@ pub enum Action {
     CheckChamber,
     /// Tapped, silent or loud; held, the wheel sets anything between.
     Quiet,
+    /// Slip your pack off.
+    DropPack,
 }
 
 /// What an action is bound to when it isn't bound to anything (no keyboard has this key).
 pub const NONE: KeyCode = KeyCode::Abort;
 
 impl Action {
-    pub const ALL: [Action; 47] = [
+    pub const ALL: [Action; 48] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -97,6 +99,7 @@ impl Action {
         Action::CheckMag,
         Action::CheckChamber,
         Action::Inspect,
+        Action::DropPack,
         Action::FireMode,
         Action::ZeroUp,
         Action::ZeroDown,
@@ -166,6 +169,7 @@ impl Action {
             Action::CheckMag => "Check magazine / clear jam",
             Action::CheckChamber => "Check chamber",
             Action::Inspect => "Look over your gun",
+            Action::DropPack => "Drop your backpack",
             Action::Quick1 => "Slot 4",
             Action::Quick2 => "Slot 5",
             Action::Quick3 => "Slot 6",
@@ -218,6 +222,7 @@ impl Action {
             Action::CheckMag => KeyT,
             Action::CheckChamber => KeyY,
             Action::Inspect => KeyI,
+            Action::DropPack => KeyN,
             Action::Quick1 => Digit4,
             Action::Quick2 => Digit5,
             Action::Quick3 => Digit6,

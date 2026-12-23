@@ -69,6 +69,15 @@ pub enum SfxKind {
     /// A skill going up, and a whole level.
     Skill,
     Level,
+    /// A truck: its door, its starter, petrol going in, running into something, somebody in the
+    /// way of it, and a round going into its side.
+    DoorOpen,
+    DoorShut,
+    Starter,
+    Pour,
+    Crash,
+    Thud,
+    Clang,
     /// One of each sort, for the sliders in the settings.
     Sample(u8),
 }
@@ -136,7 +145,7 @@ impl Plugin for AudioPlugin {
             .add_audio_source::<Voice>()
             .insert_resource(Bank::open(&crate::clips::folder()))
             .init_resource::<Ears>()
-            .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, hums))
+            .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, hums, motors))
             .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps).after(listen))
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
     }
@@ -386,6 +395,19 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
             SfxKind::ItemPlace => Play::new("items", "", 0.7),
             SfxKind::Pin => Play::new("weapons/foley/pistol", "bolt_back", 0.7).pitch(1.5),
             SfxKind::Hiss => Play { near: 6.0, ..Play::new("weapons/foley", "hiss", 0.9) },
+            SfxKind::DoorOpen => Play::new("vehicle", "door_open", 0.8),
+            SfxKind::DoorShut => Play::new("vehicle", "door_shut", 1.0),
+            SfxKind::Starter => Play::new("vehicle", "starter", 0.9),
+            SfxKind::Pour => Play::new("vehicle", "pour", 0.8),
+            SfxKind::Crash => {
+                s.play(Play::new("impacts/metal", "", 0.9).pitch(0.7).at(e.at, 12.0));
+                Play { near: 14.0, ..Play::new("vehicle", "crash", 1.0) }
+            }
+            SfxKind::Thud => {
+                s.play(Play::new("impacts/flesh", "heavy", 1.0).at(e.at, 9.0));
+                Play::new("vehicle", "crash", 0.45).pitch(0.8)
+            }
+            SfxKind::Clang => Play::new("impacts/metal", "", 0.9),
             SfxKind::Skill => Play::new("ui", "skill", 0.8),
             SfxKind::Level => Play::new("ui", "level", 1.0),
             SfxKind::Sample(0) => Play::new("weapons/shots/ak545", "own", 0.95),
@@ -625,6 +647,75 @@ fn hums(
         let knobs = Knobs::new(0.0, OPEN);
         let voice = voices.add(Voice { clip, pitch: 1.0, wait: 0.0, room: 0.0, looped: true, knobs: knobs.clone() });
         commands.spawn((Hum(of), AudioPlayer(voice), PlaybackSettings { spatial: true, ..PlaybackSettings::ONCE }, Placed { at, vol, near, shut: 0.0, walls: 0.0, due: 0.0, knobs }, Transform::from_translation(towards(at, ear))));
+    }
+}
+
+/// A truck's engine and tyres: which, whose, and how fast the recording was turning.
+#[derive(Component)]
+struct Motor(Entity, Part);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    /// Ticking over, and pulling.
+    Idle,
+    Pull,
+    /// Tyres on the ground, and tyres that have let go of it.
+    Tyres,
+    Skid,
+}
+
+/// The engine turns as the engine turns: two recordings of it, one at rest and one working, run
+/// faster and slower and blended by how hard it's being asked.
+fn motors(
+    mut commands: Commands,
+    mut bank: ResMut<Bank>,
+    mut voices: ResMut<Assets<Voice>>,
+    ear: Query<&GlobalTransform, With<SpatialListener>>,
+    trucks: Query<(Entity, &GlobalTransform, &crate::drive::Truck)>,
+    driving: Res<crate::drive::Driving>,
+    mut on: Query<(Entity, &Motor, &mut Placed)>,
+    settings: Res<Settings>,
+) {
+    if !bank.ready() {
+        return;
+    }
+    let Ok(ear) = ear.single().map(|e| e.translation()) else { return };
+    for (e, m, mut p) in &mut on {
+        let Ok((_, t, truck)) = trucks.get(m.0) else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        let go = &truck.go;
+        let speed = go.vel.length();
+        let work = (go.load * 0.75 + (go.revs / 4000.0) * 0.35).min(1.0);
+        let run = if truck.engine { 1.0 } else { 0.0 };
+        let (vol, pitch) = match m.1 {
+            Part::Idle => (run * (0.85 - 0.7 * work), go.revs / 800.0),
+            Part::Pull => (run * (0.12 + 0.95 * work), go.revs / 2200.0),
+            Part::Tyres => ((speed / 22.0).min(1.0) * 0.75, 0.7 + speed / 40.0),
+            Part::Skid => ((go.slip - 0.7).clamp(0.0, 2.5) / 2.5 * (speed / 5.0).min(1.0), 0.85 + speed / 90.0),
+        };
+        if !truck.engine && speed < 0.05 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        // From the driver's seat it's through the bulkhead in front of you.
+        p.at = t.translation() + t.rotation() * Vec3::new(0.0, 0.8, -1.9);
+        p.vol = vol * settings.mix[2] * if driving.truck == Some(m.0) { 0.62 } else { 1.0 };
+        p.knobs.turn(pitch.clamp(0.4, 2.6));
+    }
+    let mut rng = StdRng::seed_from_u64(1);
+    for (e, t, truck) in &trucks {
+        if !(truck.engine || truck.go.vel.length() > 0.3) || on.iter().any(|(_, m, _)| m.0 == e) || t.translation().distance(ear) > 220.0 {
+            continue;
+        }
+        for (part, take, near) in [(Part::Idle, "idle", 6.0), (Part::Pull, "pull", 9.0), (Part::Tyres, "tyres", 5.0), (Part::Skid, "skid", 8.0)] {
+            let Some(clip) = bank.pick("world/truck", take, &mut rng) else { continue };
+            let knobs = Knobs::new(0.0, OPEN);
+            let voice = voices.add(Voice { clip, pitch: 1.0, wait: 0.0, room: 0.0, looped: true, knobs: knobs.clone() });
+            let at = t.translation();
+            commands.spawn((Motor(e, part), AudioPlayer(voice), PlaybackSettings { spatial: true, ..PlaybackSettings::ONCE }, Placed { at, vol: 0.0, near, shut: 0.0, walls: 0.0, due: 0.0, knobs }, Transform::from_translation(towards(at, ear))));
+        }
     }
 }
 

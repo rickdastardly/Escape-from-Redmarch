@@ -18,7 +18,8 @@
 
     { "at": "0:0",   "shot": "aerial_flyover", "zoom": [1.0, 1.04], "fade": 0.6 },
     { "at": "1:2",   "shot": "rooftops_over",       "zoom": [1.0, 1.03] },
-    { "at": "2:2",   "shot": "street_push",    "zoom": [1.0, 1.02] },
+    { "at": "2:2",   "shot": "night_drive",    "zoom": [1.0, 1.03] },
+    { "at": "3:2",   "shot": "pickup_pass",    "from": 24, "zoom": [1.0, 1.02] },
 
     { "at": "4:0",   "shot": "supply_drop",    "from": 25, "land": ["thud", "4:2"] },
     { "at": "5:0",  "shot": "loot_shop",      "from": 33, "zoom": [1.35, 1.38], "centre": [0.43, 0.46] },
@@ -40,7 +41,7 @@
     { "at": "17:0",  "shot": "fp_red_dot",     "from": 50, "zoom": [1.04, 1.06], "hit": true },
     { "at": "17:2",  "shot": "night_raid",     "from": 60, "zoom": [1.04, 1.06], "hit": true },
     { "at": "18:0",  "shot": "frag_street",    "from": 70, "land": ["blast", "18:0.1"], "speed": 0.6, "zoom": [1.04, 1.08], "hit": true },
-    { "at": "18:2",  "shot": "street_push",    "from": 50, "zoom": [1.04, 1.08], "hit": true },
+    { "at": "18:2",  "shot": "street_push",    "from": 4, "zoom": [1.04, 1.08], "hit": true },
 
     { "at": "19:0",  "shot": "last_stand",     "zoom": [1.2, 1.28], "centre": [0.45, 0.6], "hit": true }
   ],
@@ -70,6 +71,10 @@
   "sounds": [
     { "at": 0.0,  "file": "assets/audio/ambience/wind.ogg", "gain": 0.35, "until": 4.8, "fade": 0.05 },
     { "at": 0.15, "file": "assets/audio/weapons/foley/rifle/press_1.ogg", "gain": 0.8 },
+    { "at": "2:2", "file": "assets/audio/world/truck/pull.ogg", "gain": 0.30, "until": "3:2", "fade": 0.08 },
+    { "at": "2:2", "file": "assets/audio/world/truck/tyres.ogg", "gain": 0.22, "until": "3:2", "fade": 0.08 },
+    { "at": "3:2", "file": "assets/audio/world/truck/pull.ogg", "gain": 0.55, "until": "4:0", "fade": 0.12 },
+    { "at": "3:2", "file": "assets/audio/world/truck/tyres.ogg", "gain": 0.45, "until": "4:0", "fade": 0.12 },
     { "at": 66.2, "file": "assets/audio/weapons/foley/rifle/press_4.ogg", "gain": 0.8 }
   ],
 

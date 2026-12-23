@@ -64,6 +64,12 @@ struct SaveFile {
     taken: Vec<(crate::land::Planted, f32)>,
     #[serde(default)]
     empty: Vec<(u16, f32)>,
+    /// The pickups you've driven or left things in (drive.rs).
+    #[serde(default)]
+    trucks: Vec<crate::drive::TruckSave>,
+    /// What's lying about, your gear where you were killed included (drops.rs).
+    #[serde(default)]
+    dropped: Vec<crate::drops::BagSave>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -193,7 +199,8 @@ fn save_game(
     structures: Query<(&Structure, Option<&LootBox>)>,
     mut notify: MessageWriter<Notify>,
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
-    (shelves, land, homes, time): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>),
+    (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
+    bags: crate::drops::Bags,
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if *mode == UiMode::Dead {
@@ -235,6 +242,8 @@ fn save_game(
         looted: shelves.save(clock.now()),
         taken: land.map_or_else(Vec::new, |l| l.save(time.elapsed_secs())),
         empty: homes.save(clock.now()),
+        trucks: garage.save(),
+        dropped: bags.save(),
     };
     let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .map_err(|e| e.to_string())
@@ -271,6 +280,7 @@ fn load_game(
     mut notify: MessageWriter<Notify>,
     (mut story, mut skills, mut level, mut been, mut quick, mut flags): (ResMut<crate::story::Story>, ResMut<Skills>, ResMut<crate::level::Level>, ResMut<crate::deeds::Been>, ResMut<crate::quick::Quick>, ResMut<crate::minimap::Flags>),
     (mut shelves, land, mut homes, mut director, scavs, time): (crate::town::Shelves, Option<ResMut<crate::land::Land>>, ResMut<crate::homes::Homes>, ResMut<crate::ai::Director>, Query<Entity, With<crate::ai::Scav>>, Res<Time>),
+    (mut garage, terrain, bags): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags),
 ) {
     if !reqs.read().any(|r| *r == SaveRequest::Load) {
         return;
@@ -329,6 +339,8 @@ fn load_game(
         max_uid = max_uid.max(it.uid);
         g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
     }
+    file.dropped.iter().flat_map(|b| b.items()).for_each(|i| max_uid = max_uid.max(i.uid));
+    file.trucks.iter().flat_map(|t| t.items()).for_each(|i| max_uid = max_uid.max(i.uid));
     file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.uid));
     for s in &file.structures {
         if let Some(g) = &s.storage {
@@ -355,6 +367,13 @@ fn load_game(
     shelves.load(file.looted);
     if let Some(mut l) = land {
         l.load(file.taken, time.elapsed_secs());
+    }
+
+    bags.load(file.dropped, &mut commands);
+    garage.load(&file.trucks, &terrain, &mut colliders);
+    // Saved at the wheel: you start again beside it.
+    if let (Some(at), Ok((_, mut tr))) = (crate::drive::beside(&file.trucks, Vec3::from_array(file.player.pos), &terrain, &colliders), player.single_mut()) {
+        tr.translation = at;
     }
 
     // Replace whatever you'd built this session with the saved base.
@@ -441,6 +460,8 @@ mod tests {
             looted: vec![(crate::mason::Stocked { site: 11 << 32 | 40, nth: 3 }, crate::town::Rummaged { day: 3.2, unlocked: true, items: vec![Item::new(ItemId::Bandage, 1)], hidden: vec![0] })],
             taken: Vec::new(),
             empty: vec![(4, 3.9)],
+            trucks: Vec::new(),
+            dropped: Vec::new(),
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();

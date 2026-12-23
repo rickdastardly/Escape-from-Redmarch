@@ -118,7 +118,16 @@ def dot(d):
     disc(d, 0, 0, 0.6)
 
 
-ICONS = [you, scav, boss, home, person, task, drop, flag, camp, shot, up, down, shelter, ring, dot]
+def truck(d):
+    # A pickup from the side: bed, cab, bonnet and two wheels.
+    poly(d, [(-1.0, -0.12), (-0.22, -0.12), (-0.16, -0.62), (0.36, -0.62), (0.60, -0.12), (0.92, -0.04), (1.0, 0.12), (1.0, 0.46), (-1.0, 0.46)])
+    poly(d, [(0.02, -0.46), (0.27, -0.46), (0.42, -0.12), (0.02, -0.12)], 0)
+    for x in (-0.56, 0.58):
+        disc(d, x, 0.44, 0.34, 0)
+        disc(d, x, 0.44, 0.25)
+
+
+ICONS = [you, scav, boss, home, person, task, drop, flag, camp, shot, up, down, shelter, ring, dot, truck]
 
 
 def cell(f):

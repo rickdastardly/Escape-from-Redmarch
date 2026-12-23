@@ -58,7 +58,7 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "28.1";
+pub const BUILD: &str = "28.2";
 const NEWS: [(&str, &str); 8] = [
     ("Four kilometres of it", "A city, five towns, sixteen villages, and a thousand buildings you can walk into and search."),
     ("Scavs that move", "They run, sidestep, lean, flinch and reload with their whole bodies."),
@@ -180,7 +180,11 @@ const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouc
 const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
 const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
 
-pub(crate) const TIPS: [&str; 51] = [
+pub(crate) const TIPS: [&str; 55] = [
+    "N slips your pack off your shoulders. You're quicker without it, and it waits where you left it.",
+    "The old pickups on the roads still run. A jerrycan is a third of a tank, and an engine is heard a long way off.",
+    "Put what's too heavy to carry in the back of a pickup. It stays there, wherever you leave it.",
+    "A pickup slides on wet grass and sticks in mud. Keep to the road when you're in a hurry.",
     "Load your magazines before you go out: right-click one, or drop rounds on it.",
     "With no loaded magazine left, R presses loose rounds into the one in your gun. It's slow. Click to stop.",
     "A part-used magazine goes back in your rig with what's left in it. Top it up when it's quiet.",
@@ -192,7 +196,7 @@ pub(crate) const TIPS: [&str; 51] = [
     "A sharp shot nearby cracks. One behind a hill or two walls thuds. Listen before you look.",
     "Orange smoke means a supply drop. Everything in it is new, and you won't be the only one running for it.",
     "A sleeping bag takes you to the morning. You mend in your sleep, but it costs you food and water.",
-    "Point at medicine, food or drink in your bags and press 6, 7, 8 or 9. That key uses it from then on.",
+    "Point at medicine, food or drink in your bags and press a number from 4 to 8. That key uses it from then on.",
     "A steel helmet turns pistol rounds and buckshot. Don't ask it to stop a rifle.",
     "Look at what a scav is wearing before you shoot. Plates cover the chest, not the legs.",
     "Scavs hold Market Row, south of the shelter. Follow the dirt track.",
@@ -627,6 +631,11 @@ impl Place<'_> {
 
     pub fn ready(&self, p: Vec2) -> bool {
         self.land.as_ref().is_none_or(|l| l.ready(p)) && self.ground.as_ref().is_none_or(|g| g.ready(p)) && self.town.ready(p)
+    }
+
+    /// The same, for everything that can be seen from there and not only what's near.
+    pub fn ready_far(&self, p: Vec2) -> bool {
+        self.ready(p) && self.land.as_ref().is_none_or(|l| l.resting) && self.ground.as_ref().is_none_or(|g| g.resting) && self.town.resting
     }
 }
 

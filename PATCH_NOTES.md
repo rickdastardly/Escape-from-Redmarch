@@ -4,6 +4,29 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 24 Dec: a pickup of your own, demo build 28.2
+
+**Driving**
+
+- **Ten old pickups stand by the roads.** Walk up to the door and press F. Same keys as walking, space is the handbrake, and your weapon light key works the headlamps.
+- **It's a truck, not a car.** It leans in bends, slides when you ask too much of it, is slower on grass and slowest in mud, and a crash hurts. Your hands are on the wheel and turn it.
+- **Fuel and repairs.** A jerrycan is 20 litres of the 60 it holds. Metal parts mend the engine.
+- **Room in the back** for what you can't carry, and it stays there when you save.
+- **It's loud.** Scavs hear the engine from fifty metres idling and a hundred flat out. The doors stop some of what they send back.
+- **Three new tasks** for it, from Corwin, Mara and Varley, with voices.
+
+**Nothing you own disappears any more**
+
+- **When you die, everything you carried lies where you fell**, and it's still there after a save. Before, what didn't fit in a hidden box was destroyed, and the box itself was lost if you quit.
+- **What you drop, you can see.** A rifle lies there as that rifle, with its parts on, and so do backpacks, vests, helmets, medicine and food. Several things together go in a duffel bag. Discarding a rifle used to delete it.
+- **N drops your backpack** in a hurry, for a fight or a run. F puts it back on with everything in it.
+
+**Smaller things**
+
+- Five of the wrecked cars were lit wrongly on one side.
+- No more speckle on your sleeves in torchlight, and the ground is smoother under a lamp at night.
+- The tip about quick keys names the right ones: 4 to 8.
+
 ### 23 Dec: demo build 28.1
 
 - **A new armour carrier:** a coyote plate carrier with a waist belt and buckles, on you, on scavs and in your inventory. It protects as well as the old one did.

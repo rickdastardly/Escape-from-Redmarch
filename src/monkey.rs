@@ -26,11 +26,11 @@ fn asked() -> Option<(u64, f32)> {
     Some((seed.parse().ok()?, mins.parse().ok()?))
 }
 
-/// Going round the tasks instead, or for a walk (dry_run.rs): which, and what to it.
-fn dry() -> Option<(bool, String)> {
+/// Going round the tasks instead, or for a walk or a drive (dry_run.rs): which, and what to it.
+fn dry() -> Option<(String, String)> {
     let v = std::env::var("HOLDOUT_MONKEY").ok()?;
     let (a, only) = v.split_once(',').unwrap_or((&v, ""));
-    matches!(a, "tasks" | "walk").then(|| (a == "walk", only.to_string()))
+    matches!(a, "tasks" | "walk" | "drive" | "drops").then(|| (a.to_string(), only.to_string()))
 }
 
 /// The plugins, without a window or a graphics card if this is a monkey's run.
@@ -55,8 +55,10 @@ impl Plugin for MonkeyPlugin {
             .insert_resource(bevy::image::CompressedImageFormatSupport(bevy::image::CompressedImageFormats::BC))
             .add_systems(Last, forget_pictures);
         match &dry {
-            Some((false, only)) => crate::dry_run::plugin(app, only),
-            Some((true, at)) => {
+            Some((how, only)) if how == "tasks" => crate::dry_run::plugin(app, only),
+            Some((how, secs)) if how == "drive" => crate::dry_run::drive(app, secs.parse().unwrap_or(40.0)),
+            Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),
+            Some((_, at)) => {
                 let (x, z) = at.split_once('/').expect("walk,<x>/<z>");
                 crate::dry_run::walk(app, Vec2::new(x.parse().unwrap(), z.parse().unwrap()));
             }

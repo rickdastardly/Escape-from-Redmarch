@@ -1376,24 +1376,6 @@ impl Inventory {
         self.hands.and_then(|u| self.find(u))
     }
 
-    /// Everything the player carries, including worn containers, for dropping on death.
-    pub fn drain_all(&mut self) -> Vec<Item> {
-        let mut out = Vec::new();
-        for g in self.grids_mut() {
-            out.extend(g.items.drain(..).map(|p| p.item));
-        }
-        if let Some((it, _)) = self.rig.take() {
-            out.push(it);
-        }
-        if let Some((it, _)) = self.backpack.take() {
-            out.push(it);
-        }
-        out.extend(self.slots.iter_mut().filter_map(|s| s.take()));
-        self.hands = None;
-        self.dirty = true;
-        out
-    }
-
     /// Swap in a new backpack or rig, moving the old contents across. Returns the old container item.
     pub fn equip_container(&mut self, item: Item) -> Result<Option<Item>, Item> {
         let Some((w, h)) = item.id.grid() else { return Err(item) };
@@ -1806,8 +1788,15 @@ impl LootBox {
     /// A container whose contents you already know (your own storage, dropped items, your body).
     pub fn open(name: &str, w: u8, h: u8, items: Vec<Item>) -> Self {
         let mut grid = Grid::new(w, h);
-        for it in items {
-            let _ = grid.insert(it);
+        for mut it in items {
+            // Never leaves anything out: it gets deeper if it has to.
+            while let Some(rest) = grid.insert(it) {
+                if grid.h > 120 {
+                    break;
+                }
+                grid.h += 1;
+                it = rest;
+            }
         }
         Self { name: name.to_string(), grid, hidden: Vec::new(), search_t: 0.0 }
     }

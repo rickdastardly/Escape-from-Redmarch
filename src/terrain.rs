@@ -388,6 +388,8 @@ pub struct Ground {
     squares: HashMap<Square, Laid>,
     material: Handle<crate::terrain_mat::TerrainMaterial>,
     plain: Handle<StandardMaterial>,
+    /// All of it in sight is there, and none of it is about to be laid finer.
+    pub resting: bool,
 }
 
 impl Ground {
@@ -445,6 +447,7 @@ fn lay_ground(mut commands: Commands, terrain: Res<Terrain>, ground: Option<ResM
         l.coming = None;
     }
     const HANDS: usize = 6;
+    ground.resting = false;
     if busy >= HANDS {
         return;
     }
@@ -469,6 +472,7 @@ fn lay_ground(mut commands: Commands, terrain: Res<Terrain>, ground: Option<ResM
             }
         }
     }
+    ground.resting = busy == 0 && wanted.is_empty();
     wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, s, level) in wanted.into_iter().take(HANDS - busy) {
         let land = terrain.clone();
@@ -567,7 +571,7 @@ fn setup(
 ) {
     let plain = crate::textures::detail_material(&crate::textures::FOREST_GROUND, crate::textures::FOREST_GROUND_AVERAGE, &mut images, 0.6);
     let material = tmats.add(crate::terrain_mat::terrain_material(&mut surfaces, &mut images));
-    commands.insert_resource(Ground { squares: default(), material, plain: mats.add(plain) });
+    commands.insert_resource(Ground { squares: default(), material, plain: mats.add(plain), resting: false });
     let water = waters.add(crate::terrain_mat::WaterMaterial { base: StandardMaterial { reflectance: 0.36, ..default() }, extension: default() });
     for (l, y) in REGION.lakes.iter().zip(&terrain.waters) {
         commands.spawn((

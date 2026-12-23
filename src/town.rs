@@ -940,6 +940,8 @@ pub struct Town {
     squares: HashMap<Square, Skyline>,
     /// A game's been loaded: take it all down and put it up as it was then.
     again: bool,
+    /// Nothing is on its way: everything in sight is up, as far as it goes.
+    pub resting: bool,
 }
 
 impl Town {
@@ -992,7 +994,7 @@ fn stand(
     let p = cam.translation().xz();
     let day = clock.now();
     let hurry = !town.ready(p);
-    let Town { sites, squares, again } = &mut *town;
+    let Town { sites, squares, again, resting } = &mut *town;
     if std::mem::take(again) {
         for e in sites.drain().flat_map(|(_, s)| s.things) {
             colliders.remove_entity(e);
@@ -1085,6 +1087,7 @@ fn stand(
 
     // Send for the rest, nearest first.
     const HANDS: usize = 10;
+    *resting = busy == 0 && orders.is_empty() && skylines.is_empty();
     let epoch = (day / RESTOCK) as u32;
     orders.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, i, level) in orders {

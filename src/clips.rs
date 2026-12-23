@@ -188,16 +188,27 @@ pub fn load(mut bank: ResMut<Bank>) {
 pub struct Knobs {
     gain: AtomicU32,
     cutoff: AtomicU32,
+    /// How fast it runs, against how fast it started out.
+    speed: AtomicU32,
 }
 
 impl Knobs {
     pub fn new(gain: f32, cutoff: f32) -> Arc<Self> {
-        Arc::new(Self { gain: gain.to_bits().into(), cutoff: cutoff.to_bits().into() })
+        Arc::new(Self { gain: gain.to_bits().into(), cutoff: cutoff.to_bits().into(), speed: 1.0f32.to_bits().into() })
     }
 
     pub fn set(&self, gain: f32, cutoff: f32) {
         self.gain.store(gain.to_bits(), Relaxed);
         self.cutoff.store(cutoff.to_bits(), Relaxed);
+    }
+
+    /// Faster or slower while it plays, as an engine is.
+    pub fn turn(&self, speed: f32) {
+        self.speed.store(speed.to_bits(), Relaxed);
+    }
+
+    pub fn speed(&self) -> f32 {
+        f32::from_bits(self.speed.load(Relaxed))
     }
 
     pub fn gain(&self) -> f32 {
@@ -237,6 +248,8 @@ const EASE: f32 = 0.05;
 pub struct Playing {
     clip: Clip,
     at: f64,
+    /// Frames on for each frame played: as it was asked for, and as the knobs have it.
+    base: f64,
     step: f64,
     wait: usize,
     looped: bool,
@@ -259,6 +272,7 @@ impl Playing {
         let rate = v.clip.rate as f32;
         let mut p = Self {
             at: 0.0,
+            base: v.pitch.clamp(0.1, 4.0) as f64,
             step: v.pitch.clamp(0.1, 4.0) as f64,
             wait: (v.wait.max(0.0) * rate) as usize,
             looped: v.looped,
@@ -282,6 +296,7 @@ impl Playing {
     fn tune(&mut self, share: f32) {
         self.gain += (self.knobs.gain() - self.gain) * share;
         self.octave += (self.knobs.cutoff().max(20.0).log2() - self.octave) * share;
+        self.step += (self.base * self.knobs.speed().clamp(0.1, 4.0) as f64 - self.step) * share as f64;
         let hz = self.octave.exp2();
         self.mix = if hz >= OPEN { 1.0 } else { 1.0 - (-std::f32::consts::TAU * hz / self.clip.rate as f32).exp() };
     }
