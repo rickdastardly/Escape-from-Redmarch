@@ -1,8 +1,59 @@
 # Escape from Redmarch patch notes
 
-Newest first. Each overnight run adds an entry here. The Windows build is three zips in `builds/` since demo build 18: `EscapeFromRedmarch-demo-windows.zip`, `EscapeFromRedmarch-4K-textures.zip` (unchanged since build 17) and `EscapeFromRedmarch-vehicles-and-walls.zip`. Unzip all of them into the same place.
+Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on the releases page. The setup program there fetches it for you.
 
 ---
+
+### 23 Dec: a map a hundred times the size, and fights that look like fights, demo build 28
+
+**The map**
+
+- **Four kilometres across.** Hollow Pines used to be 400 metres. It now has the city of Pinewick, five towns, sixteen villages, twelve farms, sawmills, filling stations, chapels, a depot, a fort, a relay station and camps in the woods: over a thousand buildings, all of them open to walk into and search, with roads, tracks, lakes and hills between.
+- **Every place has a look of its own.** Pinewick is red brick and slate, Kestrel Cross has clay roofs and old plaster, Harrow End is quarrymen's grey, Coldwater is whitewash and blue by the lake, and Dunmoor is moor stone. Churches are stone. Barns are weathered boards and sheds are real sheet metal.
+- **Real grass**, blade by blade, that moves in the wind and out of your way.
+- **New maps** of all of it, on M and in the corner.
+- What you empty stays empty for three days, wherever it is, and is remembered in your save.
+
+**Fights**
+
+- **Scavs move like people.** They walk, run, sidestep, crouch, lean, flinch, reload and aim with their legs, arms and backs. Before, they slid.
+- **Your gun has weight.** It sways as you walk, trails when you turn and settles when you stop.
+- **Magazines go in and out by hand**, for every gun, and you see each round pressed in.
+- **Check your magazine and your chamber** with a key each. You learn roughly what's left, as you would by weight.
+- **A new corner display** for your gun: what's loaded, how it fires, and how many magazines you have left.
+- **Hands do things.** They reach for doors, boxes, switches and what you pick up.
+
+**Keys** (all can be changed in Settings)
+
+- **F** uses things. Q and E only lean.
+- **1 to 3** are your guns. **4 to 8** are whatever you like: point at something in your inventory and press the number. Nothing is put there for you.
+- **C** crouches, and holding it while you roll the wheel sets how low. **V** lies down.
+- **Caps Lock** is quiet walking, and with the wheel sets how quiet.
+- **9** is the axe and **0** the pickaxe.
+
+**Tasks**
+
+- **123 of them, up from 70**, and far more particular: reach a place without being seen, hold it, find one thing in one building, do a job while they come at you, make a kill at a distance, at night, or with a certain gun.
+- **Varley**, once a Garrison quartermaster, trades by St Osyth's church for Garrison tags.
+
+**Inventory and skills**
+
+- Drag things from bag to bag, right-click for what you can do with them, look at them up close, and tidy a bag with one button.
+- Click a skill to read what it gives you now, how to raise it, and what its tenth rank adds.
+
+**How it runs**
+
+- **It keeps itself quick.** The game watches its own frame rate and turns down what costs most and shows least, to stay above 100 frames a second.
+- **If it runs out of graphics memory it starts again on lower settings** instead of closing. If anything else goes wrong it says what, and writes it down.
+- Finding what a sound passes through on its way to you takes a tenth of the time it did.
+- **An installer** that downloads everything for you, checks it and puts it on the Start menu. The whole game is a 1.7 GB download.
+
+### 22 Dec, night: made to fit the graphics card, demo build 27.1
+
+- **It needs less than half the graphics memory.** Build 27 filled an 8 GB card while loading and shut itself down. At full 4K it now peaks at about 3.4 GB in our measurements.
+- **How:** the pictures on people, guns, walls and props go to the card compressed, as the 4K ones already did, and everything is sent a little at a time while loading. Nothing was made smaller.
+- **Steadier in the distance.** People and guns now have smaller versions of their pictures for when they're far away, so they shimmer less.
+- **A smaller program**, which also needs less of the computer's own memory.
 
 ### 22 Dec, night: a new mini map and scavs that fight smarter, demo build 27
 

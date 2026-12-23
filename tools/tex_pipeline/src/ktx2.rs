@@ -71,6 +71,16 @@ pub fn write_array(path: &Path, format: Format, width: u32, height: u32, layers:
 }
 
 fn write_layers(path: &Path, format: Format, width: u32, height: u32, layers: u32, faces: u32, levels: &[Vec<u8>]) -> Result<u64> {
+    let out = bytes(format, width, height, layers, faces, levels)?;
+    // Write beside the target and rename, so an interrupted run never leaves half a texture.
+    let tmp = path.with_extension("ktx2.part");
+    std::fs::File::create(&tmp)?.write_all(&out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(out.len() as u64)
+}
+
+/// The whole file, for putting inside another one.
+pub fn bytes(format: Format, width: u32, height: u32, layers: u32, faces: u32, levels: &[Vec<u8>]) -> Result<Vec<u8>> {
     ensure!(!levels.is_empty(), "no mip levels");
     let packed: Vec<Vec<u8>> = levels.par_iter().map(|l| zstd::encode_all(l.as_slice(), 17)).collect::<std::io::Result<_>>()?;
 
@@ -114,10 +124,5 @@ fn write_layers(path: &Path, format: Format, width: u32, height: u32, layers: u3
     for i in (0..levels.len()).rev() {
         out.extend(&packed[i]);
     }
-
-    // Write beside the target and rename, so an interrupted run never leaves half a texture.
-    let tmp = path.with_extension("ktx2.part");
-    std::fs::File::create(&tmp)?.write_all(&out)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(out.len() as u64)
+    Ok(out)
 }

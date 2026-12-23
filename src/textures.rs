@@ -5,33 +5,35 @@
 //! red, roughness in green, metal in blue), which matches what Bevy's `StandardMaterial` reads
 //! from its occlusion and metallic-roughness textures, so one file feeds both.
 //!
-//! The JPEGs are compiled into the binary and given a full mip chain at startup (Bevy doesn't
-//! generate mips for loaded images, and without them the ground shimmers in the distance).
+//! The game ships them as KTX2, block-compressed with a full mip chain (`tex_pipeline pack`): a
+//! quarter of the memory on the graphics card. A copy of the source has just the JPEGs, which are
+//! given their mips at startup (without them the ground shimmers in the distance).
 
-use crate::procgen::image_with_mips;
-use bevy::prelude::*;
+use crate::procgen::{image_with_mips, sampler_repeat};
+use bevy::{
+    asset::{RenderAssetUsages, uuid::Uuid},
+    image::{CompressedImageFormats, ImageType},
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+use std::{marker::PhantomData, path::Path};
 
-/// One Poly Haven texture set, embedded at compile time.
+/// One Poly Haven texture set: the pictures in `assets/textures/<name>`.
 pub struct TexSet {
     pub name: &'static str,
-    diff: &'static [u8],
-    nor: &'static [u8],
-    arm: &'static [u8],
 }
 
 macro_rules! tex_set {
     ($name:literal) => {
-        TexSet {
-            name: $name,
-            diff: include_bytes!(concat!("../assets/textures/", $name, "/diff.jpg")),
-            nor: include_bytes!(concat!("../assets/textures/", $name, "/nor.jpg")),
-            arm: include_bytes!(concat!("../assets/textures/", $name, "/arm.jpg")),
-        }
+        TexSet { name: $name }
     };
 }
 
 pub const FOREST_GROUND: TexSet = tex_set!("forest_ground_04");
 pub const ROCK: TexSet = tex_set!("rock_boulder_dry");
+/// How bright those two are on average (linear), for `detail_material`.
+pub const FOREST_GROUND_AVERAGE: f32 = 0.1147;
+pub const ROCK_AVERAGE: f32 = 0.3471;
 pub const PLANKS: TexSet = tex_set!("weathered_planks");
 pub const STONE_WALL: TexSet = tex_set!("rustic_stone_wall_02");
 pub const GUN_WOOD: TexSet = tex_set!("gun_wood");
@@ -64,50 +66,76 @@ pub const SHUTTER_RUSTY: TexSet = tex_set!("rusty_metal_shutter");
 pub const SHUTTER_PAINTED: TexSet = tex_set!("painted_metal_shutter");
 
 /// Decode a square JPEG into RGBA8 pixels.
-fn decode(bytes: &[u8], what: &str) -> (u32, Vec<[u8; 4]>) {
-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).unwrap_or_else(|e| panic!("bad embedded texture {what}: {e}")).to_rgba8();
+fn decode(path: &Path) -> Result<(u32, Vec<[u8; 4]>), String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?.to_rgba8();
     let (w, h) = img.dimensions();
-    assert_eq!(w, h, "texture {what} must be square");
-    assert!(w.is_power_of_two(), "texture {what} must be a power of two");
-    (w, img.pixels().map(|p| p.0).collect())
-}
-
-fn srgb_to_linear(c: u8) -> f32 {
-    let c = c as f32 / 255.0;
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-pub struct LoadedSet {
-    pub base: Handle<Image>,
-    pub normal: Handle<Image>,
-    pub arm: Handle<Image>,
-    /// Mean linear luminance of the colour map, for matching brightness to the old art.
-    pub mean_luminance: f32,
-}
-
-pub fn load(set: &TexSet, images: &mut Assets<Image>) -> LoadedSet {
-    let (size, diff) = decode(set.diff, set.name);
-    let mean_luminance = diff.iter().map(|p| 0.2126 * srgb_to_linear(p[0]) + 0.7152 * srgb_to_linear(p[1]) + 0.0722 * srgb_to_linear(p[2])).sum::<f32>() / diff.len() as f32;
-    let (ns, nor) = decode(set.nor, set.name);
-    let (as_, arm) = decode(set.arm, set.name);
-    LoadedSet {
-        base: images.add(image_with_mips(size, diff, true)),
-        normal: images.add(image_with_mips(ns, nor, false)),
-        arm: images.add(image_with_mips(as_, arm, false)),
-        mean_luminance: mean_luminance.max(0.01),
+    if w != h || !w.is_power_of_two() {
+        return Err(format!("{w}x{h} isn't a square power of two"));
     }
+    Ok((w, img.pixels().map(|p| p.0).collect()))
+}
+
+/// How far textures stay sharp when seen edge-on. `HOLDOUT_ANISO=1` turns it off, for filming
+/// without a graphics card, where it's most of the drawing time.
+pub fn anisotropy() -> u16 {
+    std::env::var("HOLDOUT_ANISO").ok().and_then(|v| v.parse().ok()).unwrap_or(8)
+}
+
+/// The picture at `assets/<file>` (no extension), as KTX2 or else JPEG. Only colour is sRGB. A
+/// JPEG's cut-out mask is a second file, `alpha`; a KTX2 has it already.
+///
+/// It's loaded the first time it's asked for and shared after that, because every copy takes its
+/// own room on the graphics card. Its id is made from its name, and a one-pixel note that never
+/// goes to the card says it's there.
+pub fn picture(file: &str, srgb: bool, alpha: Option<&str>, images: &mut Assets<Image>) -> Handle<Image> {
+    // FNV-1a.
+    let key = file.bytes().fold(0x6c62272e07bb014262b821756295c58du128, |h, b| (h ^ b as u128).wrapping_mul(0x0000000001000000000000000000013b));
+    let (id, note) = (Uuid::from_u128(key), Uuid::from_u128(!key));
+    let handle = Handle::Uuid(id, PhantomData);
+    if images.contains(AssetId::Uuid { uuid: note }) {
+        return handle;
+    }
+    let image = load(file, srgb, alpha).unwrap_or_else(|e| {
+        error!("texture {file}: {e}");
+        image_with_mips(1, vec![[128, 128, if srgb { 128 } else { 255 }, 255]], srgb)
+    });
+    let blank = Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD);
+    for (uuid, i) in [(id, image), (note, blank)] {
+        images.insert(AssetId::Uuid { uuid }, i).expect("a fixed id is always free");
+    }
+    handle
+}
+
+fn load(file: &str, srgb: bool, alpha: Option<&str>) -> Result<Image, String> {
+    let at = |file: &str, kind: &str| crate::surface::assets_dir().join(format!("{file}.{kind}"));
+    if let Ok(bytes) = std::fs::read(at(file, "ktx2")) {
+        return Image::from_buffer(&bytes, ImageType::Extension("ktx2"), CompressedImageFormats::BC, srgb, sampler_repeat(), RenderAssetUsages::RENDER_WORLD).map_err(|e| e.to_string());
+    }
+    let (size, mut px) = decode(&at(file, "jpg"))?;
+    if let Some(mask) = alpha {
+        let (mask_size, mask) = decode(&at(mask, "jpg"))?;
+        if mask_size != size {
+            return Err("its cut-out mask is another size".into());
+        }
+        for (p, m) in px.iter_mut().zip(mask) {
+            p[3] = m[0];
+        }
+    }
+    Ok(image_with_mips(size, px, srgb))
 }
 
 /// A PBR material from a texture set. `brightness` scales the colour map, so a texture can stand
 /// in for older art (or sit under vertex colours) without the scene getting darker or lighter.
 pub fn material(set: &TexSet, images: &mut Assets<Image>, brightness: f32) -> StandardMaterial {
-    let t = load(set, images);
+    let mut map = |name: &str, srgb: bool| Some(picture(&format!("textures/{}/{name}", set.name), srgb, None, images));
+    let arm = map("arm", false);
     StandardMaterial {
         base_color: Color::LinearRgba(LinearRgba::rgb(brightness, brightness, brightness)),
-        base_color_texture: Some(t.base),
-        normal_map_texture: Some(t.normal),
-        metallic_roughness_texture: Some(t.arm.clone()),
-        occlusion_texture: Some(t.arm),
+        base_color_texture: map("diff", true),
+        normal_map_texture: map("nor", false),
+        metallic_roughness_texture: arm.clone(),
+        occlusion_texture: arm,
         perceptual_roughness: 1.0,
         metallic: 0.0,
         reflectance: 0.35,
@@ -115,22 +143,11 @@ pub fn material(set: &TexSet, images: &mut Assets<Image>, brightness: f32) -> St
     }
 }
 
-/// Like `material`, but scaled so the texture's average brightness becomes `target` (linear).
-/// Used where vertex colours already carry the colour and the photo should add detail.
-pub fn detail_material(set: &TexSet, images: &mut Assets<Image>, target: f32) -> StandardMaterial {
-    let t = load(set, images);
-    let k = target / t.mean_luminance;
-    StandardMaterial {
-        base_color: Color::LinearRgba(LinearRgba::rgb(k, k, k)),
-        base_color_texture: Some(t.base),
-        normal_map_texture: Some(t.normal),
-        metallic_roughness_texture: Some(t.arm.clone()),
-        occlusion_texture: Some(t.arm),
-        perceptual_roughness: 1.0,
-        metallic: 0.0,
-        reflectance: 0.3,
-        ..default()
-    }
+/// Like `material`, but scaled so the texture's average brightness becomes `target` (linear),
+/// given what it is now. Used where vertex colours already carry the colour and the photo should
+/// add detail.
+pub fn detail_material(set: &TexSet, average: f32, images: &mut Assets<Image>, target: f32) -> StandardMaterial {
+    StandardMaterial { reflectance: 0.3, ..material(set, images, target / average) }
 }
 
 /// The 4K sets built by `tools/tex_pipeline` (assets/textures/pbr and sky) load in this game's

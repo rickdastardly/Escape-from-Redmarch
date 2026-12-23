@@ -235,12 +235,21 @@ pub struct Hands {
     /// Working the action to clear it, or checking the magazine: seconds left.
     pub clear: Option<f32>,
     pub check: Option<f32>,
+    /// Drawing the bolt back to see what's in the chamber, or putting the gun's own magazine back
+    /// after filling it: seconds left.
+    pub chamber: Option<f32>,
+    pub seat: Option<f32>,
+    /// In a hurry: the magazine that comes out is dropped.
+    pub fast: bool,
     /// Turning the gun over in your hands to look at it: seconds since you began.
     pub inspect: Option<f32>,
     /// How far it's turned to show its right side and its left.
     pub turned: (f32, f32),
-    /// Seconds the HUD goes on showing how full the magazine is.
+    /// Seconds the HUD goes on showing what you've just looked at: the magazine, the chamber.
     pub known: f32,
+    pub seen: f32,
+    /// You know how many rounds are in the gun, not having fired since you last saw them.
+    pub sure: bool,
     /// Which of the gun's `zeros` the sights are set to.
     pub zero: usize,
     /// The round to load next, chosen in the inventory.
@@ -273,8 +282,9 @@ impl Thumb {
     }
 }
 
-/// How long it takes to get the gun's magazine out, or back in, to press rounds into it.
-pub const THUMB_OUT: f32 = 0.6;
+/// How long it takes to get the gun's magazine out to press rounds into it, and to put it back.
+pub const THUMB_OUT: f32 = 0.75;
+const THUMB_IN: f32 = 0.95;
 
 impl Hands {
     /// Stop reloading, or whatever else you were doing to the gun, for something more pressing.
@@ -284,6 +294,8 @@ impl Hands {
         self.next_mag = None;
         self.thumb = None;
         self.check = None;
+        self.chamber = None;
+        self.seat = None;
     }
 
     /// Looking through a magnifying sight: the picture fills the screen (optics.rs).
@@ -305,7 +317,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, empty_click: false, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, inspect: None, turned: (0.0, 0.0), known: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, empty_click: false, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, sure: false, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 
@@ -565,7 +577,7 @@ fn spawn_view_models(
     }
 }
 
-fn hip_pose(kind: HandKind) -> Transform {
+pub fn hip_pose(kind: HandKind) -> Transform {
     match kind {
         HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
         HandKind::Pistol | HandKind::Makarov => Transform::from_xyz(0.10, -0.125, -0.32),
@@ -619,6 +631,7 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
         hands.kind = kind;
         hands.raise = 0.0;
         hands.leave_off();
+        (hands.sure, hands.known, hands.seen) = (false, 0.0, 0.0);
         hands.swing = None;
         hands.ads = 0.0;
         hands.clear = None;
@@ -635,20 +648,22 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
     }
 }
 
+/// Take what's in a slot in your hands, or put it away again. False if there's nothing for it.
+pub fn draw(inv: &mut Inventory, s: crate::items::Slot) -> bool {
+    inv.equip_from_grids(s);
+    let Some(uid) = inv.slot(s).map(|i| i.uid) else { return false };
+    inv.hands = if inv.hands == Some(uid) { None } else { Some(uid) };
+    true
+}
+
 /// Number keys draw what's equipped in each slot (pressing again puts it away). An empty slot
 /// takes the first thing that fits from your bags first.
 fn select_weapon(keys: Res<ButtonInput<KeyCode>>, binds: Res<crate::settings::Binds>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>) {
     use crate::{items::Slot, settings::Action};
     let pick = [(Action::Rifle, Slot::Primary), (Action::Secondary, Slot::Secondary), (Action::Pistol, Slot::Sidearm), (Action::Hatchet, Slot::Axe), (Action::Pickaxe, Slot::Pick)];
     for (k, s) in pick {
-        if binds.just_pressed(&keys, k) {
-            inv.equip_from_grids(s);
-            match inv.slot(s).map(|i| i.uid) {
-                Some(uid) => inv.hands = if inv.hands == Some(uid) { None } else { Some(uid) },
-                None => {
-                    notify.write(Notify(format!("Nothing in your {} slot", s.label().to_lowercase())));
-                }
-            }
+        if binds.just_pressed(&keys, k) && !draw(&mut inv, s) {
+            notify.write(Notify(format!("Nothing in your {} slot", s.label().to_lowercase())));
         }
     }
     if binds.just_pressed(&keys, crate::settings::Action::Holster) {
@@ -668,7 +683,7 @@ fn handle_gun(
     inv: Res<Inventory>,
     body: Res<Body>,
     vitals: Res<Vitals>,
-    medic: Res<crate::health::Medic>,
+    (medic, pressing, mode): (Res<crate::health::Medic>, Res<mags::Pressing>, Res<UiMode>),
     (colliders, terrain): (Res<Colliders>, Res<Terrain>),
     mut players: Query<&mut Player>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
@@ -684,8 +699,9 @@ fn handle_gun(
     p.burden = heft;
     let up = if p.knack.top.quick_up && !p.sprinting { 26.0 } else { 9.0 };
     hands.run = ease(hands.run, if p.sprinting { 1.0 } else { 0.0 }, up / (0.6 + 0.6 * heft));
-    hands.busy = ease(hands.busy, if medic.job.is_some() || p.vault.is_some() || hands.throwing { 1.0 } else { 0.0 }, 11.0);
+    hands.busy = ease(hands.busy, if medic.job.is_some() || p.vault.is_some() || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
     hands.known = (hands.known - dt).max(0.0);
+    hands.seen = (hands.seen - dt).max(0.0);
     let motion = Motion {
         turned: p.turned,
         jolt: p.jolt,
@@ -763,6 +779,8 @@ fn round_to_load(inv: &Inventory, it: &Item, asked: Option<ItemId>) -> Option<It
 
 /// How far through `gun_anim::swap` one magazine gives way to the other.
 const SWAP_AT: f32 = 0.43;
+/// What a hurried reload takes of the usual time.
+const HURRIED: f32 = 0.74;
 
 /// Fill the tube of gun `uid` with `round`, taking out what was there if it's a different kind.
 fn load_tube(inv: &mut Inventory, uid: u32, round: ItemId) {
@@ -826,7 +844,7 @@ pub(crate) fn aim_and_fire(
     hands.cooldown -= dt;
     hands.raise = (hands.raise + dt * 3.0).min(1.0);
     let stats = inv.hand_item().and_then(stats_of);
-    let free = hands.reload.is_none() && hands.thumb.is_none() && hands.clear.is_none() && hands.check.is_none() && hands.busy < 0.3;
+    let free = crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing && hands.busy < 0.3;
     if mouse.just_pressed(MouseButton::Right) {
         hands.sights_on = !hands.sights_on;
     }
@@ -895,7 +913,32 @@ pub(crate) fn aim_and_fire(
         if *t <= 0.0 {
             hands.check = None;
             hands.known = 9.0;
+            hands.sure = true;
             deeds.write(Deed::Checked);
+        } else if *t < 0.55 * hands.reload_total {
+            // You've seen it by now, before it's back in.
+            hands.known = 9.0;
+        }
+        return;
+    }
+    // The chamber: seen once the bolt's back.
+    if let Some(t) = hands.chamber.as_mut() {
+        *t -= dt;
+        let left = *t;
+        if left <= 0.0 {
+            hands.chamber = None;
+            deeds.write(Deed::Checked);
+        }
+        if left < 0.6 * hands.reload_total {
+            hands.seen = 6.0;
+        }
+        return;
+    }
+    if let Some(t) = hands.seat.as_mut() {
+        *t -= dt;
+        if *t <= 0.0 {
+            hands.seat = None;
+            (hands.known, hands.sure) = (5.0, true);
         }
         return;
     }
@@ -903,19 +946,29 @@ pub(crate) fn aim_and_fire(
     if let Some(left) = hands.reload.map(|t| t - dt) {
         hands.reload = (left > 0.0).then_some(left);
         // The magazines change over at the moment neither is in the gun (gun_anim.rs).
-        let over = SWAP_AT / if hands.dry { 1.25 } else { 1.0 };
+        let end = if hands.dry { 1.25 } else { 1.0 };
+        let over = SWAP_AT / end;
+        // Tapped again before the old one's out: never mind putting it away.
+        let gone = 1.0 - left / hands.reload_total;
+        if !tube && !hands.fast && gone * end < 0.2 && binds.just_pressed(&keys, Action::Reload) {
+            hands.fast = true;
+            hands.reload_total *= HURRIED;
+            hands.reload = Some(left * HURRIED);
+            return;
+        }
         if 1.0 - left / hands.reload_total >= over {
             if let Some(mag) = hands.new_mag.take() {
-                let rest = mags::change(&mut inv, uid, mag);
+                let rest = mags::change(&mut inv, uid, mag, !hands.fast);
                 if !rest.is_empty() {
                     let at = eye_at(&cam);
-                    notify.write(Notify("No room for the old magazine: it's at your feet".into()));
+                    notify.write(Notify(if hands.fast { "Old magazine dropped at your feet" } else { "No room for the old magazine: it's at your feet" }.into()));
                     crate::inventory_ui::drop_at(&mut commands, at - Vec3::Y * 1.5, rest);
                 }
             }
         }
         if left <= 0.0 {
             hands.known = 6.0;
+            hands.sure = true;
             hands.jam = false;
             if let (true, Some(r)) = (tube, round_to_load(&inv, &held, hands.next_round.take())) {
                 load_tube(&mut inv, uid, r);
@@ -944,10 +997,10 @@ pub(crate) fn aim_and_fire(
         hands.known = 5.0;
         hands.thumb = (!stop).then_some(th);
         if stop {
-            // And back in, the second half of a look at it.
+            // And back in.
             hands.next_round = None;
-            hands.reload_total = 2.0 * THUMB_OUT;
-            hands.check = Some(THUMB_OUT);
+            hands.reload_total = THUMB_IN * body.clumsy();
+            hands.seat = Some(hands.reload_total);
         }
         return;
     }
@@ -959,7 +1012,7 @@ pub(crate) fn aim_and_fire(
     if let Some(t) = hands.inspect.as_mut() {
         *t += dt;
         let over = *t >= INSPECT_SECS;
-        if over || mouse.any_pressed([MouseButton::Left, MouseButton::Right]) || player.sprinting || [Action::Inspect, Action::Reload, Action::CheckMag].iter().any(|k| binds.just_pressed(&keys, *k)) {
+        if over || mouse.any_pressed([MouseButton::Left, MouseButton::Right]) || player.sprinting || [Action::Inspect, Action::Reload, Action::CheckMag, Action::CheckChamber].iter().any(|k| binds.just_pressed(&keys, *k)) {
             hands.inspect = None;
         }
     } else if binds.just_pressed(&keys, Action::Inspect) && hands.ads < 0.2 && !player.sprinting {
@@ -974,14 +1027,20 @@ pub(crate) fn aim_and_fire(
         return;
     }
     if work {
-        hands.reload_total = if tube { 0.8 } else { 1.15 } * body.clumsy() * player.knack.reload;
+        hands.reload_total = if tube { 1.3 } else if kind.is_handgun() { 1.8 } else { 2.2 } * body.clumsy() * player.knack.reload;
         hands.check = Some(hands.reload_total);
+        return;
+    }
+    if binds.just_pressed(&keys, Action::CheckChamber) && !hands.jam {
+        hands.reload_total = 1.5 * body.clumsy() * player.knack.reload;
+        hands.chamber = Some(hands.reload_total);
         return;
     }
     if want_reload && !tube {
         let other = hands.next_round.is_some_and(|r| held.round() != Some(r));
         if let Some((mag, packed)) = asked.map(|m| (m, false)).or_else(|| mags::spare(&inv, &held, hands.next_round)) {
             hands.dry = held.loaded == 0;
+            hands.fast = false;
             // An empty gun needs its bolt working too, and a magazine in your pack takes finding.
             let secs = stats.reload * if hands.dry { 1.25 } else { 1.0 } * player.knack.reload + if packed { 1.3 } else { 0.0 };
             hands.reload_total = secs * body.clumsy();
@@ -1011,6 +1070,7 @@ pub(crate) fn aim_and_fire(
                 let shells = (cap.saturating_sub(keep) as u32).min(inv.count(r)) as f32;
                 let secs = (stats.reload + stats.per_shell * shells) * body.clumsy() * player.knack.reload;
                 hands.reload = Some(secs);
+                hands.fast = false;
                 hands.reload_total = secs;
                 hands.shells = shells.max(1.0);
             }
@@ -1037,7 +1097,7 @@ pub(crate) fn aim_and_fire(
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
             notify.write(Notify(format!("Click. Empty ({} to reload)", crate::settings::key_name(binds.key(Action::Reload)))));
-            hands.known = 4.0;
+            (hands.known, hands.sure) = (4.0, true);
         }
         hands.cooldown = 0.25;
         return;
@@ -1051,6 +1111,7 @@ pub(crate) fn aim_and_fire(
     }
     if let Some(it) = inv.find_mut(uid) {
         it.loaded -= 1;
+        hands.sure = false;
         it.condition = (it.condition - SHOT_WEAR * player.knack.wear).max(0.02);
     }
     hands.cooldown = stats.interval;
@@ -1252,7 +1313,7 @@ fn melee(
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     mut colliders: ResMut<Colliders>,
     terrain: Res<Terrain>,
-    mut nodes: Query<(&mut ResourceNode, &Transform, &Mesh3d, Option<&crate::world::TreeLook>)>,
+    mut nodes: Query<(&mut ResourceNode, &Transform, Option<&crate::world::TreeLook>)>,
     mut scavs: Query<(Entity, &Transform, &mut Scav)>,
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
@@ -1318,8 +1379,8 @@ fn melee(
                             if let Ok(mut p) = players.single_mut() {
                                 p.clatter = p.clatter.max(heard);
                             }
-                            if let Ok((mut node, tr, mesh, look)) = nodes.get_mut(e) {
-                                match harvest_hit(&mut commands, &mut colliders, e, &mut node, tr, mesh, look, o, tool, &world, rng) {
+                            if let Ok((mut node, tr, look)) = nodes.get_mut(e) {
+                                match harvest_hit(&mut commands, &mut colliders, e, &mut node, tr, look, o, tool, &world, rng) {
                                     Ok(yields) => {
                                         for (id, n) in yields {
                                             if inv.add(Item::new(id, n)).is_some() {
@@ -1361,7 +1422,7 @@ fn hands_over(turned: &mut (f32, f32), t: Option<f32>, dt: f32) {
     turned.1 += (want.1 - turned.1) * k;
 }
 
-fn animate_view_model(
+pub fn animate_view_model(
     time: Res<Time>,
     mode: Res<UiMode>,
     mut hands: ResMut<Hands>,
@@ -1371,7 +1432,7 @@ fn animate_view_model(
     mut flashes: Query<(&mut Visibility, &mut Transform), (With<MuzzleFlash>, Without<ViewRoot>, Without<ViewModel>)>,
     mut rng: ResMut<WorldRng>,
     (bench, inv): (Res<crate::bench::Bench>, Res<Inventory>),
-    build: Res<crate::building::BuildState>,
+    (build, mut was): (Res<crate::building::BuildState>, Local<(crate::gun_anim::Doing, f32)>),
 ) {
     let dt = time.delta_secs();
     let held = inv.hand_item();
@@ -1383,6 +1444,15 @@ fn animate_view_model(
     let on = hands.flash > 0.0;
     hands.flash -= dt;
     let kind = hands.kind;
+    // Magazines knock and bolts slam: each gives the gun a jolt as it happens.
+    let (what, u) = crate::gun_anim::doing(&hands);
+    let from = if was.0 == what && was.1 <= u { was.1 } else { 0.0 };
+    for m in crate::gun_anim::moments(kind, what).into_iter().filter(|m| m.at > from && m.at <= u) {
+        hands.rig.carry.shove(m.shove);
+        hands.rig.roll.shove(m.roll);
+        hands.rig.swing.shove(Vec2::new(0.0, m.nose));
+    }
+    *was = (what, u);
     for (vm, mut tr) in &mut vms {
         if vm.0 != kind {
             continue;
@@ -1413,15 +1483,10 @@ fn animate_view_model(
             t.translation += Vec3::new(0.0, -0.2 * back - 0.03 * w, back);
             t.rotation = Quat::from_rotation_x(0.75 * w * up) * t.rotation;
         }
-        // Reloading, checking the magazine or clearing a jam: brought up and tipped over, so you
-        // see what the other hand is doing.
-        let lap = hands.thumb.map(|th| (th.t / THUMB_OUT * 0.5).min(0.5));
-        if let Some(ph) = lap.or_else(|| hands.reload.or(hands.check).or(hands.clear).map(|left| (1.0 - left / hands.reload_total.max(0.1)).clamp(0.0, 1.0))) {
-            let ease = |x: f32| x * x * (3.0 - 2.0 * x);
-            let k = ease((ph / 0.14).min(1.0)) * ease(((1.0 - ph) / 0.16).min(1.0));
-            let (lift, tip) = crate::gun_anim::tilt(kind);
-            t.translation += lift * k;
-            t.rotation *= Quat::from_euler(EulerRot::XYZ, tip.x * k, tip.y * k, tip.z * k);
+        // Reloading, checking the magazine or the chamber, or clearing a jam: brought up and
+        // tipped over, so you see what the other hand is doing.
+        if let Some(pose) = crate::gun_anim::pose(&hands, hip) {
+            pose.held(&mut t);
         }
         let looking = hands.inspect;
         hands_over(&mut hands.turned, looking, dt);
@@ -1437,7 +1502,7 @@ fn animate_view_model(
             t.rotation *= Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
         }
         if hands.busy > 0.001 {
-            t.translation.y -= hands.busy * 0.4;
+            t.translation.y -= hands.busy * 0.55;
             t.rotation *= Quat::from_rotation_x(-0.5 * hands.busy);
         }
         if let Some((s, _)) = hands.swing {

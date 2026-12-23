@@ -57,8 +57,6 @@ enum BuildLine {
     Status,
 }
 #[derive(Component)]
-struct WeaponText;
-#[derive(Component)]
 struct ClockText;
 #[derive(Component)]
 struct NotifyText;
@@ -78,7 +76,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Notifications>()
             .insert_resource(HelpTimer(16.0))
             .add_systems(Startup, setup_hud.in_set(crate::StartupSet::Late))
-            .add_systems(Update, (collect_notifications, hurt, crosshair_and_prompt, bars, load_text, weapon_text, clock_text, notify_text, build_panel, death_screen, help));
+            .add_systems(Update, (collect_notifications, hurt, crosshair_and_prompt, bars, load_text, clock_text, notify_text, build_panel, death_screen, help));
     }
 }
 
@@ -189,8 +187,6 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
             });
             });
         });
-    // Bottom right: weapon readout.
-    commands.spawn((WeaponText, Text::new(""), font(14.0), TextColor(DIM), shadow(), TextLayout::justify(Justify::Right), Node { position_type: PositionType::Absolute, right: px(24), bottom: px(20), ..default() }));
     commands.spawn((ClockText, Text::new(""), font(12.0), TextColor(DIM), shadow(), Node { position_type: PositionType::Absolute, left: px(22), top: px(16), ..default() }));
     // Below the mini map (it used to sit underneath it, hiding messages like "Need 30 wood").
     commands.spawn((NotifyText, crate::menu::KeepShown, GlobalZIndex(60), Text::new(""), font(14.0), TextColor(Color::srgb(0.92, 0.90, 0.84)), shadow(), TextLayout::justify(Justify::Right), Node { position_type: PositionType::Absolute, right: px(22), top: px(246), max_width: px(420), ..default() }));
@@ -378,64 +374,6 @@ fn load_text(inv: Res<Inventory>, mut text: Query<(&mut Text, &mut TextColor), W
 
 /// The gun in your hands: its name and setting always, how full the magazine is only for a while
 /// after you've loaded or checked it.
-fn weapon_text(hands: Res<Hands>, inv: Res<Inventory>, binds: Res<crate::settings::Binds>, player: Query<&crate::player::Player>, mut q: Query<&mut Text, With<WeaponText>>) {
-    use crate::settings::{Action, key_name};
-    let s = match inv.hand_item() {
-        Some(item) => {
-            let d = item.id.def();
-            if let Some(cap) = crate::guns::capacity(item) {
-                let f = item.loaded as f32 / cap as f32;
-                // Like checking a mag by feel: you get an estimate, not a number.
-                let est = if item.loaded == 0 { "Empty" } else if f > 0.9 { "Full" } else if f > 0.6 { "Nearly full" } else if f > 0.4 { "About half" } else if f > 0.15 { "Less than half" } else { "Almost empty" };
-                let mode = if crate::weapons::can_auto(item.id) && hands.auto { "AUTO" } else if item.id == crate::items::ItemId::Mr133 { "PUMP" } else { "SINGLE" };
-                let round = item.round().map_or("", |r| r.def().short);
-                let you = player.single().ok();
-                let exact = you.is_some_and(|p| p.knack.top.count);
-                let state = if hands.jam {
-                    format!("JAMMED   {} to clear", key_name(binds.key(Action::CheckMag)))
-                } else if hands.reload.is_some() {
-                    "Reloading".to_string()
-                } else if hands.thumb.is_some() {
-                    format!("Pressing rounds in: {} of {cap}", item.loaded)
-                } else if hands.check.is_some() {
-                    "Checking...".to_string()
-                } else if you.is_some_and(|p| p.rest > 0.3) {
-                    "Gun rested, steady".to_string()
-                } else if hands.known > 0.0 {
-                    if exact { format!("Magazine: {} of {cap}", item.loaded.min(cap)) } else { format!("Magazine: {}", est.to_lowercase()) }
-                } else {
-                    format!("{} to check magazine", key_name(binds.key(Action::CheckMag)))
-                };
-                let loose: u32 = item.id.rounds().iter().map(|r| inv.count(*r)).sum();
-                let spare = if crate::mags::factory(item.id).is_none() {
-                    format!("{loose} spare")
-                } else {
-                    // The magazines you could put in, then what's still in boxes.
-                    let m = crate::mags::spares(&inv, item);
-                    let ready = m.iter().filter(|(n, _)| *n > 0).count();
-                    let mags = match (ready, m.len()) {
-                        (0, 0) => "No spare magazines".to_string(),
-                        (0, _) => "Spare magazines empty".to_string(),
-                        _ if exact => format!("Spares: {}", m.iter().filter(|(n, _)| *n > 0).take(5).map(|(n, _)| n.to_string()).collect::<Vec<_>>().join(", ")),
-                        (1, _) => "1 loaded magazine".to_string(),
-                        (n, _) => format!("{n} loaded magazines"),
-                    };
-                    if loose > 0 { format!("{mags}   {loose} loose") } else { mags }
-                };
-                format!("{}\n{mode}   {:.0} m   {round}\n{state}\n{spare}", d.name.to_uppercase(), hands.zeroed())
-            } else {
-                d.name.to_uppercase()
-            }
-        }
-        None => "HANDS".into(),
-    };
-    for mut t in &mut q {
-        if t.0 != s {
-            t.0 = s.clone();
-        }
-    }
-}
-
 fn clock_text(clock: Res<DayClock>, mut q: Query<&mut Text, With<ClockText>>) {
     let (h, m) = clock.hhmm();
     for mut t in &mut q {
@@ -514,7 +452,7 @@ fn build_panel(
                 crate::items::ItemId::Stone => format!("break rocks with your pickaxe [{}] for stone", key(crate::settings::Action::Pickaxe)),
                 crate::items::ItemId::MetalParts => "search crates and the street for metal parts".to_string(),
                 crate::items::ItemId::Cloth => "search the street for cloth".to_string(),
-                crate::items::ItemId::Fiber => "pick plants [E] for fibre".to_string(),
+                crate::items::ItemId::Fiber => format!("pick plants [{}] for fibre", key(crate::settings::Action::Interact)),
                 crate::items::ItemId::CircuitBoard => "search garages and desks for circuit boards".to_string(),
                 _ => format!("find more {}", id.def().name.to_lowercase()),
             });
@@ -609,7 +547,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
         ("MOVING", vec![
             (format!("{}{}{}{}", k(A::Forward), k(A::Left), k(A::Back), k(A::Right)), "Walk"),
             (k(A::Sprint), "Sprint"),
-            (s("Wheel"), "Walking pace"),
+            (k(A::Quiet).into(), "Silent or loud walk (hold + wheel to set)"),
             (k(A::Crouch), "Crouch"),
             (format!("{} + wheel", k(A::Crouch)), "How low (hold)"),
             (k(A::Prone), "Lie down"),
@@ -623,18 +561,18 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (k(A::Sprint), "Hold your breath, aiming"),
             (k(A::Reload), "Change magazine"),
             (k(A::CheckMag), "Check magazine, clear a jam"),
+            (k(A::CheckChamber), "Check the chamber"),
             (k(A::Inspect), "Look over your gun"),
             (k(A::FireMode), "Single or automatic"),
             (two(A::ZeroUp, A::ZeroDown), "Set sights for distance"),
-            (two(A::Grenade, A::Smoke), "Frag or smoke (hold, let go)"),
             (k(A::Light), "Light or laser"),
         ]),
         ("GEAR AND WOUNDS", vec![
             (k(A::Inventory), "Inventory, magazines, health"),
-            (k(A::Treat), "Treat your worst wound"),
-            (two(A::Quick1, A::Quick4), "Quick slots: medicine, food, drink"),
             (two(A::Rifle, A::Secondary), "Rifles"),
             (k(A::Pistol), "Pistol"),
+            (format!("{} to {}", k(A::Quick1), k(A::Quick5)), "Whatever you put there"),
+            (s("Point, 4 to 8"), "Put it there, in your bags"),
             (two(A::Hatchet, A::Pickaxe), "Hatchet, pickaxe"),
             (k(A::Holster), "Empty hands"),
             (k(A::ModRifle), "Work on the gun in hand"),

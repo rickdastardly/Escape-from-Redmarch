@@ -1,0 +1,118 @@
+// Hollow Pines, four kilometres across. Metres: +x is east, +z is south, and (0, 0) is the clearing
+// by the shelter. src/region.rs reads this and works out every street, plot, track and field from
+// it, so a place is moved or added by changing a line here. `cargo test region` checks the lot
+// (nothing in a lake, no road through a house, nothing off the edge) and draws it as a picture.
+//
+// The middle 400 metres (the shelter, Market Row, Ashcombe, Thornby and three camps) are laid out by
+// hand elsewhere: keep things here clear of them.
+(
+    lakes: [
+        (name: "The lake", at: (62, -48), r: 30),
+        (name: "Coldwater Mere", at: (-960, -1130), r: 135),
+        (name: "Stag Mere", at: (1450, -330), r: 95),
+        (name: "Long Water", at: (330, 1240), r: 105),
+        (name: "Black Tarn", at: (-1270, -830), r: 62),
+        (name: "Reed Mere", at: (1720, 560), r: 80),
+        (name: "Hagg Pool", at: (560, -330), r: 48),
+    ],
+    // `streets` run along the heading (radians from east towards south), `blocks` along each.
+    // `floors` is how tall the middle of it is.
+    towns: [
+        (name: "Pinewick", at: (800, 700), heading: 0.32, streets: 8, blocks: 5, floors: 5, seed: 11),
+        (name: "Kestrel Cross", at: (-560, 215), heading: -0.12, streets: 3, blocks: 2, floors: 3, seed: 12),
+        (name: "Harrow End", at: (-1430, 330), heading: 0.10, streets: 2, blocks: 2, floors: 2, seed: 13),
+        (name: "Coldwater", at: (-640, -1010), heading: 0.42, streets: 3, blocks: 2, floors: 3, seed: 14),
+        (name: "Stagmere", at: (1180, -640), heading: 0.18, streets: 3, blocks: 2, floors: 3, seed: 15),
+        (name: "Dunmoor", at: (-790, 1200), heading: -0.25, streets: 3, blocks: 3, floors: 3, seed: 16),
+    ],
+    // One lane of cottages each, with a track found to the nearest road.
+    villages: [
+        (name: "Nettlefold", at: (330, -560), heading: 0.5, length: 78, seed: 21),
+        (name: "Wrenhollow", at: (-260, -470), heading: 2.2, length: 64, seed: 22),
+        (name: "Crowbarrow", at: (1560, 210), heading: 1.2, length: 70, seed: 23),
+        (name: "Fallowmere", at: (330, 860), heading: 0.2, length: 90, seed: 24),
+        (name: "Oxlade", at: (-1060, 700), heading: 1.0, length: 72, seed: 25),
+        (name: "Tarnside", at: (-960, -560), heading: -0.4, length: 66, seed: 26),
+        (name: "Pikesrest", at: (930, -1290), heading: 0.9, length: 80, seed: 27),
+        (name: "Hobsgate", at: (-1610, -330), heading: 1.7, length: 74, seed: 28),
+        (name: "Larkwood", at: (1540, -1190), heading: -0.6, length: 60, seed: 29),
+        (name: "Gorse End", at: (-190, 1120), heading: 0.7, length: 68, seed: 30),
+        (name: "Saltby", at: (1440, 1475), heading: 0.3, length: 84, seed: 31),
+        (name: "Elderwick", at: (-1430, -1310), heading: 2.6, length: 70, seed: 32),
+        (name: "Brackenfold", at: (230, -1470), heading: -0.2, length: 76, seed: 33),
+        (name: "Withybourne", at: (1010, 1560), heading: 1.4, length: 66, seed: 34),
+        (name: "Mossend", at: (-1560, 1500), heading: 0.4, length: 62, seed: 35),
+        (name: "Hartsease", at: (480, 330), heading: 2.4, length: 58, seed: 36),
+    ],
+    // Tarmac. A road starts and ends at a point, a town's gate, or on another road.
+    roads: [
+        (name: "Border Road", points: [At(-2036, 350), At(-1800, 290), At(-1640, 292), Gate("Harrow End", West)]),
+        (name: "Border Road", points: [Gate("Harrow End", East), At(-1200, 372), At(-980, 330), At(-800, 252), Gate("Kestrel Cross", West)]),
+        (name: "Border Road", points: [Gate("Kestrel Cross", East), At(-400, 192), At(-270, 156), At(-160, 108), At(-100, 98), At(-63, 96)]),
+        (name: "Border Road", points: [At(42, 96), At(64, 99), At(88, 126), At(150, 170), At(260, 230), At(370, 330), At(440, 460), Gate("Pinewick", West)]),
+        (name: "Border Road", points: [Gate("Pinewick", East), At(1150, 830), At(1340, 850), At(1600, 780), At(1830, 860), At(2036, 900)]),
+        (name: "North Road", points: [Gate("Kestrel Cross", North), At(-600, 60), At(-540, -160), At(-440, -420), At(-450, -680), At(-540, -850), Gate("Coldwater", South)]),
+        (name: "North Road", points: [Gate("Coldwater", North), At(-700, -1230), At(-620, -1430), At(-420, -1640), At(-330, -1840), At(-300, -2036)]),
+        (name: "Ridge Road", points: [Gate("Coldwater", East), At(-420, -930), At(-180, -1010), At(130, -1050), At(480, -980), At(800, -800), At(960, -710), Gate("Stagmere", West)]),
+        (name: "Ridge Road", points: [Gate("Stagmere", East), At(1420, -600), At(1640, -690), At(1840, -640), At(2036, -600)]),
+        (name: "Mere Road", points: [Gate("Stagmere", South), At(1150, -420), At(1230, -160), At(1200, 120), At(1040, 330), Gate("Pinewick", North)]),
+        (name: "South Road", points: [Gate("Pinewick", South), At(700, 1060), At(640, 1300), At(440, 1490), At(120, 1560), At(-180, 1470), At(-400, 1330), Gate("Dunmoor", East)]),
+        (name: "South Road", points: [Gate("Dunmoor", West), At(-1090, 1290), At(-1340, 1170), At(-1480, 900), At(-1470, 640), Gate("Harrow End", South)]),
+        (name: "Gate Road", points: [At(120, 1560), At(150, 1700), At(90, 1880), At(100, 2036)]),
+        (name: "Moor Road", points: [Gate("Kestrel Cross", South), At(-560, 470), At(-680, 760), At(-740, 980), Gate("Dunmoor", North)]),
+        (name: "Saltby Road", points: [At(700, 1060), At(960, 1230), At(1160, 1300), At(1240, 1330)]),
+        (name: "Tarn Road", points: [Gate("Coldwater", West), At(-880, -920), At(-1080, -720), At(-1330, -560), At(-1530, -420)]),
+        (name: "Pikes Road", points: [Gate("Stagmere", North), At(1190, -860), At(1120, -1060), At(1000, -1200)]),
+    ],
+    // Everything else. Each faces the nearest road, and finds its own track to it.
+    spots: [
+        // A house, two barns and a yard.
+        (kind: Farm, name: "Cobb's Farm", at: (-330, 400), seed: 41),
+        (kind: Farm, name: "Hollin Farm", at: (180, 560), seed: 42),
+        (kind: Farm, name: "Birch Farm", at: (700, -60), seed: 43),
+        (kind: Farm, name: "Upper Farm", at: (-820, -240), seed: 44),
+        (kind: Farm, name: "Marl Farm", at: (-1180, 60), seed: 45),
+        (kind: Farm, name: "Tanner's Farm", at: (1380, 1080), seed: 46),
+        (kind: Farm, name: "Stone Farm", at: (-420, 780), seed: 47),
+        (kind: Farm, name: "Heron Farm", at: (640, 1560), seed: 48),
+        (kind: Farm, name: "Ridge Farm", at: (560, -1220), seed: 49),
+        (kind: Farm, name: "Low Farm", at: (-1120, 1560), seed: 50),
+        (kind: Farm, name: "Lane Farm", at: (1720, -930), seed: 51),
+        (kind: Farm, name: "Garth Farm", at: (-160, -1290), seed: 52),
+        // By the roadside: a garage, a canopy over the pumps, wrecks on the forecourt.
+        (kind: Station, name: "Border Fuel", at: (-1020, 376), seed: 61),
+        (kind: Station, name: "Ridge Fuel", at: (-20, -1070), seed: 62),
+        (kind: Station, name: "Southway Fuel", at: (300, 1560), seed: 63),
+        (kind: Station, name: "Eastgate Fuel", at: (1470, 860), seed: 64),
+        // Sheds, stacked logs and sawdust.
+        (kind: Sawmill, name: "Hagg Sawmill", at: (330, -230), seed: 71),
+        (kind: Sawmill, name: "Moor Sawmill", at: (-960, 960), seed: 72),
+        (kind: Sawmill, name: "North Sawmill", at: (-160, -1610), seed: 73),
+        // The Garrison's: sheds, barriers, weapon crates, and people who mean to keep them.
+        (kind: Depot, name: "Depot Nine", at: (1640, -160), seed: 81),
+        (kind: Depot, name: "Fort Hagg", at: (-1720, 760), seed: 82),
+        (kind: Depot, name: "Relay Station", at: (430, -1690), seed: 83),
+        (kind: Depot, name: "Southgate Camp", at: (240, 1800), seed: 84),
+        // A church on its own in the fields.
+        (kind: Church, name: "St Osyth's", at: (100, 330), seed: 90),
+        (kind: Church, name: "Moor Chapel", at: (-1260, 1010), seed: 92),
+        (kind: Church, name: "Elder Chapel", at: (-1130, -1500), seed: 93),
+        // Tents round a fire.
+        (kind: Camp, name: "Scav camp", at: (-330, -170), seed: 101),
+        (kind: Camp, name: "Scav camp", at: (420, 90), seed: 102),
+        (kind: Camp, name: "Scav camp", at: (-60, 760), seed: 103),
+        (kind: Camp, name: "Scav camp", at: (960, 260), seed: 104),
+        (kind: Camp, name: "Scav camp", at: (-1300, -80), seed: 105),
+        (kind: Camp, name: "Scav camp", at: (120, -830), seed: 106),
+        (kind: Camp, name: "Scav camp", at: (850, -480), seed: 107),
+        (kind: Camp, name: "Scav camp", at: (-1700, -920), seed: 108),
+        (kind: Camp, name: "Scav camp", at: (1250, -1520), seed: 109),
+        (kind: Camp, name: "Scav camp", at: (1300, 1720), seed: 110),
+        (kind: Camp, name: "Scav camp", at: (-560, 1620), seed: 111),
+        (kind: Camp, name: "Scav camp", at: (1780, 1180), seed: 112),
+        (kind: Camp, name: "Scav camp", at: (-1760, 1240), seed: 113),
+        (kind: Camp, name: "Scav camp", at: (-820, -1620), seed: 114),
+        (kind: Camp, name: "Scav camp", at: (640, 60), seed: 115),
+        (kind: Camp, name: "Scav camp", at: (-160, 1760), seed: 116),
+    ],
+)

@@ -1,0 +1,90 @@
+{
+  "about": "The trailer, start to finish. cut.py reads this and nothing else. Times are seconds, or \"bar:beat\" from where the music starts, both counted from 0. trailer/README.md says what every field does.",
+
+  "bpm": 90,
+  "fps": 30,
+  "shape": 2.388,
+  "end": 68.0,
+  "footage": "../footage",
+
+  "music": { "file": "trailer/war-theme.flac", "at": 5.333, "gain": 0.85, "under_voice": 0.45 },
+
+  "grade": { "contrast": 1.05, "colour": 1.06, "lift": { "night_raid": 1.35, "mara_camp": 1.2, "last_stand": 1.15, "aerial_flyover": 0.93 }, "punch": { "aerial_flyover": 1.25, "rooftops_over": 1.2 } },
+
+  "skip": { "scavs_firing": [14, 42, 62] },
+
+  "clips": [
+    { "at": 0.7,    "shot": "hook_rounds",    "from": 1, "until": 4.8, "zoom": [1.35, 1.42], "centre": [0.5, 0.86] },
+
+    { "at": "0:0",   "shot": "aerial_flyover", "zoom": [1.0, 1.04], "fade": 0.6 },
+    { "at": "1:2",   "shot": "rooftops_over",       "zoom": [1.0, 1.03] },
+    { "at": "2:2",   "shot": "street_push",    "zoom": [1.0, 1.02] },
+
+    { "at": "4:0",   "shot": "supply_drop",    "from": 25, "land": ["thud", "4:2"] },
+    { "at": "5:0",  "shot": "loot_shop",      "from": 33, "zoom": [1.35, 1.38], "centre": [0.43, 0.46] },
+    { "at": 19.791, "shot": "loot_shop",      "from": 60 },
+    { "at": "6:0",   "shot": "build_fort" },
+    { "at": "7:0",   "shot": "mara_camp",      "zoom": [1.0, 1.03] },
+
+    { "at": "8:0",   "shot": "scav_patrol",    "zoom": [1.0, 1.04] },
+    { "at": "9:2",   "shot": "scavs_firing",   "zoom": [1.02, 1.04], "until": "9:3" },
+
+    { "at": "10:0",  "shot": "fp_red_dot" },
+    { "at": "11:1",  "shot": "scavs_firing",   "from": 20, "zoom": [1.0, 1.03] },
+    { "at": "12:0",  "shot": "frag_street",    "from": 7, "land": ["blast", "13:0"], "zoom": [1.0, 1.03] },
+    { "at": "13:2",  "shot": "hook_payoff" },
+    { "at": "15:0",  "shot": "night_raid",     "zoom": [1.0, 1.03] },
+
+    { "at": "16:0",  "shot": "fp_reload",      "from": 72, "zoom": [1.04, 1.06], "hit": true },
+    { "at": "16:2",  "shot": "scav_patrol",    "from": 62, "zoom": [1.12, 1.16], "centre": [0.55, 0.5], "hit": true },
+    { "at": "17:0",  "shot": "fp_red_dot",     "from": 50, "zoom": [1.04, 1.06], "hit": true },
+    { "at": "17:2",  "shot": "night_raid",     "from": 60, "zoom": [1.04, 1.06], "hit": true },
+    { "at": "18:0",  "shot": "frag_street",    "from": 70, "land": ["blast", "18:0.1"], "speed": 0.6, "zoom": [1.04, 1.08], "hit": true },
+    { "at": "18:2",  "shot": "street_push",    "from": 50, "zoom": [1.04, 1.08], "hit": true },
+
+    { "at": "19:0",  "shot": "last_stand",     "zoom": [1.2, 1.28], "centre": [0.45, 0.6], "hit": true }
+  ],
+
+  "words": [
+    { "at": "0:2",    "until": "1:1.5",  "text": "2063", "big": true },
+    { "at": "4:0.3",  "until": "4:3.7",  "text": "TAKE WHAT YOU NEED" },
+    { "at": "6:0.3",  "until": "6:3.7",  "text": "BUILD WHAT YOU CAN" },
+    { "at": "15:0.3", "until": "15:3.7", "text": "HOLD IT TILL MORNING" }
+  ],
+
+  "title": {
+    "at": "20:0", "until": 65.0,
+    "over": "ESCAPE FROM", "name": "REDMARCH", "line": "FREE WINDOWS DEMO",
+    "small": "All footage from the game"
+  },
+
+  "voices": [
+    { "at": 3.3,  "until": 4.95, "file": "assets/voices/scav_search_2.ogg", "gain": 0.9, "words": "Come out, little rabbit." },
+    { "at": 8.9,  "until": 13.0, "file": "assets/voices/trailer_1.ogg", "words": "They say there's still a way out. West, past the last gate." },
+    { "at": 13.1, "until": 15.9, "file": "assets/voices/trailer_2.ogg", "words": "And between you and it, there's Redmarch." },
+    { "at": 24.1, "until": 27.3, "file": "assets/voices/trailer_3.ogg", "words": "Take what you need. Count what you've got left." },
+    { "at": 35.4, "until": 37.3, "file": "assets/voices/scav_spot_1.ogg", "gain": 0.8, "words": "Contact! Over there!" },
+    { "at": 61.3, "until": 64.8, "file": "assets/voices/trailer_4.ogg", "words": "Nobody's walked out of here with rounds to spare." }
+  ],
+
+  "sounds": [
+    { "at": 0.0,  "file": "assets/audio/ambience/wind.ogg", "gain": 0.35, "until": 4.8, "fade": 0.05 },
+    { "at": 0.15, "file": "assets/audio/weapons/foley/rifle/press_1.ogg", "gain": 0.8 },
+    { "at": 66.2, "file": "assets/audio/weapons/foley/rifle/press_4.ogg", "gain": 0.8 }
+  ],
+
+  "cues": {
+    "player":    { "file": "assets/audio/weapons/shots/ak545/own_a_*.ogg", "gain": 0.55, "duck": 0.35 },
+    "scav":      { "file": "assets/audio/weapons/shots/akm/near_*.ogg", "gain": 0.45, "duck": 0.25 },
+    "blast":     { "file": "assets/audio/weapons/shots/blast/near_*.ogg", "gain": 1.0, "duck": 0.8 },
+    "press":     { "file": "assets/audio/weapons/foley/rifle/press_*.ogg", "gain": 0.8 },
+    "click":     { "file": "assets/audio/weapons/foley/rifle/click.ogg", "gain": 0.8 },
+    "mag_out":   { "file": "assets/audio/weapons/foley/rifle/mag_out.ogg", "gain": 0.7 },
+    "mag_in":    { "file": "assets/audio/weapons/foley/rifle/mag_in.ogg", "gain": 0.8 },
+    "bolt_back": { "file": "assets/audio/weapons/foley/rifle/bolt_back_*.ogg", "gain": 0.7 },
+    "bolt_home": { "file": "assets/audio/weapons/foley/rifle/bolt_home.ogg", "gain": 0.8 },
+    "build":     { "file": "assets/audio/impacts/wood/impact_wood_medium_*.ogg", "gain": 0.7 },
+    "rummage":   { "file": "assets/audio/gear/rattle/*.ogg", "gain": 0.5 },
+    "thud":      { "file": "assets/audio/impacts/wood/impact_plank_medium_*.ogg", "gain": 1.0, "duck": 0.3 }
+  }
+}

@@ -1,55 +1,124 @@
-//! Heightfield terrain with a lake, raised edges and a detail-textured PBR ground material.
+//! The ground: a grid of heights, shaped to what stands on it (region.rs), with lakes and roads
+//! let in, and mountains round the edge. It's drawn in squares, finer the nearer they are.
 
+use crate::region::{REGION, Way};
 use bevy::{
     asset::RenderAssetUsages,
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
+    platform::collections::HashMap,
     prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
+use std::sync::{Arc, LazyLock};
 
-pub const HALF: f32 = 200.0;
+/// From the middle of the map to its edge.
+pub const HALF: f32 = 2048.0;
 const STEP: f32 = 2.0;
 pub const LAKE: Vec2 = Vec2::new(62.0, -48.0);
 const LAKE_R: f32 = 30.0;
-/// How far the water surface reaches from the lake's centre.
-const WATER_R: f32 = LAKE_R * 1.4;
+/// How far a lake's surface reaches from its centre, for each metre of its size.
+const WATER: f32 = 1.4;
 
 #[derive(Resource, Clone)]
 pub struct Terrain {
     pub n: usize,
-    pub heights: Vec<f32>,
+    pub heights: Arc<Vec<f32>>,
+    /// The lake by the shelter.
     pub water: f32,
+    /// Every lake's surface, in `REGION.lakes` order.
+    waters: Vec<f32>,
     /// Ground level of the high street (see street.rs), flattened at generation.
     pub street_y: f32,
     /// Ground level of each village's shelf, in `village::VILLAGES` order.
     pub village_ys: Vec<f32>,
-    forest: Fbm<Perlin>,
+    forest: Arc<Fbm<Perlin>>,
 }
 
 /// The one map: everything is placed on this ground.
 pub const SEED: u32 = 1987;
+static MAP: LazyLock<Terrain> = LazyLock::new(|| Terrain::make(SEED));
 
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Work out every row of a grid on all the processors at once.
+fn rows(n: usize, h: &mut [f32], f: impl Fn(Vec2, f32) -> f32 + Sync) {
+    let many = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+    let each = n.div_ceil(many);
+    std::thread::scope(|s| {
+        for (k, part) in h.chunks_mut(n * each).enumerate() {
+            let f = &f;
+            s.spawn(move || {
+                for (j, row) in part.chunks_mut(n).enumerate() {
+                    let z = -HALF + (k * each + j) as f32 * STEP;
+                    for (i, v) in row.iter_mut().enumerate() {
+                        *v = f(Vec2::new(-HALF + i as f32 * STEP, z), *v);
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// The height between the points of the grid.
+fn between(n: usize, h: &[f32], p: Vec2) -> f32 {
+    let g = ((p + HALF) / STEP).clamp(Vec2::ZERO, Vec2::splat((n - 1) as f32 - 0.001));
+    let (i, j) = (g.x as usize, g.y as usize);
+    let (tx, tz) = (g.x - i as f32, g.y - j as f32);
+    let v = |i: usize, j: usize| h[j * n + i];
+    let a = v(i, j) * (1.0 - tx) + v(i + 1, j) * tx;
+    let b = v(i, j + 1) * (1.0 - tx) + v(i + 1, j + 1) * tx;
+    a * (1.0 - tz) + b * tz
+}
+
 impl Terrain {
     pub fn generate(seed: u32) -> Self {
+        if seed == SEED { MAP.clone() } else { Self::make(seed) }
+    }
+
+    fn make(seed: u32) -> Self {
         let base = Fbm::<Perlin>::new(seed).set_octaves(5).set_frequency(0.0055);
         let detail = Fbm::<Perlin>::new(seed + 1).set_octaves(3).set_frequency(0.03);
         let forest = Fbm::<Perlin>::new(seed + 2).set_octaves(3).set_frequency(0.012);
+        // Hills you can see from one valley to the next.
+        let wide = Fbm::<Perlin>::new(seed + 3).set_octaves(3).set_frequency(0.0011);
+        let crags = Fbm::<Perlin>::new(seed + 4).set_octaves(4).set_frequency(0.004);
+        let r = &*REGION;
         let n = (HALF * 2.0 / STEP) as usize + 1;
+        // Where roads leave the map there's a pass through the mountains.
+        let passes: Vec<Vec2> = r.roads.iter().filter(|w| w.way == Way::Tarmac).flat_map(|w| w.points.iter().step_by(4)).copied().filter(|p| p.abs().max_element() > 1500.0).collect();
+        // (The middle, and the ground just round it, is as it always was.)
+        let raw = |p: Vec2| {
+            let at = [p.x as f64, p.y as f64];
+            let mut h = base.get(at) as f32 * 16.0 + detail.get(at) as f32 * 2.2;
+            let from = p.length();
+            if from > 230.0 {
+                h += smoothstep(230.0, 800.0, from) * wide.get(at) as f32 * 74.0;
+            }
+            let edge = p.abs().max_element();
+            if edge > 1560.0 {
+                let c = crags.get(at) as f32;
+                let up = smoothstep(1620.0, 2010.0, edge + c * 90.0);
+                if up > 0.0 {
+                    let pass = passes.iter().map(|q| q.distance_squared(p)).fold(f32::MAX, f32::min).sqrt();
+                    h += up * up * (120.0 + 90.0 * (1.0 - c.abs() * 2.4)) * (0.06 + 0.94 * smoothstep(30.0, 260.0, pass));
+                }
+            }
+            h
+        };
         let mut heights = vec![0.0; n * n];
+        rows(n, &mut heights, |p, _| raw(p));
         // The high street sits on a level shelf at the average height of the ground under it.
-        let raw = |x: f32, z: f32| base.get([x as f64, z as f64]) as f32 * 16.0 + detail.get([x as f64, z as f64]) as f32 * 2.2;
         let mut street_y = 0.0;
         let mut samples = 0.0;
         let (sx, sz) = (crate::street::X1 - crate::street::X0, crate::street::Z1 - crate::street::Z0);
         for a in 0..12 {
             for b in 0..5 {
-                street_y += raw(crate::street::X0 + sx * (a as f32 + 0.5) / 12.0, crate::street::Z0 + sz * (b as f32 + 0.5) / 5.0);
+                street_y += raw(Vec2::new(crate::street::X0 + sx * (a as f32 + 0.5) / 12.0, crate::street::Z0 + sz * (b as f32 + 0.5) / 5.0));
                 samples += 1.0;
             }
         }
@@ -64,7 +133,7 @@ impl Terrain {
                     for b in -reach..=reach {
                         let q = v.centre + Vec2::new(a as f32, b as f32) * 4.5;
                         if q.distance(v.centre) <= v.r - 3.0 {
-                            sum += raw(q.x, q.y);
+                            sum += raw(q);
                             k += 1.0;
                         }
                     }
@@ -72,62 +141,144 @@ impl Terrain {
                 sum / k
             })
             .collect();
-        for j in 0..n {
-            for i in 0..n {
-                let x = -HALF + i as f32 * STEP;
-                let z = -HALF + j as f32 * STEP;
-                let mut h = base.get([x as f64, z as f64]) as f32 * 16.0 + detail.get([x as f64, z as f64]) as f32 * 2.2;
-                let edge = smoothstep(140.0, 196.0, x.abs().max(z.abs()));
-                h += edge * edge * 38.0;
-                // Keep the spawn clearing gentle.
-                let spawn = 1.0 - smoothstep(10.0, 34.0, Vec2::new(x, z).length());
-                h = h * (1.0 - spawn * 0.7) + spawn * 0.7 * 1.5;
-                let ld = Vec2::new(x, z).distance(LAKE) / LAKE_R;
-                h -= 8.0 * (1.0 - smoothstep(0.55, 1.5, ld));
+        // The same for every place beyond the middle, and round each lake.
+        let mean = |f: &dyn Fn(Vec2) -> Vec2| (0..144).map(|k| between(n, &heights, f(Vec2::new((k % 12) as f32 + 0.5, (k / 12) as f32 + 0.5) / 6.0 - 1.0))).sum::<f32>() / 144.0;
+        let shelf_ys: Vec<f32> = r.shelves.iter().map(|s| mean(&|q| s.frame.out(q * s.half))).collect();
+        let lake_ys: Vec<f32> = r.lakes.iter().map(|l| mean(&|q| l.at + q * l.r * 1.2)).collect();
+        rows(n, &mut heights, |p, mut h| {
+            let (x, z) = (p.x, p.y);
+            // Keep the spawn clearing gentle.
+            let spawn = 1.0 - smoothstep(10.0, 34.0, p.length());
+            h = h * (1.0 - spawn * 0.7) + spawn * 0.7 * 1.5;
+            for &i in r.lakes_near(p) {
+                let l = &r.lakes[i as usize];
+                let d = l.out(p);
+                if i > 0 {
+                    h += (lake_ys[i as usize] - h) * (1.0 - smoothstep(1.15, 1.65, d));
+                }
+                h -= (7.0 + l.r / 30.0) * (1.0 - smoothstep(0.55, 1.5, d));
+            }
+            if p.abs().max_element() < crate::region::MIDDLE + 20.0 {
                 let s = crate::street::flatten_weight(x, z);
                 h = h * (1.0 - s) + street_y * s;
                 for (v, vy) in crate::village::VILLAGES.iter().zip(&village_ys) {
                     let w = v.weight(x, z);
                     h = h * (1.0 - w) + vy * w;
                 }
-                heights[j * n + i] = h;
             }
+            for &i in r.shelves_near(p) {
+                h += (shelf_ys[i as usize] - h) * r.shelves[i as usize].weight(p);
+            }
+            h
+        });
+        // Water sits just below the lowest point of the shoreline so a lake never spills.
+        let waters: Vec<f32> = r
+            .lakes
+            .iter()
+            .map(|l| {
+                let rim = (0..96).map(|k| k as f32 / 96.0 * std::f32::consts::TAU).map(|a| between(n, &heights, l.at + Vec2::from_angle(a) * l.r * l.reach(a) * 1.15)).fold(f32::MAX, f32::min);
+                (rim - 0.6).min(between(n, &heights, l.at) + 4.0 + l.r / 40.0)
+            })
+            .collect();
+        // And no ground just past the shore is any lower, or it'd be under water that isn't there.
+        rows(n, &mut heights, |p, h| r.lakes_near(p).iter().filter(|i| **i > 0).fold(h, |h, &i| {
+            let d = r.lakes[i as usize].out(p);
+            if (1.15..1.75).contains(&d) { h.max(waters[i as usize] + 0.7 * smoothstep(1.15, 1.35, d) - 9.0 * smoothstep(1.4, 1.75, d)) } else { h }
+        }));
+        // Every road's height along its way: the lie of the land with the bumps taken out, meeting
+        // whatever it runs into.
+        let mut grades: Vec<Vec<f32>> = Vec::new();
+        for (k, road) in r.roads.iter().enumerate() {
+            let mut g: Vec<f32> = road.points.iter().map(|p| between(n, &heights, *p)).collect();
+            let last = g.len() - 1;
+            let join = |p: Vec2, own: f32| {
+                let near = r.roads[..k].iter().zip(&grades).flat_map(|(q, g)| q.points.iter().zip(g)).min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p)));
+                near.filter(|q| q.0.distance(p) < 9.0).map_or(own, |q| *q.1)
+            };
+            let ends = (join(road.points[0], g[0]), join(road.points[last], g[last]));
+            for reach in [7usize, 5, 3] {
+                let was = g.clone();
+                for (i, v) in g.iter_mut().enumerate() {
+                    let r = reach.min(i).min(last - i);
+                    *v = was[i - r..=i + r].iter().sum::<f32>() / (r * 2 + 1) as f32;
+                }
+            }
+            let (a, b) = (ends.0 - g[0], ends.1 - g[last]);
+            for (i, v) in g.iter_mut().enumerate() {
+                let fall = |k: usize| 1.0 - smoothstep(0.0, 10.0, k as f32);
+                *v += a * fall(i) + b * fall(last - i);
+            }
+            // Nothing a lorry couldn't climb (or a cart, on a track).
+            let most = if road.way == Way::Tarmac { 0.13 } else { 0.21 };
+            let long = |i: usize| road.points[i].distance(road.points[i - 1]) * most;
+            // Level where somebody's yard is, and out of the water.
+            let set: Vec<Option<f32>> = road.points.iter().map(|p| (r.on_a_shelf(*p) > 0.4).then(|| between(n, &heights, *p))).collect();
+            let dry: Vec<f32> = road.points.iter().map(|p| r.lakes_near(*p).iter().filter(|l| r.lakes[**l as usize].at.distance(*p) < r.lakes[**l as usize].r * 1.6).map(|l| waters[*l as usize] + 1.1).fold(f32::MIN, f32::max)).collect();
+            let hold = |g: &mut [f32], i: usize| g[i] = if i == 0 { ends.0 } else if i == last { ends.1 } else { set[i].unwrap_or(g[i].max(dry[i])) };
+            for round in 0..3 {
+                for i in 1..=last {
+                    g[i] = g[i].clamp(g[i - 1] - long(i), g[i - 1] + long(i));
+                    hold(&mut g, i);
+                }
+                for i in (1..=last).rev() {
+                    g[i - 1] = g[i - 1].clamp(g[i] - long(i), g[i] + long(i));
+                    hold(&mut g, i - 1);
+                }
+                if round < 2 {
+                    let was = g.clone();
+                    for i in 1..last {
+                        g[i] = (was[i - 1] + was[i] * 2.0 + was[i + 1]) / 4.0;
+                        hold(&mut g, i);
+                    }
+                }
+            }
+            grades.push(g);
         }
-        let mut t = Terrain { n, heights, water: 0.0, street_y, village_ys, forest };
-        // Water sits just below the lowest point of the shoreline so the lake never spills.
-        let mut rim = f32::MAX;
-        for k in 0..64 {
-            let a = k as f32 / 64.0 * std::f32::consts::TAU;
-            rim = rim.min(t.height(LAKE.x + a.cos() * LAKE_R * 1.15, LAKE.y + a.sin() * LAKE_R * 1.15));
-        }
-        t.water = (rim - 0.6).min(t.height(LAKE.x, LAKE.y) + 4.0);
+        rows(n, &mut heights, |p, h| {
+            let mut best = (0.0f32, h);
+            for &(w, k) in r.ways_near(p) {
+                let (road, k) = (&r.roads[w as usize], k as usize);
+                let (a, b) = (road.points[k], road.points[k + 1]);
+                let t = ((p - a).dot(b - a) / a.distance_squared(b).max(1e-6)).clamp(0.0, 1.0);
+                let y = grades[w as usize][k] * (1.0 - t) + grades[w as usize][k + 1] * t;
+                let off = p.distance(a.lerp(b, t)) - road.way.half() - 1.8;
+                // The deeper the cutting, the further back its sides start.
+                let weight = 1.0 - smoothstep(0.0, (6.0 + 2.4 * (y - h).abs()).min(48.0), off);
+                if weight > best.0 + 1e-4 {
+                    best = (weight, y);
+                }
+            }
+            h + (best.1 - h) * best.0 * (1.0 - r.on_a_shelf(p))
+        });
+        let mut t = Terrain { n, heights: Arc::new(heights), water: 0.0, waters, street_y, village_ys, forest: Arc::new(forest) };
+        t.water = t.waters[0];
         t
     }
 
-    /// Water surface height at (x, z), or far below the world away from the lake. The water
-    /// plane only covers the lake basin, so low ground elsewhere (like the spawn clearing) is dry.
+    fn at(&self, p: Vec2) -> f32 {
+        between(self.n, &self.heights, p)
+    }
+
     /// Level ground at height 0, for tests.
     #[cfg(test)]
     pub fn flat() -> Self {
-        let mut t = Self::generate(1);
-        t.heights.fill(0.0);
+        let mut t = Self::generate(SEED);
+        t.heights = Arc::new(vec![0.0; t.n * t.n]);
+        t.waters.fill(-50.0);
         t.water = -50.0;
         t
     }
 
+    /// Water surface height at (x, z), or far below the world away from the lakes. The water only
+    /// covers their basins, so low ground elsewhere (like the spawn clearing) is dry.
     pub fn water_at(&self, x: f32, z: f32) -> f32 {
-        if Vec2::new(x, z).distance(LAKE) < WATER_R { self.water } else { f32::MIN / 2.0 }
+        let p = Vec2::new(x, z);
+        let r = &*REGION;
+        r.lakes_near(p).iter().find(|i| r.lakes[**i as usize].out(p) < WATER).map_or(f32::MIN / 2.0, |i| self.waters[*i as usize])
     }
 
     pub fn height(&self, x: f32, z: f32) -> f32 {
-        let fx = ((x + HALF) / STEP).clamp(0.0, (self.n - 1) as f32 - 0.001);
-        let fz = ((z + HALF) / STEP).clamp(0.0, (self.n - 1) as f32 - 0.001);
-        let (i, j) = (fx as usize, fz as usize);
-        let (tx, tz) = (fx - i as f32, fz - j as f32);
-        let h = |i: usize, j: usize| self.heights[j * self.n + i];
-        let a = h(i, j) * (1.0 - tx) + h(i + 1, j) * tx;
-        let b = h(i, j + 1) * (1.0 - tx) + h(i + 1, j + 1) * tx;
-        a * (1.0 - tz) + b * tz
+        self.at(Vec2::new(x, z))
     }
 
     pub fn normal(&self, x: f32, z: f32) -> Vec3 {
@@ -138,7 +289,40 @@ impl Terrain {
     /// 0 = open meadow, 1 = dense forest.
     pub fn forest(&self, x: f32, z: f32) -> f32 {
         let v = self.forest.get([x as f64, z as f64]) as f32;
-        smoothstep(-0.15, 0.35, v)
+        let p = Vec2::new(x, z);
+        // Out in the country there are great woods and open moors as well as thickets and glades.
+        let far = smoothstep(170.0, 420.0, p.length());
+        let wide = if far > 0.0 { self.forest.get([x as f64 * 0.16 + 900.0, z as f64 * 0.16]) as f32 * 1.5 * far } else { 0.0 };
+        smoothstep(-0.15, 0.35, v + wide) * (1.0 - REGION.levelled(p))
+    }
+
+    /// What covers the ground at `q`, `y` up and with its normal pointing up by `up`: meadow,
+    /// woodland litter, rock and bare earth. The ground's mesh carries these as its vertex colours
+    /// (see terrain_mat.rs), and the grass grows by them.
+    pub fn cover(&self, q: Vec2, y: f32, up: f32) -> [f32; 4] {
+        static PATCH: LazyLock<Fbm<Perlin>> = LazyLock::new(|| Fbm::<Perlin>::new(77).set_octaves(4).set_frequency(0.05));
+        let mix = |a: [f32; 4], b: [f32; 4], t: f32| [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t);
+        let (grass, needles, rock, mud) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        let r = &*REGION;
+        let p = PATCH.get([q.x as f64, q.y as f64]) as f32;
+        // Grass in the open, forest floor only well under the trees.
+        let mut c = mix(grass, needles, smoothstep(0.35, 0.9, self.forest(q.x, q.y) + p * 0.2));
+        c = mix(c, mud, smoothstep(0.55, 0.85, p) * 0.4);
+        c = mix(c, rock, smoothstep(0.86, 0.72, up));
+        // Mud on a lake's shore. (Low ground elsewhere is just low.)
+        for &k in r.lakes_near(q) {
+            let l = &r.lakes[k as usize];
+            let shore = 1.0 - smoothstep(WATER, WATER + 12.0 / l.r, l.out(q));
+            let water = self.waters[k as usize];
+            c = mix(c, mud, (1.0 - smoothstep(water + 0.2, water + 1.8, y)) * shore);
+        }
+        // Trampled ground round the street, and worn ground by the cottages. (The shader draws
+        // the roads, tracks and lanes.)
+        if q.abs().max_element() < crate::region::MIDDLE + 20.0 {
+            c = mix(c, mud, crate::street::flatten_weight(q.x, q.y) * 0.62);
+            c = mix(c, mud, crate::village::flatten_weight(q.x, q.y) * 0.38);
+        }
+        mix(c, mud, r.levelled(q) * 0.42)
     }
 
     pub fn in_play_area(&self, x: f32, z: f32) -> bool {
@@ -176,98 +360,267 @@ pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::terrain_mat::TerrainMaterialPlugin).insert_resource(Terrain::generate(SEED)).add_systems(Startup, spawn_terrain);
+        app.add_plugins(crate::terrain_mat::TerrainMaterialPlugin).insert_resource(Terrain::generate(SEED)).add_systems(Startup, setup).add_systems(Update, lay_ground);
     }
 }
 
-fn spawn_terrain(
+// --- drawing it ---------------------------------------------------------------------------------
+
+/// The side of a square of ground.
+const SQUARE: f32 = 128.0;
+/// How far apart the points of its mesh are at each level, and out to what distance that's used.
+/// Past the last there's only mist.
+const LEVELS: [(f32, f32); 4] = [(2.0, 120.0), (4.0, 330.0), (8.0, 700.0), (16.0, 1250.0)];
+
+type Square = (i32, i32);
+
+struct Laid {
+    entity: Entity,
+    /// For the ray tracer, which can't read the ground's own material.
+    twin: Option<Entity>,
+    level: Option<usize>,
+    coming: Option<(usize, Task<Mesh>)>,
+}
+
+/// The ground that's drawn just now.
+#[derive(Resource)]
+pub struct Ground {
+    squares: HashMap<Square, Laid>,
+    material: Handle<crate::terrain_mat::TerrainMaterial>,
+    plain: Handle<StandardMaterial>,
+}
+
+impl Ground {
+    /// Everything near `p` is there, as fine as it gets.
+    pub fn ready(&self, p: Vec2) -> bool {
+        let c = (p / SQUARE).floor();
+        self.squares.get(&(c.x as i32, c.y as i32)).is_some_and(|s| s.level == Some(0))
+    }
+}
+
+/// Keep the ground laid round the camera: as many squares in the works at once as there are hands.
+fn lay_ground(mut commands: Commands, terrain: Res<Terrain>, ground: Option<ResMut<Ground>>, mut meshes: ResMut<Assets<Mesh>>, cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>) {
+    let (Some(mut ground), Ok(cam)) = (ground, cam.single()) else { return };
+    let ground = &mut *ground;
+    let p = cam.translation().xz();
+    let away = |s: Square| {
+        let lo = Vec2::new(s.0 as f32, s.1 as f32) * SQUARE;
+        (lo - p).max(p - lo - SQUARE).max(Vec2::ZERO).length()
+    };
+    let far = LEVELS[LEVELS.len() - 1].1;
+    ground.squares.retain(|s, l| {
+        let keep = away(*s) < far + SQUARE;
+        if !keep {
+            for e in [Some(l.entity), l.twin].into_iter().flatten() {
+                commands.entity(e).despawn();
+            }
+        }
+        keep
+    });
+    let mut busy = 0;
+    for l in ground.squares.values_mut() {
+        let Some((level, task)) = &mut l.coming else { continue };
+        let Some(mesh) = block_on(poll_once(task)) else {
+            busy += 1;
+            continue;
+        };
+        let level = *level;
+        let mesh = meshes.add(mesh);
+        // Solari only ray traces StandardMaterial, so the ray tracer gets a hidden twin of the
+        // ground with the single forest-floor texture (rtx.rs tags it like any other mesh).
+        if let Some(e) = l.twin.take() {
+            commands.entity(e).despawn();
+        }
+        if cfg!(feature = "rtx") && level == 0 {
+            l.twin = Some(commands.spawn((Name::new("Terrain (ray tracing)"), Mesh3d(mesh.clone()), MeshMaterial3d(ground.plain.clone()), Transform::default(), Visibility::Hidden)).id());
+        }
+        let mut e = commands.entity(l.entity);
+        e.insert((Mesh3d(mesh), MeshMaterial3d(ground.material.clone())));
+        if level > 1 {
+            e.insert(NotShadowCaster);
+        } else {
+            e.remove::<NotShadowCaster>();
+        }
+        l.level = Some(level);
+        l.coming = None;
+    }
+    const HANDS: usize = 6;
+    if busy >= HANDS {
+        return;
+    }
+    let reach = (far / SQUARE).ceil() as i32;
+    let c = (p / SQUARE).floor().as_ivec2();
+    let edge = (HALF / SQUARE) as i32;
+    let mut wanted: Vec<(f32, Square, usize)> = Vec::new();
+    for j in (c.y - reach).max(-edge)..=(c.y + reach).min(edge - 1) {
+        for i in (c.x - reach).max(-edge)..=(c.x + reach).min(edge - 1) {
+            let d = away((i, j));
+            let Some(level) = LEVELS.iter().position(|l| d < l.1) else { continue };
+            let now = match ground.squares.get(&(i, j)) {
+                Some(l) if l.coming.is_some() => continue,
+                Some(l) => l.level,
+                None => None,
+            };
+            // Coarser again only once it's well out of range, so walking to and fro costs nothing.
+            let good = now.is_some_and(|n| n == level || n < level && d < LEVELS[n].1 + 40.0);
+            if !good {
+                // Something there at all comes before something finer.
+                wanted.push((d + if now.is_none() { 0.0 } else { 90.0 }, (i, j), level));
+            }
+        }
+    }
+    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, s, level) in wanted.into_iter().take(HANDS - busy) {
+        let land = terrain.clone();
+        let task = AsyncComputeTaskPool::get().spawn(async move { square(&land, s, LEVELS[level].0) });
+        let l = ground.squares.entry(s).or_insert_with(|| Laid {
+            entity: commands.spawn((Name::new("Terrain"), Transform::default(), Visibility::default())).id(),
+            twin: None,
+            level: None,
+            coming: None,
+        });
+        l.coming = Some((level, task));
+    }
+}
+
+/// One square of ground with a point every `step` metres, and a skirt hanging from its edges so
+/// nothing shows between it and a coarser neighbour.
+fn square(t: &Terrain, s: Square, step: f32) -> Mesh {
+    let n = (SQUARE / step) as i32 + 1;
+    let from = Vec2::new(s.0 as f32, s.1 as f32) * SQUARE;
+    let many = ((n + 2) * (n + 2)) as usize;
+    let (mut pos, mut nrm, mut uv, mut col, mut tan) = (Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many));
+    for j in -1..=n {
+        for i in -1..=n {
+            let (a, b) = (i.clamp(0, n - 1), j.clamp(0, n - 1));
+            let q = from + Vec2::new(a as f32, b as f32) * step;
+            let (x, z) = (q.x, q.y);
+            let y = t.at(q);
+            let nn = t.normal(x, z);
+            pos.push([x, if (a, b) == (i, j) { y } else { y - step * 1.2 }, z]);
+            nrm.push(nn.to_array());
+            let along = (Vec3::X - nn * nn.x).normalize();
+            tan.push([along.x, along.y, along.z, 1.0]);
+            uv.push([x / 3.0, z / 3.0]);
+            col.push(t.cover(q, y, nn.y));
+        }
+    }
+    let w = (n + 2) as u32;
+    let mut idx = Vec::with_capacity(((w - 1) * (w - 1) * 6) as usize);
+    for j in 0..w - 1 {
+        for i in 0..w - 1 {
+            let a = j * w + i;
+            let (b, c, d) = (a + 1, a + w, a + w + 1);
+            idx.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+    let usage = if cfg!(feature = "rtx") { RenderAssetUsages::default() } else { RenderAssetUsages::RENDER_WORLD };
+    Mesh::new(PrimitiveTopology::TriangleList, usage)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, tan)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// A lake's surface, with how deep it is in the first texture coordinate. It goes just past the
+/// shoreline, under the bank.
+fn surface(l: &crate::region::Lake, level: f32, t: &Terrain) -> Mesh {
+    const ROUND: u32 = 128;
+    // Closest together near the shore, where the depth changes the water's colour.
+    const RINGS: [f32; 16] = [0.0, 0.25, 0.45, 0.6, 0.7, 0.78, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.16, 1.23, 1.31, WATER];
+    let (mut pos, mut uv) = (Vec::new(), Vec::new());
+    for r in RINGS {
+        for k in 0..ROUND {
+            let a = k as f32 / ROUND as f32 * std::f32::consts::TAU;
+            let p = Vec2::from_angle(a) * l.r * l.reach(a) * r;
+            pos.push([p.x, 0.0, p.y]);
+            uv.push([level - t.at(l.at + p), 0.0]);
+        }
+    }
+    let idx = (0..RINGS.len() as u32 - 1)
+        .flat_map(|r| {
+            (0..ROUND).flat_map(move |k| {
+                let (a, b) = (r * ROUND + k, r * ROUND + (k + 1) % ROUND);
+                [a, b, a + ROUND, b, b + ROUND, a + ROUND]
+            })
+        })
+        .collect();
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+fn setup(
     mut commands: Commands,
     terrain: Res<Terrain>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut tmats: ResMut<Assets<crate::terrain_mat::TerrainMaterial>>,
+    mut waters: ResMut<Assets<crate::terrain_mat::WaterMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut surfaces: crate::surface::SurfaceKit,
 ) {
-    let n = terrain.n;
-    let mut pos = Vec::with_capacity(n * n);
-    let mut nrm = Vec::with_capacity(n * n);
-    let mut uv = Vec::with_capacity(n * n);
-    let mut col = Vec::with_capacity(n * n);
-    let patch = Fbm::<Perlin>::new(77).set_octaves(4).set_frequency(0.05);
-    // Vertex colours carry layer weights for the terrain shader: r meadow, g woodland litter,
-    // b rock, a bare earth (see terrain_mat.rs).
-    let mix = |a: [f32; 4], b: [f32; 4], t: f32| [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t);
-    let (grass_w, needles_w, rock_w, mud_w) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
-    for j in 0..n {
-        for i in 0..n {
-            let x = -HALF + i as f32 * STEP;
-            let z = -HALF + j as f32 * STEP;
-            let y = terrain.heights[j * n + i];
-            let nn = terrain.normal(x, z);
-            pos.push([x, y, z]);
-            nrm.push(nn.to_array());
-            uv.push([x / 3.0, z / 3.0]);
-            let p = patch.get([x as f64, z as f64]) as f32;
-            // Grass in the open, forest floor only well under the trees.
-            let mut c = mix(grass_w, needles_w, smoothstep(0.35, 0.9, terrain.forest(x, z) + p * 0.2));
-            c = mix(c, mud_w, smoothstep(0.55, 0.85, p) * 0.4);
-            c = mix(c, rock_w, smoothstep(0.86, 0.72, nn.y));
-            // Mud on the lake shore. (Low ground elsewhere is just low.)
-            let shore = 1.0 - smoothstep(WATER_R, WATER_R + 12.0, LAKE.distance(Vec2::new(x, z)));
-            c = mix(c, mud_w, (1.0 - smoothstep(terrain.water + 0.2, terrain.water + 1.8, y)) * shore);
-            // Trampled ground round the street, and worn ground by the cottages. (The shader draws
-            // the tracks and lanes.)
-            c = mix(c, mud_w, crate::street::flatten_weight(x, z) * 0.62);
-            c = mix(c, mud_w, crate::village::flatten_weight(x, z) * 0.38);
-            col.push(c);
-        }
+    let plain = crate::textures::detail_material(&crate::textures::FOREST_GROUND, crate::textures::FOREST_GROUND_AVERAGE, &mut images, 0.6);
+    let material = tmats.add(crate::terrain_mat::terrain_material(&mut surfaces, &mut images));
+    commands.insert_resource(Ground { squares: default(), material, plain: mats.add(plain) });
+    let water = waters.add(crate::terrain_mat::WaterMaterial { base: StandardMaterial { reflectance: 0.36, ..default() }, extension: default() });
+    for (l, y) in REGION.lakes.iter().zip(&terrain.waters) {
+        commands.spawn((
+            Name::new(l.name),
+            Water,
+            Mesh3d(meshes.add(surface(l, *y, &terrain))),
+            MeshMaterial3d(water.clone()),
+            Transform::from_xyz(l.at.x, *y, l.at.y),
+            NotShadowCaster,
+        ));
     }
-    let mut idx = Vec::with_capacity((n - 1) * (n - 1) * 6);
-    for j in 0..n - 1 {
-        for i in 0..n - 1 {
-            let a = (j * n + i) as u32;
-            let b = a + 1;
-            let c = a + n as u32;
-            let d = c + 1;
-            idx.extend_from_slice(&[a, c, b, b, c, d]);
-        }
-    }
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
-        .with_inserted_indices(Indices::U32(idx));
-    let _ = mesh.generate_tangents();
-    let mesh = meshes.add(mesh);
-    commands.spawn((
-        Name::new("Terrain"),
-        Mesh3d(mesh.clone()),
-        MeshMaterial3d(tmats.add(crate::terrain_mat::terrain_material(&mut surfaces, &mut images))),
-        Transform::default(),
-    ));
-    // Solari only ray traces StandardMaterial, so the ray tracer gets a hidden twin of the
-    // ground with the single forest-floor texture (rtx.rs tags it like any other mesh).
-    if cfg!(feature = "rtx") {
-        let ground = crate::textures::detail_material(&crate::textures::FOREST_GROUND, &mut images, 0.6);
-        commands.spawn((Name::new("Terrain (ray tracing)"), Mesh3d(mesh), MeshMaterial3d(mats.add(ground)), Transform::default(), Visibility::Hidden));
-    }
+}
 
-    commands.spawn((
-        Name::new("Lake"),
-        Water,
-        // A disc just past the shoreline. (It used to be a square whose corner reached the low
-        // ground by the shelter and showed up there as a stray patch of water.)
-        Mesh3d(meshes.add(Circle::new(WATER_R).mesh().resolution(96))),
-        MeshMaterial3d(mats.add(StandardMaterial {
-            base_color: Color::srgba(0.03, 0.05, 0.045, 0.88),
-            perceptual_roughness: 0.04,
-            reflectance: 0.6,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        })),
-        Transform::from_xyz(LAKE.x, terrain.water, LAKE.y).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
-        NotShadowCaster,
-    ));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Flat where something stands, no cliffs on a road, and the lakes hold water.
+    #[test]
+    fn terrain_suits_what_stands_on_it() {
+        let started = std::time::Instant::now();
+        let t = Terrain::generate(SEED);
+        println!("made in {:?}", started.elapsed());
+        let r = &*REGION;
+        let mut wrong = Vec::new();
+        for s in r.sites.iter().filter(|s| s.plan().is_some()) {
+            let (at, size) = s.round();
+            let ys = (0..8).map(|k| t.at(at + Vec2::from_angle(k as f32 * 0.785) * size * 0.9));
+            let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+            if hi - lo > 0.35 {
+                wrong.push(format!("{:?} at {at} stands on a slope of {:.1} m", s.build, hi - lo));
+            }
+        }
+        for road in &r.roads {
+            for w in road.points.windows(2) {
+                let steep = (t.at(w[0]) - t.at(w[1])).abs() / w[0].distance(w[1]).max(0.5);
+                if steep > if road.way == Way::Tarmac { 0.27 } else { 0.42 } {
+                    wrong.push(format!("{} ({:?}) climbs {steep:.2} at {}", road.name, road.way, w[0]));
+                }
+                if t.at(w[0]) < t.water_at(w[0].x, w[0].y) + 0.2 {
+                    wrong.push(format!("{} is under water at {}", road.name, w[0]));
+                }
+            }
+        }
+        for (l, y) in r.lakes.iter().zip(&t.waters) {
+            let deep = y - t.at(l.at);
+            println!("{}: {deep:.1} m deep, at {y:.1} m", l.name);
+            if deep < 2.0 {
+                wrong.push(format!("{} is {deep:.1} m deep", l.name));
+            }
+        }
+        let highest = t.heights.iter().copied().fold(f32::MIN, f32::max);
+        println!("the highest ground is {highest:.0} m");
+        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+    }
 }

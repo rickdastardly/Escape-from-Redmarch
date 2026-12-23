@@ -7,7 +7,7 @@ Single-player, first-person survival base-builder in Rust on **Bevy 0.20.1**. Th
 | Area | Status |
 |---|---|
 | Compiles | **Yes**, with and without `--features rtx`. Only dead-code warnings. |
-| Unit tests | **145 pass** (`cargo test`), over the rules of inventory, magazines, skills, ballistics, sound, saves, tasks and more. |
+| Unit tests | **175 pass** (`cargo test`), over the rules of inventory, magazines, skills, ballistics, sound, saves, tasks and more. |
 | Launched | **Yes**, in a software renderer (Mesa lavapipe under Xvfb): the screenshot tour runs to the end with no panics, in both raster and ray-traced mode. Not yet played on a real GPU. |
 | Screenshots | `HOLDOUT_SHOWCASE=shots cargo run` produces the tour. Software rendering is slow and grainy, so judge final colour on real hardware. |
 
@@ -199,7 +199,7 @@ Hourly improvement runs while the owner sleeps; player-facing notes are in `PATC
   * **Sketchfab downloads**: 31 models the owner approved, in `Game Project/incoming/sketchfab/<name>/` (model.glb + info.json with author and licence), listed in `docs/MODEL_SHORTLIST.md`. Downloading needs her API token (not stored anywhere persistent) and `api.sketchfab.com` in the environment allowlist. Credit each one in CREDITS.md and the F1 help when it goes in.
   * **Gear on the character**: `tools/render_loadout.py` renders `assets/icons/loadout/base.png` (Rocketbox soldier_05, plain ACU) and one 320x680 layer per gear piece with the body as a holdout (`primary`, `secondary`, `sidearm`, `hatchet`, `pickaxe`, each pack and rig). `icons::loadout_layer`/`worn_layer`; the CHARACTER portrait (160x340) stacks base, secondary, primary, backpack, pickaxe, rig, sidearm, hatchet. Test `character_layers_line_up`. The sling bag has no layer.
   * **Tools and pistol**: Poly Haven `hatchet`, `picke_dirty_01` and `service_pistol` (`models::parts_placed`, `service_pistol_place/_muzzle`, `PistolSlide`); the pickaxe has its own hip pose leaning forward. Scavs still use the old Quaternius pistol.
-  * Scheduled improvement task turned off at the owner's request (14:47); she'll set a new one up later.
+  * Scheduled improvement task turned off at the owner's request (14:47); they'll set a new one up later.
   * **Next**: bring in the downloaded guns (start with AK-74M, AKS-74U, MR-133, VSS, and the Makarov as the PM pistol): normalise each in Blender to the AK kit frame (rear sight at origin, -Z forward) so `ARMS_RIFLE` fits, per-gun stats/ammo/loot/icons.
 
 * **New guns and vest refit (20 Dec), demo build 11 at 3:40 PM** (`arsenal.rs`, `weapons.rs`, `items.rs`, `audio.rs`, `hud.rs`, `inventory_ui.rs`, `icons.rs`, `tools/build_gun.py`, `tools/render_loadout.py`, `tools/render_icons.py`):
@@ -287,6 +287,22 @@ She asked for improvements all night, "MORE like Tarkov without being an exact c
 - **Skills** (`skills.rs`): 28 of them, ten ranks each. `Player::knack` holds what they come to; the rest of the game reads only that. Pictures come from `tools/skill_icons.py`.
 - **Levels** (`level.rs`): `needs(n)` is the curve, `OPENS` what each opens, `trusted_with(item)` the level a trader wants, `kit(level)` what you get up with. `HOLDOUT_LOOK` words: `level=N`, `learned`, `risen`, `skills`.
 - **Trailer tools** (`trailer/`): shots and edit are data now. See `trailer/README.md`.
+
+### Demo build 28 (23 Dec): the big map, fights, hands, keys, speed
+
+- **The map** has its own note, `docs/MAP.md`: read that first.
+- **Scavs' bodies** (`limbs.rs`, `ai.rs`): legs, hips, spine, arms and head are posed each frame on top of the clips: stepping the way they're actually going, leaning into turns, flinching, kneeling, reloading.
+- **Your hands** (`reach.rs`, `gun_anim.rs`): `Reach` puts the left hand on what you use. Magazines are taken out, looked at, filled and put back by the hands for every gun.
+- **The gun display** (`gun_hud.rs`) says only what you'd know: a rough amount until you check with T.
+- **Keys** (`settings.rs`, `quick.rs`): settings files carry `keys`, and `moved` gives anyone still on an old default the new one. Nothing is ever put on 4 to 8 for the player.
+- **Stance** (`player.rs`): crouch depth and quietness are both 0 to 1, set with the wheel while the key is held.
+- **Task goals that are done, not fetched** (`errands.rs`): work, hold, leave, find, and kills with conditions.
+- **Staying up** (`safety.rs`): a crash is written to `logs/` and said in a message box; running out of graphics memory restarts the game on lower settings.
+- **Staying fast** (`smooth.rs`): watches the frame time and steps through `rungs` of quality, cheapest to lose first. `HOLDOUT_RUNG=0..5` holds one still.
+- **Sound through walls** (`hearing.rs`, `Colliders::crossings`): the line walks the grid cell by cell and stops once the answer can't change. Two sounds are measured again each frame.
+- **Looks** (`surface.rs`, `town.rs::ways`): each town has its own walls and roofs. A `Set4k` with no relief is shipped at 2K. `tools/pack_tree.sh` decides what ships.
+- **Installer** (`installer/`): a small program of its own that fetches the newest release's zip, picks up where it left off, checks every file, keeps saves, and can remove the game again.
+- **Automatic players** (`monkey.rs`, `dry_run.rs`): see "Checking it" in the map note.
 
 ## Known issues and things to tune
 

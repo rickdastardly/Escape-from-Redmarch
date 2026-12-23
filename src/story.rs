@@ -13,6 +13,7 @@
 use crate::{
     Interact, Interactable, Notify, UiMode, fonts,
     building::Piece,
+    deeds::{Blow, Foe},
     hud::font,
     items::{Inventory, Item, ItemId, LootBox},
     player::{Player, PlayerCamera},
@@ -39,19 +40,123 @@ pub enum Kind {
     Side,
 }
 
+/// Where something has to happen: round a point (x, z, metres), or in a place by its name.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub enum Spot {
+    At(f32, f32, f32),
+    In(String),
+}
+
+impl Spot {
+    fn place(name: &str) -> Option<&'static crate::region::Place> {
+        crate::region::REGION.places.iter().find(|p| p.name == name)
+    }
+
+    /// Its middle, and how far out it goes, as one circle. (Nothing if there's no such place.)
+    pub fn round(&self) -> Option<Vec3> {
+        match self {
+            Spot::At(x, z, r) => Some(Vec3::new(*x, *z, *r)),
+            Spot::In(name) => Self::place(name)
+                .map(|p| p.frame.at.extend(p.half.max_element()))
+                .or_else(|| crate::deeds::PLACES.iter().find(|p| p.0 == name).map(|p| Vec3::new(p.1, p.2, p.3))),
+        }
+    }
+
+    /// Is `p` there, or within `room` metres of it?
+    pub fn holds(&self, p: Vec2, room: f32) -> bool {
+        match self {
+            Spot::In(name) if let Some(place) = Self::place(name) => place.holds(p, room + 6.0),
+            _ => self.round().is_some_and(|r| r.xy().distance(p) <= r.z + room),
+        }
+    }
+}
+
+/// What it has to be done with.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Pistol,
+    Shotgun,
+    /// Anything that fires a rifle round.
+    Rifle,
+    /// The battle rifle and the quiet one: aimed fire.
+    Marksman,
+    Blade,
+    Blast,
+}
+
+impl Tool {
+    fn is(self, b: Blow) -> bool {
+        use crate::weapons::HandKind as H;
+        match (self, b) {
+            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov)) => true,
+            (Tool::Shotgun, Blow::Gun(H::Mr133)) => true,
+            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss)) => true,
+            (Tool::Marksman, Blow::Gun(H::Slr | H::Vss)) => true,
+            (Tool::Blade, Blow::Blade) | (Tool::Blast, Blow::Blast) => true,
+            _ => false,
+        }
+    }
+}
+
+/// Who counts. (`Scav` is anybody who isn't the Garrison's.)
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Who {
+    Scav,
+    Garrison,
+    Raider,
+    Sexton,
+}
+
+impl Who {
+    pub(crate) fn is(self, f: Foe) -> bool {
+        match self {
+            Who::Scav => f != Foe::Garrison,
+            Who::Garrison => f == Foe::Garrison,
+            Who::Raider => f == Foe::Raider,
+            Who::Sexton => f == Foe::Sexton,
+        }
+    }
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub enum Objective {
-    Reach { x: f32, z: f32, r: f32, label: String },
+    Reach { at: Spot, label: String },
     /// Carry this many (checked live, not taken).
     Have { item: ItemId, count: u32 },
     /// Bring this many to whoever you hand the task in to (taken then).
     Deliver { item: ItemId, count: u32 },
-    Kill { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, #[serde(default)] sexton: bool, label: String },
+    /// By your own hand, and only the ones that fit: who, where, with what, from at least how far
+    /// off, in the head, after dark.
+    Kill {
+        count: u32,
+        #[serde(default)]
+        near: Option<Spot>,
+        #[serde(default)]
+        who: Option<Who>,
+        #[serde(default)]
+        with: Option<Tool>,
+        #[serde(default)]
+        beyond: f32,
+        #[serde(default)]
+        head: bool,
+        #[serde(default)]
+        night: bool,
+        label: String,
+    },
     Build { piece: Piece, count: u32 },
     Craft { item: ItemId, count: u32 },
     /// Open containers (crates, cabinets, bodies) you haven't opened before.
     /// (With `drop`, supply drops only.)
-    Search { count: u32, #[serde(default)] near: Option<(f32, f32, f32)>, #[serde(default)] drop: bool, label: String },
+    Search { count: u32, #[serde(default)] near: Option<Spot>, #[serde(default)] drop: bool, label: String },
+    /// Something that turns up in one of the containers there, if you go through enough of them.
+    /// `what` is how it's spoken of: "the pharmacist's ledger".
+    Find { near: Spot, what: String, label: String },
+    /// Leave this many there, with the key held down for `secs`.
+    Leave { item: ItemId, count: u32, at: Spot, #[serde(default = "leaving")] secs: f32, label: String },
+    /// Something there to see to. `what` is the words you see when you look at it.
+    Work { at: Spot, secs: f32, what: String, label: String },
+    /// Stay there for `secs` while `waves` lots of them come at you.
+    Hold { at: Spot, secs: u32, waves: u32, #[serde(default)] garrison: bool, label: String },
     /// Pick up this many after taking the task (chopping, mining, picking or looting).
     Gather { item: ItemId, count: u32 },
     Survive { nights: u32 },
@@ -59,21 +164,36 @@ pub enum Objective {
     Talk { label: String },
 }
 
+fn leaving() -> f32 {
+    4.0
+}
+
 impl Objective {
-    fn target(&self) -> u32 {
+    pub(crate) fn target(&self) -> u32 {
         match self {
-            Objective::Reach { .. } | Objective::Talk { .. } => 1,
+            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } => 1,
             Objective::Have { count, .. } | Objective::Deliver { count, .. } | Objective::Kill { count, .. } | Objective::Build { count, .. } => *count,
             Objective::Craft { count, .. } | Objective::Search { count, .. } | Objective::Gather { count, .. } => *count,
             Objective::Survive { nights } => *nights,
+            Objective::Hold { secs, .. } => *secs,
+        }
+    }
+
+    /// Where it has to be done, if that matters.
+    pub fn spot(&self) -> Option<&Spot> {
+        match self {
+            Objective::Reach { at, .. } | Objective::Leave { at, .. } | Objective::Work { at, .. } | Objective::Hold { at, .. } => Some(at),
+            Objective::Find { near, .. } => Some(near),
+            Objective::Kill { near, .. } | Objective::Search { near, .. } => near.as_ref(),
+            _ => None,
         }
     }
 
     pub fn text(&self, contact: Option<&str>) -> String {
-        let item = |i: &ItemId| i.def().name.to_lowercase();
-        let n = |c: u32, i: &ItemId| if c == 1 { format!("a {}", item(i)) } else { format!("{c} {}", item(i)) };
+        let n = |c: u32, i: &ItemId| i.counted(c);
         match self {
             Objective::Reach { label, .. } | Objective::Kill { label, .. } | Objective::Search { label, .. } | Objective::Talk { label } => label.clone(),
+            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } => label.clone(),
             Objective::Have { item: i, count } => format!("Carry {}", n(*count, i)),
             Objective::Deliver { item: i, count } => match contact {
                 Some(c) => format!("Bring {} {}", name_of(c), n(*count, i)),
@@ -81,7 +201,7 @@ impl Objective {
             },
             Objective::Build { piece, count } => if *count == 1 { format!("Build a {}", piece.name().to_lowercase()) } else { format!("Build {count} {}s", piece.name().to_lowercase()) },
             Objective::Craft { item: i, count } => format!("Craft {}", n(*count, i)),
-            Objective::Gather { item: i, count } => format!("Gather {count} {}", item(i)),
+            Objective::Gather { item: i, count } => format!("Gather {}", n(*count, i)),
             Objective::Survive { nights } => if *nights == 1 { "Survive a night".into() } else { format!("Survive {nights} nights") },
         }
     }
@@ -102,7 +222,16 @@ pub struct TaskDef {
     pub done: String,
     #[serde(default)]
     pub rewards: Vec<(ItemId, u32)>,
+    /// Your level has to be at least this before it's offered.
+    #[serde(default)]
+    pub level: u32,
+    /// Die, and it's all to do again.
+    #[serde(default)]
+    pub one_life: bool,
 }
+
+/// What's shown under the goals of a task that has to be done in one life.
+pub const ONE_LIFE: &str = "All in one life: die, and you start again";
 
 impl TaskDef {
     /// The person it's handed in to, if any.
@@ -148,9 +277,11 @@ pub struct Person {
     nothing: &'static str,
 }
 
-pub static PEOPLE: [Person; 2] = [
+pub static PEOPLE: [Person; 3] = [
     Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
     Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
+    // Outside St Osyth's, by the gate.
+    Person { id: "varley", name: "Varley", at: Vec2::new(117.5, 320.5), model: "characters/soldier_05.glb", greet: &["varley_hello_1", "varley_hello_2", "varley_hello_3"], nothing: "varley_nothing" },
 ];
 
 /// Name shown on subtitles and in the log.
@@ -158,6 +289,7 @@ pub fn name_of(who: &str) -> &'static str {
     match who {
         "mara" => "Mara",
         "corwin" => "Corwin",
+        "varley" => "Varley",
         "kestrel" => "Kestrel (radio)",
         _ => "",
     }
@@ -255,6 +387,36 @@ impl Story {
         self.status[i] == Status::Active && (0..self.defs[i].objectives.len()).all(|k| matches!(self.defs[i].objectives[k], Objective::Talk { .. }) || self.met(i, k, inv, day))
     }
 
+    /// Whether a task you're on has you out to kill whoever's at `p`.
+    pub fn after(&self, p: Vec2) -> bool {
+        (0..self.defs.len()).filter(|i| self.status[*i] == Status::Active).any(|i| self.defs[i].objectives.iter().zip(&self.progress[i]).any(|(o, n)| matches!(o, Objective::Kill { near: Some(at), .. } if at.holds(p, 0.0)) && *n < o.target()))
+    }
+
+    /// Everything in the list before this goal is done. (Ground isn't held, or a thing found, until
+    /// you've done what comes first.)
+    pub fn earlier_done(&self, (i, k): (usize, usize), inv: &Inventory, day: u32) -> bool {
+        (0..k).all(|j| self.met(i, j, inv, day))
+    }
+
+    /// `n` more toward a goal.
+    pub fn advance(&mut self, (i, k): (usize, usize), n: u32, notify: &mut MessageWriter<Notify>) {
+        let target = self.defs[i].objectives[k].target();
+        let p = &mut self.progress[i][k];
+        if *p < target {
+            *p = p.saturating_add(n).min(target);
+            if *p == target {
+                notify.write(Notify(format!("Done: {}", self.defs[i].objectives[k].text(self.defs[i].contact()))));
+            }
+            self.rev += 1;
+        }
+    }
+
+    /// Back to nothing done of it.
+    pub fn set_back(&mut self, (i, k): (usize, usize)) {
+        self.progress[i][k] = 0;
+        self.rev += 1;
+    }
+
     pub fn counts(&self, kind: Kind) -> (usize, usize) {
         let all = self.defs.iter().filter(|d| d.kind == kind).count();
         let done = self.defs.iter().enumerate().filter(|(i, d)| d.kind == kind && self.status[*i] == Status::Done).count();
@@ -270,7 +432,7 @@ pub fn carried(inv: &Inventory, id: ItemId) -> u32 {
 
 /// Take `n` of `id`: from the grids first, then equipped slots, then worn gear (whose contents are
 /// left at the player's feet).
-fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
+pub fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
     let mut left = n - inv.take(id, n);
     for s in inv.slots.iter_mut() {
         if left == 0 {
@@ -319,7 +481,25 @@ pub struct Built(pub Piece);
 #[derive(Message, Clone, Copy)]
 pub struct Crafted(pub ItemId, pub u32);
 
-/// The player pressed E on someone.
+/// Someone you've killed, and how.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Fell {
+    pub who: Foe,
+    pub with: Blow,
+    pub dist: f32,
+    pub head: bool,
+    pub at: Vec3,
+}
+
+/// A container or a body you hadn't been into before.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Opened {
+    pub at: Vec3,
+    pub drop: bool,
+    pub body: bool,
+}
+
+/// The player pressed the key on someone.
 #[derive(Message, Clone, Copy)]
 pub struct TalkTo(pub Entity);
 
@@ -345,6 +525,8 @@ impl Plugin for StoryPlugin {
         app.insert_resource(Story::new())
             .add_message::<Built>()
             .add_message::<Crafted>()
+            .add_message::<Fell>()
+            .add_message::<Opened>()
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
             .add_systems(Update, (track, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
@@ -352,11 +534,15 @@ impl Plugin for StoryPlugin {
     }
 }
 
-/// `HOLDOUT_DEV_TASKS=id,id` marks those tasks done at start (for testing later tasks).
+/// `HOLDOUT_DEV_TASKS=id,id` marks those tasks done at start (for testing later tasks), or taken on
+/// if there's a `+` in front.
 fn dev_done(mut story: ResMut<Story>) {
     let ids = std::env::var("HOLDOUT_DEV_TASKS").unwrap_or_default();
     for id in ids.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(i) = story.index(id) {
+        if let Some(i) = id.strip_prefix('+').and_then(|id| story.index(id)) {
+            story.status[i] = Status::Active;
+            story.tracked = Some(i);
+        } else if let Some(i) = story.index(id) {
             story.status[i] = Status::Done;
         }
     }
@@ -381,9 +567,9 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         crate::camp::spawn_tent(&mut commands, &assets, &mut meshes, &terrain, Vec3::new(tent.x, 0.0, tent.y), yaw + 0.3);
         let seat = p.at - side * 1.7;
         commands.spawn((
-            Mesh3d(assets.log.clone()),
-            MeshMaterial3d(assets.bark_mat.clone()),
-            Transform::from_xyz(seat.x, terrain.height(seat.x, seat.y) + 0.18, seat.y).with_rotation(Quat::from_rotation_y(yaw) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)).with_scale(Vec3::new(0.3, 1.6, 0.3)),
+            Mesh3d(assets.trunk.clone()),
+            MeshMaterial3d(assets.trunk_mat.clone()),
+            Transform::from_xyz(seat.x, terrain.height(seat.x, seat.y) + 0.02, seat.y).with_rotation(Quat::from_rotation_y(yaw + std::f32::consts::FRAC_PI_2)).with_scale(Vec3::new(0.62, 1.25, 1.25)),
         ));
         let body = server.load(GltfAssetLabel::Scene(0).from_asset(p.model));
         commands
@@ -393,7 +579,12 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
                 c.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
                 c.spawn((Npc(i), Transform::from_xyz(0.0, 1.25, 0.0), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Talk to {}", p.name), radius: 0.9 }));
             });
-        let clip = server.load(GltfAssetLabel::Animation(if p.id == "mara" { 1 } else { 0 }).from_asset(p.model));
+        let idle = match p.id {
+            "mara" => 1,
+            "varley" => 3,
+            _ => 0,
+        };
+        let clip = server.load(GltfAssetLabel::Animation(idle).from_asset(p.model));
         let (graph, node) = AnimationGraph::from_clip(clip);
         anims.push((graphs.add(graph), node));
     }
@@ -427,41 +618,28 @@ fn track(
     time: Res<Time>,
     mut story: ResMut<Story>,
     mut inv: ResMut<Inventory>,
-    clock: Res<DayClock>,
+    (clock, mode, level): (Res<DayClock>, Res<UiMode>, Res<crate::level::Level>),
     player: Query<&Transform, With<Player>>,
-    scavs: Query<(Entity, &crate::ai::Scav, &GlobalTransform)>,
-    looting: Res<crate::Looting>,
-    boxes: Query<(&LootBox, &GlobalTransform)>,
+    (mut fell, mut opened): (MessageReader<Fell>, MessageReader<Opened>),
     (mut built, mut crafted): (MessageReader<Built>, MessageReader<Crafted>),
-    (mut dead, mut opened, mut last): (Local<HashSet<Entity>>, Local<HashSet<Entity>>, Local<HashMap<ItemId, u32>>),
+    (mut last, mut tries, mut was_dead): (Local<HashMap<ItemId, u32>>, Local<HashMap<(usize, usize), u32>>, Local<bool>),
     (mut say, mut deeds): (MessageWriter<Say>, MessageWriter<crate::deeds::Deed>),
     mut notify: MessageWriter<Notify>,
     speaking: Res<Speaking>,
+    mut rng: ResMut<crate::WorldRng>,
     mut commands: Commands,
 ) {
     let Ok(ptr) = player.single() else { return };
     let pos = ptr.translation;
     let day = clock.day;
-    let near = |n: &Option<(f32, f32, f32)>, p: Vec3| n.is_none_or(|(x, z, r)| Vec2::new(p.x - x, p.z - z).length() <= r);
+    let night = !(0.23..0.86).contains(&clock.t);
+    let near = |n: &Option<Spot>, p: Vec3| n.as_ref().is_none_or(|s| s.holds(p.xz(), 0.0));
     // What happened this frame.
-    let mut kills = Vec::new();
-    for (e, s, gt) in &scavs {
-        if s.dead && dead.insert(e) {
-            let boss = s.role == crate::ai::Role::Sexton;
-            kills.push((gt.translation(), boss));
-            if boss {
-                notify.write(Notify("The Sexton is dead. The Row is quiet, for now.".into()));
-            }
-        }
+    let kills: Vec<Fell> = fell.read().copied().collect();
+    if kills.iter().any(|k| k.who == Foe::Sexton) {
+        notify.write(Notify("The Sexton is dead. The Row is quiet, for now.".into()));
     }
-    let mut searched = Vec::new();
-    if let Some(e) = looting.0 {
-        if let Ok((lb, gt)) = boxes.get(e) {
-            if lb.name != "Dropped items" && opened.insert(e) {
-                searched.push((gt.translation(), lb.name == crate::airdrop::NAME));
-            }
-        }
-    }
+    let searched: Vec<Opened> = opened.read().copied().collect();
     let builds: Vec<Piece> = built.read().map(|b| b.0).collect();
     let crafts: Vec<(ItemId, u32)> = crafted.read().map(|c| (c.0, c.1)).collect();
     let mut gained: HashMap<ItemId, u32> = HashMap::new();
@@ -480,6 +658,19 @@ fn track(
     }
     last.retain(|k, _| watched.contains(k));
 
+    // Some have to be done in one life.
+    let dead = *mode == UiMode::Dead;
+    if dead && !*was_dead {
+        for i in 0..story.defs.len() {
+            if story.status[i] == Status::Active && story.defs[i].one_life && story.progress[i].iter().any(|p| *p > 0) {
+                story.progress[i].iter_mut().for_each(|p| *p = 0);
+                story.rev += 1;
+                notify.write(Notify(format!("{}: back to the start", story.defs[i].title)));
+            }
+        }
+    }
+    *was_dead = dead;
+
     let mut changed = false;
     for i in 0..story.defs.len() {
         if story.status[i] != Status::Active {
@@ -487,31 +678,41 @@ fn track(
         }
         for k in 0..story.defs[i].objectives.len() {
             let add = match &story.defs[i].objectives[k] {
-                Objective::Reach { x, z, r, .. } => (Vec2::new(pos.x - x, pos.z - z).length() <= *r) as u32,
-                Objective::Kill { near: n, sexton, .. } => kills.iter().filter(|(p, boss)| near(n, *p) && (*boss || !sexton)).count() as u32,
-                Objective::Search { near: n, drop, .. } => searched.iter().filter(|(p, dropped)| near(n, *p) && (*dropped || !drop)).count() as u32,
+                Objective::Reach { at, .. } => at.holds(pos.xz(), 0.0) as u32,
+                Objective::Kill { near: n, who, with, beyond, head, night: dark, .. } => {
+                    let fits = |f: &&Fell| near(n, f.at) && who.is_none_or(|w| w.is(f.who)) && with.is_none_or(|w| w.is(f.with)) && f.dist >= *beyond && (f.head || !head) && (night || !dark);
+                    kills.iter().filter(fits).count() as u32
+                }
+                Objective::Search { near: n, drop, .. } => searched.iter().filter(|o| near(n, o.at) && (o.drop || !drop)).count() as u32,
+                Objective::Find { near: n, what, .. } if story.progress[i][k] == 0 && story.earlier_done((i, k), &inv, day) => {
+                    // Likelier each time, and there by the fifth.
+                    let found = searched.iter().filter(|o| !o.body && n.holds(o.at.xz(), 0.0)).any(|_| {
+                        let t = tries.entry((i, k)).or_insert(0);
+                        *t += 1;
+                        rng.0.random::<f32>() < *t as f32 * 0.2
+                    });
+                    if found {
+                        tries.remove(&(i, k));
+                        notify.write(Notify(format!("In with the rest of it: {what}")));
+                    }
+                    found as u32
+                }
                 Objective::Build { piece, .. } => builds.iter().filter(|b| *b == piece).count() as u32,
                 Objective::Craft { item, .. } => crafts.iter().filter(|c| c.0 == *item).map(|c| c.1).sum(),
                 Objective::Gather { item, .. } => gained.get(item).copied().unwrap_or(0),
                 _ => 0,
             };
             if add > 0 {
-                let target = story.defs[i].objectives[k].target();
-                let p = &mut story.progress[i][k];
-                if *p < target {
-                    *p = (*p + add).min(target);
-                    changed = true;
-                    if *p == target {
-                        notify.write(Notify(format!("Done: {}", story.defs[i].objectives[k].text(story.defs[i].contact()))));
-                    }
-                }
+                let rev = story.rev;
+                story.advance((i, k), add, &mut notify);
+                changed |= story.rev != rev;
             }
         }
     }
 
     // Unlock what's now open.
     for i in 0..story.defs.len() {
-        if story.status[i] == Status::Locked && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
+        if story.status[i] == Status::Locked && level.level() >= story.defs[i].level && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
             story.status[i] = Status::Available;
             changed = true;
         }
@@ -722,7 +923,7 @@ fn offer_keys(
 }
 
 /// The talk window: who, the briefing, objectives, rewards, accept or not.
-fn offer_ui(mut commands: Commands, story: Res<Story>, roots: Query<Entity, With<OfferRoot>>, mut shown: Local<Option<usize>>) {
+fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::settings::Binds>, roots: Query<Entity, With<OfferRoot>>, mut shown: Local<Option<usize>>) {
     if *shown == story.offer {
         return;
     }
@@ -736,6 +937,7 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, roots: Query<Entity, With
     commands
         .spawn((
             OfferRoot,
+            crate::menu::KeepShown,
             GlobalZIndex(30),
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::End, padding: UiRect::bottom(px(90)), ..default() },
             BackgroundGradient::from(LinearGradient::to_top(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.75), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 60.0)])),
@@ -750,12 +952,15 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, roots: Query<Entity, With
                     for o in &d.objectives {
                         p.spawn((Text::new(format!("-  {}", o.text(d.contact()))), font(16.0), TextColor(INK)));
                     }
+                    if d.one_life {
+                        p.spawn((Text::new(ONE_LIFE), font(14.0), TextColor(GOLD)));
+                    }
                     if !d.rewards.is_empty() {
                         let r: Vec<String> = d.rewards.iter().map(|(id, n)| if *n == 1 { id.def().name.to_string() } else { format!("{n} x {}", id.def().name) }).collect();
                         p.spawn((Text::new(format!("Reward:  {}", r.join(",  "))), font(15.0), TextColor(GOLD), Node { margin: UiRect::top(px(6)), ..default() }));
                     }
                     p.spawn(Node { column_gap: px(12), margin: UiRect::top(px(14)), ..default() }).with_children(|b| {
-                        for (label, which) in [("ACCEPT  (E)", OfferBtn::Accept), ("TRADE  (T)", OfferBtn::Trade), ("NOT NOW  (ESC)", OfferBtn::Later)] {
+                        for (label, which) in [(format!("ACCEPT  ({})", crate::settings::key_name(binds.key(crate::settings::Action::Interact))), OfferBtn::Accept), ("TRADE  (T)".into(), OfferBtn::Trade), ("NOT NOW  (ESC)".into(), OfferBtn::Later)] {
                             b.spawn((
                                 Interaction::default(),
                                 bevy::ui::FocusPolicy::Block,
@@ -841,7 +1046,7 @@ fn markers(
     clock: Res<DayClock>,
     mode: Res<UiMode>,
     npcs: Query<(&Npc, &GlobalTransform)>,
-    cam: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
+    (cam, view): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>),
     mut marks: Query<(&Marker, &mut Node, &mut Text, &mut TextColor, &mut Visibility)>,
     mut made: Local<bool>,
 ) {
@@ -859,7 +1064,7 @@ fn markers(
         let offer = (0..story.defs.len()).any(|i| story.status[i] == Status::Available && story.defs[i].giver == person.id);
         let sym = if hand_in { "?" } else if offer { "!" } else { "" };
         let at = npcs.iter().find(|(n, _)| n.0 == m.0).map(|(_, g)| g.translation() + Vec3::Y * 0.85);
-        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok());
+        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok()).map(|p| p / view.0);
         let show = *mode == UiMode::Play && !sym.is_empty() && screen.is_some();
         vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(s) = screen {
@@ -891,7 +1096,10 @@ mod tests {
                 assert!(ids.contains(r.as_str()), "{} needs unknown task {r}", d.id);
             }
             assert!(!d.objectives.is_empty(), "{} has objectives", d.id);
-            assert!(["narrator", "kestrel", "mara", "corwin"].contains(&d.giver.as_str()), "{} giver", d.id);
+            for o in &d.objectives {
+                assert!(o.spot().is_none_or(|s| s.round().is_some()), "{}: no such place as {:?}", d.id, o.spot());
+            }
+            assert!(["narrator", "kestrel", "mara", "corwin", "varley"].contains(&d.giver.as_str()), "{} giver", d.id);
             assert!(voice::exists(&format!("task_{}_brief", d.id)), "{} brief is voiced", d.id);
             assert!(voice::exists(&format!("task_{}_done", d.id)), "{} done is voiced", d.id);
             // Something has to be able to hand in Talk objectives.

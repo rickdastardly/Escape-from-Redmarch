@@ -10,6 +10,8 @@ use crate::{
     inventory_ui::FreshFind,
     items::{ItemId, LootBox, Rarity},
     player::Player,
+    region::REGION,
+    story::{Fell, Opened},
     sky::DayClock,
     weapons::{Gunshot, HandKind, Hands},
 };
@@ -17,11 +19,14 @@ use bevy::{
     platform::collections::{HashMap, HashSet},
     prelude::*,
 };
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Foe {
     Scav,
     Raider,
+    /// One of the Garrison's own, from a depot or the middle of Pinewick.
+    Garrison,
     Guard,
     Sexton,
 }
@@ -76,7 +81,12 @@ pub enum Blow {
 }
 
 /// Places worth finding: name, and where (x, z), and how near counts.
-pub const PLACES: &[(&str, f32, f32, f32)] = &[
+pub static PLACES: LazyLock<Vec<(&'static str, f32, f32, f32)>> = LazyLock::new(|| {
+    // (A save knows them by number: add new ones at the end.)
+    let rest = REGION.places.iter().map(|p| (p.name, p.frame.at.x, p.frame.at.y, p.half.min_element().max(14.0)));
+    MIDDLE.iter().copied().chain(rest).chain(REGION.lakes.iter().skip(1).map(|l| (l.name, l.at.x, l.at.y, l.r + 16.0))).collect()
+});
+const MIDDLE: &[(&str, f32, f32, f32)] = &[
     ("Mara's camp", 18.0, -30.0, 10.0),
     ("Market Row", -4.0, 96.0, 26.0),
     ("The checkpoint", 30.0, 96.0, 12.0),
@@ -98,9 +108,21 @@ struct Seen {
     hits: HashMap<Entity, u32>,
     dead: HashSet<Entity>,
     boxes: HashSet<Entity>,
+    /// (Buildings come and go as you move about, so theirs go by which one it is.)
+    kept: HashSet<crate::mason::Stocked>,
     found: Option<u32>,
     day: Option<u32>,
     raid: bool,
+}
+
+pub(crate) fn foe(s: &Scav) -> Foe {
+    match s.role {
+        Role::Sexton => Foe::Sexton,
+        Role::Guard(_) => Foe::Guard,
+        Role::Scav if s.raid => Foe::Raider,
+        Role::Scav => Foe::Scav,
+        Role::Garrison => Foe::Garrison,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -111,13 +133,13 @@ fn witness(
     fresh: Res<FreshFind>,
     looting: Res<crate::Looting>,
     scavs: Query<(Entity, &Scav, &Transform)>,
-    boxes: Query<&LootBox>,
+    boxes: Query<(&LootBox, &GlobalTransform, Option<&crate::mason::Stocked>)>,
     players: Query<&Transform, With<Player>>,
     mut shots: MessageReader<Gunshot>,
     (mut built, mut crafted): (MessageReader<crate::story::Built>, MessageReader<crate::story::Crafted>),
     mut been: ResMut<Been>,
     mut seen: Local<Seen>,
-    mut out: MessageWriter<Deed>,
+    (mut out, mut fell, mut opened): (MessageWriter<Deed>, MessageWriter<Fell>, MessageWriter<Opened>),
 ) {
     for s in shots.read().filter(|s| s.by_player) {
         if let Some(g) = s.gun {
@@ -128,7 +150,7 @@ fn witness(
     crafted.read().for_each(|c| _ = out.write(Deed::Crafted(c.0, c.1)));
     let Ok(at) = players.single().map(|t| t.translation) else { return };
     let mut raiders = false;
-    for (e, s, _) in &scavs {
+    for (e, s, t) in &scavs {
         raiders |= s.raid && !s.dead;
         let blow = if s.blast { Blow::Blast } else if hands.kind.is_gun() { Blow::Gun(hands.kind) } else { Blow::Blade };
         let n = seen.hits.entry(e).or_insert(0);
@@ -143,13 +165,10 @@ fn witness(
             *n = s.struck.0;
         }
         if s.dead && seen.dead.insert(e) && s.by_player {
-            let who = match s.role {
-                Role::Sexton => Foe::Sexton,
-                Role::Guard(_) => Foe::Guard,
-                Role::Scav if s.raid => Foe::Raider,
-                Role::Scav => Foe::Scav,
-            };
-            out.write(Deed::Downed { who, with: blow, dist: s.struck.1, head: s.head && blow != Blow::Blast });
+            let who = foe(s);
+            let head = s.head && blow != Blow::Blast;
+            out.write(Deed::Downed { who, with: blow, dist: s.struck.1, head });
+            fell.write(Fell { who, with: blow, dist: s.struck.1, head, at: t.translation });
         }
     }
     if matches!(*mode, UiMode::Menu | UiMode::Dead) {
@@ -168,9 +187,18 @@ fn witness(
         }
     }
     if let Some(e) = looting.0 {
-        if let Ok(b) = boxes.get(e) {
-            if !matches!(b.name.as_str(), "Dropped items" | "Your body") && !b.grid.items.is_empty() && seen.boxes.insert(e) {
-                out.write(Deed::Searched { drop: b.name == crate::airdrop::NAME });
+        if let Ok((b, g, kept)) = boxes.get(e) {
+            let new = !matches!(b.name.as_str(), "Dropped items" | "Your body" | "Storage box" | "Gun rack") && match kept {
+                Some(k) => seen.kept.insert(*k),
+                None => seen.boxes.insert(e),
+            };
+            let drop = b.name == crate::airdrop::NAME;
+            if new {
+                opened.write(Opened { at: g.translation(), drop, body: matches!(b.name.as_str(), "Scav body" | "The Sexton") });
+            }
+            // (Nobody learns anything from an empty box.)
+            if new && !b.grid.items.is_empty() {
+                out.write(Deed::Searched { drop });
             }
             if fresh.uid.is_some() && fresh.uid != seen.found {
                 if let Some(p) = b.grid.items.iter().find(|p| Some(p.item.uid) == fresh.uid) {

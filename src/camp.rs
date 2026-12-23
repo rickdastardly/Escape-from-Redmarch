@@ -156,7 +156,7 @@ fn ropes(ground: &impl Fn(f32, f32) -> f32) -> Vec<(Vec3, Vec3)> {
     out
 }
 
-pub fn spawn_tent(commands: &mut Commands, assets: &WorldAssets, meshes: &mut Assets<Mesh>, terrain: &Terrain, at: Vec3, yaw: f32) {
+pub fn spawn_tent(commands: &mut Commands, assets: &WorldAssets, meshes: &mut Assets<Mesh>, terrain: &Terrain, at: Vec3, yaw: f32) -> Entity {
     let y = terrain.height(at.x, at.z);
     let turn = Quat::from_rotation_y(yaw);
     let ground = |x: f32, z: f32| {
@@ -181,7 +181,8 @@ pub fn spawn_tent(commands: &mut Commands, assets: &WorldAssets, meshes: &mut As
             p.spawn((Mesh3d(meshes.add(bed)), MeshMaterial3d(assets.bedroll_mat.clone()), Transform::from_xyz(-0.62, ground(-0.62, 0.3) + 0.07, 0.35)));
             let pillow = crate::shelter::cushion(Vec3::new(0.23, 0.065, 0.14));
             p.spawn((Mesh3d(meshes.add(pillow)), MeshMaterial3d(assets.cloth_mat.clone()), Transform::from_xyz(-0.62, ground(-0.62, 1.1) + 0.17, 1.12)));
-        });
+        })
+        .id()
 }
 
 #[cfg(test)]

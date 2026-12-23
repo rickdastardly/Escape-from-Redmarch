@@ -59,6 +59,7 @@ const FURNITURE: [(&str, &str); 6] =
 pub const WIRES: [(f32, f32); 6] = [(6.68, -0.94), (6.68, -0.38), (6.68, 0.38), (6.68, 0.94), (6.05, -0.75), (6.05, 0.75)];
 
 /// The scans, ready to put in the world.
+#[derive(Resource)]
 pub struct Scans {
     models: HashMap<&'static str, (Handle<Mesh>, Handle<StandardMaterial>)>,
     windows: HashMap<&'static str, Handle<Mesh>>,
@@ -112,8 +113,8 @@ impl Scans {
 
     /// Leave a car at `at` on ground sloping as `ground` (its up), nose towards `yaw` (0 is -Z).
     #[allow(clippy::too_many_arguments)]
-    pub fn car(&self, commands: &mut Commands, colliders: &mut Colliders, id: &str, at: Vec3, yaw: f32, ground: Vec3, rng: &mut StdRng) {
-        let Some(c) = CARS.iter().find(|c| c.id == id) else { return };
+    pub fn car(&self, commands: &mut Commands, colliders: &mut Colliders, id: &str, at: Vec3, yaw: f32, ground: Vec3, rng: &mut StdRng) -> (Entity, LootBox) {
+        let c = CARS.iter().find(|c| c.id == id).unwrap_or(&CARS[0]);
         let (mesh, mat) = self.models[c.id].clone();
         let rot = Quat::from_rotation_arc(Vec3::Y, ground.normalize()) * Quat::from_rotation_y(yaw);
         let (w, h, table) = c.loot;
@@ -122,7 +123,6 @@ impl Scans {
             Mesh3d(mesh),
             MeshMaterial3d(mat),
             Transform::from_translation(at).with_rotation(rot),
-            LootBox::filled(c.label, w, h, roll_loot(table, rng)),
             Interactable { kind: Interact::Loot, label: format!("Search {}", c.label.to_lowercase()), radius: 1.3 },
         ));
         if let Some(w) = self.windows.get(c.id) {
@@ -141,6 +141,7 @@ impl Scans {
         if c.bonnet < c.body.y {
             block(Vec3::new(c.body.x * 0.86, c.body.y - c.bonnet, c.body.z * 0.48), c.bonnet);
         }
+        (entity, LootBox::filled(c.label, w, h, roll_loot(table, rng)))
     }
 
     /// A pole or a skip: `block` is its solid part, standing at `at`.

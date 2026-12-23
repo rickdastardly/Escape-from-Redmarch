@@ -3,6 +3,7 @@
 //! how far off it's heard, how well your boots hold and how hard the going is.
 
 use crate::{
+    region::{Build, REGION, Way},
     physics::{ColKind, Colliders},
     street, village,
     terrain::Terrain,
@@ -107,6 +108,23 @@ pub fn soil(x: f32, z: f32, terrain: &Terrain) -> Ground {
     if street::in_street(x, z, 0.0) {
         return if street::on_road(z) { Ground::Tarmac } else { Ground::Concrete };
     }
+    let p = Vec2::new(x, z);
+    for s in REGION.sites_near(p) {
+        let l = s.local(p);
+        match s.build {
+            Build::Street { len, .. } if l.x.abs() < len * 0.5 && l.y.abs() < street::ROAD_HALF => return Ground::Tarmac,
+            Build::Junction { .. } if l.abs().max_element() < street::ROAD_HALF + street::WALK => return Ground::Tarmac,
+            _ => {}
+        }
+    }
+    let road = REGION.road(p);
+    if let Some((r, d)) = road {
+        match r.way {
+            Way::Tarmac if d < 3.1 => return Ground::Tarmac,
+            Way::Lane if d < 1.7 => return Ground::Gravel,
+            _ => {}
+        }
+    }
     if village::lane_dist(x, z) < 1.7 {
         return Ground::Gravel;
     }
@@ -114,7 +132,7 @@ pub fn soil(x: f32, z: f32, terrain: &Terrain) -> Ground {
         return Ground::Rock;
     }
     // The wheel ruts either side of a track's middle hold the wet.
-    let track = street::track_dist(x, z).min(village::path_dist(x, z));
+    let track = street::track_dist(x, z).min(village::path_dist(x, z)).min(road.map_or(f32::MAX, |r| r.1));
     if track < 1.7 {
         return if (0.55..1.15).contains(&track) { Ground::Mud } else { Ground::Dirt };
     }
@@ -158,7 +176,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for i in 0..120 {
             for j in 0..120 {
-                let (x, z) = (-240.0 + i as f32 * 4.0, -240.0 + j as f32 * 4.0);
+                let (x, z) = (-1980.0 + i as f32 * 33.0, -1980.0 + j as f32 * 33.0);
                 if t.in_play_area(x, z) {
                     seen.insert(soil(x, z, &t));
                 }

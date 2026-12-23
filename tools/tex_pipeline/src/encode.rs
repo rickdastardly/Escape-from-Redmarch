@@ -135,6 +135,49 @@ pub fn cutout_chain(rgb: &[u8], mask: &[u8], size: usize) -> Vec<Vec<u8>> {
     }
 }
 
+/// sRGB colour with whatever alpha it has to a BC7 mip chain.
+pub fn rgba_chain(rgba: &[u8], width: usize, height: usize) -> Vec<Vec<u8>> {
+    let see_through = rgba.par_chunks(4).any(|p| p[3] != 255);
+    let lut: [f32; 256] = std::array::from_fn(|i| srgb_to_linear(i as u8));
+    let mut px: Vec<[f32; 4]> = rgba.par_chunks(4).map(|p| [lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize], p[3] as f32 / 255.0]).collect();
+    let (mut w, mut h) = (width, height);
+    let mut out = Vec::new();
+    loop {
+        let bytes: Vec<u8> = px.par_iter().flat_map_iter(|p| [linear_to_srgb(p[0]), linear_to_srgb(p[1]), linear_to_srgb(p[2]), byte(p[3])]).collect();
+        out.push(if see_through { bc7a(&bytes, w, h) } else { bc7(&bytes, w, h) });
+        if w == 1 && h == 1 {
+            return out;
+        }
+        (px, w, h) = halve(&px, w, h, mean);
+    }
+}
+
+/// Tangent-space normals (RGBA in) to a BC7 mip chain, for materials the ray tracer also reads:
+/// it can't work out a missing blue channel. The lengths are as in `normal_chain`.
+pub fn rgb_normal_chain(rgba: &[u8], width: usize, height: usize) -> (Vec<Vec<u8>>, Vec<Vec<f32>>) {
+    let mut vec: Vec<[f32; 3]> = rgba.par_chunks(4).map(|p| unit([p[0], p[1], p[2]].map(|c| c as f32 / 127.5 - 1.0))).collect();
+    let (mut w, mut h) = (width, height);
+    let (mut out, mut lengths) = (Vec::new(), Vec::new());
+    loop {
+        lengths.push(vec.par_iter().map(|v| length(*v).min(1.0)).collect());
+        let bytes: Vec<u8> = vec.par_iter().flat_map_iter(|v| { let [x, y, z] = unit(*v); [byte(x * 0.5 + 0.5), byte(y * 0.5 + 0.5), byte(z * 0.5 + 0.5), 255] }).collect();
+        out.push(bc7(&bytes, w, h));
+        if w == 1 && h == 1 {
+            return (out, lengths);
+        }
+        (vec, w, h) = halve(&vec, w, h, mean);
+    }
+}
+
+fn length(v: [f32; 3]) -> f32 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let l = length(v).max(1e-6);
+    v.map(|c| c / l)
+}
+
 /// Tangent-space normals (OpenGL, +Y up) to a BC5 mip chain. Also returns, per mip, how long the
 /// averaged normal is: 1 means flat agreement, shorter means the detail there was lost.
 pub fn normal_chain(rgb: &[u8], width: usize, height: usize) -> (Vec<Vec<u8>>, Vec<Vec<f32>>) {

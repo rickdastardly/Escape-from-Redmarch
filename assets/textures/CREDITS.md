@@ -191,3 +191,10 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - Some foley and hits: Warfork's CC0 sounds, and "100 CC0 SFX #2" by rubberduck (https://opengameart.org/content/100-cc0-sfx-2).
 - Fires: garsipal's ambience for Red Eclipse.
 - Wind, crickets, the generator, the shot past your ear, and the tones for a new rank or level: made for this game in code.
+
+# Build 28: the big map (23 Dec 2026)
+
+- Trees far away (`assets/textures/far_firs/`): pictures of this game's own firs, whose twigs are from Poly Haven's `fir_tree_01` (https://polyhaven.com/a/fir_tree_01), CC0.
+- Stone walls (`assets/textures/pbr/old_stone_wall`, `sandstone_blocks_05`, `rough_block_wall`): Poly Haven, CC0.
+- The dog tag's picture is modelled and drawn by `tools/render_icons.py`.
+- The voices for the new tasks are made the same way as the others, by `tools/make_voices.py`.

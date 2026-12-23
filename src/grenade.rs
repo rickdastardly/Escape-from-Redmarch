@@ -106,9 +106,9 @@ pub(crate) struct Puff {
     pub life: f32,
 }
 
-/// Holding one ready: which, and for how long.
+/// Holding one ready: which, for how long, and the key that's down.
 #[derive(Resource, Default)]
-pub struct Arm(pub Option<(ItemId, f32)>);
+pub struct Arm(pub Option<(ItemId, f32, KeyCode)>);
 
 #[derive(Component)]
 struct Warning;
@@ -126,7 +126,7 @@ impl Plugin for GrenadePlugin {
     }
 }
 
-/// Which grenade a key is for.
+/// Keys just for grenades. Neither is bound to begin with: most go on a number (quick.rs).
 const KEYS: [(Action, ItemId); 2] = [(Action::Grenade, ItemId::FragGrenade), (Action::Smoke, ItemId::SmokeGrenade)];
 
 #[allow(clippy::too_many_arguments)]
@@ -134,7 +134,7 @@ fn throw_yours(
     time: Res<Time>,
     mode: Res<UiMode>,
     (keys, mouse, binds): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<Binds>),
-    build: Res<crate::building::BuildState>,
+    (build, quick): (Res<crate::building::BuildState>, Res<crate::quick::Quick>),
     mut arm: ResMut<Arm>,
     mut inv: ResMut<Inventory>,
     mut hands: ResMut<Hands>,
@@ -151,25 +151,25 @@ fn throw_yours(
     }
     let (Ok(p), Ok(c)) = (players.single(), cam.single()) else { return };
     if arm.0.is_none() {
-        for (a, id) in KEYS {
+        let numbers = crate::quick::KEYS.into_iter().zip(quick.0).filter_map(|(a, id)| Some((a, id?))).filter(|(_, id)| KEYS.iter().any(|k| k.1 == *id));
+        for (a, id) in KEYS.into_iter().chain(numbers) {
             if binds.just_pressed(&keys, a) {
                 if inv.count(id) == 0 {
                     notify.write(Notify(format!("No {}s", id.def().name.to_lowercase())));
                 } else {
-                    arm.0 = Some((id, 0.0));
+                    arm.0 = Some((id, 0.0, binds.key(a)));
                     hands.leave_off();
                     sfx.write(Sfx { kind: SfxKind::Pin, at: None });
                 }
             }
         }
     }
-    if let Some((id, t)) = arm.0 {
-        let key = KEYS.iter().find(|k| k.1 == id).unwrap().0;
+    if let Some((id, t, key)) = arm.0 {
         if mouse.just_pressed(MouseButton::Right) || p.sprinting && t > 0.4 {
             arm.0 = None;
-        } else if binds.pressed(&keys, key) || t < 0.25 {
+        } else if keys.pressed(key) || t < 0.25 {
             // (However quick the tap, it takes a moment to get the pin out.)
-            arm.0 = Some((id, t + time.delta_secs()));
+            arm.0 = Some((id, t + time.delta_secs(), key));
         } else {
             arm.0 = None;
             if inv.take(id, 1) == 1 {

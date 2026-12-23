@@ -419,7 +419,7 @@ fn on_part(ev: On<PointerClick>, b: Query<&PartButton>, mut bench: ResMut<Bench>
             notify.write(Notify(format!("You haven't got a {}", want.def().name.to_lowercase())));
             return;
         };
-        let left = crate::mags::change(&mut inv, uid, mag);
+        let left = crate::mags::change(&mut inv, uid, mag, true);
         if !left.is_empty() {
             let at = player.single().map(|t| t.translation).unwrap_or_default();
             notify.write(Notify("No room in your bags: it's on the ground".into()));

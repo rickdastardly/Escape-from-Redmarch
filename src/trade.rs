@@ -1,5 +1,5 @@
-//! Trading. Mara deals in medicine, food and gear; Corwin in guns, rounds and parts. Talk to
-//! them (E) when they've no task for you, and buy and sell for old banknotes. What they have
+//! Trading. Mara deals in medicine, food and gear; Corwin in guns, rounds and parts; Varley in
+//! what the Garrison carries. Talk to them (F) when they've no task for you, and buy and sell for old banknotes. What they have
 //! changes every day, and the more tasks you've done for someone the better their prices.
 
 #![allow(deprecated)]
@@ -28,6 +28,8 @@ fn deals_in(who: usize, cat: Category) -> bool {
     use Category::*;
     match PEOPLE[who].id {
         "mara" => matches!(cat, Medical | Food | Resource | Backpack | Rig | Valuable),
+        // What a quartermaster walked off with.
+        "varley" => matches!(cat, Ammo | Magazine | Helmet | Rig | Part | Medical | Valuable),
         _ => matches!(cat, Weapon | Ammo | Magazine | Part | Tool | Helmet | Electronics | Valuable),
     }
 }

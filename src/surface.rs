@@ -21,7 +21,10 @@ use bevy::{
     prelude::*,
     render::{
         Render, RenderApp, RenderSystems,
+        mesh::RenderMesh,
+        render_asset::{RenderAssetBytesPerFrame, RenderAssetBytesPerFrameLimiter, prepare_assets},
         render_resource::{AsBindGroup, PipelineCache, ShaderType, TextureViewDimension},
+        texture::GpuImage,
     },
     shader::ShaderRef,
 };
@@ -78,8 +81,12 @@ impl Wear {
     pub const WALL_CALM: Finish = (Self::WALL.0, Vec3::new(0.4, 0.85, 0.3));
     /// Painted render and stucco, which show dirt more.
     pub const RENDER: Finish = (Wear { grime: Vec4::new(0.52, 0.47, 0.4, 0.7), size: Vec4::new(19.0, 6.1, 0.14, 0.6), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, AS_IS);
+    /// Render whose stains are so strong that from across the road they look like spots.
+    pub const RENDER_CALM: Finish = (Self::RENDER.0, Vec3::new(0.55, 0.85, 0.3));
     /// Bare concrete walls: as `RENDER`, and the texture itself is broken up.
     pub const CONCRETE_WALL: Finish = (Wear { grime: Vec4::new(0.45, 0.42, 0.38, 0.65), size: Vec4::new(21.0, 6.7, 0.2, 0.6), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, AS_IS);
+    /// Sheet metal and weatherboard: dirt that has run down it, and little else.
+    pub const SHEET: Finish = (Wear { grime: Vec4::new(0.5, 0.45, 0.38, 0.5), size: Vec4::new(17.0, 5.9, 0.16, 0.4), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, Vec3::new(0.15, 0.85, 0.4));
     /// Concrete underfoot: damp, with the odd shallow puddle.
     pub const PAVING: Finish = (Wear { grime: Vec4::new(0.45, 0.41, 0.36, 0.6), size: Vec4::new(17.0, 5.3, 0.2, 0.0), ground: Vec4::new(1.0, 0.16, 0.1, 0.8) }, Vec3::new(0.35, 0.8, 0.6));
     /// Kerb stones: rubbed by tyres, stained by the gutter.
@@ -128,12 +135,23 @@ pub const BRICK_WORN: Set4k = Set4k { shifts: [0.1699, 0.2266, 0.8301, 0.7734], 
 pub const BRICK_WHITE: Set4k = Set4k { shifts: [0.1504, 0.3223, 0.7949, 0.5469], ..set("white_bricks", 1.6, 0.012) };
 pub const BRICK_ORANGE: Set4k = Set4k { tint: [0.8, 0.86, 0.9], shifts: [0.6855, 0.7129, 0.5449, 0.2852], ..set("broken_brick_wall", 1.65, 0.01) };
 pub const BRICK_OLD: Set4k = Set4k { aspect: 2.0, shifts: [0.1816, 0.375, 0.5156, 0.5625], ..set("Bricks097", 2.1, 0.012) };
+/// Stone, for churches, old cottages and anything else older than bricks. (2K sets.)
+pub const STONE_RUBBLE: Set4k = Set4k { tint: [0.9, 0.9, 0.9], ..set("old_stone_wall", 2.4, 0.014) };
+pub const STONE_ASHLAR: Set4k = Set4k { tint: [0.66, 0.68, 0.70], ..set("sandstone_blocks_05", 2.6, 0.014) };
+pub const STONE_ROUGH: Set4k = Set4k { tint: [1.0, 1.0, 1.02], ..set("rough_block_wall", 2.5, 0.01) };
 pub const CONCRETE_CAST: Set4k = set("concrete_wall_007", 2.16, 0.006);
 pub const CONCRETE_LAYERS: Set4k = set("concrete_layers", 3.1, 0.006);
 pub const CONCRETE_YARD: Set4k = set("concrete_floor_damaged_01", 5.0, 0.008);
 pub const TARMAC: Set4k = Set4k { tint: [1.55, 1.52, 1.48], ..set("Road015C", 5.0, 0.008) };
 /// Concrete paving flags, 60 x 30 cm.
 pub const FLAGS: Set4k = Set4k { tint: [1.15, 1.1, 1.0], shifts: [1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 0.0], ..set("concrete_tiles_02", 1.825, 0.006) };
+/// For sheds, yards and barns. No relief on these, and shipped at 2K (`tools/ktx_half.py`).
+pub const SHEET_GREY: Set4k = set("corrugated_iron_02", 2.3, 0.0);
+pub const SHEET_GREEN: Set4k = Set4k { tint: [0.72, 0.74, 0.74], ..set("factory_wall", 2.4, 0.0) };
+pub const SHEET_RED: Set4k = Set4k { tint: [0.72, 0.8, 0.86], ..set("rusty_painted_metal", 2.4, 0.0) };
+pub const BOARDS_LAPPED: Set4k = Set4k { tint: [0.74, 0.74, 0.76], ..set("planks_brown_10", 1.5, 0.0) };
+pub const BOARDS_BROWN: Set4k = Set4k { tint: [0.9, 0.9, 0.92], ..set("old_planks_02", 1.5, 0.0) };
+pub const BOARDS_GREY: Set4k = Set4k { tint: [1.35, 1.33, 1.3], ..set("wood_planks_grey", 1.4, 0.0) };
 /// Plaster has no courses to keep in line, so any shift will do.
 const SHUFFLE: [f32; 4] = [0.37, 0.21, 0.68, 0.55];
 /// Painted render in all states: sound (tint it), stained, and off the brick in places.
@@ -154,7 +172,7 @@ fn load(assets: &AssetServer, path: String, srgb: bool) -> Handle<Image> {
             s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                 address_mode_u: ImageAddressMode::Repeat,
                 address_mode_v: ImageAddressMode::Repeat,
-                anisotropy_clamp: 8,
+                anisotropy_clamp: crate::textures::anisotropy(),
                 ..ImageSamplerDescriptor::linear()
             });
         })
@@ -176,7 +194,7 @@ pub fn pbr_material(assets: &AssetServer, s: &Set4k) -> StandardMaterial {
         metallic: 1.0,
         perceptual_roughness: 1.0,
         reflectance: 0.4,
-        depth_map: Some(map("depth", false)),
+        depth_map: (s.relief > 0.0).then(|| map("depth", false)),
         // In repeats, not metres.
         parallax_depth_scale: s.relief / s.metres,
         parallax_mapping_method: ParallaxMappingMethod::Relief { max_steps: 4 },
@@ -248,7 +266,8 @@ impl SurfaceKit<'_> {
     /// the GitHub copy of the game; `tools/tex_pipeline` rebuilds them).
     pub fn set(&mut self, s: &Set4k, finish: Finish, mats: &mut Assets<StandardMaterial>) -> Option<(Handle<StandardMaterial>, f32)> {
         let dir = assets_dir().join("textures/pbr").join(s.id);
-        if !["albedo", "normal", "orm", "depth"].iter().all(|m| dir.join(format!("{m}.ktx2")).exists()) {
+        let needs = ["albedo", "normal", "orm", "depth"];
+        if !needs[..if s.relief > 0.0 { 4 } else { 3 }].iter().all(|m| dir.join(format!("{m}.ktx2")).exists()) {
             return None;
         }
         let m = pbr_material(&self.server, s);
@@ -316,8 +335,8 @@ fn wear_in(mut commands: Commands, surfaces: Res<Surfaces>, new: Query<(Entity, 
 
 /// Drop the biggest mips of the 4K textures before they reach the graphics card, for the texture
 /// quality setting: each step down halves the size and quarters the memory.
-fn trim_mips(mut events: MessageReader<AssetEvent<Image>>, surfaces: Res<Surfaces>, settings: Res<crate::settings::Settings>, mut images: ResMut<Assets<Image>>) {
-    let skip = 2u32.saturating_sub(settings.textures as u32);
+fn trim_mips(mut events: MessageReader<AssetEvent<Image>>, surfaces: Res<Surfaces>, settings: Res<crate::settings::Settings>, card: Res<crate::safety::Card>, mut images: ResMut<Assets<Image>>) {
+    let skip = 2u32.saturating_sub(card.textures(settings.textures) as u32);
     for e in events.read() {
         let AssetEvent::Added { id } = e else { continue };
         if skip == 0 || !surfaces.images.iter().any(|h| h.id() == *id) {
@@ -366,16 +385,38 @@ impl Plugin for SurfacePlugin {
             // Runs in the frame an image lands, before it goes to the renderer.
             .add_systems(Last, trim_mips);
 
+        // Send textures to the graphics card a bit at a time. Sent all at once, the copies on
+        // their way there need as much room again, and loading ran an 8 GB card out.
+        app.insert_resource(RenderAssetBytesPerFrame::new(192 * 1024 * 1024));
+
         let left = ShadersLeft::default();
         app.insert_resource(left.clone());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render.insert_resource(left).add_systems(Render, count_shaders.in_set(RenderSystems::Cleanup));
+            render
+                .insert_resource(left)
+                .init_resource::<TexturesWaiting>()
+                .add_systems(Render, count_shaders.in_set(RenderSystems::Cleanup))
+                .add_systems(Render, let_meshes_through.after(prepare_assets::<GpuImage>).before(prepare_assets::<RenderMesh>));
         }
     }
 }
 
-/// Shaders the graphics driver is still compiling. Until they're done, things are missing from
-/// the picture, so the loading screen waits for them.
+/// Only textures wait their turn. Bevy never goes back for something whose mesh was held up a
+/// frame (`specialize_material_meshes` skips it for good), so the land and trees stayed invisible.
+fn let_meshes_through(mut limit: ResMut<RenderAssetBytesPerFrameLimiter>, mut waiting: ResMut<TexturesWaiting>) {
+    waiting.0 = limit.max_bytes.is_some_and(|max| limit.bytes_written.load(Ordering::Relaxed) >= max);
+    limit.max_bytes = None;
+    // With no limit set, Bevy doesn't start the count again for the next frame.
+    limit.bytes_written.store(0, Ordering::Relaxed);
+}
+
+/// This frame's share was used up, so there are more textures to come.
+#[derive(Resource, Default)]
+struct TexturesWaiting(bool);
+
+/// Shaders the graphics driver is still compiling, and one more while there are textures on their
+/// way to it. Until they're done, things are missing from the picture, so the loading screen
+/// waits for them.
 #[derive(Resource, Clone, Default)]
 pub struct ShadersLeft(Arc<AtomicUsize>);
 
@@ -385,8 +426,8 @@ impl ShadersLeft {
     }
 }
 
-fn count_shaders(cache: Res<PipelineCache>, left: Res<ShadersLeft>) {
-    left.0.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
+fn count_shaders(cache: Res<PipelineCache>, waiting: Res<TexturesWaiting>, left: Res<ShadersLeft>) {
+    left.0.store(cache.waiting_pipelines().count() + waiting.0 as usize, Ordering::Relaxed);
 }
 
 #[cfg(test)]

@@ -1,0 +1,246 @@
+//! Who lives where. Every camp, crossroads and farmyard with somebody in it is a home: its people
+//! turn up while you're still some way off, are put away again once you've left them well behind,
+//! and stay dead for a day or so if you kill them. Only so many are about at once, however big the
+//! place, and there's always the odd one out walking the woods.
+
+use crate::{
+    WorldRng,
+    ai::{Mode, Role, Scav, ScavAssets, spawn_as},
+    physics::Colliders,
+    player::Player,
+    region::REGION,
+    sky::DayClock,
+    terrain::Terrain,
+    world::Camps,
+};
+use bevy::prelude::*;
+use rand::Rng;
+
+/// Where they turn up: near enough to matter, too far to see it happen.
+const FROM: f32 = 108.0;
+const TO: f32 = 168.0;
+/// How far behind you they're put away, and how far if somebody nearer wants the room.
+const GONE: f32 = 240.0;
+const SPARE: f32 = 185.0;
+/// Nobody turns up closer to you than this, even if you've just woken up in their yard.
+const CLEAR: f32 = 26.0;
+/// The most there are at once, raiders and the Sexton's lot aside.
+const MOST: usize = 13;
+
+pub struct Home {
+    pub at: Vec2,
+    many: (u8, u8),
+    hard: bool,
+    /// How many are left of those who live here, if they've been met.
+    left: Option<u8>,
+    /// The day somebody moves back in after they've all been killed.
+    pub back: f32,
+    here: Vec<Entity>,
+}
+
+#[derive(Resource, Default)]
+pub struct Homes {
+    pub all: Vec<Home>,
+    next: f32,
+    walkers: f32,
+    was: Option<Vec2>,
+    /// You've just turned up somewhere, and the place is still going up round you.
+    fresh: bool,
+}
+
+pub struct HomesPlugin;
+
+impl Plugin for HomesPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Homes>().add_systems(Startup, settle.in_set(crate::StartupSet::Late)).add_systems(Update, (rouse, walk_off).run_if(resource_exists::<ScavAssets>)).add_observer(drop_gun);
+    }
+}
+
+impl Homes {
+    /// The ones with nobody left, and when somebody's back.
+    pub fn save(&self, day: f32) -> Vec<(u16, f32)> {
+        self.all.iter().enumerate().filter(|(_, h)| h.back > day).map(|(i, h)| (i as u16, h.back)).collect()
+    }
+
+    pub fn load(&mut self, empty: &[(u16, f32)]) {
+        for h in &mut self.all {
+            (h.left, h.back) = (None, 0.0);
+            h.here.clear();
+        }
+        for (i, back) in empty {
+            if let Some(h) = self.all.get_mut(*i as usize) {
+                h.back = *back;
+            }
+        }
+        self.was = None;
+    }
+}
+
+/// The middle's camps first, in the order they were made, then the region's: a save tells them
+/// apart by where they are in this list.
+fn settle(mut homes: ResMut<Homes>, camps: Res<Camps>, story: Res<crate::story::Story>) {
+    let home = |at, many, hard| Home { at, many, hard, left: None, back: 0.0, here: Vec::new() };
+    homes.all = camps.0.iter().map(|c| home(c.xz(), (2, 3), false)).chain(REGION.homes.iter().filter(|h| crate::story::PEOPLE.iter().all(|p| p.at.distance(h.at) > 60.0)).map(|h| home(h.at, h.many, h.hard))).collect();
+    // Where a task sends you to clear them out there are enough of them for it.
+    for o in story.defs.iter().flat_map(|d| &d.objectives) {
+        let crate::story::Objective::Kill { near: Some(at), count, who, .. } = o else { continue };
+        let garrison = *who == Some(crate::story::Who::Garrison);
+        let mut there: Vec<&mut Home> = homes.all.iter_mut().filter(|h| at.holds(h.at, 0.0) && (who.is_none() || h.hard == garrison)).collect();
+        while !there.is_empty() && there.iter().map(|h| h.many.0 as u32).sum::<u32>() < (*count).min(MOST as u32 - 2) {
+            let least = there.iter_mut().min_by_key(|h| h.many.0).unwrap();
+            least.many.0 += 1;
+            least.many.1 = least.many.1.max(least.many.0);
+        }
+    }
+    homes.walkers = 90.0;
+}
+
+/// Somewhere near `at` with room to stand, not right by `clear_of`.
+pub(crate) fn room(at: Vec2, reach: f32, clear_of: Vec2, terrain: &Terrain, colliders: &Colliders, rng: &mut impl Rng) -> Option<Vec3> {
+    (0..12).find_map(|_| {
+        let p = at + Vec2::new(rng.random_range(-reach..reach), rng.random_range(-reach..reach));
+        if p.distance(clear_of) < CLEAR {
+            return None;
+        }
+        let h = terrain.height(p.x, p.y);
+        if !terrain.in_play_area(p.x, p.y) || h < terrain.water_at(p.x, p.y) + 0.1 {
+            return None;
+        }
+        let feet = Vec3::new(p.x, h, p.y);
+        let feet = feet.with_y(colliders.floor_under(feet, 0.3, 0.5).map_or(h, |f| f.max(h)));
+        colliders.room_at(feet + Vec3::Y * 0.05, 0.4, 1.7).then_some(feet)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rouse(
+    mut commands: Commands,
+    time: Res<Time>,
+    clock: Res<DayClock>,
+    (assets, terrain, colliders): (Res<ScavAssets>, Res<Terrain>, Res<Colliders>),
+    mut homes: ResMut<Homes>,
+    mut rng: ResMut<WorldRng>,
+    mode: Res<crate::UiMode>,
+    (place, story): (crate::menu::Place, Res<crate::story::Story>),
+    players: Query<&Transform, With<Player>>,
+    scavs: Query<(Entity, &Scav, &Transform)>,
+) {
+    let Ok(me) = players.single() else { return };
+    let homes = &mut *homes;
+    homes.next -= time.delta_secs();
+    // (Nobody's put out behind the menu: that would be before you're anywhere.)
+    if homes.next > 0.0 || crate::trailer::active() || *mode == crate::UiMode::Menu {
+        return;
+    }
+    homes.next = 0.4;
+    let (p, day, rng) = (me.translation.xz(), clock.day as f32 + clock.t, &mut rng.0);
+    // Just woken up here, or loaded a game: whoever is about is about already.
+    // (Once there are walls and floors to put them between.)
+    homes.fresh |= homes.was.replace(p).is_none_or(|w| w.distance(p) > 60.0);
+    if homes.fresh && !place.ready(p) {
+        return;
+    }
+    let fresh = std::mem::take(&mut homes.fresh);
+
+    let mut alive = scavs.iter().filter(|(_, s, _)| !s.dead && !s.raid && matches!(s.role, Role::Scav | Role::Garrison)).count();
+    let far = |e: &Entity| scavs.get(*e).map_or(f32::MAX, |(_, _, t)| t.translation.xz().distance(p));
+    let live = |e: &Entity| scavs.get(*e).is_ok_and(|(_, s, _)| !s.dead);
+    let away = |commands: &mut Commands, h: &mut Home| {
+        let left = h.here.iter().filter(|e| live(e)).count();
+        // (The dead are cleared away by the director, a few at a time.)
+        for e in h.here.drain(..).filter(|e| live(e)) {
+            commands.entity(e).despawn();
+        }
+        h.left = Some(left as u8);
+        left
+    };
+    for h in homes.all.iter_mut().filter(|h| !h.here.is_empty()) {
+        if !h.here.iter().any(live) {
+            h.here.clear();
+            (h.left, h.back) = (None, day + rng.random_range(0.8..1.6));
+        } else if h.here.iter().map(far).fold(h.at.distance(p), f32::min) > GONE {
+            alive -= away(&mut commands, h).min(alive);
+        }
+    }
+
+    // Nearest first.
+    let from = if fresh { 0.0 } else { FROM };
+    let mut near: Vec<(f32, usize)> = homes.all.iter().enumerate().filter(|(_, h)| h.here.is_empty() && day >= h.back).map(|(i, h)| (h.at.distance(p), i)).filter(|(d, _)| (from..TO).contains(d)).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // One a time, or it shows as a hitch.
+    for (_, i) in near.into_iter().take(if fresh { 5 } else { 1 }) {
+        let n = homes.all[i].left.unwrap_or_else(|| rng.random_range(homes.all[i].many.0..=homes.all[i].many.1)) as usize;
+        // (There's always room for the ones you've been sent after.)
+        let most = if story.after(homes.all[i].at) { MOST + 5 } else { MOST };
+        while alive + n > most {
+            let spare = homes.all.iter_mut().filter(|h| h.here.iter().any(live)).map(|h| (h.here.iter().map(far).fold(f32::MAX, f32::min), h)).max_by(|a, b| a.0.total_cmp(&b.0));
+            match spare {
+                Some((d, h)) if d > SPARE => alive -= away(&mut commands, h).min(alive),
+                _ => break,
+            }
+        }
+        if alive + n > most {
+            continue;
+        }
+        let h = &mut homes.all[i];
+        let role = if h.hard { Role::Garrison } else { Role::Scav };
+        let reach = if h.at.distance(p) < CLEAR + 8.0 { 40.0 } else { 6.0 };
+        for _ in 0..n {
+            if let Some(at) = room(h.at, reach, p, &terrain, &colliders, rng) {
+                h.here.push(spawn_as(&mut commands, &assets, &terrain, at, at, false, role, rng));
+                alive += 1;
+            }
+        }
+    }
+
+    // Somebody on their way somewhere, once in a while.
+    homes.walkers -= 0.4;
+    if homes.walkers <= 0.0 && alive + 2 <= MOST {
+        homes.walkers = rng.random_range(80.0..200.0);
+        let at = p + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * rng.random_range(130.0..160.0);
+        if let Some(at) = room(at, 12.0, p, &terrain, &colliders, rng) {
+            // They'll wander about somewhere on your side of where they came from.
+            let to = room(at.xz().lerp(p, 0.55), 20.0, p, &terrain, &colliders, rng).unwrap_or(at);
+            for _ in 0..rng.random_range(1..=2) {
+                let e = spawn_as(&mut commands, &assets, &terrain, at, to, false, Role::Scav, rng);
+                commands.entity(e).insert(Walker);
+            }
+        }
+    }
+}
+
+/// Belongs to no home, so nothing keeps count of them.
+#[derive(Component)]
+pub struct Walker;
+
+/// They walk off for good once they're far enough behind.
+fn walk_off(mut commands: Commands, walkers: Query<(Entity, &Scav, &Transform), With<Walker>>, players: Query<&Transform, With<Player>>) {
+    let Ok(me) = players.single() else { return };
+    for (e, s, t) in &walkers {
+        if !s.dead && s.mode != Mode::Engage && t.translation.distance(me.translation) > GONE {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+/// Take their gun with them when they go.
+pub fn drop_gun(gone: On<Remove<crate::ai::HeldGun>>, held: Query<&crate::ai::HeldGun>, mut commands: Commands) {
+    if let Ok(h) = held.get(gone.entity) {
+        commands.entity(h.gun).try_despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_home_has_room_for_the_people_in_it() {
+        let t = Terrain::generate(crate::terrain::SEED);
+        let c = Colliders::default();
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(4);
+        for h in &REGION.homes {
+            assert!(room(h.at, 6.0, Vec2::INFINITY, &t, &c, &mut rng).is_some(), "nowhere to stand at {}", h.at);
+        }
+    }
+}

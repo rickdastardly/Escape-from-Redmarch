@@ -67,6 +67,8 @@ pub struct Colliders {
     made: HashMap<Entity, crate::ground::Ground>,
     /// Where something solid came, went, opened or shut, in order (nav.rs).
     changes: Vec<(Vec2, Vec2)>,
+    /// How many there have been before those.
+    past: usize,
 }
 
 fn cell_of(p: Vec2) -> (i32, i32) {
@@ -94,7 +96,7 @@ impl Colliders {
         };
         let (lo, hi) = c.bounds_xz();
         if c.solid {
-            self.changes.push((lo, hi));
+            self.changed((lo, hi));
         }
         let (a, b) = (cell_of(lo), cell_of(hi));
         for x in a.0..=b.0 {
@@ -105,13 +107,28 @@ impl Colliders {
         self.by_entity.entry(c.entity).or_default().push(id);
     }
 
+    /// How many there are, and how many times something solid has come or gone.
+    pub fn size(&self) -> (usize, usize) {
+        (self.items.len() - self.free.len(), self.past + self.changes.len())
+    }
+
     /// Everything solid there is.
     pub fn all(&self) -> Vec<Collider> {
         self.items.iter().flatten().filter(|c| c.solid).copied().collect()
     }
 
-    pub fn changes(&self) -> &[(Vec2, Vec2)] {
-        &self.changes
+    /// Everything solid that's come or gone since the first `seen`, or nothing if that's too far
+    /// back to say, and how many that makes.
+    pub fn changes(&self, seen: usize) -> (Option<&[(Vec2, Vec2)]>, usize) {
+        (seen.checked_sub(self.past).and_then(|s| self.changes.get(s..)), self.past + self.changes.len())
+    }
+
+    fn changed(&mut self, at: (Vec2, Vec2)) {
+        if self.changes.len() > 16_000 {
+            self.changes.drain(..8_000);
+            self.past += 8_000;
+        }
+        self.changes.push(at);
     }
 
     /// Say what something is made of, for feet.
@@ -130,7 +147,7 @@ impl Colliders {
             if let Some(c) = self.items[id].take() {
                 let (lo, hi) = c.bounds_xz();
                 if c.solid {
-                    self.changes.push((lo, hi));
+                    self.changed((lo, hi));
                 }
                 let (a, b) = (cell_of(lo), cell_of(hi));
                 for x in a.0..=b.0 {
@@ -147,12 +164,12 @@ impl Colliders {
 
     pub fn set_solid(&mut self, e: Entity, solid: bool) {
         if let Some(ids) = self.by_entity.get(&e) {
-            for &id in ids {
-                if let Some(c) = self.items[id].as_mut() {
-                    if c.solid != solid {
-                        self.changes.push(c.bounds_xz());
-                    }
-                    c.solid = solid;
+            for id in ids.clone() {
+                let Some(c) = self.items[id].as_mut() else { continue };
+                let at = (c.solid != solid).then(|| c.bounds_xz());
+                c.solid = solid;
+                if let Some(at) = at {
+                    self.changed(at);
                 }
             }
         }
@@ -335,34 +352,55 @@ impl Colliders {
     }
 
     /// Everything solid that the straight line from `a` to `b` goes through, with how thick it is
-    /// there, for what gets through it (hearing.rs).
-    pub fn crossings(&self, a: Vec3, b: Vec3, mut each: impl FnMut(&Collider, f32)) {
+    /// there, for what gets through it (hearing.rs). `each` says whether to carry on.
+    pub fn crossings(&self, a: Vec3, b: Vec3, mut each: impl FnMut(&Collider, f32) -> bool) {
         let far = a.distance(b);
         let dir = (b - a).normalize_or_zero();
         if dir == Vec3::ZERO {
             return;
         }
-        let steps = (far / (CELL * 0.75)).ceil() as i32;
-        let mut ids: Vec<usize> = Vec::new();
-        let mut cell = None;
-        for s in 0..=steps {
-            let c = cell_of((a + dir * (s as f32 * CELL * 0.75).min(far)).xz());
-            if cell.replace(c) == Some(c) {
-                continue;
-            }
-            for x in c.0 - 1..=c.0 + 1 {
-                for z in c.1 - 1..=c.1 + 1 {
-                    ids.extend(self.cells.get(&(x, z)).into_iter().flatten());
+        let flat = dir.xz();
+        let (low, high) = (a.y.min(b.y), a.y.max(b.y));
+        // A big thing is in several cells: these are the ones already counted.
+        let mut done: [usize; 24] = [usize::MAX; 24];
+        let mut n = 0;
+        let mut cell = cell_of(a.xz());
+        let last = cell_of(b.xz());
+        let step = (flat.x.signum() as i32, flat.y.signum() as i32);
+        let edge = |c: i32, s: i32| (c + (s > 0) as i32) as f32 * CELL;
+        let reach = |e: f32, o: f32, d: f32| if d.abs() < 1e-6 { f32::INFINITY } else { (e - o) / d };
+        let mut next = Vec2::new(reach(edge(cell.0, step.0), a.x, flat.x), reach(edge(cell.1, step.1), a.z, flat.y));
+        let across = Vec2::new(reach(CELL, 0.0, flat.x.abs()), reach(CELL, 0.0, flat.y.abs()));
+        for _ in 0..=(last.0 - cell.0).abs() + (last.1 - cell.1).abs() + 1 {
+            for &id in self.cells.get(&cell).into_iter().flatten() {
+                let Some(c) = self.items[id].as_ref().filter(|c| c.solid) else { continue };
+                // Nowhere near the line: over it, under it, or off to one side.
+                let (r, bottom) = match c.shape {
+                    Shape::Cyl { r, .. } => (r, c.pos.y),
+                    Shape::Box { half, .. } => (half.x.hypot(half.z), c.pos.y - half.y),
+                };
+                if bottom > high || c.top() < low || (c.pos.xz() - a.xz()).perp_dot(flat).abs() > r * flat.length() + 0.01 && flat.length_squared() > 1e-6 {
+                    continue;
+                }
+                let Some((t, _, exit)) = ray_shape(a, dir, c).filter(|h| h.0 < far) else { continue };
+                if done[..n.min(done.len())].contains(&id) {
+                    continue;
+                }
+                done[n % done.len()] = id;
+                n += 1;
+                if !each(c, exit.min(far) - t) {
+                    return;
                 }
             }
-        }
-        ids.sort_unstable();
-        ids.dedup();
-        for c in ids.into_iter().filter_map(|i| self.items[i].as_ref()).filter(|c| c.solid) {
-            if let Some((t, _, exit)) = ray_shape(a, dir, c) {
-                if t < far {
-                    each(c, exit.min(far) - t);
-                }
+            if next.min_element() > far {
+                break;
+            }
+            if next.x < next.y {
+                cell.0 += step.0;
+                next.x += across.x;
+            } else {
+                cell.1 += step.1;
+                next.y += across.y;
             }
         }
     }

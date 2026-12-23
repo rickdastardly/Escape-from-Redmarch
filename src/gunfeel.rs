@@ -99,14 +99,45 @@ impl Case {
         }
     }
 
+    /// The rest of a round that hasn't been fired: the bullet, from the mouth of the case to its tip.
+    fn bullet(self) -> Vec<(f32, f32, Vec3)> {
+        const COPPER: Vec3 = Vec3::new(0.50, 0.24, 0.12);
+        // How long the whole round is, and how much of the bullet runs straight before it narrows.
+        let (whole, straight) = match self {
+            Case::R762 => (56.0, 3.0),
+            Case::R545 => (57.0, 2.0),
+            Case::R51 => (71.0, 4.0),
+            Case::R939 => (56.0, 4.0),
+            Case::P919 => (29.6, 2.0),
+            Case::P918 => (25.0, 1.0),
+            Case::Shell => return vec![(65.2, 9.0, Vec3::new(0.42, 0.028, 0.02)), (65.0, 0.5, Vec3::new(0.36, 0.024, 0.018))],
+        };
+        let &(len, r, _) = self.profile().last().unwrap();
+        let (r, from) = (r - 0.35, len + straight);
+        let blunt = if matches!(self, Case::P919 | Case::P918) { 0.0 } else { 0.25 };
+        let mut v = vec![(len, r, COPPER), (from, r, COPPER)];
+        for i in 1..=7 {
+            let t = i as f32 / 7.0;
+            // An arc, longer and finer for a rifle.
+            let k = (1.0 - t * t).sqrt() * (1.0 - blunt) + (1.0 - t) * blunt;
+            v.push((from + (whole - from) * t, (r * k).max(0.45), COPPER));
+        }
+        v.push((whole + 0.05, 0.01, COPPER));
+        v
+    }
+
     fn radius(self) -> f32 {
         self.profile()[0].1 * 0.001
     }
 
-    /// A little tube with a dark inside, its length along Y, balanced about its middle.
-    fn mesh(self) -> Mesh {
+    /// A little tube with a dark inside, its length along Y, balanced about its middle; or, not
+    /// yet fired, with its bullet in it.
+    fn mesh(self, live: bool) -> Mesh {
         const N: usize = 12;
-        let prof = self.profile();
+        let mut prof = self.profile();
+        if live {
+            prof.extend(self.bullet());
+        }
         let len = prof.last().unwrap().0;
         let (mut pos, mut nrm, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::<u32>::new());
         let ring = |y: f32, r: f32, n: Vec2, c: Vec3, pos: &mut Vec<[f32; 3]>, nrm: &mut Vec<[f32; 3]>, col: &mut Vec<[f32; 4]>| {
@@ -135,10 +166,12 @@ impl Case {
         for w in prof.windows(2) {
             band((w[0].0, w[0].1), (w[1].0, w[1].1), w[1].2);
         }
-        let (_, r, c) = *prof.last().unwrap();
-        band((len, r), (len, r - 0.6), c);
-        band((len, r - 0.6), (len - 9.0, r - 0.7), c * 0.16);
-        band((len - 9.0, r - 0.7), (len - 9.0, 0.001), c * 0.05);
+        if !live {
+            let (_, r, c) = *prof.last().unwrap();
+            band((len, r), (len, r - 0.6), c);
+            band((len, r - 0.6), (len - 9.0, r - 0.7), c * 0.16);
+            band((len - 9.0, r - 0.7), (len - 9.0, 0.001), c * 0.05);
+        }
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
@@ -152,6 +185,7 @@ pub struct Kit {
     quad: Handle<Mesh>,
     marks: HashMap<Mark, Handle<StandardMaterial>>,
     cases: HashMap<Case, Handle<Mesh>>,
+    rounds: HashMap<Case, Handle<Mesh>>,
     metal: Handle<StandardMaterial>,
     plastic: Handle<StandardMaterial>,
 }
@@ -160,6 +194,13 @@ impl Kit {
     /// A shotgun shell, the same as the empty one.
     pub fn shell(&self) -> impl Bundle + use<> {
         (Mesh3d(self.cases[&Case::Shell].clone()), MeshMaterial3d(self.plastic.clone()))
+    }
+
+    /// A round that hasn't been fired, along Y with its bullet up, and how long it is.
+    pub fn round(&self, id: ItemId) -> (Handle<Mesh>, Handle<StandardMaterial>, f32) {
+        let case = Case::of(id);
+        let long = case.bullet().iter().map(|b| b.0).fold(0.0, f32::max) * 0.001;
+        (self.rounds[&case].clone(), if case == Case::Shell { &self.plastic } else { &self.metal }.clone(), long)
     }
 }
 
@@ -248,7 +289,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut images: R
     commands.insert_resource(Kit {
         quad: meshes.add(Rectangle::new(1.0, 1.0)),
         marks,
-        cases: CASES.into_iter().map(|c| (c, meshes.add(c.mesh()))).collect(),
+        cases: CASES.into_iter().map(|c| (c, meshes.add(c.mesh(false)))).collect(),
+        rounds: CASES.into_iter().map(|c| (c, meshes.add(c.mesh(true)))).collect(),
         metal: mats.add(case_mat(0.85, 0.42)),
         plastic: mats.add(case_mat(0.0, 0.5)),
     });
@@ -487,15 +529,15 @@ mod tests {
 
     #[test]
     fn cases_are_the_right_size_and_the_right_way_out() {
-        for c in CASES {
-            let m = c.mesh();
+        for (c, live) in CASES.into_iter().flat_map(|c| [(c, false), (c, true)]) {
+            let m = c.mesh(live);
             let pos = m.try_attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
             let Some(Indices::U32(idx)) = m.try_indices().ok() else { panic!() };
             let v = |i: u32| Vec3::from(pos[i as usize]);
             let vol: f32 = idx.chunks(3).map(|t| v(t[0]).dot(v(t[1]).cross(v(t[2]))) / 6.0).sum();
             assert!(vol > 0.0, "{c:?} is inside out");
             let tall = pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max) * 2.0;
-            assert!((0.018..0.07).contains(&tall), "{c:?} is {tall} m long");
+            assert!((0.018..0.075).contains(&tall), "{c:?} is {tall} m long");
         }
     }
 

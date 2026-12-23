@@ -1,20 +1,22 @@
-//! The map of Hollow Pines, drawn once from the ground and whatever stands on it: height lines,
-//! water, woods tree by tree, roads, and every building as a plan with its doorways. The mini map
-//! and the M screen both show it (minimap.rs).
+//! The map of Hollow Pines, drawn from the ground and whatever stands on it: height lines, water,
+//! woods, roads and buildings. There are two sheets: one of the whole four kilometres, and one of
+//! the few hundred metres round you with every tree, wall and doorway on it, drawn again as you
+//! move about. The mini map and the M screen show the one over the other (minimap.rs).
 
 use crate::{
     physics::{ColKind, Collider, Shape},
-    street, terrain,
+    region::{Build, REGION, Way},
+    street,
     terrain::{HALF, Terrain, smoothstep},
     village::VILLAGES,
 };
 use bevy::{image::ImageSampler, prelude::*};
 
-/// The side of the picture, and how much ground a pixel covers.
-pub const SIZE: usize = 2048;
-const MPP: f32 = HALF * 2.0 / SIZE as f32;
-/// The height between lines, metres. Every fifth is drawn heavier.
-const LINES: f32 = 2.0;
+/// The sheet of everything: the side of the picture in pixels.
+const WHOLE: usize = 2048;
+/// The sheet of what's round you: pixels, and the metres it covers.
+const CLOSE: usize = 1536;
+pub const CLOSE_SPAN: f32 = 400.0;
 
 // (As they look on screen.)
 const MEADOW: Vec3 = Vec3::new(0.455, 0.455, 0.350);
@@ -39,6 +41,7 @@ const WRECK: Vec3 = Vec3::new(0.350, 0.270, 0.220);
 const DARK: Vec3 = Vec3::new(0.130, 0.130, 0.110);
 
 /// Something flat to put on the paper.
+#[derive(Clone)]
 struct Stamp {
     at: Vec2,
     half: Vec2,
@@ -70,43 +73,53 @@ impl Stamp {
     }
 
     /// Never thinner than would show.
-    fn stout(mut self) -> Self {
-        self.half = self.half.max(Vec2::splat(MPP * 0.95));
+    fn stout(mut self, mpp: f32) -> Self {
+        self.half = self.half.max(Vec2::splat(mpp * 0.95));
         self
     }
 }
 
 pub struct Paper {
     px: Vec<Vec3>,
-}
-
-fn world(i: usize, j: usize) -> Vec2 {
-    Vec2::new(i as f32 + 0.5, j as f32 + 0.5) * MPP - HALF
-}
-
-/// How much of a pixel is inside an edge `d` metres away.
-fn cover(d: f32) -> f32 {
-    (0.5 - d / MPP).clamp(0.0, 1.0)
+    /// Pixels a side, metres to a pixel, and what's in the middle.
+    n: usize,
+    mpp: f32,
+    at: Vec2,
 }
 
 impl Paper {
+    fn blank(n: usize, span: f32, at: Vec2) -> Self {
+        Self { px: Vec::with_capacity(n * n), n, mpp: span / n as f32, at }
+    }
+
+    fn world(&self, i: usize, j: usize) -> Vec2 {
+        Vec2::new(i as f32 + 0.5, j as f32 + 0.5) * self.mpp - self.n as f32 * self.mpp * 0.5 + self.at
+    }
+
+    /// How much of a pixel is inside an edge `d` metres away.
+    fn cover(&self, d: f32) -> f32 {
+        (0.5 - d / self.mpp).clamp(0.0, 1.0)
+    }
+
     /// Go over every pixel within `reach` of a stamp's edge.
     fn over(&mut self, s: &Stamp, reach: f32, f: impl Fn(Vec2, f32, &mut Vec3)) {
-        let r = s.half.length() + reach + MPP;
-        let to = |v: f32| ((v + HALF) / MPP).clamp(0.0, SIZE as f32) as usize;
-        for j in to(s.at.y - r)..to(s.at.y + r) {
-            for i in to(s.at.x - r)..to(s.at.x + r) {
-                let p = world(i, j);
+        let r = s.half.length() + reach + self.mpp;
+        let to = |v: f32| (v / self.mpp + self.n as f32 * 0.5).clamp(0.0, self.n as f32) as usize;
+        let c = s.at - self.at;
+        for j in to(c.y - r)..to(c.y + r) {
+            for i in to(c.x - r)..to(c.x + r) {
+                let p = self.world(i, j);
                 let d = s.off(p);
-                if d < reach + MPP {
-                    f(p, d, &mut self.px[j * SIZE + i]);
+                if d < reach + self.mpp {
+                    f(p, d, &mut self.px[j * self.n + i]);
                 }
             }
         }
     }
 
     fn fill(&mut self, s: &Stamp, c: Vec3, a: f32) {
-        self.over(s, 0.0, |_, d, px| *px = px.lerp(c, cover(d) * a));
+        let mpp = self.mpp;
+        self.over(s, 0.0, |_, d, px| *px = px.lerp(c, (0.5 - d / mpp).clamp(0.0, 1.0) * a));
     }
 
     /// A soft shadow down and to the right, the way the light falls on a drawn map.
@@ -142,16 +155,19 @@ fn eased(t: &Terrain, p: Vec2) -> (f32, Vec2) {
 }
 
 /// The land itself: relief, woods, water and height lines.
-fn land(t: &Terrain) -> Paper {
+fn land(t: &Terrain, mut paper: Paper) -> Paper {
     // (The woods' edges are soft: every eighth pixel is plenty.)
     const EVERY: usize = 8;
-    let n = SIZE / EVERY + 1;
-    let woods: Vec<f32> = (0..n * n).map(|k| t.forest((k % n) as f32 * MPP * EVERY as f32 - HALF, (k / n) as f32 * MPP * EVERY as f32 - HALF)).collect();
+    let (size, mpp) = (paper.n, paper.mpp);
+    let n = size / EVERY + 1;
+    let corner = paper.world(0, 0) - mpp * 0.5;
+    let woods: Vec<f32> = (0..n * n).map(|k| corner + Vec2::new((k % n) as f32, (k / n) as f32) * mpp * EVERY as f32).map(|p| t.forest(p.x, p.y)).collect();
     let light = Vec3::new(-0.55, 0.75, -0.55).normalize();
-    let mut px = Vec::with_capacity(SIZE * SIZE);
-    for j in 0..SIZE {
-        for i in 0..SIZE {
-            let p = world(i, j);
+    // The height between lines, metres. Every fifth is drawn heavier.
+    let lines = if mpp > 1.0 { 10.0 } else { 2.0 };
+    for j in 0..size {
+        for i in 0..size {
+            let p = paper.world(i, j);
             let (h, up) = eased(t, p);
             let slope = up.length();
             let (a, b) = (i / EVERY, j / EVERY);
@@ -163,48 +179,71 @@ fn land(t: &Terrain) -> Paper {
             let nn = Vec3::new(-up.x, 1.0, -up.y).normalize();
             c *= (0.52 + nn.dot(light) * 0.64).clamp(0.55, 1.22);
             // Height lines, thinning out where they'd run together.
-            let gap = LINES / slope.max(0.01);
+            let gap = lines / slope.max(0.01);
             let line = |every: f32, wide: f32| {
                 let d = (h - (h / every).round() * every).abs() / slope.max(0.02);
-                cover(d - wide * 0.5) * smoothstep(1.4, 4.0, gap * every / LINES)
+                paper.cover(d - wide * 0.5) * smoothstep(1.4, 4.0, gap * every / lines / mpp.max(1.0))
             };
-            c = c.lerp(LINE, line(LINES, 0.22) * 0.45);
-            c = c.lerp(LINE * 1.12, line(LINES * 5.0, 0.42) * 0.8);
+            c = c.lerp(LINE, line(lines, 0.22 * mpp.max(1.0)) * 0.45);
+            c = c.lerp(LINE * 1.12, line(lines * 5.0, 0.42 * mpp.max(1.0)) * 0.8);
             let depth = t.water_at(p.x, p.y) - h;
             if depth > -2.0 {
                 let d = -depth / slope.max(0.05);
                 let water = SHALLOW.lerp(DEEP, smoothstep(0.0, 3.5, depth));
-                c = c.lerp(water, cover(d));
-                c = c.lerp(SHORE, cover(d.abs() - 0.35) * 0.9);
+                c = c.lerp(water, paper.cover(d));
+                c = c.lerp(SHORE, paper.cover(d.abs() - 0.35 * mpp.max(1.0)) * 0.9);
             }
             // Nobody gets past the ridge.
-            let out = smoothstep(HALF - 26.0, HALF - 8.0, p.x.abs().max(p.y.abs()));
-            px.push(c.lerp(DARK, out * 0.75));
+            let out = smoothstep(HALF - 60.0, HALF - 8.0, p.x.abs().max(p.y.abs()));
+            paper.px.push(c.lerp(DARK, out * 0.75));
         }
     }
-    Paper { px }
+    paper
 }
 
 /// Tarmac, pavements, tracks and lanes, each with a dark edge.
 fn roads(paper: &mut Paper) {
-    let edge = 0.45;
+    let mpp = paper.mpp;
+    let edge = 0.45 * mpp.max(1.0);
+    // (On the sheet of everything they're drawn a bit wider than they are, to show.)
+    let wide = (mpp - 0.5).max(0.0) * 0.7;
+    let cover = |d: f32| (0.5 - d / mpp).clamp(0.0, 1.0);
     let lay = |px: &mut Vec3, d: f32, c: Vec3| {
         *px = px.lerp(DARK, cover(d - edge) * 0.75);
         *px = px.lerp(c, cover(d));
     };
-    for j in 0..SIZE {
-        for i in 0..SIZE {
-            let p = world(i, j);
-            let px = &mut paper.px[j * SIZE + i];
-            let track = street::track_dist(p.x, p.y) - 1.4;
-            let lanes = VILLAGES.iter().map(|v| v.path_dist(p) - crate::village::LANE_HALF).fold(f32::MAX, f32::min);
-            let way = track.min(lanes);
-            if way < 1.0 {
-                lay(px, way, DIRT);
+    for j in 0..paper.n {
+        for i in 0..paper.n {
+            let p = paper.world(i, j);
+            // The middle's own, and everybody else's.
+            let mut way = f32::MAX;
+            if p.abs().max_element() < 220.0 {
+                let lanes = VILLAGES.iter().map(|v| v.path_dist(p) - crate::village::LANE_HALF).fold(f32::MAX, f32::min);
+                way = (street::track_dist(p.x, p.y) - 1.4).min(lanes);
+            }
+            let mut tar = f32::MAX;
+            for &(r, k) in REGION.ways_near(p) {
+                let road = &REGION.roads[r as usize];
+                let d = crate::region::off(road.points[k as usize], road.points[k as usize + 1], p);
+                match road.way {
+                    Way::Tarmac => tar = tar.min(d - 3.1),
+                    _ => way = way.min(d - 1.6),
+                }
+            }
+            let px = &mut paper.px[j * paper.n + i];
+            if way - wide < edge * 3.0 {
+                lay(px, way - wide * 0.4, DIRT);
+            }
+            if tar - wide < edge * 3.0 {
+                lay(px, tar - wide, TARMAC);
             }
             let row = Vec2::new((p.x - (street::X0 + street::X1) * 0.5).abs() - (street::X1 - street::X0) * 0.5, (p.y - street::ROAD_Z).abs());
             let walk = row.x.max(row.y - street::ROAD_HALF - street::WALK);
-            if walk < 1.0 {
+            // (Its road runs on to meet the ones out of town.)
+            if (row.x - 2.0).max(row.y - 3.1) < 0.0 {
+                *px = TARMAC;
+            }
+            if walk < edge * 3.0 {
                 lay(px, walk, PAVING);
                 let road = row.x.max(row.y - street::ROAD_HALF);
                 *px = px.lerp(PAVING * 0.72, cover(road - 0.2));
@@ -212,11 +251,60 @@ fn roads(paper: &mut Paper) {
             }
         }
     }
+    // The towns' streets: all the pavements first, then the road over every one of them.
+    let half = paper.n as f32 * mpp * 0.5 + 60.0;
+    let at = paper.at;
+    let near: Vec<_> = REGION.sites.iter().filter(|s| (s.at - at).abs().max_element() < half).collect();
+    let (side, road) = (street::ROAD_HALF + street::WALK, street::ROAD_HALF);
+    for s in &near {
+        let half = match s.build {
+            Build::Street { len, .. } => Vec2::new(len * 0.5, side),
+            Build::Junction { .. } => Vec2::splat(side),
+            _ => continue,
+        };
+        paper.fill(&Stamp { at: s.at, half: half + 0.1, yaw: s.yaw, round: 0.0 }, PAVING, 1.0);
+    }
+    for s in &near {
+        match s.build {
+            Build::Street { len, .. } => paper.fill(&Stamp { at: s.at, half: Vec2::new(len * 0.5 + 0.1, road), yaw: s.yaw, round: 0.0 }, TARMAC, 1.0),
+            Build::Junction { open } => {
+                paper.fill(&Stamp { at: s.at, half: Vec2::splat(road), yaw: s.yaw, round: 0.0 }, TARMAC, 1.0);
+                for (i, d) in [Vec2::NEG_X, Vec2::X, Vec2::NEG_Y, Vec2::Y].into_iter().enumerate().filter(|(i, _)| open[*i]) {
+                    let along = if i < 2 { Vec2::new(side * 0.5, road) } else { Vec2::new(road, side * 0.5) };
+                    paper.fill(&Stamp { at: s.spot(d * side * 0.5), half: along + 0.05, yaw: s.yaw, round: 0.0 }, TARMAC, 1.0);
+                }
+            }
+            Build::Forecourt | Build::CarPark { .. } => {
+                let (at, half) = s.floor().map(|(w, a, b)| (s.spot(Vec2::new(0.0, (a + b) * 0.5)), Vec2::new(w, (b - a) * 0.5))).unwrap();
+                paper.fill(&Stamp { at, half, yaw: s.yaw, round: 0.0 }, PAVING, 1.0);
+            }
+            _ => {}
+        }
+    }
 }
 
-/// Draw it all. `all` is everything solid that was there from the start.
-pub fn draw(t: &Terrain, all: &[Collider]) -> Paper {
-    let mut paper = land(t);
+/// The floors of everything with a roof on it, about here.
+fn roofed(at: Vec2, half: f32) -> impl Iterator<Item = Stamp> {
+    let middle = street::footprints().into_iter().chain(crate::village::footprints()).map(|(pl, depth)| Stamp { at: pl.0, half: Vec2::new(pl.1, depth) * 0.5, yaw: pl.2, round: 0.0 });
+    let rest = REGION.sites.iter().filter_map(|s| s.plan().map(|(at, half)| Stamp { at, half, yaw: s.yaw, round: 0.0 }));
+    middle.chain(rest).filter(move |s| (s.at - at).abs().max_element() < half + 20.0)
+}
+
+/// All of Hollow Pines.
+pub fn whole(t: &Terrain) -> Paper {
+    let mut paper = land(t, Paper::blank(WHOLE, HALF * 2.0, Vec2::ZERO));
+    roads(&mut paper);
+    for s in roofed(Vec2::ZERO, HALF) {
+        paper.fill(&s.clone().grown(0.7), WALL, 0.9);
+        paper.fill(&s.grown(-0.9), FLOOR * 0.92, 0.8);
+    }
+    paper
+}
+
+/// What's round `at`, up close. `all` is everything solid that's standing there now.
+pub fn close(t: &Terrain, all: &[Collider], at: Vec2) -> Paper {
+    let mut paper = land(t, Paper::blank(CLOSE, CLOSE_SPAN, at));
+    let mpp = paper.mpp;
     roads(&mut paper);
     // What each thing is, seen from above.
     let ground = |c: &Collider| if street::in_street(c.pos.x, c.pos.z, 0.0) { t.street_y } else { t.height(c.pos.x, c.pos.z) };
@@ -234,7 +322,8 @@ pub fn draw(t: &Terrain, all: &[Collider]) -> Paper {
             _ if foot > 1.3 => {}
             (_, Shape::Box { half, .. }) if up < 0.7 && c.kind == ColKind::Masonry => {
                 // (The pavement has a colour of its own.)
-                let kerb = street::in_street(c.pos.x, c.pos.z, 2.0) && (c.pos.z - street::ROAD_Z).abs() < street::ROAD_HALF + street::WALK;
+                let kerb = street::in_street(c.pos.x, c.pos.z, 2.0) && (c.pos.z - street::ROAD_Z).abs() < street::ROAD_HALF + street::WALK
+                    || REGION.sites_near(c.pos.xz()).any(|s| matches!(s.build, Build::Street { .. } | Build::Junction { .. }) && s.covers(c.pos.xz(), 0.0));
                 if half.x.min(half.z) > 0.8 && !kerb {
                     floors.push(c);
                 }
@@ -254,21 +343,22 @@ pub fn draw(t: &Terrain, all: &[Collider]) -> Paper {
         s.at += shadow;
         paper.shade(&s, 1.6, 0.10);
     }
-    for (pl, depth) in street::footprints().into_iter().chain(crate::village::footprints()) {
-        let s = Stamp { at: pl.0, half: Vec2::new(pl.1, depth) * 0.5, yaw: pl.2, round: 0.0 };
-        paper.fill(&s, FLOOR, 1.0);
+    for s in roofed(at, CLOSE_SPAN * 0.5) {
+        // (An outline round the ones too far off to have their walls up.)
+        paper.fill(&s.clone().grown(0.2), WALL, 1.0);
+        paper.fill(&s.grown(-0.1), FLOOR, 1.0);
     }
     for c in &floors {
         paper.fill(&Stamp::of(c), FLOOR, 1.0);
     }
     for c in &things {
-        paper.fill(&Stamp::of(c).stout(), THING, 0.75);
+        paper.fill(&Stamp::of(c).stout(mpp), THING, 0.75);
     }
     for c in &sills {
-        paper.fill(&Stamp::of(c).stout(), SILL, 1.0);
+        paper.fill(&Stamp::of(c).stout(mpp), SILL, 1.0);
     }
     for c in &walls {
-        paper.fill(&Stamp::of(c).grown(0.06).stout(), WALL, 1.0);
+        paper.fill(&Stamp::of(c).grown(0.06).stout(mpp), WALL, 1.0);
     }
     for c in &wrecks {
         let mut s = Stamp::of(c);
@@ -293,7 +383,7 @@ pub fn draw(t: &Terrain, all: &[Collider]) -> Paper {
         let (r, at) = (crown(c), c.pos.xz());
         paper.over(&Stamp { at, half: Vec2::splat(r), yaw: 0.0, round: r }, 0.0, |p, d, px| {
             let lit = 0.5 - (p - at).dot(Vec2::splat(0.707)) / r * 0.5;
-            *px = px.lerp(CROWN.lerp(CROWN_LIT, smoothstep(0.35, 1.0, lit)), cover(d) * 0.92);
+            *px = px.lerp(CROWN.lerp(CROWN_LIT, smoothstep(0.35, 1.0, lit)), (0.5 - d / mpp).clamp(0.0, 1.0) * 0.92);
         });
     }
     paper
@@ -337,7 +427,7 @@ pub fn plan(pieces: &[Collider], ground: f32, at: Vec2, span: f32, n: u32) -> Im
     here.sort_by_key(|c| rank(c));
     for c in here {
         // (Floors reach a little under each other, so no seam shows between them.)
-        let s = if wide(c) { Stamp::of(c).grown(mpp * 0.5) } else { Stamp::of(c).stout() };
+        let s = if wide(c) { Stamp::of(c).grown(mpp * 0.5) } else { Stamp::of(c).stout(0.195) };
         lay(&s, [FLOOR, FITTING, WALL][rank(c)], 1.0);
     }
     let mut img = crate::procgen::image_with_mips(n, px, true);
@@ -348,14 +438,11 @@ pub fn plan(pieces: &[Collider], ground: f32, at: Vec2, span: f32, n: u32) -> Im
 impl Paper {
     pub fn image(self) -> Image {
         let px = self.px.into_iter().map(|c| { let c = c.clamp(Vec3::ZERO, Vec3::ONE) * 255.0; [c.x as u8, c.y as u8, c.z as u8, 255] }).collect();
-        let mut img = crate::procgen::image_with_mips(SIZE as u32, px, true);
+        let mut img = crate::procgen::image_with_mips(self.n as u32, px, true);
         img.sampler = ImageSampler::linear();
         img
     }
 }
-
-/// Where the lake is, for its name.
-pub const LAKE: Vec2 = terrain::LAKE;
 
 #[cfg(test)]
 mod tests {
@@ -393,22 +480,30 @@ mod tests {
         assert_eq!(px(8.0, 8.0).1, 0);
     }
 
-    /// Draws Market Row and checks the road, a wall and the lake came out as they should.
-    /// `HOLDOUT_MAP=<file>` keeps the picture (raw RGBA, `SIZE` square).
+    /// Draws both sheets and checks the road and the lakes came out as they should.
+    /// `HOLDOUT_MAP=<file>` keeps the pictures (raw RGBA, `<file>.whole` and `<file>.close`).
     #[test]
-    fn it_draws_the_row() {
+    fn it_draws_the_map() {
         let c = crate::physics::Colliders::read_back(include_str!("../tests/market_row.txt"));
-        let t = Terrain::generate(terrain::SEED);
-        let t0 = std::time::Instant::now();
-        let paper = draw(&t, &c.all());
-        println!("drawn in {:?}", t0.elapsed());
-        let at = |x: f32, z: f32| paper.px[((z + HALF) / MPP) as usize * SIZE + ((x + HALF) / MPP) as usize];
-        assert!(at(-24.0, street::ROAD_Z + 0.5).distance(TARMAC) < 0.2);
-        let lake = at(LAKE.x, LAKE.y);
-        assert!(lake.z > lake.x, "{lake}");
-        let img = paper.image();
-        if let Ok(f) = std::env::var("HOLDOUT_MAP") {
-            std::fs::write(f, &img.data.as_ref().unwrap()[..SIZE * SIZE * 4]).unwrap();
+        let t = Terrain::generate(crate::terrain::SEED);
+        let row = Vec2::new(-4.0, street::ROAD_Z);
+        for (name, paper) in [("whole", whole(&t)), ("close", close(&t, &c.all(), row))] {
+            let half = paper.n as f32 * paper.mpp * 0.5;
+            let at = |p: Vec2| {
+                let q = (p - paper.at + half) / paper.mpp;
+                paper.px[q.y as usize * paper.n + q.x as usize]
+            };
+            let road = at(Vec2::new(-24.0, street::ROAD_Z + 0.5));
+            assert!(road.distance(TARMAC) < 0.2, "{name}: the road is {road}");
+            for l in REGION.lakes.iter().filter(|l| (l.at - paper.at).abs().max_element() < half) {
+                let c = at(l.at);
+                assert!(c.z > c.x, "{name}: {} is {c}", l.name);
+            }
+            let n = paper.n;
+            let img = paper.image();
+            if let Ok(f) = std::env::var("HOLDOUT_MAP") {
+                std::fs::write(format!("{f}.{name}"), &img.data.as_ref().unwrap()[..n * n * 4]).unwrap();
+            }
         }
     }
 }

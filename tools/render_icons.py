@@ -301,6 +301,34 @@ def proc_gold():
     bpy.ops.mesh.primitive_torus_add(major_radius=0.09, minor_radius=0.02, location=(0.0, 0.0, 0.02))
     bpy.context.object.data.materials.append(gold)
 
+def proc_dogtag():
+    """Two stamped steel identity tags, one over the other, on a loop of ball chain."""
+    steel = mat("tagsteel", (0.20, 0.205, 0.215), 0.85, 0.5)
+    dark = mat("tagdark", (0.10, 0.10, 0.11), 0.6, 0.6)
+    for n, (x, y, z, turn) in enumerate(((-0.10, -0.10, 0.03, 0.30), (0.10, -0.16, 0.075, -0.22))):
+        rot = Matrix.Translation((x, y, z)) @ Matrix.Rotation(turn, 4, "Z")
+        # A plate with round corners.
+        w, h, r = 0.23, 0.40, 0.13
+        pts = [(cx + r * math.cos(t), cy + r * math.sin(t), 0.015) for q, (cx, cy) in enumerate(((w - r, h - r), (r - w, h - r), (r - w, r - h), (w - r, r - h))) for t in [(q + k / 10) * math.pi / 2 for k in range(11)]]
+        me = bpy.data.meshes.new(f"tag{n}")
+        me.from_pydata(pts, [], [list(range(len(pts)))])
+        o = bpy.data.objects.new(f"tag{n}", me)
+        bpy.context.scene.collection.objects.link(o)
+        o.data.materials.append(steel)
+        sd = o.modifiers.new("thick", "SOLIDIFY"); sd.thickness = 0.03
+        bv = o.modifiers.new("edge", "BEVEL"); bv.width = 0.01; bv.segments = 2; bv.limit_method = "ANGLE"
+        o.matrix_world = rot
+        for k, w in enumerate((0.26, 0.30, 0.22, 0.28)):
+            l = box(f"line{n}{k}", (w, 0.035, 0.012), (0, 0, 0), dark, 0.0)
+            l.matrix_world = rot @ Matrix.Translation((-0.15 + w / 2, 0.10 - 0.11 * k, 0.018))
+        h = cyl(f"hole{n}", 0.035, 0.04, (0, 0, 0), (0, 0, 0), dark, 24)
+        h.matrix_world = rot @ Matrix.Translation((0, 0.31, 0.0))
+    for i in range(46):
+        a = i / 46 * math.tau
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.024, segments=16, ring_count=10, location=(0.02 + 0.30 * math.sin(a), 0.44 - 0.27 * math.cos(a), 0.06 + 0.02 * math.sin(3 * a)))
+        bpy.context.object.data.materials.append(steel)
+        bpy.ops.object.shade_smooth()
+
 def proc_batteries():
     body = mat("bb", (0.06, 0.06, 0.07), 0.2, 0.4)
     top = mat("bt", (0.78, 0.42, 0.16), 0.8, 0.35)
@@ -664,6 +692,7 @@ ITEMS = [
     ("cratekey", (1, 1), proc_key("key_ring", (0.75, 0.46, 0.04)), dict(view="front", turn=-35)),
     ("safekey", (1, 1), proc_key("key_old", turn=-0.7), dict(view="side", up="z", light=1.5, tint=(2.6, 2.4, 2.2))),
     ("batteries", (1, 1), proc_batteries, dict(view="tq")),
+    ("dogtag", (1, 1), proc_dogtag, dict(view="top")),
     ("circuitboard", (1, 1), "circuit_board", dict(view="tq")),
     ("intelfolder", (2, 1), ("binder_notebook", "closed"), dict(view="tq", turn=90)),
 ]

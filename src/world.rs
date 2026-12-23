@@ -1,17 +1,15 @@
-//! Populates the map: forest, boulders, ore, undergrowth, loot, scav camps. Also runs
-//! resource-node depletion and regrowth.
+//! What's put down by hand in the middle of the map (the camps and stashes), and cutting down,
+//! breaking up and regrowing what land.rs plants.
 
 use crate::{
     Interact, Interactable, Notify, WorldRng,
     items::{LootBox, LootTable, roll_loot},
     physics::{ColKind, Collider, Colliders, Shape},
     procgen::{MeshBuilder, lin},
-    terrain::{LAKE, Terrain},
+    models as m,
+    terrain::Terrain,
 };
-use bevy::{
-    light::NotShadowCaster,
-    prelude::*,
-};
+use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,16 +31,11 @@ pub struct ResourceNode {
 #[derive(Component)]
 pub struct Depleted;
 
-/// A tree's needle cards, drawn by a child entity, so a felled copy can be rebuilt.
+/// What a tree is made of. Its node only stands there; land.rs draws it when you're near.
 #[derive(Component, Clone)]
 pub struct TreeLook {
+    pub bark: Handle<Mesh>,
     pub needles: Handle<Mesh>,
-}
-
-/// Fade small clutter out with distance; nobody sees a grass tuft 60 m away through the trees.
-fn vis_range(end: f32) -> bevy::camera::visibility::VisibilityRange {
-    // A zero-width end margin: Bevy fades within the margin with a dither pattern, which reads as grain.
-    bevy::camera::visibility::VisibilityRange { start_margin: 0.0..0.0, end_margin: end..end, use_aabb: false }
 }
 
 #[derive(Component)]
@@ -86,6 +79,10 @@ pub struct WorldAssets {
     pub wood_crate_mat: Handle<StandardMaterial>,
     pub mil_crate: Handle<Mesh>,
     pub mil_crate_mat: Handle<StandardMaterial>,
+    /// An old field radio, and how high the wooden crate it stands on is.
+    pub radio: Handle<Mesh>,
+    pub radio_mat: Handle<StandardMaterial>,
+    pub wood_crate_top: f32,
     pub stone_mat: Handle<StandardMaterial>,
     /// Boulders and ore: a scanned rock surface under the meshes' vertex colours.
     pub rock_mat: Handle<StandardMaterial>,
@@ -95,6 +92,9 @@ pub struct WorldAssets {
     pub bedroll_mat: Handle<StandardMaterial>,
     pub pebble: Handle<Mesh>,
     pub log: Handle<Mesh>,
+    /// A fallen trunk to sit on, 3 m long.
+    pub trunk: Handle<Mesh>,
+    pub trunk_mat: Handle<StandardMaterial>,
     pub crate_mat: Handle<StandardMaterial>,
     pub metal_mat: Handle<StandardMaterial>,
     pub cloth_mat: Handle<StandardMaterial>,
@@ -105,14 +105,14 @@ pub struct WorldPlugin;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camps>()
-            .add_systems(Startup, (init_assets, populate, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
+            .add_systems(Startup, (init_assets, populate, crate::land::break_ground, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
             .add_systems(Update, (regrow_nodes, animate_falling, regrow_fiber, crate::street::interior_light));
     }
 }
 
 fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<crate::fire::FireMaterial>>, mut wires: ResMut<Assets<crate::scans::WireMaterial>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut rng = StdRng::seed_from_u64(5);
-    use crate::models::{self as m, whole};
+    use m::whole;
     let mut log = MeshBuilder::default();
     log.trunk(Vec3::ZERO, 1.0, 0.5, 0.5, 8, 1, &mut |_, _| lin(0.24, 0.17, 0.11), Vec3::ZERO);
     let _ = &mut rng;
@@ -127,15 +127,20 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         needle_mat: mats.add(m::material(&m::FIR_TWIG, &mut images, Color::srgb(0.85, 0.9, 0.85))),
         fire_pit: meshes.add(whole(&m::FIRE_PIT, |_| true)),
         fire_pit_mat: mats.add(m::material(&m::FIRE_PIT.tex, &mut images, Color::WHITE)),
+        wood_crate_top: whole(&m::WOOD_CRATE, |_| true).attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).map_or(0.6, |p| p.iter().fold(0.0, |y, v| v[1].max(y))),
         wood_crate: meshes.add(whole(&m::WOOD_CRATE, |_| true)),
+        radio: meshes.add(whole(&m::RADIO_SET, |n| n == "vintage_radio_transceiver" || n == "vintage_radio_transceiver_dial")),
+        radio_mat: mats.add(m::material(&m::RADIO_SET.tex, &mut images, Color::WHITE)),
         wood_crate_mat: mats.add(m::material(&m::WOOD_CRATE.tex, &mut images, Color::WHITE)),
         mil_crate: meshes.add(whole(&m::MILITARY_CRATE, |n| n.ends_with("_a"))),
         mil_crate_mat: mats.add(m::material(&m::MILITARY_CRATE.tex, &mut images, Color::WHITE)),
-        stone_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, &mut images, 0.14)),
-        rock_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, &mut images, 1.0)),
+        stone_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, crate::textures::ROCK_AVERAGE, &mut images, 0.14)),
+        rock_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, crate::textures::ROCK_AVERAGE, &mut images, 1.0)),
         log_mat: mats.add(StandardMaterial { perceptual_roughness: 0.9, ..default() }),
         pebble: meshes.add(Sphere::new(0.13).mesh().ico(1).unwrap()),
         log: meshes.add(log.build_smooth(0.0)),
+        trunk: meshes.add(m::whole_as(&m::DEAD_TRUNK, m::Detail::Far, |_| true)),
+        trunk_mat: mats.add(m::material(&m::DEAD_TRUNK.tex, &mut images, Color::WHITE)),
         crate_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.19, 0.22, 0.13), perceptual_roughness: 0.75, ..default() }),
         metal_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.08, 0.08, 0.085), metallic: 0.85, perceptual_roughness: 0.45, ..default() }),
         cloth_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.24, 0.25, 0.18), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
@@ -143,7 +148,13 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
 }
 
 pub fn ok_spot(t: &Terrain, x: f32, z: f32, max_slope: f32) -> bool {
-    t.in_play_area(x, z) && t.height(x, z) > t.water_at(x, z) + 0.4 && t.normal(x, z).y > max_slope && !crate::street::in_street(x, z, 2.5) && !crate::shelter::near(x, z, 0.35) && crate::street::track_dist(x, z) > 1.6 && !crate::village::in_cottage(x, z, crate::street::DEPTH) && crate::village::path_dist(x, z) > 2.6
+    t.in_play_area(x, z) && crate::region::REGION.free(Vec2::new(x, z), 0.8) && t.height(x, z) > t.water_at(x, z) + 0.4 && t.normal(x, z).y > max_slope && !crate::street::in_street(x, z, 2.5) && !crate::shelter::near(x, z, 0.35) && crate::street::track_dist(x, z) > 1.6 && !crate::village::in_cottage(x, z, crate::street::DEPTH) && crate::village::path_dist(x, z) > 2.6
+}
+
+/// The scanned weeds that stand up out of the grass (grass.rs). Light ones only: some of the scans
+/// are over 4,000 triangles.
+pub fn weed_clumps() -> Vec<Mesh> {
+    m::parts(&m::GRASS, |n| n.contains("LOD0")).into_iter().filter(|(n, g)| !n.contains("large") && g.indices().map_or(0, |i| i.len()) < 4500).map(|(_, g)| g).collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -159,37 +170,9 @@ fn populate(
     mut images: ResMut<Assets<Image>>,
 ) {
     let mut rng = StdRng::seed_from_u64(42);
-    use crate::models as m;
-    let firs: Vec<(Handle<Mesh>, Handle<Mesh>)> = (0..10)
-        .map(|_| {
-            let h = rng.random_range(12.0..24.0);
-            let t = crate::trees::fir(&mut rng, h);
-            (meshes.add(t.bark), meshes.add(t.needles))
-        })
-        .collect();
-    // Scanned mossy rocks, normalised to about 1 m radius so the old collider sizes still fit.
-    let rocks: Vec<Handle<Mesh>> = m::parts(&m::ROCK_MOSS_1, |_| true)
-        .into_iter()
-        .chain(m::parts(&m::ROCK_MOSS_2, |_| true))
-        .map(|(_, mesh)| meshes.add(normalise_rock(mesh)))
-        .collect();
-    let grass_parts = m::parts(&m::GRASS, |n| n.contains("LOD0"));
-    // Light clumps only (some scans are 4,000+ triangles), for the streamed grass field.
-    let grass: Vec<Mesh> = grass_parts.iter().filter(|(n, g)| !n.contains("large") && g.indices().map_or(0, |i| i.len()) < 4500).map(|(_, g)| g.clone()).collect();
-    let tall_grass: Vec<Handle<Mesh>> = grass_parts.iter().filter(|(n, _)| n.contains("large") || n.contains("tall")).map(|(_, g)| meshes.add(g.clone())).collect();
-    let ferns: Vec<Handle<Mesh>> = m::parts(&m::FERN, |_| true).into_iter().map(|(_, f)| meshes.add(f)).collect();
-    let branches: Vec<Handle<Mesh>> = m::parts(&m::BRANCHES, |_| true).into_iter().map(|(_, b)| meshes.add(b)).collect();
-    let dead_log = meshes.add(m::whole(&m::DEAD_TRUNK, |_| true));
-    let mut mats_for = |src: &m::ModelSrc, tint: Color| mats.add(m::material(&src.tex, &mut images, tint));
-    let rock_mat = mats_for(&m::ROCK_MOSS_1, Color::WHITE);
-    let rock2_mat = mats_for(&m::ROCK_MOSS_2, Color::WHITE);
-    // Ore: the same rocks, rust-stained.
-    let ore_mat = mats_for(&m::ROCK_MOSS_2, Color::srgb(1.0, 0.62, 0.45));
-    let grass_mat = mats_for(&m::GRASS, Color::LinearRgba(LinearRgba::rgb(2.6, 2.7, 2.0)));
-    let fern_mat = mats_for(&m::FERN, Color::WHITE);
-    let branch_mat = mats_for(&m::BRANCHES, Color::WHITE);
-    let log_mat = mats_for(&m::DEAD_TRUNK, Color::WHITE);
-    let n_set1 = 6;
+    let grass = weed_clumps();
+    let grass_mat = mats.add(m::material(&m::GRASS.tex, &mut images, Color::LinearRgba(LinearRgba::rgb(2.6, 2.7, 2.0))));
+    commands.insert_resource(crate::grass::Weeds::new(grass, grass_mat));
 
     // Scav camps first so the forest leaves them clearings.
     let camp_spots = [Vec2::new(-95.0, 70.0), Vec2::new(112.0, 92.0), Vec2::new(-70.0, -112.0)];
@@ -200,192 +183,11 @@ fn populate(
         Vec2::new(x, z).length() > 16.0
             && camp_spots.iter().all(|c| c.distance(Vec2::new(x, z)) > 14.0)
             && crate::story::PEOPLE.iter().all(|p| Vec2::new(x, z).distance(p.at) > 13.0)
-            && Vec2::new(x, z).distance(LAKE) > 34.0
             && !crate::street::in_street(x, z, 7.0)
             && crate::street::track_dist(x, z) > 3.5
             && !crate::village::in_village(x, z, 6.0)
             && crate::village::path_dist(x, z) > 3.5
     };
-
-    // Forest. HOLDOUT_LITE thins the world for quick test renders in a software renderer.
-    let lite = std::env::var("HOLDOUT_LITE").is_ok();
-    let mut placed = 0;
-    for _ in 0..16000 {
-        if placed > if lite { 300 } else { 2600 } {
-            break;
-        }
-        let x = rng.random_range(-190.0..190.0);
-        let z = rng.random_range(-190.0..190.0);
-        let f = terrain.forest(x, z);
-        if rng.random::<f32>() > f * 0.95 + 0.04 || !clear(x, z) || !ok_spot(&terrain, x, z, 0.72) {
-            continue;
-        }
-        let (bark, needles) = firs[rng.random_range(0..firs.len())].clone();
-        let s = rng.random_range(0.8..1.2);
-        let y = terrain.height(x, z) - 0.15;
-        let e = commands.spawn((
-            Mesh3d(bark),
-            MeshMaterial3d(assets.bark_mat.clone()),
-            Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(s)),
-            TreeLook { needles: needles.clone() },
-            children![(Mesh3d(needles), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY)],
-        )).id();
-        let col = Collider { entity: e, pos: Vec3::new(x, y, z), shape: Shape::Cyl { r: 0.36 * s, h: 14.0 * s }, kind: ColKind::Tree, solid: true };
-        colliders.add(col);
-        commands.entity(e).insert(ResourceNode { kind: NodeKind::Tree, hp: 100.0, max: 100.0, respawn: 0.0, collider: col });
-        placed += 1;
-    }
-
-    // The steep slopes that ring the map were bare as a draped cloth. Firs hold on to them too:
-    // coarser ones, since they're mostly seen from far off.
-    // (Their own dice, so nothing else on the map moves.)
-    let mut edge_rng = StdRng::seed_from_u64(77);
-    let far_firs: Vec<(Handle<Mesh>, Handle<Mesh>)> = (0..6)
-        .map(|_| {
-            let h = edge_rng.random_range(11.0..21.0);
-            let t = crate::trees::far_fir(&mut edge_rng, h);
-            (meshes.add(t.bark), meshes.add(t.needles))
-        })
-        .collect();
-    let mut rim = 0;
-    for _ in 0..9000 {
-        if rim >= if !lite { 1150 } else if crate::trailer::active() { 700 } else { 260 } {
-            break;
-        }
-        let (x, z) = (edge_rng.random_range(-199.0..199.0f32), edge_rng.random_range(-199.0..199.0f32));
-        let out = x.abs().max(z.abs());
-        // Thicker in some stretches than others, thinning towards the skyline.
-        let want = terrain.forest(x * 1.7, z * 1.7) * 0.7 + 0.3;
-        if out < 152.0 || edge_rng.random::<f32>() > want || terrain.normal(x, z).y < 0.45 || terrain.height(x, z) < terrain.water_at(x, z) + 0.4 || !clear(x, z) {
-            continue;
-        }
-        let (bark, needles) = far_firs[edge_rng.random_range(0..far_firs.len())].clone();
-        let s = edge_rng.random_range(0.75..1.25);
-        let y = terrain.height(x, z) - 0.35;
-        let turn = Quat::from_rotation_y(edge_rng.random_range(0.0..6.28));
-        let e = commands.spawn((
-            Mesh3d(bark),
-            MeshMaterial3d(assets.bark_mat.clone()),
-            Transform::from_xyz(x, y, z).with_rotation(turn).with_scale(Vec3::splat(s)),
-            NotShadowCaster,
-            TreeLook { needles: needles.clone() },
-            children![(Mesh3d(needles), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY, NotShadowCaster)],
-        )).id();
-        if terrain.in_play_area(x, z) {
-            let col = Collider { entity: e, pos: Vec3::new(x, y, z), shape: Shape::Cyl { r: 0.34 * s, h: 14.0 * s }, kind: ColKind::Tree, solid: true };
-            colliders.add(col);
-            commands.entity(e).insert(ResourceNode { kind: NodeKind::Tree, hp: 100.0, max: 100.0, respawn: 0.0, collider: col });
-        }
-        rim += 1;
-    }
-
-    // Boulders and ore.
-    for i in 0..420 {
-        let ore = i % 6 == 0;
-        let x = rng.random_range(-188.0..188.0);
-        let z = rng.random_range(-188.0..188.0);
-        if !clear(x, z) || !ok_spot(&terrain, x, z, 0.6) {
-            continue;
-        }
-        if ore && Vec2::new(x, z).length() < 50.0 {
-            continue;
-        }
-        let s = if ore { rng.random_range(0.9..1.4) } else { rng.random_range(0.5..2.6) };
-        let k = rng.random_range(0..rocks.len());
-        let mat = if ore { ore_mat.clone() } else if k < n_set1 { rock_mat.clone() } else { rock2_mat.clone() };
-        let y = terrain.height(x, z) - 0.1 * s;
-        let e = commands.spawn((
-            Mesh3d(rocks[k].clone()),
-            MeshMaterial3d(mat),
-            Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(s)),
-        )).id();
-        let col = Collider { entity: e, pos: Vec3::new(x, y - 0.3, z), shape: Shape::Cyl { r: 1.05 * s, h: 0.95 * s + 0.3 }, kind: if ore { ColKind::Ore } else { ColKind::Rock }, solid: true };
-        colliders.add(col);
-        let hp = if ore { 120.0 } else { 80.0 + 40.0 * s };
-        commands.entity(e).insert(ResourceNode { kind: if ore { NodeKind::Ore } else { NodeKind::Rock }, hp, max: hp, respawn: 0.0, collider: col });
-    }
-
-    // Fallen logs.
-    for _ in 0..70 {
-        let x = rng.random_range(-185.0..185.0);
-        let z = rng.random_range(-185.0..185.0);
-        if terrain.forest(x, z) < 0.4 || !clear(x, z) || !ok_spot(&terrain, x, z, 0.85) {
-            continue;
-        }
-        // The scanned trunk is 3 m long and 0.3 m thick.
-        let k = rng.random_range(1.3..2.6);
-        let (len, r) = (3.05 * k, 0.15 * k);
-        let yaw = rng.random_range(0.0..6.28);
-        let y = terrain.height(x, z) - 0.04 * k;
-        let e = commands.spawn((
-            Mesh3d(dead_log.clone()),
-            MeshMaterial3d(log_mat.clone()),
-            Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_y(yaw)).with_scale(Vec3::splat(k)),
-            vis_range(160.0),
-        )).id();
-        colliders.add(Collider { entity: e, pos: Vec3::new(x, y, z), shape: Shape::Box { half: Vec3::new(len * 0.5, r, r), yaw }, kind: ColKind::Prop, solid: true });
-    }
-
-    // Undergrowth: ferns under the trees, grass tufts in the open, dead branches on the floor.
-    for _ in 0..if lite { 2000 } else { 40000 } {
-        let x = rng.random_range(-190.0..190.0);
-        let z = rng.random_range(-190.0..190.0);
-        if !ok_spot(&terrain, x, z, 0.8) {
-            continue;
-        }
-        let f = terrain.forest(x, z);
-        let roll = rng.random::<f32>();
-        let (mesh, mat, s, range) = if roll < f * 0.22 {
-            (ferns[rng.random_range(0..ferns.len())].clone(), fern_mat.clone(), rng.random_range(1.1..2.0), 85.0)
-        } else if roll < f * 0.22 + f * 0.04 {
-            (branches[rng.random_range(0..branches.len())].clone(), branch_mat.clone(), rng.random_range(1.0..1.8), 55.0)
-        } else {
-            continue;
-        };
-        commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(mat),
-            Transform::from_xyz(x, terrain.height(x, z) - 0.03, z).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(s)),
-            NotShadowCaster,
-            vis_range(range),
-        ));
-    }
-    commands.insert_resource(crate::grass::GrassField::new(grass, grass_mat.clone()));
-
-    // Old stumps.
-    for _ in 0..90 {
-        let x = rng.random_range(-185.0..185.0);
-        let z = rng.random_range(-185.0..185.0);
-        if terrain.forest(x, z) < 0.3 || !clear(x, z) || !ok_spot(&terrain, x, z, 0.7) {
-            continue;
-        }
-        let s = rng.random_range(0.4..0.7);
-        commands.spawn((
-            Mesh3d(assets.stump.clone()),
-            MeshMaterial3d(assets.stump_mat.clone()),
-            Transform::from_xyz(x, terrain.height(x, z) - 0.06, z).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(s)),
-            vis_range(130.0),
-        ));
-    }
-
-    // Harvestable fibre plants, more common near water and in meadows.
-    for _ in 0..1600 {
-        let x = rng.random_range(-185.0..185.0);
-        let z = rng.random_range(-185.0..185.0);
-        let near_lake = Vec2::new(x, z).distance(LAKE) < 55.0;
-        if !ok_spot(&terrain, x, z, 0.85) || (!near_lake && rng.random::<f32>() < 0.8) {
-            continue;
-        }
-        commands.spawn((
-            Mesh3d(tall_grass[rng.random_range(0..tall_grass.len())].clone()),
-            MeshMaterial3d(grass_mat.clone()),
-            Transform::from_xyz(x, terrain.height(x, z) - 0.05, z).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(rng.random_range(4.0..5.5))),
-            vis_range(95.0),
-            NotShadowCaster,
-            FiberPlant { respawn: 0.0 },
-            Interactable { kind: Interact::Fiber, label: "Gather plant fiber".into(), radius: 0.7 },
-        ));
-    }
 
     // Scav camps: tent, fire, crates.
     for (i, c) in camp_spots.iter().enumerate() {
@@ -524,7 +326,6 @@ pub fn harvest_hit(
     e: Entity,
     node: &mut ResourceNode,
     tr: &Transform,
-    mesh: &Mesh3d,
     look: Option<&TreeLook>,
     from: Vec3,
     tool: crate::items::ItemId,
@@ -548,9 +349,11 @@ pub fn harvest_hit(
         if node.kind == NodeKind::Tree {
             let away = (tr.translation - from).with_y(0.0).normalize_or(Vec3::X);
             let axis = Vec3::Y.cross(away).normalize_or(Vec3::Z);
-            let falling = commands.spawn((Mesh3d(mesh.0.clone()), MeshMaterial3d(assets.bark_mat.clone()), *tr, Falling { t: 0.0, axis, start: tr.rotation })).id();
             if let Some(look) = look {
-                commands.entity(falling).with_child((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
+                commands.spawn((*tr, Visibility::default(), Falling { t: 0.0, axis, start: tr.rotation })).with_children(|c| {
+                    c.spawn((Mesh3d(look.bark.clone()), MeshMaterial3d(assets.bark_mat.clone()), Transform::IDENTITY));
+                    c.spawn((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
+                });
             }
             commands.spawn((
                 Mesh3d(assets.stump.clone()),
@@ -577,7 +380,7 @@ pub fn pick_fiber(plant: &mut FiberPlant, vis: &mut Visibility, rng: &mut StdRng
 
 /// Scale a scanned rock so its footprint is about 2 m across (the size the colliders expect)
 /// and drop it so a little of it is buried.
-fn normalise_rock(mesh: Mesh) -> Mesh {
+pub fn normalise_rock(mesh: Mesh) -> Mesh {
     let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return mesh };
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for v in p {

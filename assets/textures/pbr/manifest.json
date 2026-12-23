@@ -477,6 +477,39 @@
     "relief": 0.008
   },
   {
+    "id": "old_stone_wall",
+    "theme": "stone",
+    "source": "polyhaven",
+    "name": "Old Stone Wall",
+    "page": "https://polyhaven.com/a/old_stone_wall",
+    "width": 2048,
+    "height": 2048,
+    "metres": 2.0,
+    "relief": 0.014
+  },
+  {
+    "id": "rough_block_wall",
+    "theme": "stone",
+    "source": "polyhaven",
+    "name": "Rough Block Wall",
+    "page": "https://polyhaven.com/a/rough_block_wall",
+    "width": 2048,
+    "height": 2048,
+    "metres": 3.04,
+    "relief": 0.014
+  },
+  {
+    "id": "sandstone_blocks_05",
+    "theme": "stone",
+    "source": "polyhaven",
+    "name": "Sandstone Blocks 05",
+    "page": "https://polyhaven.com/a/sandstone_blocks_05",
+    "width": 2048,
+    "height": 2048,
+    "metres": 3.0,
+    "relief": 0.014
+  },
+  {
     "id": "distressed_painted_planks",
     "theme": "wood",
     "source": "polyhaven",

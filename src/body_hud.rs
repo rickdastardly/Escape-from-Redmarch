@@ -176,10 +176,35 @@ pub fn stance_row(p: &mut ChildSpawnerCommands, art: &BodyArt) {
             r.spawn((Pip(i), Node { width: px(4), height: px(5.0 + i as f32 * 1.6), border_radius: BorderRadius::all(px(1)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.2))));
         }
     });
+    p.spawn((PaceText, Text::new(""), font(11.0), TextColor(Color::WHITE), Node { width: px(44), ..default() }, Pickable::IGNORE));
 }
 
-fn stance(q: Query<&Player>, art: Res<BodyArt>, mut icon: Query<&mut ImageNode, With<StanceIcon>>, mut pips: Query<(&Pip, &mut BackgroundColor)>) {
+/// How loud your steps are, in a word.
+#[derive(Component)]
+struct PaceText;
+
+const LOUD: Color = Color::srgba(0.90, 0.88, 0.80, 0.85);
+const HUSHED: Color = Color::srgb(0.58, 0.80, 0.92);
+
+fn pace_word(p: &Player) -> (&'static str, Color) {
+    match p.pace {
+        _ if p.sprinting => ("RUNNING", Color::srgb(0.95, 0.75, 0.35)),
+        x if x < 0.1 => ("SILENT", HUSHED),
+        x if x < 0.5 => ("QUIET", HUSHED),
+        x if x < 0.9 => ("STEADY", LOUD),
+        _ => ("LOUD", LOUD),
+    }
+}
+
+fn stance(q: Query<&Player>, art: Res<BodyArt>, mut icon: Query<&mut ImageNode, With<StanceIcon>>, mut pips: Query<(&Pip, &mut BackgroundColor)>, mut words: Query<(&mut Text, &mut TextColor), With<PaceText>>) {
     let Ok(p) = q.single() else { return };
+    let (word, tint) = pace_word(p);
+    for (mut t, mut c) in &mut words {
+        if t.0 != word {
+            t.0 = word.into();
+        }
+        c.0 = tint;
+    }
     let want = &art.stances[if p.prone > 0.5 { 2 } else if p.crouch > 0.5 { 1 } else { 0 }];
     for mut i in &mut icon {
         if i.image != *want {
@@ -188,7 +213,7 @@ fn stance(q: Query<&Player>, art: Res<BodyArt>, mut icon: Query<&mut ImageNode, 
     }
     let lit = (p.pace * 5.0).round() as u8;
     for (pip, mut bg) in &mut pips {
-        bg.0 = if p.sprinting { Color::srgb(0.95, 0.75, 0.35) } else if pip.0 <= lit { Color::srgba(0.90, 0.88, 0.80, 0.85) } else { Color::srgba(1.0, 1.0, 1.0, 0.16) };
+        bg.0 = if p.sprinting || pip.0 <= lit { tint } else { Color::srgba(1.0, 1.0, 1.0, 0.16) };
     }
 }
 
@@ -254,10 +279,11 @@ pub fn chip(r: &mut ChildSpawnerCommands, art: &BodyArt, icon: u8, col: Color, t
     });
 }
 
-fn working(medic: Res<Medic>, hands: Res<Hands>, mode: Res<UiMode>, mut boxes: Query<&mut Visibility, With<WorkBox>>, mut text: Query<&mut Text, With<WorkText>>, mut bar: Query<&mut Node, With<WorkBar>>) {
+fn working(medic: Res<Medic>, hands: Res<Hands>, errands: Res<crate::errands::Errands>, mode: Res<UiMode>, mut boxes: Query<&mut Visibility, With<WorkBox>>, mut text: Query<&mut Text, With<WorkText>>, mut bar: Query<&mut Node, With<WorkBar>>) {
     let job = medic.job.map(|j| (format!("{}   {:.1}s", j.text(), (j.total - j.t).max(0.0)), j.t / j.total));
     // Clearing a jam gets the same bar; reloads and checks are plain to see in your hands.
     let job = job.or_else(|| hands.clear.map(|t| ("Clearing the jam".to_string(), 1.0 - t / 1.25)));
+    let job = job.or_else(|| errands.busy());
     let show = job.is_some() && *mode == UiMode::Play;
     for mut v in &mut boxes {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };

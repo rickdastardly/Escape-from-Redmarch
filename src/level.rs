@@ -139,6 +139,7 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
             let (base, name) = match who {
                 Foe::Scav => (200, "Scav down"),
                 Foe::Raider => (250, "Raider down"),
+                Foe::Garrison => (350, "Garrison soldier down"),
                 Foe::Guard => (400, "Guard down"),
                 Foe::Sexton => (1200, "The Sexton is down"),
             };

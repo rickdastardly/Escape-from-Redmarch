@@ -25,17 +25,21 @@ mod cinema;
 mod clips;
 mod deeds;
 mod devview;
+mod drops;
+mod errands;
 mod fire;
 mod fonts;
 mod grass;
 mod grenade;
 mod ground;
 mod gun_anim;
+mod gun_hud;
 mod gunfeel;
 mod arsenal;
 mod guns;
 mod health;
 mod hearing;
+mod homes;
 mod hud;
 mod icons;
 mod inventory_ui;
@@ -51,20 +55,31 @@ mod power;
 mod airdrop;
 mod quick;
 mod rack;
+mod reach;
+mod land;
+mod mason;
+mod region;
 mod rest;
 mod rig;
 mod procgen;
+mod memreport;
 mod rtx;
 mod scans;
+mod safety;
 mod save;
 mod settings;
 mod shelter;
 mod showcase;
 mod level;
+mod limbs;
+mod loading;
 mod locks;
 mod mags;
+mod dry_run;
+mod monkey;
 mod skills;
 mod sky;
+mod smooth;
 mod spring;
 mod story;
 mod street;
@@ -74,6 +89,7 @@ mod trade;
 mod terrain_mat;
 mod models;
 mod textures;
+mod town;
 mod trailer;
 mod trees;
 mod village;
@@ -113,6 +129,10 @@ pub fn in_play(mode: Res<UiMode>) -> bool {
 #[derive(Resource, Default)]
 pub struct Looting(pub Option<Entity>);
 
+/// The light copy of a mesh that takes over further off. The ray tracer only wants the real one.
+#[derive(Component, Clone, Copy, Default)]
+pub struct FarCopy;
+
 /// A line of text for the notification feed.
 #[derive(Message, Clone)]
 pub struct Notify(pub String);
@@ -136,6 +156,8 @@ pub enum Interact {
     Radio,
     /// Talk to a person (story.rs).
     Talk,
+    /// Something a task wants seen to (errands.rs).
+    Errand,
 }
 
 /// Anything you can press E on.
@@ -186,7 +208,7 @@ fn data_dir() -> Option<&'static std::path::Path> {
 
 /// `logs/` in the data folder: where the log and any crash report go, since release builds on
 /// Windows have no console to print to.
-fn log_dir() -> Option<std::path::PathBuf> {
+pub fn log_dir() -> Option<std::path::PathBuf> {
     let dir = data_dir()?.join("logs");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
@@ -199,6 +221,12 @@ fn log_file(_app: &mut App) -> Option<bevy::log::BoxedLayer> {
     Some(layer)
 }
 
+/// The window to start with: `HOLDOUT_SIZE=800x450` for quick looks without a graphics card.
+fn size() -> (u32, u32) {
+    let asked = std::env::var("HOLDOUT_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))));
+    asked.unwrap_or((1600, if trailer::wide() { trailer::WIDE_H } else { 900 }))
+}
+
 fn main() {
     // A crash writes its message and where it happened to `logs/crash.txt`, so it can be sent in.
     let default_hook = std::panic::take_hook();
@@ -207,6 +235,7 @@ fn main() {
             let _ = std::fs::write(dir.join("crash.txt"), format!("{info}\n\n{}", std::backtrace::Backtrace::force_capture()));
         }
         default_hook(info);
+        safety::say("Something went wrong and the game has to close. Sorry about that.\n\nWhat happened is written in logs\\crash.txt, next to the game. Your last autosave is safe.");
     }));
     // Saves, settings and screenshots use paths relative to the working folder. When the game's
     // own folder is read-only (a Store install), work from the per-user data folder instead.
@@ -216,22 +245,29 @@ fn main() {
     {
         let _ = std::env::set_current_dir(dir);
     }
-    App::new()
-        .add_plugins(
+    let end = App::new()
+        .add_plugins(monkey::quiet(
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Escape from Redmarch".into(),
-                        resolution: (1600u32, if trailer::wide() { trailer::WIDE_H } else { 900u32 }).into(),
+                        resolution: size().into(),
                         present_mode: PresentMode::AutoVsync,
                         ..default()
                     }),
                     ..default()
                 })
+                // Models' textures stay sharp seen edge-on, like the ground's.
+                .set(bevy::gltf::GltfPlugin { default_sampler: bevy::image::ImageSamplerDescriptor { anisotropy_clamp: textures::anisotropy(), ..bevy::image::ImageSamplerDescriptor::linear() }, ..default() })
                 .set(bevy::log::LogPlugin { custom_layer: log_file, ..default() })
                 // Filming waits for each shader, so nothing is ever missing from a frame.
-                .set(bevy::render::RenderPlugin { synchronous_pipeline_compilation: trailer::active(), ..default() }),
-        )
+                .set(bevy::render::RenderPlugin {
+                    synchronous_pipeline_compilation: trailer::active(),
+                    // Small memory blocks: less of the graphics card is set aside and left empty.
+                    render_creation: bevy::render::settings::WgpuSettings { memory_hints: bevy::render::settings::MemoryHints::MemoryUsage, ..default() }.into(),
+                    ..default()
+                }),
+        ))
         .init_resource::<UiMode>()
         .init_resource::<Looting>()
         .init_resource::<physics::Colliders>()
@@ -242,13 +278,13 @@ fn main() {
         .add_plugins((
             terrain::TerrainPlugin,
             sky::SkyPlugin,
-            world::WorldPlugin,
+            (world::WorldPlugin, land::LandPlugin, town::TownPlugin, homes::HomesPlugin),
             grass::GrassPlugin,
             player::PlayerPlugin,
             weapons::WeaponsPlugin,
             guns::GunsPlugin,
             building::BuildingPlugin,
-            ai::AiPlugin,
+            (ai::AiPlugin, limbs::LimbsPlugin),
             hud::HudPlugin,
             inventory_ui::InventoryUiPlugin,
             showcase::ShowcasePlugin,
@@ -256,10 +292,14 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), grenade::GrenadePlugin, gunfeel::GunfeelPlugin, gun_anim::GunAnimPlugin, aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), grenade::GrenadePlugin, gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, scans::ScansPlugin, devview::DevViewPlugin))
-        .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, story::StoryPlugin, journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
+        .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
+        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, monkey::MonkeyPlugin))
         .run();
+    if end.is_success() {
+        safety::closed_well();
+    }
 }

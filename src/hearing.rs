@@ -62,22 +62,30 @@ fn worth(c: &Collider, thick: f32) -> f32 {
     }
 }
 
-/// What the straight line from `a` to `b` goes through.
-fn straight(a: Vec3, b: Vec3, terrain: &Terrain, colliders: &Colliders) -> f32 {
+/// What the straight line from `a` to `b` goes through, or as much as `enough` if it's more than
+/// that: past there it makes no odds.
+fn straight(a: Vec3, b: Vec3, enough: f32, terrain: &Terrain, colliders: &Colliders) -> f32 {
     let (mut walls, mut trees) = (0.0, 0.0);
     colliders.crossings(a, b, |c, thick| {
         let w = worth(c, thick);
         if c.kind == ColKind::Tree { trees += w } else { walls += w }
+        walls < enough
     });
+    if walls >= enough {
+        return enough;
+    }
     // A shoulder of the hill.
-    let n = (a.distance(b) / 6.0).ceil().clamp(1.0, 48.0) as i32;
+    let n = (a.distance(b) / 8.0).ceil().clamp(1.0, 32.0) as i32;
     let deep = (1..n).map(|i| a.lerp(b, i as f32 / n as f32)).map(|p| terrain.height(p.x, p.z) - p.y).fold(0.0, f32::max);
     walls + f32::min(trees, 0.35) + (deep * 0.5).min(1.2)
 }
 
+/// More walls than this and there's nothing left to take away (`muffle`'s floor).
+const DEAF: f32 = 4.0;
+
 /// How much stands between a sound and an ear, in brick walls.
 pub fn between(at: Vec3, ear: Vec3, terrain: &Terrain, colliders: &Colliders) -> f32 {
-    let direct = straight(at, ear, terrain, colliders);
+    let direct = straight(at, ear, DEAF, terrain, colliders);
     let d = at.distance(ear);
     if direct < 0.15 || d < 0.5 {
         return direct;
@@ -95,7 +103,11 @@ pub fn between(at: Vec3, ear: Vec3, terrain: &Terrain, colliders: &Colliders) ->
             if bend >= best {
                 continue;
             }
-            best = best.min(bend + straight(at, p, terrain, colliders) + straight(p, ear, terrain, colliders));
+            // Only worth finishing while it could still come out better.
+            let first = bend + straight(at, p, best - bend, terrain, colliders);
+            if first < best {
+                best = best.min(first + straight(p, ear, best - first, terrain, colliders));
+            }
         }
         if d < 10.0 && best < 0.3 {
             break;

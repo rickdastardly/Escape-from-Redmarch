@@ -13,7 +13,9 @@
 //!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
 //!   `skills` the journal's Skills tab with some practice put in
 //! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
-//! - `reload=<0..1>` holds a reload at that point (`dry` for an empty gun), `clearjam=` and `check=` likewise
+//! - `reach=<handle|open|pick|press|key|dip>/<0..1>` your left hand partway through using something
+//! - `reload=<0..1>` holds a reload at that point (`dry` for an empty gun, `fast` in a hurry), `clearjam=`,
+//!   `check=` and `chamber=` likewise
 //! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
 //! - `pinned=<0..1>` as if rounds were passing close
 //! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
@@ -64,7 +66,7 @@ fn look(
     (mut deal, mut skills, mut journal, mut level, mut news): (ResMut<crate::trade::Deal>, ResMut<crate::skills::Skills>, ResMut<crate::journal::Journal>, ResMut<crate::level::Level>, ResMut<crate::level::News>),
     (mut ui, mut hidden): (Query<(Entity, &mut Visibility), (With<Node>, Without<ChildOf>)>, Local<Vec<(Entity, Visibility)>>),
     (mut last, mut frames): (Local<String>, Local<u32>),
-    (mut throws, mut vtime, mut stop, mut build): (MessageWriter<crate::grenade::Throw>, ResMut<Time<Virtual>>, Local<Option<f32>>, ResMut<crate::building::BuildState>),
+    (mut reach, mut throws, mut vtime, mut stop, mut build): (ResMut<crate::reach::Reach>, MessageWriter<crate::grenade::Throw>, ResMut<Time<Virtual>>, Local<Option<f32>>, ResMut<crate::building::BuildState>),
     (mut buttons, mut burst, mut sleep, colliders): (ResMut<ButtonInput<MouseButton>>, Local<Option<(f32, f32)>>, ResMut<crate::rest::Sleep>, Res<crate::physics::Colliders>),
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
@@ -118,6 +120,11 @@ fn look(
         sleep.hold();
     }
     let part = |k: &str| val(k).and_then(|v| v.parse::<f32>().ok()).map(|v| 2.0 * (1.0 - v));
+    // `reach=<how>/<0..1>`: your left hand that far through using something in front of you.
+    if let Some((how, u)) = val("reach").and_then(|v| v.split_once('/')) {
+        let ahead = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0) * Vec3::NEG_Z;
+        reach.pin(how, u.parse().unwrap_or(0.5), tr.translation + Vec3::Y * 1.62 + ahead);
+    }
     if let Some(left) = part("reload") {
         (hands.reload, hands.reload_total, hands.shells) = (Some(left), 2.0, 3.0);
         if let Some(uid) = inv.hand_item().map(|i| i.uid) {
@@ -135,6 +142,19 @@ fn look(
     }
     if let Some(left) = part("check") {
         (hands.check, hands.reload_total) = (Some(left), 2.0);
+    }
+    if let Some(left) = part("chamber") {
+        (hands.chamber, hands.reload_total) = (Some(left), 2.0);
+    }
+    hands.fast = has("fast");
+    // `thumb=<0..1>` a round that far into the magazine in your left hand.
+    if let Some(a) = val("thumb").and_then(|v| v.parse::<f32>().ok()) {
+        if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
+            it.loaded = 11;
+        }
+        hands.thumb = Some(crate::weapons::Thumb { t: 1.0, next: 2.0 - a, every: 1.0 });
+    } else {
+        hands.thumb = None;
     }
     if let Some((what, u)) = val("aid").and_then(|v| v.split_once('@')) {
         use ItemId::*;
@@ -163,7 +183,7 @@ fn look(
             return;
         }
         *frames += 1;
-        if *frames == 5 {
+        if *frames == 3 {
             info!("settled");
             if let (Ok(file), Ok((_, t))) = (std::env::var("HOLDOUT_WALLS"), player.single()) {
                 _ = std::fs::write(file, colliders.write_down(t.translation.xz(), 70.0));
@@ -267,13 +287,6 @@ fn look(
     }
     if has("learned") || has("risen") {
         news.sample(has("risen"));
-    }
-    hands.thumb = None;
-    if has("thumb") {
-        if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
-            it.loaded = 11;
-        }
-        hands.thumb = Some(crate::weapons::Thumb { t: 1.0, next: 60.0, every: 1.0 });
     }
     // `map` opens the M screen, or `map=<x>/<z>/<metres to a pixel>` that much of it. `zoom=<0..2>` sets
     // the mini map's.

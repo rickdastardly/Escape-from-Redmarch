@@ -8,11 +8,11 @@
 
 use crate::{
     Interact, Interactable, WorldRng,
-    building::box_mesh,
     items::{LootBox, LootTable, roll_loot},
-    locks::{Lock, Locked},
+    locks::Lock,
+    mason::{Builder, Prop},
     models as m,
-    physics::{ColKind, Collider, Colliders, Shape},
+    physics::Colliders,
     scans::Scans,
     surface as sf,
     terrain::Terrain,
@@ -21,7 +21,7 @@ use crate::{
 };
 use bevy::{mesh::VertexAttributeValues, prelude::*};
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use std::{collections::HashMap, f32::consts::PI};
+use std::{collections::HashMap, f32::consts::PI, sync::Arc};
 
 /// Road centre line, and the street's extent along it. (+Z is south on the mini map; the
 /// `north` flag on plots means the +Z side of the road.)
@@ -33,7 +33,7 @@ pub const WALK: f32 = 2.5;
 /// Where the zebra crossing is.
 const ZEBRA_X: f32 = -9.0;
 /// Thickness (radius) of the overhead cables.
-const WIRE_R: f32 = 0.014;
+pub(crate) const WIRE_R: f32 = 0.014;
 pub(crate) const DEPTH: f32 = 9.0;
 const STOREY: f32 = 3.2;
 const WALL: f32 = 0.25;
@@ -48,8 +48,8 @@ pub const Z1: f32 = NORTH_FRONT + DEPTH + 1.0;
 /// The dirt track from the spawn clearing, arriving through the alley at x = -16.5.
 pub const TRACK: [Vec2; 4] = [Vec2::new(1.0, 12.0), Vec2::new(-4.0, 34.0), Vec2::new(-11.0, 58.0), Vec2::new(-16.5, 88.0)];
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
     Shop,
     Pharmacy,
     Flats,
@@ -59,13 +59,13 @@ enum Kind {
     House,
 }
 
-struct Plot {
-    x0: f32,
-    w: f32,
-    north: bool,
-    floors: u8,
-    brick: bool,
-    kind: Kind,
+pub(crate) struct Plot {
+    pub x0: f32,
+    pub w: f32,
+    pub north: bool,
+    pub floors: u8,
+    pub brick: bool,
+    pub kind: Kind,
 }
 
 const fn p(x0: f32, w: f32, north: bool, floors: u8, brick: bool, kind: Kind) -> Plot {
@@ -135,63 +135,81 @@ pub fn footprints() -> Vec<((Vec2, f32, f32), f32)> {
         .collect()
 }
 
-struct Kit {
-    concrete: Handle<StandardMaterial>,
-    roof: Handle<StandardMaterial>,
+pub struct Kit {
+    pub concrete: Handle<StandardMaterial>,
+    pub roof: Handle<StandardMaterial>,
     /// Pinewick's look (see `Look`): brick in seven kinds (material, metres per texture repeat),
     /// slate and tile for pitched roofs, painted fascia boards, window frame paints, roller
     /// shutters, and terracotta for chimney pots.
-    bricks: Vec<(Handle<StandardMaterial>, f32)>,
-    roofs: Vec<(Handle<StandardMaterial>, f32)>,
-    fascias: Vec<Handle<StandardMaterial>>,
-    frames: Vec<Handle<StandardMaterial>>,
-    rollers: Vec<(Handle<StandardMaterial>, f32)>,
-    terracotta: Handle<StandardMaterial>,
-    planks: Handle<StandardMaterial>,
-    sheet: Handle<StandardMaterial>,
+    pub bricks: Vec<(Handle<StandardMaterial>, f32)>,
+    pub roofs: Vec<(Handle<StandardMaterial>, f32)>,
+    pub fascias: Vec<Handle<StandardMaterial>>,
+    pub frames: Vec<Handle<StandardMaterial>>,
+    pub rollers: Vec<(Handle<StandardMaterial>, f32)>,
+    pub terracotta: Handle<StandardMaterial>,
+    pub planks: Handle<StandardMaterial>,
+    pub sheet: Handle<StandardMaterial>,
     /// Interior finishes, indexed by `Kind as usize`: painted walls and floors.
-    paint: [Handle<StandardMaterial>; 6],
-    floors: [(Handle<StandardMaterial>, f32); 6],
-    ceiling: Handle<StandardMaterial>,
+    pub paint: [Handle<StandardMaterial>; 6],
+    pub floors: [(Handle<StandardMaterial>, f32); 6],
+    pub ceiling: Handle<StandardMaterial>,
     /// Dark aluminium for shop window and door frames, and see-through glass.
-    frame: Handle<StandardMaterial>,
-    glass: Handle<StandardMaterial>,
-    skirting: Handle<StandardMaterial>,
+    pub frame: Handle<StandardMaterial>,
+    pub glass: Handle<StandardMaterial>,
+    pub skirting: Handle<StandardMaterial>,
     /// Painted shop signs by name (see `tools/make_signs.py`).
-    signs: HashMap<&'static str, Handle<StandardMaterial>>,
+    pub signs: HashMap<&'static str, Handle<StandardMaterial>>,
     /// Facades: painted render in a few colours, white uPVC window frames, the dark of an empty
     /// room behind glass, curtain fabrics, black drainpipes and striped canvas awnings.
-    renders: Vec<(Handle<StandardMaterial>, f32)>,
-    upvc: Handle<StandardMaterial>,
-    dark_room: Handle<StandardMaterial>,
-    curtains: Vec<Handle<StandardMaterial>>,
-    pipe: Handle<StandardMaterial>,
-    awnings: Vec<Handle<StandardMaterial>>,
+    pub renders: Vec<(Handle<StandardMaterial>, f32)>,
+    pub upvc: Handle<StandardMaterial>,
+    pub dark_room: Handle<StandardMaterial>,
+    pub curtains: Vec<Handle<StandardMaterial>>,
+    pub pipe: Handle<StandardMaterial>,
+    pub awnings: Vec<Handle<StandardMaterial>>,
     /// Painted steel for back doors (green, oxblood, grey-blue, dark grey).
-    steel: Vec<Handle<StandardMaterial>>,
+    pub steel: Vec<Handle<StandardMaterial>>,
     /// Weathering decals (`tools/make_weather.py`): rain streaks under sills and copings, and
     /// dirt rising from the ground. Soft alpha-blended stains laid just off the wall.
-    streaks: Handle<StandardMaterial>,
-    grime: Handle<StandardMaterial>,
+    pub streaks: Handle<StandardMaterial>,
+    pub grime: Handle<StandardMaterial>,
     /// A dark painted plinth (the concrete photo read as speckled up close).
-    plinth: Handle<StandardMaterial>,
+    pub plinth: Handle<StandardMaterial>,
     /// Indoor ambient light: a soft, warm cube map for the light probe in each room.
-    indoor: Handle<Image>,
-    /// Box meshes by size and texture scale (in mm, to hash).
-    boxes: HashMap<(i32, i32, i32, i32), Handle<Mesh>>,
-    props: HashMap<&'static str, (Handle<Mesh>, Handle<StandardMaterial>, Vec3)>,
+    pub indoor: Handle<Image>,
+    /// Everything scanned, by name.
+    pub props: HashMap<&'static str, Prop>,
+    /// The ground of a street: paving flags, kerbstones and yards (material, metres per repeat).
+    pub paving: (Handle<StandardMaterial>, f32),
+    pub kerb: Handle<StandardMaterial>,
+    pub yard: (Handle<StandardMaterial>, f32),
+    /// Manholes and drains, and the weeds that come up between the stones.
+    pub ironwork: HashMap<&'static str, (Handle<Mesh>, Handle<StandardMaterial>)>,
+    pub weeds: Vec<Mesh>,
+    pub weed_mat: Handle<StandardMaterial>,
+    /// Weathered timber, stone for churches, bark, white road paint, white plastic, and cables.
+    pub boards: Handle<StandardMaterial>,
+    /// What sheds are clad in: corrugated sheet in a few colours, and weatherboard.
+    pub sheets: Vec<(Handle<StandardMaterial>, f32)>,
+    pub cladding: Vec<(Handle<StandardMaterial>, f32)>,
+    pub stone: Vec<(Handle<StandardMaterial>, f32)>,
+    pub bark: Handle<StandardMaterial>,
+    pub chalk: Handle<StandardMaterial>,
+    pub trim: Handle<StandardMaterial>,
+    pub wire: Handle<crate::scans::WireMaterial>,
 }
 
-impl Kit {
-    fn boxed(&mut self, meshes: &mut Assets<Mesh>, size: Vec3, tex_m: f32) -> Handle<Mesh> {
-        let k = |v: f32| (v * 1000.0).round() as i32;
-        self.boxes.entry((k(size.x), k(size.y), k(size.z), k(tex_m))).or_insert_with(|| meshes.add(box_mesh(size, tex_m))).clone()
-    }
-}
+/// The kit, for whatever goes up after the start.
+#[derive(Resource, Clone)]
+pub struct Masonry(pub Arc<Kit>);
 
 /// A scanned prop scaled to `height` metres, standing on y = 0. Returns the mesh and its size.
 pub(crate) fn prop(src: &m::ModelSrc, filter: impl Fn(&str) -> bool, height: Option<f32>) -> (Mesh, Vec3) {
-    let mut mesh = m::whole(src, filter);
+    prop_as(src, m::Detail::Close, filter, height)
+}
+
+fn prop_as(src: &m::ModelSrc, detail: m::Detail, filter: impl Fn(&str) -> bool, height: Option<f32>) -> (Mesh, Vec3) {
+    let mut mesh = m::whole_as(src, detail, filter);
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     if let Some(VertexAttributeValues::Float32x3(ps)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
         for v in ps {
@@ -208,79 +226,9 @@ pub(crate) fn prop(src: &m::ModelSrc, filter: impl Fn(&str) -> bool, height: Opt
     (mesh, size)
 }
 
-/// Everything placed in the street, with the helpers to add a piece and its collider.
-struct Builder<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    meshes: &'a mut Assets<Mesh>,
-    colliders: &'a mut Colliders,
-    kit: Kit,
-}
-
-impl Builder<'_, '_, '_> {
-    /// A textured box centred at `c` (world), turned by `yaw`; solid unless `solid` is false.
-    fn slab(&mut self, c: Vec3, size: Vec3, yaw: f32, mat: Handle<StandardMaterial>, tex_m: f32, solid: bool) -> Entity {
-        let mesh = self.kit.boxed(self.meshes, size, tex_m);
-        let e = self.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(c).with_rotation(Quat::from_rotation_y(yaw)))).id();
-        if solid {
-            self.colliders.add(Collider { entity: e, pos: c, shape: Shape::Box { half: size * 0.5, yaw }, kind: ColKind::Masonry, solid: true });
-        }
-        e
-    }
-
-    /// A see-through pane: no shadow (sunlight comes through), kept out of the ray tracer.
-    fn pane(&mut self, c: Vec3, size: Vec3, yaw: f32, solid: bool) {
-        let mesh = self.kit.boxed(self.meshes, size, 1.0);
-        let e = self
-            .commands
-            .spawn((Mesh3d(mesh), MeshMaterial3d(self.kit.glass.clone()), Transform::from_translation(c).with_rotation(Quat::from_rotation_y(yaw)), bevy::light::NotShadowCaster))
-            .id();
-        if solid {
-            self.colliders.add(Collider { entity: e, pos: c, shape: Shape::Box { half: size * 0.5, yaw }, kind: ColKind::Masonry, solid: true });
-        }
-    }
-
-    /// A small prop with no collider and nothing to search (stock on shelves, light fittings).
-    fn decor(&mut self, name: &'static str, at: Vec3, rot: Quat, scale: f32) {
-        let (mesh, mat, _) = self.kit.props[name].clone();
-        self.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at).with_rotation(rot).with_scale(Vec3::splat(scale))));
-    }
-
-    /// A weathering stain: a `w` x `h` quad centred at `c`, facing `rot * +Z`, its texture
-    /// repeating every `tile` metres along the wall from `u0` (so neighbours don't match).
-    #[allow(clippy::too_many_arguments)]
-    fn stain(&mut self, c: Vec3, rot: Quat, w: f32, h: f32, tile: f32, u0: f32, grime: bool) {
-        let (u1, hw, hh) = (u0 + w / tile, w * 0.5, h * 0.5);
-        let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[-hw, -hh, 0.0], [hw, -hh, 0.0], [hw, hh, 0.0], [-hw, hh, 0.0]])
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 0.0]])
-            .with_inserted_indices(bevy::mesh::Indices::U32(vec![0, 1, 2, 0, 2, 3]));
-        let mat = if grime { self.kit.grime.clone() } else { self.kit.streaks.clone() };
-        self.commands.spawn((Mesh3d(self.meshes.add(mesh)), MeshMaterial3d(mat), Transform::from_translation(c).with_rotation(rot), bevy::light::NotShadowCaster));
-    }
-
-    /// A scanned prop standing at `at`. `loot` makes it searchable.
-    fn place(&mut self, name: &'static str, at: Vec3, yaw: f32, loot: Option<(&str, u8, u8, LootTable, f32)>, rng: &mut StdRng) -> Entity {
-        let (mesh, mat, size) = self.kit.props[name].clone();
-        let mut e = self.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), Name::new(name)));
-        if let Some((label, w, h, table, radius)) = loot {
-            e.insert((
-                LootBox::filled(label, w, h, roll_loot(table, rng)),
-                Interactable { kind: Interact::Loot, label: format!("Search {}", label.to_lowercase()), radius },
-            ));
-        }
-        let id = e.id();
-        if !matches!(name, "box" | "cupboard" | "desk" | "drawers" | "low_table" | "sideboard" | "sofa" | "suitcase" | "weapon_crate") {
-            self.colliders.paint(id, crate::ground::Ground::Metal);
-        }
-        self.colliders.add(Collider { entity: id, pos: at + Vec3::Y * size.y * 0.5, shape: Shape::Box { half: size * 0.5, yaw }, kind: ColKind::Prop, solid: true });
-        id
-    }
-}
-
 /// A row of kerb stones `len` metres long, centred on the origin with its top at y = 0 and its face
 /// towards +Z: 91 cm blocks with a worn edge, none quite level with the next.
-fn kerb_mesh(len: f32, rng: &mut StdRng) -> Mesh {
+pub(crate) fn kerb_mesh(len: f32, rng: &mut StdRng) -> Mesh {
     const STONE: f32 = 0.915;
     const GAP: f32 = 0.007;
     let (mut pos, mut nrm, mut uv, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -331,21 +279,27 @@ fn kerb_mesh(len: f32, rng: &mut StdRng) -> Mesh {
 
 /// Boxes making up a wall of `len` x `height` with rectangular openings (centre x, width,
 /// bottom, top), as (centre, size) in the wall's own (x along, y up) frame.
-fn wall_pieces(len: f32, height: f32, openings: &[(f32, f32, f32, f32)]) -> Vec<(Vec2, Vec2)> {
+pub(crate) fn wall_pieces(len: f32, height: f32, openings: &[(f32, f32, f32, f32)]) -> Vec<(Vec2, Vec2)> {
     let mut out = Vec::new();
     let mut x = -len * 0.5;
     let mut ops: Vec<_> = openings.to_vec();
-    ops.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (cx, w, bot, top) in ops {
+    ops.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.total_cmp(&b.2)));
+    // Openings one above the other share a column of wall.
+    for column in ops.chunk_by(|a, b| (a.0 - b.0).abs() < 0.01) {
+        let (cx, w, ..) = column[0];
         let (a, b) = (cx - w * 0.5, cx + w * 0.5);
         if a > x + 0.01 {
             out.push((Vec2::new((x + a) * 0.5, height * 0.5), Vec2::new(a - x, height)));
         }
-        if bot > 0.01 {
-            out.push((Vec2::new(cx, bot * 0.5), Vec2::new(w, bot)));
+        let mut y = 0.0;
+        for &(.., bot, top) in column {
+            if bot > y + 0.01 {
+                out.push((Vec2::new(cx, (y + bot) * 0.5), Vec2::new(w, bot - y)));
+            }
+            y = top;
         }
-        if top < height - 0.01 {
-            out.push((Vec2::new(cx, (top + height) * 0.5), Vec2::new(w, height - top)));
+        if y < height - 0.01 {
+            out.push((Vec2::new(cx, (y + height) * 0.5), Vec2::new(w, height - y)));
         }
         x = b;
     }
@@ -370,6 +324,12 @@ pub fn spawn_street(
     mut wires: ResMut<Assets<crate::scans::WireMaterial>>,
 ) {
     let mut rng = StdRng::seed_from_u64(311);
+    let numbers = std::cell::Cell::new(0u64);
+    // Which building a cupboard's in, for the save.
+    let numbered = || {
+        numbers.set(numbers.get() + 1);
+        numbers.get()
+    };
     let y = terrain.street_y;
     // Ground surfaces are matte, with no normal map: fine grit plus sky specular read as grain
     // on the road at a distance. Keep the image clear.
@@ -471,9 +431,9 @@ pub fn spawn_street(
         painted([0.62, 0.74, 0.62]), // sage
         painted([0.80, 0.80, 0.74]), // stone
         (sf::CONCRETE_LAYERS, sf::Wear::CONCRETE_WALL),
-        (sf::RENDER_OCHRE, sf::Wear::RENDER),
+        (sf::RENDER_OCHRE, sf::Wear::RENDER_CALM),
         painted([0.68, 0.75, 0.80]), // faded blue
-        (sf::RENDER_MOULD, sf::Wear::RENDER),
+        (sf::RENDER_MOULD, sf::Wear::RENDER_CALM),
         painted([0.98, 0.76, 0.64]), // buff pink
         (sf::RENDER_BARE, sf::Wear::RENDER),
         painted([1.05, 1.05, 1.0]), // chalk
@@ -580,10 +540,10 @@ pub fn spawn_street(
     ];
     let frame = mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.31, 0.32), perceptual_roughness: 0.5, metallic: 0.5, ..default() });
     // Weeds: the lightest grass clumps from the forest scan set.
-    let weeds: Vec<Handle<Mesh>> = m::parts(&m::GRASS, |n| n.contains("LOD0"))
+    let weeds: Vec<Mesh> = m::parts(&m::GRASS, |n| n.contains("LOD0"))
         .into_iter()
         .filter(|(n, g)| !n.contains("large") && g.indices().map_or(0, |i| i.len()) < 3000)
-        .map(|(_, g)| meshes.add(g))
+        .map(|(_, g)| g)
         .collect();
     let mats_weeds = mats.add(m::material(&m::GRASS.tex, &mut images, Color::LinearRgba(LinearRgba::rgb(2.2, 2.3, 1.6))));
     let mut signs = HashMap::new();
@@ -613,6 +573,22 @@ pub fn spawn_street(
             stain(include_bytes!("../assets/textures/weather/base.png"), Color::srgb(0.2, 0.18, 0.15)),
         )
     };
+    let wire = wires.add(crate::scans::wire_material(WIRE_R));
+    let boards = mats.add(tx::material(&tx::PLANKS, &mut images, 0.55));
+    let mut kinds = |sets: &[sf::Set4k], or: (Handle<StandardMaterial>, f32)| -> Vec<_> {
+        let all: Vec<_> = sets.iter().filter_map(|s| worn.set(s, sf::Wear::SHEET, &mut mats)).collect();
+        if all.is_empty() { vec![or] } else { all }
+    };
+    let sheets = kinds(&[sf::SHEET_GREY, sf::SHEET_GREEN, sf::SHEET_RED], (sheet.clone(), 2.2));
+    let cladding = kinds(&[sf::BOARDS_GREY, sf::BOARDS_LAPPED, sf::BOARDS_BROWN], (boards.clone(), 2.4));
+    let mut stone: Vec<_> = [&sf::STONE_RUBBLE, &sf::STONE_ASHLAR, &sf::STONE_ROUGH].into_iter().filter_map(|set| worn.set(set, sf::Wear::WALL, &mut mats)).collect();
+    if stone.is_empty() {
+        stone.push((concrete.clone(), 3.0));
+    }
+    // (Numbers 7, 8 and 9 in town.rs.)
+    bricks.extend(stone.iter().cloned());
+    let chalk = flat(Color::srgb(0.62, 0.62, 0.59), 0.85, &mut mats);
+    let trim = flat(Color::srgb(0.74, 0.74, 0.71), 0.6, &mut mats);
     let skirting = mats.add(StandardMaterial { base_color: Color::srgb(0.16, 0.14, 0.12), perceptual_roughness: 0.55, ..default() });
     let indoor = indoor_cubemap(&mut images);
     let glass = mats.add(StandardMaterial {
@@ -636,8 +612,8 @@ pub fn spawn_street(
         .collect();
     let mut props = HashMap::new();
     let mut add_prop = |name: &'static str, src: &m::ModelSrc, filter: &dyn Fn(&str) -> bool, h: Option<f32>, tint: Color| {
-        let (mesh, size) = prop(src, filter, h);
-        props.insert(name, (meshes.add(mesh), mats.add(m::material(&src.tex, &mut images, tint)), size));
+        let ((close, size), (far, _)) = (prop(src, filter, h), prop_as(src, m::Detail::Far, filter, h));
+        props.insert(name, Prop { close: meshes.add(close), far: meshes.add(far), mat: mats.add(m::material(&src.tex, &mut images, tint)), size });
     };
     add_prop("barrier", &m::ROAD_BARRIER, &|_| true, None, Color::WHITE);
     add_prop("bin", &m::TRASH_CAN, &|n| n.contains("rust"), None, Color::WHITE);
@@ -677,12 +653,12 @@ pub fn spawn_street(
     add_prop("gas", &m::GAS_BOTTLE, &|_| true, None, Color::WHITE);
     add_prop("stepladder", &m::STEPLADDER, &|_| true, None, Color::WHITE);
     let mil = {
-        let mesh = world.mil_crate.clone();
-        (mesh, world.mil_crate_mat.clone(), Vec3::new(1.2, 0.55, 0.62))
+        let far = meshes.add(m::whole_as(&m::MILITARY_CRATE, m::Detail::Far, |n| n.ends_with("_a")));
+        Prop { close: world.mil_crate.clone(), far, mat: world.mil_crate_mat.clone(), size: Vec3::new(1.2, 0.55, 0.62) }
     };
     props.insert("weapon_crate", mil);
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, plinth, indoor, boxes: HashMap::new(), props };
-    let mut b = Builder { commands: &mut commands, meshes: &mut meshes, colliders: &mut colliders, kit };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
+    let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
 
@@ -691,14 +667,14 @@ pub fn spawn_street(
     b.slab(Vec3::new(mid, y - 0.1, ROAD_Z), Vec3::new(len + 8.0, 0.24, ROAD_HALF * 2.0), 0.0, k, asphalt_m, false);
     for s in [-1.0, 1.0] {
         let z = ROAD_Z + s * (ROAD_HALF + WALK * 0.5);
-        b.slab(Vec3::new(mid, y + 0.0, z), Vec3::new(len, 0.3, WALK), 0.0, paving.clone(), paving_m, true);
+        b.slab(Vec3::new(mid, y + 0.0, z), Vec3::new(len, 0.3, WALK), 0.0, kit.paving.0.clone(), kit.paving.1, true);
     }
     let top = y + 0.02;
     for s in [-1.0, 1.0] {
         // The kerb's face stands a little proud of the pavement slab behind it.
         let at = Vec3::new(mid, y + 0.156, ROAD_Z + s * (ROAD_HALF + 0.135));
         let mesh = kerb_mesh(len, &mut rng);
-        b.commands.spawn((Mesh3d(b.meshes.add(mesh)), MeshMaterial3d(kerb.clone()), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(if s > 0.0 { PI } else { 0.0 }))));
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(kit.kerb.clone()), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(if s > 0.0 { PI } else { 0.0 }))));
     }
     // Ironwork let into the ground: manholes down the lanes, square covers in the pavement, and a
     // drain in the gutter every so often.
@@ -707,12 +683,12 @@ pub fn spawn_street(
         ("inspection", vec![(-33.0, 5.3), (-5.5, -5.4), (15.5, 5.2)]),
         ("gully", (0..6).flat_map(|i| [(X0 + 8.0 + i as f32 * 17.0, 1.0), (X0 + 15.0 + i as f32 * 17.0, -1.0)]).filter(|g| g.0 < X1).map(|(x, s)| (x, s * (ROAD_HALF - 0.27))).collect()),
     ] {
-        let (mesh, mat) = ironwork[name].clone();
+        let (mesh, mat) = kit.ironwork[name].clone();
         for (i, (x, dz)) in spots.into_iter().enumerate() {
             let h = if name == "inspection" { y + 0.15 } else { top };
             // Drains sit square to the kerb; round covers whichever way they were dropped back.
             let yaw = if name == "manhole" { i as f32 * 1.9 } else if dz > 0.0 { PI } else { 0.0 };
-            b.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_xyz(x, h + 0.004, ROAD_Z + dz).with_rotation(Quat::from_rotation_y(yaw)), bevy::light::NotShadowCaster));
+            commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::from_xyz(x, h + 0.004, ROAD_Z + dz).with_rotation(Quat::from_rotation_y(yaw)), bevy::light::NotShadowCaster));
         }
     }
 
@@ -737,7 +713,6 @@ pub fn spawn_street(
     }
 
     // Weeds along the foot of the walls and in the kerb.
-    let weed_mat = mats_weeds;
     for _ in 0..110 {
         let side = if rng.random_bool(0.5) { -1.0 } else { 1.0 };
         let (z, h) = if rng.random_bool(0.55) {
@@ -746,18 +721,13 @@ pub fn spawn_street(
             (ROAD_Z + side * (ROAD_HALF + 0.08), top)
         };
         let at = Vec3::new(rng.random_range(X0 + 0.5..X1 - 0.5), h, z);
-        let mesh = weeds[rng.random_range(0..weeds.len())].clone();
-        b.commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(weed_mat.clone()),
-            Transform::from_translation(at).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(rng.random_range(1.4..2.4))),
-            bevy::light::NotShadowCaster,
-        ));
+        let weed = &kit.weeds[rng.random_range(0..kit.weeds.len())];
+        b.piece(weed, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..6.28))).with_scale(Vec3::splat(rng.random_range(1.4..2.4))), kit.weed_mat.clone(), false);
     }
 
     // Back yards: a concrete apron behind each row.
     for z in [SOUTH_FRONT - DEPTH - 0.5, NORTH_FRONT + DEPTH + 0.5] {
-        b.slab(Vec3::new(mid, y - 0.12, z), Vec3::new(len, 0.24, 1.0), 0.0, yard.clone(), yard_m, false);
+        b.slab(Vec3::new(mid, y - 0.12, z), Vec3::new(len, 0.24, 1.0), 0.0, kit.yard.0.clone(), kit.yard.1, false);
     }
 
     // Buildings.
@@ -784,18 +754,20 @@ pub fn spawn_street(
             frame: b.kit.frames[(i * 2 + 1) % b.kit.frames.len()].clone(),
             rollers: i % 3 == 1,
         };
-        building(&mut b, pl, street_site(pl), nth[pl.kind as usize], &look, y, &mut rng, &mut world_rng.0);
+        let site = street_site(pl);
+        let mut h = Builder::new(&kit, Vec3::new(site.0.x, y, site.0.y), false);
+        building(&mut h, pl, site, nth[pl.kind as usize], &look, y, &mut rng, &mut world_rng.0);
+        h.out.raise(&mut commands, &mut meshes, &mut colliders, &kit, Some(numbered()), &|_, _, _, _| None);
         nth[pl.kind as usize] += 1;
     }
 
     // Power poles down the north pavement, every other one with a street lamp (dead: the power's
     // long gone), and the cables still up between them.
-    let wire = wires.add(crate::scans::wire_material(WIRE_R));
     let poles: Vec<Vec3> = (0..7).map(|i| Vec3::new(X0 + 5.0 + i as f32 * 14.8, y + 0.15, ROAD_Z + ROAD_HALF + 0.55)).collect();
     for (i, at) in poles.iter().enumerate() {
         // The lamp reaches out over the road (its arm runs along the model's +Z).
         let id = if i % 2 == 0 { "pole_lamp" } else { "pole" };
-        scans.stand(b.commands, b.colliders, id, *at, PI, Vec3::new(0.34, 6.6, 0.3));
+        scans.stand(&mut commands, &mut colliders, id, *at, PI, Vec3::new(0.34, 6.6, 0.3));
     }
     for (n, w) in poles.windows(2).enumerate() {
         for (i, (h, z)) in crate::scans::WIRES.iter().enumerate() {
@@ -804,8 +776,8 @@ pub fn spawn_street(
                 continue;
             }
             let off = Vec3::new(0.0, *h, -z);
-            let mesh = b.meshes.add(crate::scans::cable(w[0] + off, w[1] + off, 0.38 + 0.05 * ((n * 3 + i * 2) % 4) as f32, WIRE_R));
-            b.commands.spawn((Mesh3d(mesh), MeshMaterial3d(wire.clone()), Transform::default(), bevy::light::NotShadowCaster));
+            let mesh = meshes.add(crate::scans::cable(w[0] + off, w[1] + off, 0.38 + 0.05 * ((n * 3 + i * 2) % 4) as f32, WIRE_R));
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(wire.clone()), Transform::default(), bevy::light::NotShadowCaster));
         }
     }
 
@@ -825,7 +797,8 @@ pub fn spawn_street(
         ("burned_b", 35.8, 2.2, -0.35),
     ];
     for &(id, x, dz, turn) in cars {
-        scans.car(b.commands, b.colliders, id, Vec3::new(x, y + 0.02, ROAD_Z + dz), turn - PI * 0.5, Vec3::Y, &mut world_rng.0);
+        let (e, b) = scans.car(&mut commands, &mut colliders, id, Vec3::new(x, y + 0.02, ROAD_Z + dz), turn - PI * 0.5, Vec3::Y, &mut world_rng.0);
+        commands.entity(e).insert((b, crate::mason::Stocked { site: numbered(), nth: 0 }, crate::mason::Refills(crate::items::LootTable::Civilian)));
     }
     // More of them out of town: pulled up along the village lanes, and one that never made it up
     // the dirt track. (Which, share of the way along, metres right of the middle, turn from the
@@ -847,13 +820,14 @@ pub fn spawn_street(
     for (id, at, dir, turn) in wrecks {
         let yaw = f32::atan2(-dir.x, -dir.y) - turn;
         let ground = terrain.normal(at.x, at.y);
-        scans.car(b.commands, b.colliders, id, Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, ground, &mut world_rng.0);
+        let (e, b) = scans.car(&mut commands, &mut colliders, id, Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, ground, &mut world_rng.0);
+        commands.entity(e).insert((b, crate::mason::Stocked { site: numbered(), nth: 0 }, crate::mason::Refills(crate::items::LootTable::Civilian)));
     }
     // Skips behind the shops.
     for (x, z, turn) in [(-50.0, Z0 - 0.4, 0.06), (3.5, Z0 - 0.5, -0.08), (-24.0, Z1 + 0.5, PI + 0.05)] {
         let at = Vec3::new(x, terrain.height(x, z), z);
-        let e = scans.stand(b.commands, b.colliders, "dumpster", at, turn, Vec3::new(1.95, 1.45, 1.15));
-        b.commands.entity(e).insert((
+        let e = scans.stand(&mut commands, &mut colliders, "dumpster", at, turn, Vec3::new(1.95, 1.45, 1.15));
+        commands.entity(e).insert((
             LootBox::filled("Dumpster", 5, 3, roll_loot(LootTable::Scav, &mut world_rng.0)),
             Interactable { kind: Interact::Loot, label: "Search dumpster".into(), radius: 0.9 },
         ));
@@ -895,8 +869,7 @@ pub fn spawn_street(
                 let shift = Vec3::new(rng.random_range(-0.06..0.06), 0.0, rng.random_range(-0.06..0.06));
                 b.decor("tyre", at + shift + Vec3::Y * (0.08 + 0.16 * i as f32) - rot * Vec3::Y * 0.3, rot, 1.0);
             }
-            let e = b.commands.spawn((Transform::from_translation(at), Name::new("tyres"))).id();
-            b.colliders.add(Collider { entity: e, pos: at + Vec3::Y * 0.08 * n as f32, shape: Shape::Box { half: Vec3::new(0.3, 0.08 * n as f32, 0.3), yaw: 0.0 }, kind: ColKind::Prop, solid: true });
+            b.block("tyres", at + Vec3::Y * 0.08 * n as f32, Vec3::new(0.3, 0.08 * n as f32, 0.3), 0.0);
         } else {
             b.place("box", at, rng.random_range(0.0..6.28), None, &mut rng);
         }
@@ -906,9 +879,9 @@ pub fn spawn_street(
     for (x, dx, dz) in [(-30.0, 2.6, 2.3), (14.0, -2.2, -2.4)] {
         let at = Vec3::new(x + dx, y + 0.02, ROAD_Z + dz);
         b.place("barrel", at, x, None, &mut rng);
-        let top = at + Vec3::Y * b.kit.props["barrel"].2.y;
-        let e = b.commands.spawn((Name::new("Barrel fire"), Transform::from_translation(top), Visibility::default())).id();
-        crate::fire::burn(b.commands, &world.fire, e, top, 0.6);
+        let top = at + Vec3::Y * b.kit.props["barrel"].size.y;
+        let e = commands.spawn((Name::new("Barrel fire"), Transform::from_translation(top), Visibility::default())).id();
+        crate::fire::burn(&mut commands, &world.fire, e, top, 0.6);
         camps.0.push(Vec3::new(x, y, ROAD_Z));
     }
 
@@ -943,28 +916,33 @@ pub fn spawn_street(
                 frame: b.kit.frames[(i * 2) % b.kit.frames.len()].clone(),
                 rollers: false,
             };
-            building(&mut b, &pl, v.site(c), nth[kind as usize], &look, vy, &mut rng, &mut world_rng.0);
+            let site = v.site(c);
+            let mut h = Builder::new(&kit, Vec3::new(site.0.x, vy, site.0.y), false);
+            building(&mut h, &pl, site, nth[kind as usize], &look, vy, &mut rng, &mut world_rng.0);
             nth[kind as usize] += 1;
             if kind == Kind::House {
-                garden_wall(&mut b, v, c, vy, &wall, tex);
+                garden_wall(&mut h, site, c.w, vy, &wall, tex);
             }
+            h.out.raise(&mut commands, &mut meshes, &mut colliders, &kit, Some(numbered()), &|_, _, _, _| None);
             i += 1;
         }
         let spot = v.scav_spot();
         camps.0.push(Vec3::new(spot.x, vy, spot.y));
     }
+    b.out.raise(&mut commands, &mut meshes, &mut colliders, &kit, Some(numbered()), &|_, _, _, _| None);
+    commands.insert_resource(Masonry(Arc::new(kit)));
+    commands.insert_resource(scans);
 }
 
 /// A low wall round a cottage's front garden: along the lane with a gap at the front door's
 /// path, and back to the house at both ends, capped with concrete.
-fn garden_wall(b: &mut Builder, v: &crate::village::Village, c: &crate::village::Cottage, y: f32, mat: &Handle<StandardMaterial>, tex: f32) {
-    let (front, yaw) = v.site(c);
+pub(crate) fn garden_wall(b: &mut Builder, (front, yaw): (Vec2, f32), w: f32, y: f32, mat: &Handle<StandardMaterial>, tex: f32) {
     let rot = Quat::from_rotation_y(yaw);
     let at = |l: Vec3| Vec3::new(front.x, y, front.y) + rot * l;
     let (h, t) = (0.75, 0.24);
-    let len = c.w + 1.0;
+    let len = w + 1.0;
     let z = -crate::village::GARDEN + 0.25;
-    let door_x = -c.w * 0.5 + 1.5;
+    let door_x = -w * 0.5 + 1.5;
     let coping = b.kit.concrete.clone();
     for (cxy, size) in wall_pieces(len, h, &[(door_x, 1.2, 0.0, h)]) {
         b.slab(at(Vec3::new(cxy.x, cxy.y, z)), Vec3::new(size.x, size.y, t), yaw, mat.clone(), tex, true);
@@ -1051,7 +1029,7 @@ const SHELF_W: f32 = 0.97;
 
 /// Goods sitting on one shelving unit standing at `pos` (world), turned by `yaw`. Shelves are
 /// part-ransacked: some boards are bare, and there are gaps where things were taken.
-fn stock(b: &mut Builder, pos: Vec3, yaw: f32, goods: &[&'static str], fill: f64, rng: &mut StdRng) {
+pub(crate) fn stock(b: &mut Builder, pos: Vec3, yaw: f32, goods: &[&'static str], fill: f64, rng: &mut StdRng) {
     let rot = Quat::from_rotation_y(yaw);
     for (i, level) in SHELF_LEVELS.iter().enumerate() {
         if !rng.random_bool(fill) {
@@ -1063,7 +1041,7 @@ fn stock(b: &mut Builder, pos: Vec3, yaw: f32, goods: &[&'static str], fill: f64
         while tries < 12 {
             tries += 1;
             let name = goods[rng.random_range(0..goods.len())];
-            let size = b.kit.props[name].2;
+            let size = b.kit.props[name].size;
             if !top && size.y > 0.42 {
                 continue;
             }
@@ -1086,13 +1064,13 @@ fn stock(b: &mut Builder, pos: Vec3, yaw: f32, goods: &[&'static str], fill: f64
 /// How one building looks: its wall finish (and metres per texture repeat), a pitched roof's
 /// covering if it has one (flat behind a parapet otherwise), the fascia paint over the shop,
 /// the window frame paint, and whether its shop windows have roller shutters.
-struct Look {
-    wall: Handle<StandardMaterial>,
-    tex: f32,
-    roof: Option<(Handle<StandardMaterial>, f32)>,
-    fascia: Handle<StandardMaterial>,
-    frame: Handle<StandardMaterial>,
-    rollers: bool,
+pub(crate) struct Look {
+    pub wall: Handle<StandardMaterial>,
+    pub tex: f32,
+    pub roof: Option<(Handle<StandardMaterial>, f32)>,
+    pub fascia: Handle<StandardMaterial>,
+    pub frame: Handle<StandardMaterial>,
+    pub rollers: bool,
 }
 
 /// The centre of a street plot's front wall and its facing (see `building`).
@@ -1104,7 +1082,7 @@ fn street_site(pl: &Plot) -> (Vec2, f32) {
 /// `site`: the centre of the front wall (x, z) and the yaw that turns the building's local +Z
 /// into it from the front.
 #[allow(clippy::too_many_arguments)]
-fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Look, y: f32, rng: &mut StdRng, loot_rng: &mut StdRng) {
+pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Look, y: f32, rng: &mut StdRng, loot_rng: &mut StdRng) {
     let floor = y + 0.18;
     let (front, yaw) = site;
     let origin = Vec3::new(front.x, floor, front.y);
@@ -1115,16 +1093,16 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
     let height = STOREY * pl.floors as f32;
     let wall_mat = look.wall.clone();
     let tex = look.tex;
-    // This building's window frames (the kit's uPVC stands in for them while it's built).
-    let upvc = std::mem::replace(&mut b.kit.upvc, look.frame.clone());
+    // This building's window frames.
+    b.trim = look.frame.clone();
     let c = b.kit.concrete.clone();
     let k = pl.kind as usize;
 
     // Floor slab (its top is the shop floor) and ceiling / roof.
     let (floor_mat, floor_tex) = b.kit.floors[k].clone();
-    let shop = b.slab(at(Vec3::new(0.0, -0.25, DEPTH * 0.5)), Vec3::new(w, 0.5, DEPTH), yaw, floor_mat, floor_tex, true);
+    b.slab(at(Vec3::new(0.0, -0.25, DEPTH * 0.5)), Vec3::new(w, 0.5, DEPTH), yaw, floor_mat, floor_tex, true);
     use crate::ground::Ground;
-    b.colliders.paint(shop, [Ground::Tile, Ground::Tile, Ground::Wood, Ground::Concrete, Ground::Tile, Ground::Wood][k]);
+    b.floor([Ground::Tile, Ground::Tile, Ground::Wood, Ground::Concrete, Ground::Tile, Ground::Wood][k]);
     for f in 1..pl.floors {
         b.slab(at(Vec3::new(0.0, STOREY * f as f32, DEPTH * 0.5)), Vec3::new(w - 0.1, 0.25, DEPTH - 0.1), yaw, c.clone(), 3.0, true);
     }
@@ -1252,9 +1230,8 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
     // A closed shutter in one shop window.
     if matches!(pl.kind, Kind::Shop | Kind::Cafe) {
         if let Some(&(sx, _, _, _)) = ground.iter().find(|o| o.2 > 0.0) {
-            let sh = b.kit.props["shutter"].clone();
-            let e = b.commands.spawn((Mesh3d(sh.0), MeshMaterial3d(sh.1), Transform::from_translation(at(Vec3::new(sx, 0.0, -0.32))).with_rotation(rot * Quat::from_rotation_y(PI)).with_scale(Vec3::new(1.6, 1.05, 1.0)))).id();
-            b.colliders.add(Collider { entity: e, pos: at(Vec3::new(sx, 1.25, WALL * 0.5)), shape: Shape::Box { half: Vec3::new(0.85, 1.25, 0.2), yaw }, kind: ColKind::Masonry, solid: true });
+            b.decor_as("shutter", Transform::from_translation(at(Vec3::new(sx, 0.0, -0.32))).with_rotation(rot * Quat::from_rotation_y(PI)).with_scale(Vec3::new(1.6, 1.05, 1.0)));
+            b.solid(at(Vec3::new(sx, 1.25, WALL * 0.5)), Vec3::new(0.85, 1.25, 0.2), yaw);
         }
     }
     // Roller shutters pulled down over the shop windows, some all the way, some stuck half way
@@ -1278,8 +1255,7 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
         // The painted lettering on the board's street face.
         if let Some(mat) = sign_for(pl.kind, nth).and_then(|n| b.kit.signs.get(n).cloned()) {
             let qh = ((sw - 0.12) / 12.0).min(0.42);
-            let mesh = b.meshes.add(Rectangle::new(qh * 12.0, qh));
-            b.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_translation(at(Vec3::new(door_x, ground_h - 0.35, -0.122))).with_rotation(rot * Quat::from_rotation_y(PI)), bevy::light::NotShadowCaster));
+            b.piece(&Rectangle::new(qh * 12.0, qh).into(), Transform::from_translation(at(Vec3::new(door_x, ground_h - 0.35, -0.122))).with_rotation(rot * Quat::from_rotation_y(PI)), mat, false);
         }
     }
     // A caged wall lamp beside the door.
@@ -1296,15 +1272,12 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
         let len = (proj * proj + drop * drop).sqrt();
         let mat = b.kit.awnings[(nth + pl.kind as usize) % b.kit.awnings.len()].clone();
         let tilt = rot * Quat::from_rotation_x(-slope);
-        let m1 = b.kit.boxed(b.meshes, Vec3::new(aw, 0.02, len), 0.6);
-        b.commands.spawn((Mesh3d(m1), MeshMaterial3d(mat.clone()), Transform::from_translation(at(Vec3::new(0.0, a_top - drop * 0.5, -proj * 0.5))).with_rotation(tilt)));
-        let m2 = b.kit.boxed(b.meshes, Vec3::new(aw, 0.24, 0.02), 0.6);
-        b.commands.spawn((Mesh3d(m2), MeshMaterial3d(mat), Transform::from_translation(at(Vec3::new(0.0, a_top - drop - 0.11, -proj))).with_rotation(rot)));
+        b.board(Transform::from_translation(at(Vec3::new(0.0, a_top - drop * 0.5, -proj * 0.5))).with_rotation(tilt), Vec3::new(aw, 0.02, len), mat.clone(), 0.6);
+        b.board(Transform::from_translation(at(Vec3::new(0.0, a_top - drop - 0.11, -proj))).with_rotation(rot), Vec3::new(aw, 0.24, 0.02), mat, 0.6);
         // Folding arms, just under the canvas and following its slope.
-        let arm = b.kit.boxed(b.meshes, Vec3::new(0.03, 0.03, len), 1.0);
         for s in [-1.0, 1.0] {
             let c = at(Vec3::new(s * (aw * 0.5 - 0.1), a_top - drop * 0.5, -proj * 0.5)) - tilt * Vec3::Y * 0.03;
-            b.commands.spawn((Mesh3d(arm.clone()), MeshMaterial3d(b.kit.frame.clone()), Transform::from_translation(c).with_rotation(tilt)));
+            b.board(Transform::from_translation(c).with_rotation(tilt), Vec3::new(0.03, 0.03, len), b.kit.frame.clone(), 1.0);
         }
     }
     // Cafe tables left out on the pavement, chairs pushed back or knocked askew.
@@ -1319,8 +1292,7 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
                     let askew = if rng.random_bool(0.3) { rng.random_range(-1.2..1.2) } else { rng.random_range(-0.2..0.2) };
                     b.decor("cafe_chair", at(t + Vec3::new(s * rng.random_range(0.55..0.8), 0.0, rng.random_range(-0.15..0.15))), rot * Quat::from_rotation_y(s * PI * 0.5 + askew), 1.0);
                 }
-                let e = b.commands.spawn((Transform::from_translation(at(t)), Name::new("cafe table"))).id();
-                b.colliders.add(Collider { entity: e, pos: at(t + Vec3::Y * 0.37), shape: Shape::Box { half: Vec3::new(0.35, 0.37, 0.35), yaw }, kind: ColKind::Prop, solid: true });
+                b.block("cafe table", at(t + Vec3::Y * 0.37), Vec3::new(0.35, 0.37, 0.35), yaw);
             }
             x += 2.6;
         }
@@ -1349,12 +1321,17 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
         let len = (proj * proj + drop * drop).sqrt();
         let tilt = rot * Quat::from_rotation_x(-(drop / proj).atan());
         let c = at(Vec3::new(0.0, ground_h - 0.63 - drop * 0.5, -proj * 0.5));
-        let roof = b.kit.boxed(b.meshes, Vec3::new(4.4, 0.04, len), 1.5);
-        b.commands.spawn((Mesh3d(roof), MeshMaterial3d(b.kit.sheet.clone()), Transform::from_translation(c).with_rotation(tilt)));
-        let arm = b.kit.boxed(b.meshes, Vec3::new(0.05, 0.05, len - 0.1), 1.0);
+        b.board(Transform::from_translation(c).with_rotation(tilt), Vec3::new(4.4, 0.04, len), b.kit.sheet.clone(), 1.5);
         for s in [-1.0, 1.0] {
-            b.commands.spawn((Mesh3d(arm.clone()), MeshMaterial3d(b.kit.frame.clone()), Transform::from_translation(c + rot * Vec3::X * s * 2.05 - tilt * Vec3::Y * 0.045).with_rotation(tilt)));
+            b.board(Transform::from_translation(c + rot * Vec3::X * s * 2.05 - tilt * Vec3::Y * 0.045).with_rotation(tilt), Vec3::new(0.05, 0.05, len - 0.1), b.kit.frame.clone(), 1.0);
         }
+    }
+
+    if b.shell {
+        // From across town a window is only dark.
+        let dark = b.kit.dark_room.clone();
+        b.slab(at(Vec3::new(0.0, STOREY * 0.5, DEPTH * 0.5)), Vec3::new(w - 2.0 * WALL - 0.1, STOREY - 0.3, DEPTH - 2.0 * WALL - 0.1), yaw, dark, 1.0, false);
+        return;
     }
 
     // Interior finish on the ground floor (the boarded-up floors above are out of reach):
@@ -1387,13 +1364,7 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
         b.slab(at(Vec3::new(s * (w * 0.5 - WALL - skin - 0.01), sk_h * 0.5, DEPTH * 0.5)), Vec3::new(0.02, sk_h, DEPTH - 2.0 * WALL), yaw, skirt.clone(), 1.0, false);
     }
     // The room's own ambient light (see `InteriorLight`), a little inside the walls.
-    b.commands.spawn((
-        Name::new("Room light"),
-        InteriorLight,
-        bevy::light::LightProbe { falloff: Vec3::new(0.06, 0.06, 0.1) },
-        EnvironmentMapLight { diffuse_map: b.kit.indoor.clone(), specular_map: b.kit.indoor.clone(), intensity: 9000.0, ..default() },
-        Transform::from_translation(at(Vec3::new(0.0, ceil * 0.5, DEPTH * 0.5))).with_rotation(rot).with_scale(Vec3::new(w - 2.0 * WALL, ceil + 0.4, DEPTH - 2.0 * WALL)),
-    ));
+    b.room(Transform::from_translation(at(Vec3::new(0.0, ceil * 0.5, DEPTH * 0.5))).with_rotation(rot).with_scale(Vec3::new(w - 2.0 * WALL, ceil + 0.4, DEPTH - 2.0 * WALL)));
     // Strip lights on the ceiling (dead: the power's long gone).
     let rows = if pl.kind == Kind::House {
         Vec::new()
@@ -1409,7 +1380,6 @@ fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize, look: &Lo
     }
 
     furnish(b, pl, &at, yaw, door_x, -back_door, rng, loot_rng);
-    b.kit.upvc = upvc;
 }
 
 /// A pitched roof over a building `w` wide whose walls stop at `height` (local frame as in
@@ -1425,42 +1395,38 @@ fn pitched_roof(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, rot: Quat, w: f32, h
     let run = half + over;
     let len = run / pitch.cos();
     let t = 0.07;
-    let mesh = b.kit.boxed(b.meshes, Vec3::new(w + 0.02, t, len), roof_tex);
     for (z_mid, tilt) in [(half - run * 0.5, Quat::from_rotation_x(-pitch) * Quat::from_rotation_y(PI)), (half + run * 0.5, Quat::from_rotation_x(pitch))] {
         // Centre of the slope, raised by half its thickness along its own normal.
         let y_mid = eave + rise - (run * 0.5) * pitch.tan();
         let n = rot * tilt * Vec3::Y;
-        b.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(roof.clone()), Transform::from_translation(at(Vec3::new(0.0, y_mid, z_mid)) + n * (t * 0.5)).with_rotation(rot * tilt)));
+        b.board(Transform::from_translation(at(Vec3::new(0.0, y_mid, z_mid)) + n * (t * 0.5)).with_rotation(rot * tilt), Vec3::new(w + 0.02, t, len), roof.clone(), roof_tex);
     }
     // Ridge tiles.
-    let ridge = b.kit.boxed(b.meshes, Vec3::new(w + 0.04, 0.14, 0.26), roof_tex);
-    b.commands.spawn((Mesh3d(ridge), MeshMaterial3d(roof), Transform::from_translation(at(Vec3::new(0.0, eave + rise + 0.07, half))).with_rotation(rot)));
+    b.board(Transform::from_translation(at(Vec3::new(0.0, eave + rise + 0.07, half))).with_rotation(rot), Vec3::new(w + 0.04, 0.14, 0.26), roof, roof_tex);
     // Gable ends: triangles of wall from the eaves to the ridge, on both sides.
-    let gable = b.meshes.add(gable_mesh(DEPTH, rise + 0.02, WALL, tex));
+    let gable = gable_mesh(DEPTH, rise + 0.02, WALL, tex);
     for s in [-1.0, 1.0] {
-        b.commands.spawn((Mesh3d(gable.clone()), MeshMaterial3d(wall_mat.clone()), Transform::from_translation(at(Vec3::new(s * (w * 0.5 - WALL * 0.5), eave - 0.02, half))).with_rotation(rot)));
+        b.piece(&gable, Transform::from_translation(at(Vec3::new(s * (w * 0.5 - WALL * 0.5), eave - 0.02, half))).with_rotation(rot), wall_mat.clone(), true);
     }
     // A chimney stack astride the ridge at one gable, with two or three pots.
     let s = if rng.random_bool(0.5) { -1.0 } else { 1.0 };
     let (cw, cd, ch) = (0.62, rng.random_range(0.9..1.3_f32), rng.random_range(1.0..1.6_f32));
     let cx = s * (w * 0.5 - cw * 0.5 - 0.05);
     let base = eave + rise - 0.6;
-    let stack = b.kit.boxed(b.meshes, Vec3::new(cw, ch + 0.6, cd), tex);
-    b.commands.spawn((Mesh3d(stack), MeshMaterial3d(wall_mat.clone()), Transform::from_translation(at(Vec3::new(cx, base + (ch + 0.6) * 0.5, half))).with_rotation(rot)));
-    let cap = b.kit.boxed(b.meshes, Vec3::new(cw + 0.1, 0.08, cd + 0.1), 3.0);
-    b.commands.spawn((Mesh3d(cap), MeshMaterial3d(b.kit.concrete.clone()), Transform::from_translation(at(Vec3::new(cx, base + ch + 0.64, half))).with_rotation(rot)));
+    b.board(Transform::from_translation(at(Vec3::new(cx, base + (ch + 0.6) * 0.5, half))).with_rotation(rot), Vec3::new(cw, ch + 0.6, cd), wall_mat.clone(), tex);
+    b.board(Transform::from_translation(at(Vec3::new(cx, base + ch + 0.64, half))).with_rotation(rot), Vec3::new(cw + 0.1, 0.08, cd + 0.1), b.kit.concrete.clone(), 3.0);
     let pots = rng.random_range(2..=3);
-    let pot = b.meshes.add(Cylinder::new(0.09, 0.42));
+    let pot: Mesh = Cylinder::new(0.09, 0.42).mesh().resolution(12).into();
     for i in 0..pots {
         let pz = half + (i as f32 - (pots - 1) as f32 * 0.5) * (cd / pots as f32);
-        b.commands.spawn((Mesh3d(pot.clone()), MeshMaterial3d(b.kit.terracotta.clone()), Transform::from_translation(at(Vec3::new(cx, base + ch + 0.89, pz)))));
+        b.piece(&pot, Transform::from_translation(at(Vec3::new(cx, base + ch + 0.89, pz))), b.kit.terracotta.clone(), true);
     }
 }
 
 /// A gable: a wall triangle `depth` wide at its base and `rise` tall, `thick` through, with its
 /// base centred on the origin (x through the wall, z along the base). Planar-mapped like the
 /// walls, `tex` metres per repeat; the sloping edges sit under the roof.
-fn gable_mesh(depth: f32, rise: f32, thick: f32, tex: f32) -> Mesh {
+pub(crate) fn gable_mesh(depth: f32, rise: f32, thick: f32, tex: f32) -> Mesh {
     let (h, t) = (depth * 0.5, thick * 0.5);
     let mut pos = Vec::new();
     let mut nrm = Vec::new();
@@ -1506,7 +1472,7 @@ fn upper_windows(b: &mut Builder, face: &dyn Fn(Vec3) -> Vec3, yaw: f32, out: Qu
         for (cxy, size) in wall_pieces(w, up, &wins) {
             b.slab(at(Vec3::new(cxy.x, STOREY + cxy.y, WALL * 0.5)), Vec3::new(size.x, size.y, WALL), yaw, wall_mat.clone(), tex, true);
         }
-        let frame_mat = if matches!(pl.kind, Kind::Flats | Kind::House) || rng.random_bool(0.5) { b.kit.upvc.clone() } else { b.kit.frame.clone() };
+        let frame_mat = if matches!(pl.kind, Kind::Flats | Kind::House) || rng.random_bool(0.5) { b.trim.clone() } else { b.kit.frame.clone() };
         let curtain = b.kit.curtains[rng.random_range(0..b.kit.curtains.len())].clone();
         let planks = b.kit.planks.clone();
         let dark = b.kit.dark_room.clone();
@@ -1616,7 +1582,7 @@ fn side_walls(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, w
                 continue;
             }
             let fx = face - s * 0.09;
-            let fr = b.kit.upvc.clone();
+            let fr = b.trim.clone();
             for e in [-1.0, 1.0] {
                 b.slab(at(Vec3::new(fx, y0 + h * 0.5, z + e * (ow * 0.5 - 0.03))), Vec3::new(0.07, h, 0.06), yaw, fr.clone(), 1.0, false);
                 b.slab(at(Vec3::new(fx, y0 + h * 0.5 + e * (h * 0.5 - 0.03), z)), Vec3::new(0.07, 0.06, ow), yaw, fr.clone(), 1.0, false);
@@ -1640,8 +1606,11 @@ fn side_walls(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, w
 /// hopper head if `hopper`. `face_z` is where the face's surface is (negative = proud of z = 0).
 #[allow(clippy::too_many_arguments)]
 fn drainpipe(b: &mut Builder, face: &dyn Fn(Vec3) -> Vec3, yaw: f32, px: f32, face_z: f32, bottom: f32, top: f32, r: f32, hopper: bool) {
-    let mesh = b.meshes.add(Cylinder::new(r, top - bottom));
-    b.commands.spawn((Mesh3d(mesh), MeshMaterial3d(b.kit.pipe.clone()), Transform::from_translation(face(Vec3::new(px, (bottom + top) * 0.5, face_z - r - 0.015)))));
+    if b.shell {
+        return;
+    }
+    let mesh: Mesh = Cylinder::new(r, top - bottom).mesh().resolution(12).into();
+    b.piece(&mesh, Transform::from_translation(face(Vec3::new(px, (bottom + top) * 0.5, face_z - r - 0.015))), b.kit.pipe.clone(), true);
     if hopper {
         b.slab(face(Vec3::new(px, top + 0.1, face_z - 0.08)), Vec3::new(0.24, 0.22, 0.18), yaw, b.kit.pipe.clone(), 1.0, false);
     }
@@ -1786,8 +1755,7 @@ fn back_dressing(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, back_at:
                 let shift = Vec3::new(rng.random_range(-0.06..0.06), 0.0, rng.random_range(-0.06..0.06));
                 b.decor("tyre", t + shift + Vec3::Y * (0.08 + 0.16 * i as f32) - r * Vec3::Y * 0.3, r, 1.0);
             }
-            let e = b.commands.spawn((Transform::from_translation(t), Name::new("tyres"))).id();
-            b.colliders.add(Collider { entity: e, pos: t + Vec3::Y * 0.08 * n as f32, shape: Shape::Box { half: Vec3::new(0.3, 0.08 * n as f32, 0.3), yaw: 0.0 }, kind: ColKind::Prop, solid: true });
+            b.block("tyres", t + Vec3::Y * 0.08 * n as f32, Vec3::new(0.3, 0.08 * n as f32, 0.3), 0.0);
             b.place("barrel", yard(door - 1.15, 0.45), rng.random_range(0.0..6.28), None, loot_rng);
             b.place("jerrycan", yard(door - 1.75, 0.3), yaw + rng.random_range(-0.4..0.4), None, loot_rng);
             // The stepladder stands open between the bins and the tyres, where there's room.
@@ -1808,15 +1776,14 @@ fn back_dressing(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, back_at:
 }
 
 /// Two or three plastic crates stacked, each a little askew.
-fn crate_stack(b: &mut Builder, at: Vec3, yaw: f32, rng: &mut StdRng) {
-    let h = b.kit.props["crate"].2.y;
+pub(crate) fn crate_stack(b: &mut Builder, at: Vec3, yaw: f32, rng: &mut StdRng) {
+    let s = b.kit.props["crate"].size;
+    let h = s.y;
     let n = rng.random_range(2..4);
     for i in 0..n {
         b.decor("crate", at + Vec3::Y * (h * i as f32 + 0.002), Quat::from_rotation_y(yaw + rng.random_range(-0.15..0.15)), 1.0);
     }
-    let e = b.commands.spawn((Transform::from_translation(at), Name::new("crates"))).id();
-    let s = b.kit.props["crate"].2;
-    b.colliders.add(Collider { entity: e, pos: at + Vec3::Y * h * n as f32 * 0.5, shape: Shape::Box { half: Vec3::new(s.x * 0.5, h * n as f32 * 0.5, s.z * 0.5), yaw }, kind: ColKind::Prop, solid: true });
+    b.block("crates", at + Vec3::Y * h * n as f32 * 0.5, Vec3::new(s.x * 0.5, h * n as f32 * 0.5, s.z * 0.5), yaw);
 }
 
 /// Furniture, fittings and stock for one ground floor, by kind of business. `at` maps the
@@ -1883,7 +1850,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let cx_ = x - SHELF_W * 0.5 + cw * 0.5;
             let e = b.place("cupboard", at(Vec3::new(cx_, 0.0, back - 0.34)), face_street, Some((label, 5, 3, t, 0.9)), loot_rng);
             if pl.kind == Kind::Pharmacy {
-                b.commands.entity(e).insert(Locked::new(Lock::Cabinet));
+                b.lock(e, Lock::Cabinet);
             }
             taken.push((Vec2::new(cx_ - cw * 0.5, back - 0.8), Vec2::new(cx_ + cw * 0.5, DEPTH)));
             x += cw + 0.05;
@@ -1930,7 +1897,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let (lo, hi) = (Vec2::new(inner - 0.8, 3.65), Vec2::new(inner, 4.35));
             if free(&taken, lo, hi) {
                 let e = b.place("safe", at(Vec3::new(inner - 0.4, 0.0, 4.0)), face_nx, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot_rng);
-                b.commands.entity(e).insert(Locked::new(Lock::Safe));
+                b.lock(e, Lock::Safe);
                 taken.push((lo, hi));
             }
         }
@@ -2007,7 +1974,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             taken.push((Vec2::new(tx_ - 0.5, 2.0), Vec2::new(tx_ + 0.5, 3.8)));
             if rng.random_bool(0.6) {
                 let e = b.place("weapon_crate", at(Vec3::new(-s * (inner - 1.2), 0.0, 5.0)), yaw + 0.2, Some(("Weapon crate", 6, 4, LootTable::Military, 0.9)), loot_rng);
-                b.commands.entity(e).insert(Locked::new(Lock::Crate));
+                b.lock(e, Lock::Crate);
             } else {
                 // Somebody's stash, shoved in the corner.
                 b.place("stash", at(Vec3::new(-s * (inner - 0.9), 0.0, 5.0)), yaw + 0.15, Some(("Scav stash", 5, 3, LootTable::Stash, 0.9)), loot_rng);
@@ -2046,5 +2013,23 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
         let loot = if rng.random_bool(0.4) { Some(("Box", 3, 2, if matches!(pl.kind, Kind::Flats | Kind::House) { LootTable::Civilian } else { table }, 0.5)) } else { None };
         b.place(name, at(Vec3::new(l.x, 0.0, l.y)), rng.random_range(0.0..6.28), loot, loot_rng);
         placed += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_one_above_another_are_all_holes() {
+        let ops = [(0.0, 1.0, 1.0, 2.0), (0.0, 1.0, 4.0, 5.0), (0.0, 1.0, 7.0, 8.0), (3.0, 1.2, 0.0, 2.2)];
+        let parts = wall_pieces(10.0, 9.0, &ops);
+        let covered = |p: Vec2| parts.iter().filter(|(c, s)| ((p - *c).abs() - *s * 0.5).max_element() < 0.0).count();
+        for (cx, _, bot, top) in ops {
+            assert_eq!(covered(Vec2::new(cx, (bot + top) * 0.5)), 0);
+        }
+        for p in [Vec2::new(0.0, 0.5), Vec2::new(0.0, 3.0), Vec2::new(0.0, 6.0), Vec2::new(0.0, 8.5), Vec2::new(1.5, 4.0), Vec2::new(3.0, 6.0), Vec2::new(4.6, 1.0)] {
+            assert_eq!(covered(p), 1, "{p:?}");
+        }
     }
 }

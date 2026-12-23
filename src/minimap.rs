@@ -11,8 +11,9 @@ use crate::{
     fonts,
     physics::{ColKind, Colliders},
     player::{Damage, Player, PlayerCamera},
+    region::{PlaceKind, REGION, SpotKind, Way},
     settings::{Action, Binds, Settings},
-    story::{Objective, PEOPLE, Status, Story},
+    story::{PEOPLE, Status, Story},
     terrain::{HALF, Terrain},
     weapons::Gunshot,
 };
@@ -43,6 +44,9 @@ pub const SIZES: [f32; 4] = [0.0, 180.0, 226.0, 280.0];
 const RIM: f32 = 15.0;
 /// Hostiles further than this aren't shown.
 const SHOW_RANGE: f32 = 110.0;
+/// Metres to a pixel where the close sheet begins to fade into the one of everything, and where
+/// it's gone.
+const CLOSE_FROM: Vec2 = Vec2::new(1.0, 1.7);
 /// Seconds before somebody you've lost track of is off the map.
 const STALE: f32 = 9.0;
 /// How much ground the sheet with your base on it covers, and its size in pixels.
@@ -61,6 +65,7 @@ struct MapView {
     you: Vec4,
     look: Vec4,
     plan: Vec4,
+    close: Vec4,
     spots: [Vec4; 4],
 }
 
@@ -74,6 +79,9 @@ pub struct MapMaterial {
     #[texture(3)]
     #[sampler(4)]
     plan: Handle<Image>,
+    #[texture(5)]
+    #[sampler(6)]
+    close: Handle<Image>,
 }
 
 impl UiMaterial for MapMaterial {
@@ -88,9 +96,13 @@ pub struct Sheets {
     map: Handle<Image>,
     plan: Handle<Image>,
     icons: Handle<Image>,
-    /// Being drawn, out of the way of everything else.
+    /// Everything there is, being drawn out of the way of the game.
     drawing: Option<Task<Image>>,
     begun: bool,
+    /// What's round you, how much ground of it is standing when it was drawn, and the next one.
+    close: Handle<Image>,
+    close_at: Option<(Vec2, f32)>,
+    closing: Option<(Vec2, Task<Image>)>,
     /// Where the plan's middle is, and how much was built when it was drawn.
     plan_at: Option<(Vec3, usize)>,
 }
@@ -153,7 +165,7 @@ struct Tag(usize);
 
 /// Marks a mini map can show at once, and names or distances with them.
 const PINS: usize = 48;
-const TAGS: usize = 20;
+const TAGS: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
@@ -263,11 +275,17 @@ fn load(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let px = icons.data.as_ref().unwrap().chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect();
     let mut icons = crate::procgen::image_with_mips(icons.width(), px, true);
     icons.sampler = bevy::image::ImageSampler::linear();
-    let sheets = Sheets { map: grey(&mut images, [86, 88, 70, 255]), plan: grey(&mut images, [0; 4]), icons: images.add(icons), drawing: None, begun: false, plan_at: None };
+    let sheets = Sheets { map: grey(&mut images, [86, 88, 70, 255]), plan: grey(&mut images, [0; 4]), icons: images.add(icons), drawing: None, begun: false, close: grey(&mut images, [0; 4]), close_at: None, closing: None, plan_at: None };
     commands.insert_resource(sheets);
 }
 
-/// The map is drawn once everything's standing. What you build is on a sheet of its own.
+/// How far from the middle of the close sheet you get before it's drawn again, and how long until
+/// it is anyway (trees come down, and town goes up as you come near).
+const REDRAW: f32 = 55.0;
+const REFRESH: f32 = 40.0;
+
+/// The map of everything is drawn once, what's round you as you go, and what you build is on a
+/// sheet of its own.
 fn draw_sheets(
     mut sheets: ResMut<Sheets>,
     mut images: ResMut<Assets<Image>>,
@@ -277,15 +295,38 @@ fn draw_sheets(
     pieces: Query<Entity, With<Structure>>,
     mut wait: Local<f32>,
     time: Res<Time<Real>>,
+    (panes, cam, mode): (Query<&Pane>, Query<&GlobalTransform, With<PlayerCamera>>, Res<crate::UiMode>),
 ) {
     if !sheets.begun {
         sheets.begun = true;
-        let (land, all) = (terrain.clone(), colliders.all());
-        sheets.drawing = Some(AsyncComputeTaskPool::get().spawn(async move { crate::carto::draw(&land, &all).image() }));
+        let land = terrain.clone();
+        sheets.drawing = Some(AsyncComputeTaskPool::get().spawn(async move { crate::carto::whole(&land).image() }));
     }
     if let Some(done) = sheets.drawing.as_mut().and_then(|t| block_on(poll_once(t))) {
         sheets.drawing = None;
         sheets.map = images.add(done);
+    }
+    // Round you, or what you're looking at on the M screen if that's somewhere else.
+    if let Some((at, task)) = &mut sheets.closing
+        && let Some(done) = block_on(poll_once(task))
+    {
+        let at = *at;
+        sheets.closing = None;
+        sheets.close = images.add(done);
+        sheets.close_at = Some((at, time.elapsed_secs()));
+    }
+    let me = cam.single().ok().map(|c| c.translation().xz());
+    let looking = panes.iter().find(|p| p.big && p.mpp < CLOSE_FROM.y).map(|p| p.at);
+    if let (Some(want), None, false) = (looking.or(me), &sheets.closing, *mode == crate::UiMode::Menu) {
+        let far = if looking.is_some() { 90.0 } else { REDRAW };
+        let now = time.elapsed_secs();
+        if sheets.close_at.is_none_or(|(at, when)| at.distance(want) > far || looking.is_none() && now - when > REFRESH) {
+            let (land, all) = (terrain.clone(), colliders.near(want, crate::carto::CLOSE_SPAN * 0.5));
+            sheets.closing = Some((want, AsyncComputeTaskPool::get().spawn(async move {
+                let solid: Vec<_> = all.into_iter().filter(|c| c.solid).collect();
+                crate::carto::close(&land, &solid, want).image()
+            })));
+        }
     }
     // (Not on every plank of a raid.)
     *wait -= time.delta_secs();
@@ -309,7 +350,7 @@ fn draw_sheets(
 /// A pane, its pins and its tags.
 pub fn spawn_pane(p: &mut ChildSpawnerCommands, pane: Pane, sheets: &Sheets, materials: &mut Assets<MapMaterial>, extra: impl Bundle) {
     let size = pane.size;
-    let material = materials.add(MapMaterial { view: MapView::default(), sheet: sheets.map.clone(), plan: sheets.plan.clone() });
+    let material = materials.add(MapMaterial { view: MapView::default(), sheet: sheets.map.clone(), plan: sheets.plan.clone(), close: sheets.close.clone() });
     let clip = if pane.big { Overflow::clip() } else { Overflow::visible() };
     p.spawn((MaterialNode(material), Node { width: px(size.x), height: px(size.y), flex_shrink: 0.0, overflow: clip, ..default() }, pane, extra)).with_children(|m| {
         for i in 0..PINS {
@@ -446,7 +487,7 @@ fn gather(
     known: Res<Contacts>,
     flags: Res<Flags>,
     base: Res<BaseInfo>,
-    drops: Res<crate::airdrop::Drops>,
+    (drops, errands): (Res<crate::airdrop::Drops>, Res<crate::errands::Errands>),
     (story, inv, clock): (Res<Story>, Res<crate::items::Inventory>, Res<crate::sky::DayClock>),
     mut wait: Local<u32>,
     mut spots: Local<Vec<Vec3>>,
@@ -463,10 +504,9 @@ fn gather(
                 if story.met(i, k, &inv, clock.day) {
                     continue;
                 }
-                match o {
-                    Objective::Reach { x, z, r, .. } => spots.push(Vec3::new(*x, *z, *r)),
-                    Objective::Kill { near: Some((x, z, r)), .. } | Objective::Search { near: Some((x, z, r)), .. } => spots.push(Vec3::new(*x, *z, *r)),
-                    _ => {}
+                if let Some(r) = o.spot().and_then(|s| s.round()) {
+                    // Once you're there and it's in sight, the thing itself.
+                    spots.push(errands.at((i, k)).map_or(r, |at| at.extend(4.0)));
                 }
             }
         }
@@ -497,7 +537,7 @@ fn gather(
         marks.all.push(Mark { icon: Icon::Shot, at: *at, tint: tint(1.0), size: 13.0, yaw: None, keep: true, name: "" });
         marks.all.push(Mark { icon: Icon::Ring, at: *at, tint: tint(0.8), size: 14.0 + 28.0 * k, yaw: None, keep: true, name: "" });
     }
-    let mara = ["Mara's camp", "Corwin's camp"];
+    let mara = ["Mara's camp", "Corwin's camp", "Varley"];
     for (p, name) in PEOPLE.iter().zip(mara) {
         marks.all.push(still(Icon::Person, p.at, GOLD, 17.0, false, name));
     }
@@ -568,10 +608,14 @@ fn paint(
             you: Vec4::new(you.x, you.y, pane.turn - player.yaw, 0.61),
             look: Vec4::new(if pane.big { 90.0 } else { pane.size.x * 0.5 }, bright, if pane.big { 1.0 } else { 0.97 }, rim),
             plan: sheets.plan_at.map_or(Vec4::Z, |(p, _)| Vec4::new(p.x, p.z, PLAN_SPAN, 1.0)),
+            close: sheets.close_at.map_or(Vec4::Z, |(p, _)| Vec4::new(p.x, p.y, crate::carto::CLOSE_SPAN, 1.0 - crate::terrain::smoothstep(CLOSE_FROM.x, CLOSE_FROM.y, pane.mpp))),
             spots,
         };
         if m.sheet != sheets.map {
             m.sheet = sheets.map.clone();
+        }
+        if m.close != sheets.close {
+            m.close = sheets.close.clone();
         }
         if m.plan != sheets.plan {
             m.plan = sheets.plan.clone();
@@ -635,18 +679,34 @@ fn pins(
             say.push((at, format!("{d:.0} m"), INK, 11.0));
         }
         if pane.big {
-            for (i, (name, x, z, _)) in crate::deeds::PLACES.iter().enumerate().filter(|(_, p)| !p.0.contains("camp")) {
-                let (at, whole) = pane.within(pane.place(Vec2::new(*x, *z)), 20.0);
-                let wide = name.len() as f32 * 4.2;
-                let r = Rect::from_center_half_size(at + Vec2::new(0.0, -35.0), Vec2::new(wide + 4.0, 10.0));
-                if whole && full.iter().all(|f| f.intersect(r).is_empty()) {
-                    full.push(r);
-                    say.push((at + Vec2::new(-wide, -44.0), name.to_uppercase(), if been.0.contains(&i) { INK } else { INK.with_alpha(0.6) }, 15.0));
+            // Towns from any distance, villages and water closer in, and the rest closer still, once
+            // you've been there.
+            for (i, (name, x, z, r)) in crate::deeds::PLACES.iter().enumerate() {
+                let at = Vec2::new(*x, *z);
+                let been = been.0.contains(&i);
+                let (upto, tall, lake) = match REGION.places.iter().find(|p| p.frame.at == at).map(|p| p.kind) {
+                    Some(PlaceKind::City) => (9.0, 20.0, false),
+                    Some(PlaceKind::Town) => (9.0, 15.0, false),
+                    Some(PlaceKind::Village) => (3.4, 13.0, false),
+                    Some(PlaceKind::Spot(SpotKind::Camp)) => (if been { 2.2 } else { 0.0 }, 12.0, false),
+                    Some(PlaceKind::Spot(_)) => (if been { 3.0 } else { 1.6 }, 12.0, false),
+                    None if REGION.lakes.iter().any(|l| l.at == at) => (3.4, 13.0, true),
+                    // The middle's: its camps have marks of their own.
+                    None => (if name.contains("camp") { 0.0 } else if *name == "Market Row" { 4.0 } else { 2.2 }, 14.0, false),
+                };
+                let (q, whole) = pane.within(pane.place(at), 20.0);
+                if !whole || pane.mpp > upto {
+                    continue;
                 }
-            }
-            let (at, whole) = pane.within(pane.place(crate::carto::LAKE), 20.0);
-            if whole {
-                say.push((at + Vec2::new(-26.0, -8.0), "The lake".into(), Color::srgba(0.78, 0.88, 0.92, 0.85), 13.0));
+                let wide = name.len() as f32 * tall * 0.29;
+                // Above it when there's a drawing of it to see, in the middle of it when there isn't.
+                let up = if lake || r / pane.mpp > 90.0 { 0.0 } else { (r / pane.mpp).min(30.0) + 8.0 };
+                let r = Rect::from_center_half_size(q - Vec2::new(0.0, up), Vec2::new(wide + 4.0, tall * 0.7));
+                if full.iter().all(|f| f.intersect(r).is_empty()) {
+                    full.push(r);
+                    let tint = if lake { Color::srgba(0.78, 0.88, 0.92, 0.85) } else if been { INK } else { INK.with_alpha(0.72) };
+                    say.push((q - Vec2::new(wide, up + tall * 0.62), if tall > 12.5 && !lake && !name.is_empty() { name.to_uppercase() } else { name.to_string() }, tint, tall));
+                }
             }
         }
         put.truncate(PINS - 1);
@@ -718,7 +778,13 @@ pub fn place_name(p: Vec2) -> &'static str {
     if let Some(q) = crate::deeds::PLACES.iter().find(|q| p.distance(Vec2::new(q.1, q.2)) < q.3 + 4.0) {
         return q.0;
     }
-    if p.distance(crate::carto::LAKE) < 52.0 { "The lake" } else { "Hollow Pines" }
+    if let Some(q) = REGION.place(p) {
+        return q.name;
+    }
+    if let Some(l) = REGION.lakes.iter().find(|l| p.distance(l.at) < l.r + 22.0) {
+        return l.name;
+    }
+    if REGION.road(p).is_some_and(|r| r.0.way == Way::Tarmac) { REGION.road(p).unwrap().0.name } else { "Hollow Pines" }
 }
 
 fn whereabouts(players: Query<(&Transform, &Player)>, mut lines: Query<(&Whereabouts, &mut Text)>) {
@@ -826,5 +892,7 @@ mod tests {
         assert_eq!(place_name(Vec2::new(-20.0, 96.0)), "Market Row");
         assert_eq!(place_name(Vec2::new(-108.0, -22.0)), "Ashcombe");
         assert_eq!(place_name(Vec2::new(150.0, -150.0)), "Hollow Pines");
+        assert_eq!(place_name(Vec2::new(800.0, 700.0)), "Pinewick");
+        assert_eq!(place_name(Vec2::new(-960.0, -1130.0)), "Coldwater Mere");
     }
 }

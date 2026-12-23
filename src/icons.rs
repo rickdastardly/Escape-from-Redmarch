@@ -22,7 +22,7 @@ icons! {
     Medkit => "medkit", CannedStew => "cannedstew", Crackers => "crackers", Water => "water",
     SlingBag => "slingbag", HikingPack => "hikingpack", RaidPack => "raidpack", ChestRig => "chestrig",
     Cash => "cash", Wristwatch => "wristwatch", GoldChain => "goldchain", Batteries => "batteries",
-    CircuitBoard => "circuitboard", IntelFolder => "intelfolder",
+    CircuitBoard => "circuitboard", IntelFolder => "intelfolder", DogTag => "dogtag",
     AssaultPack => "assaultpack", FieldRucksack => "fieldrucksack", DuffelBag => "duffelbag",
     TacticalVest => "tacticalvest", PlateCarrier => "platecarrier", ArmorCarrier => "armorcarrier",
     SteelHelmet => "steelhelmet", CompositeHelmet => "compositehelmet", AssaultHelmet => "assaulthelmet",

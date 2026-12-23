@@ -36,6 +36,9 @@ pub struct Menu {
     rebinding: Option<Action>,
     dirty: bool,
     load_save: bool,
+    /// Everything's loaded, and you've been put where you're going: what's left is for that
+    /// place to go up round you.
+    arriving: bool,
     pub(crate) started: bool,
     hidden: Vec<Entity>,
     /// What's open beside the main menu.
@@ -55,16 +58,16 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "27";
+pub const BUILD: &str = "28";
 const NEWS: [(&str, &str); 8] = [
-    ("Skills and levels", "Twenty skills, a mastery for each gun, and fifty levels. You get good at what you do."),
-    ("Magazines", "Real ones, loaded round by round. What's left in the old one stays in it."),
-    ("Weight", "Everything you carry is in how you move, aim and stop. Crouch as low as you like."),
-    ("Sound", "Real guns, muffled by walls and late by distance. Every floor sounds like itself."),
-    ("Supply drops", "Every other day, under orange smoke. The scavs can see it too."),
-    ("Base building", "Twenty-one pieces, board by board. New: a rack that shows off your guns."),
-    ("Gunsmith", "Eight guns and twenty-two parts to find and fit. Press K."),
-    ("Wounds", "Seven body parts, bleeding, fractures and pain, each with its own cure."),
+    ("Four kilometres of it", "A city, five towns, sixteen villages, and a thousand buildings you can walk into and search."),
+    ("Scavs that move", "They run, sidestep, lean, flinch and reload with their whole bodies."),
+    ("Magazines by hand", "In, out, and round by round. Check what's left, and check your chamber."),
+    ("Keys", "F uses things. Point at anything in your pack and press 4 to 8 to put it there."),
+    ("Quiet feet", "Caps Lock walks softly. Hold C and roll the wheel to choose how low you go."),
+    ("123 tasks", "Far more particular ones, and Varley, who trades for Garrison tags."),
+    ("Every place its own", "Red brick, moor stone, whitewash by the lake, and real grass in the wind."),
+    ("Smoother", "It watches its own frame rate and looks after the graphics card's memory."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.
@@ -75,7 +78,7 @@ impl Menu {
     /// A menu that's already in play (for tests).
     #[cfg(test)]
     pub(crate) fn playing() -> Self {
-        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, started: true, hidden: Vec::new(), side: Side::Home }
+        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, arriving: false, started: true, hidden: Vec::new(), side: Side::Home }
     }
     /// Whether the game being started comes from the save file.
     pub(crate) fn loads_save(&self) -> bool {
@@ -128,6 +131,7 @@ enum Row {
     Display,
     Resolution,
     Vsync,
+    KeepUp,
     Shadows,
     Post,
     Textures,
@@ -153,11 +157,12 @@ enum Row {
     HitMarks,
 }
 
-const GRAPHICS_ROWS: [Row; 14] = [
+const GRAPHICS_ROWS: [Row; 15] = [
     Row::Preset,
     Row::Display,
     Row::Resolution,
     Row::Vsync,
+    Row::KeepUp,
     Row::Textures,
     Row::Shadows,
     Row::Post,
@@ -169,6 +174,8 @@ const GRAPHICS_ROWS: [Row; 14] = [
     Row::Fov,
     Row::Brightness,
 ];
+/// Frame rates to choose from; 0 leaves everything as it's set.
+const KEEP: [u16; 5] = [0, 60, 100, 120, 144];
 const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouch, Row::CtrlCrouch];
 const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
 const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
@@ -246,6 +253,7 @@ impl Plugin for MenuPlugin {
             rebinding: None,
             dirty: true,
             load_save: false,
+            arriving: false,
             started: skip,
             hidden: Vec::new(),
             side: Side::Home,
@@ -255,7 +263,7 @@ impl Plugin for MenuPlugin {
                 *mode = UiMode::Menu;
             }
         })
-        .add_systems(Update, (pause_key, rebind_key, buttons, tick, rebuild, hover, hide_hud).chain().in_set(MenuSet));
+        .add_systems(Update, (pause_key, rebind_key, buttons, tick, moved, rebuild, hover, hide_hud).chain().in_set(MenuSet));
     }
 }
 
@@ -286,6 +294,13 @@ fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: 
 fn rebind_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut binds: ResMut<Binds>, settings: Res<Settings>) {
     let Some(a) = menu.rebinding else { return };
     if keys.just_pressed(KeyCode::Escape) {
+        menu.rebinding = None;
+        menu.dirty = true;
+        return;
+    }
+    if keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace) {
+        binds.set(a, crate::settings::NONE);
+        settings.save(&binds);
         menu.rebinding = None;
         menu.dirty = true;
         return;
@@ -399,6 +414,10 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
         }
         Row::Resolution => s.resolution = wrap(s.resolution as i32 + d, RESOLUTIONS.len() as i32) as usize,
         Row::Vsync => s.vsync = !s.vsync,
+        Row::KeepUp => {
+            let i = KEEP.iter().position(|k| *k == s.keep_fps).unwrap_or(2) as i32;
+            s.keep_fps = KEEP[wrap(i + d, KEEP.len() as i32) as usize];
+        }
         Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 3) as u8,
         Row::Post => s.post_high = !s.post_high,
         Row::Textures => s.textures = wrap(s.textures as i32 + d, 3) as u8,
@@ -434,6 +453,7 @@ fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
             ("Resolution (windowed)", format!("{w} x {h}"))
         }
         Row::Vsync => ("VSync", on(s.vsync)),
+        Row::KeepUp => ("Keep the frame rate above", if s.keep_fps == 0 { "Off".into() } else { s.keep_fps.to_string() }),
         Row::Shadows => ("Shadow quality", ["Low", "Medium", "High"][s.shadows.min(2) as usize].to_string()),
         Row::Post => ("Anti-aliasing", if s.post_high { "TAA (smooth)".into() } else { "FXAA (sharper)".into() }),
         Row::Textures => ("Town textures (next start)", ["1K", "2K", "4K"][s.textures.min(2) as usize].to_string()),
@@ -466,9 +486,10 @@ fn row_hint(row: Row) -> &'static str {
         Row::Display => "Borderless is quickest to switch out of",
         Row::Resolution => "Only when the game is in a window",
         Row::Vsync => "Stops tearing; off gives lower mouse lag",
+        Row::KeepUp => "Eases off fog, shadows and sharpness by itself when it has to",
         Row::Shadows => "A big cost on older cards",
         Row::Post => "TAA is smooth, FXAA is cheaper",
-        Row::Textures => "4K wants 8 GB of video memory",
+        Row::Textures => "4K wants 6 GB of video memory",
         Row::Sky => "A photographed overcast sky, or a clear one",
         Row::Occlusion => "Soft shade in corners and under things",
         Row::Reflections => "Puddles and wet roads mirror the street",
@@ -522,6 +543,7 @@ fn tick(
     scavs: Option<Res<crate::ai::ScavAssets>>,
     (surfaces, shaders): (Res<crate::surface::Surfaces>, Res<crate::surface::ShadersLeft>),
     server: Res<AssetServer>,
+    place: Place,
     mut save: MessageWriter<crate::save::SaveRequest>,
     mut notify: MessageWriter<crate::Notify>,
 ) {
@@ -536,6 +558,24 @@ fn tick(
     if menu.screen != Screen::Loading {
         return;
     }
+    if menu.arriving {
+        *mode = UiMode::Menu;
+        for mut n in &mut bar {
+            n.width = percent(100.0 - 15.0 / (1.0 + menu.t * 0.6));
+        }
+        // (A moment for the save to be read and the camera to follow.)
+        let there = player.single().is_ok_and(|(_, tr)| place.ready(tr.translation.xz()));
+        if menu.t > 0.5 && there || menu.t > ARRIVE_MAX {
+            if !there {
+                let missing = player.single().map(|(_, tr)| place.missing(tr.translation.xz())).unwrap_or_default();
+                warn!("Gave up waiting for the world to go up round the player: {missing:?}");
+            }
+            menu.arriving = false;
+            menu.go(Screen::None);
+            *mode = UiMode::Play;
+        }
+        return;
+    }
     let assets = scavs.map(|s| s.load_progress(&server)).unwrap_or(1.0).min(surfaces.load_progress(&server));
     let time = (menu.t / LOAD_MIN).min(1.0);
     let mut k = assets.min(time);
@@ -545,7 +585,7 @@ fn tick(
         k = k.min(0.95);
     }
     for mut n in &mut bar {
-        n.width = percent(k * 100.0);
+        n.width = percent(k * 85.0);
     }
     let first = if menu.load_save { 7 } else { 1 };
     for mut t in &mut tip {
@@ -565,13 +605,47 @@ fn tick(
             notify.write(crate::Notify("Take what's on the shelves. Scavs hold Market Row, south down the dirt track.".into()));
         }
         menu.started = true;
-        menu.go(Screen::None);
-        *mode = UiMode::Play;
+        (menu.arriving, menu.t) = (true, 0.0);
+    }
+}
+
+/// Whether the world round a spot has gone up yet.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Place<'w> {
+    land: Option<Res<'w, crate::land::Land>>,
+    ground: Option<Res<'w, crate::terrain::Ground>>,
+    town: Res<'w, crate::town::Town>,
+}
+
+impl Place<'_> {
+    /// Which of the woods, the ground and the buildings aren't there yet.
+    pub fn missing(&self, p: Vec2) -> Vec<String> {
+        let ground = self.ground.as_ref().is_none_or(|g| g.ready(p));
+        let woods = self.land.as_ref().filter(|l| !l.ready(p)).map(|l| format!("woods: {}", l.missing(p)));
+        woods.into_iter().chain((!ground).then(|| "ground".into())).chain((!self.town.ready(p)).then(|| "buildings".into())).collect()
+    }
+
+    pub fn ready(&self, p: Vec2) -> bool {
+        self.land.as_ref().is_none_or(|l| l.ready(p)) && self.ground.as_ref().is_none_or(|g| g.ready(p)) && self.town.ready(p)
+    }
+}
+
+/// Put somewhere far off all at once (a game loaded with F9, waking up back at the shelter): the
+/// loading screen stays up until it's there.
+fn moved(mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>, place: Place, players: Query<&Transform, With<Player>>, mut was: Local<Option<Vec2>>) {
+    let Ok(p) = players.single().map(|t| t.translation.xz()) else { return };
+    let far = was.replace(p).is_some_and(|w| w.distance(p) > 40.0);
+    if far && menu.screen == Screen::None && menu.started && !crate::trailer::active() && !place.ready(p) {
+        menu.go(Screen::Loading);
+        menu.arriving = true;
+        *mode = UiMode::Menu;
     }
 }
 
 /// Shortest time on the loading screen, so there's time to read a tip.
 const LOAD_MIN: f32 = 5.0;
+/// Longest wait for the place you're going to.
+const ARRIVE_MAX: f32 = 25.0;
 /// Longest time on it, whatever is still loading.
 const SHADERS_MAX: f32 = 60.0;
 
@@ -619,7 +693,7 @@ fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), Wi
 /// Hide the in-game HUD behind full menus, the inventory, the journal and the modding screen.
 #[allow(clippy::type_complexity)]
 fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity, &mut Node, Has<KeepShown>, Has<ShownDead>), (Without<ChildOf>, Without<MenuRoot>, Without<crate::cinema::CineUi>)>) {
-    let over = matches!(*mode, UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Dead);
+    let over = matches!(*mode, UiMode::Talk | UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Dead);
     let front = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Loading | Screen::Paused | Screen::Settings);
     if front || over {
         for (e, mut n, keep, end) in &mut nodes {
@@ -642,17 +716,7 @@ fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity,
 
 /// Where on the map this is, in words.
 pub(crate) fn place_name(at: Vec2) -> String {
-    let near = |c: Vec2, r: f32| at.distance(c) < r;
-    if near(Vec2::ZERO, 16.0) {
-        return "The shelter".into();
-    }
-    if (at.y - 96.0).abs() < 24.0 && at.x.abs() < 70.0 {
-        return "Market Row".into();
-    }
-    match crate::village::VILLAGES.iter().find(|v| near(v.centre, 42.0)) {
-        Some(v) => v.name[..1].to_string() + &v.name[1..].to_lowercase(),
-        None => "Hollow Pines".into(),
-    }
+    crate::minimap::place_name(at).into()
 }
 
 /// Your last game: you as you stood, and how things were going.
@@ -710,7 +774,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>) {
     if !menu.dirty {
         return;
     }
@@ -751,6 +815,9 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     }
                     big_button(p, "CREDITS", Btn::Side(Side::Credits));
                     big_button(p, "QUIT", Btn::Quit);
+                    if let Some(sorry) = &sorry {
+                        p.spawn((Text::new(sorry.0.clone()), fonts::regular(15.0), TextColor(INK.with_alpha(0.85)), Node { max_width: px(470), margin: UiRect::new(px(4), px(0), px(26), px(0)), ..default() }));
+                    }
                     p.spawn((Text::new(format!("Demo build {BUILD}")), fonts::regular(12.0), TextColor(DIM), Node { position_type: PositionType::Absolute, left: px(96), bottom: px(34), ..default() }));
                 });
                 let card = |w: f32| {
@@ -798,7 +865,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             });
         }
         Screen::Paused => {
-            let keys: Vec<(String, &str)> = Action::ALL.iter().map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
+            let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
             commands
                 .spawn((
                     MenuRoot,
@@ -897,7 +964,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                         });
                     }
                     if tab == 1 {
-                        p.spawn((Text::new("KEY BINDINGS  (click one, then press the new key; Esc cancels)"), font(13.0), TextColor(DIM), Node { margin: UiRect::vertical(px(12)), ..default() }));
+                        p.spawn((Text::new("KEY BINDINGS  (click one, then press the new key. Delete leaves it off, Esc cancels)"), font(13.0), TextColor(DIM), Node { margin: UiRect::vertical(px(12)), ..default() }));
                         p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(14), row_gap: px(1), ..default() }).with_children(|g| {
                             for a in Action::ALL {
                                 g.spawn((Node { width: px(288), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, padding: UiRect::left(px(10)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|r| {

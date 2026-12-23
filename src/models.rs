@@ -7,12 +7,13 @@
 //! models are ready synchronously when the world is populated, and the build stays one
 //! self-contained executable.
 
-use crate::procgen::image_with_mips;
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology},
+    platform::collections::HashMap,
     prelude::*,
 };
+use std::sync::LazyLock;
 
 pub struct ModelSrc {
     pub name: &'static str,
@@ -21,42 +22,25 @@ pub struct ModelSrc {
     pub tex: TexBytes,
 }
 
-/// Raw texture bytes (JPEG) for one material.
+/// The pictures of one material: `assets/<at>diff`, `nor`, `arm` and, for cut-outs, `alpha`.
 pub struct TexBytes {
-    pub name: &'static str,
-    pub diff: &'static [u8],
-    pub nor: &'static [u8],
-    pub arm: &'static [u8],
-    pub alpha: Option<&'static [u8]>,
+    at: &'static str,
+    cutout: bool,
 }
 
 macro_rules! model {
     ($id:literal) => {
-        ModelSrc {
-            name: $id,
-            gltf: include_bytes!(concat!("../assets/models/", $id, "/model.gltf")),
-            bin: include_bytes!(concat!("../assets/models/", $id, "/model.bin")),
-            tex: TexBytes {
-                name: $id,
-                diff: include_bytes!(concat!("../assets/models/", $id, "/diff.jpg")),
-                nor: include_bytes!(concat!("../assets/models/", $id, "/nor.jpg")),
-                arm: include_bytes!(concat!("../assets/models/", $id, "/arm.jpg")),
-                alpha: None,
-            },
-        }
+        model!($id, false)
     };
     ($id:literal, alpha) => {
+        model!($id, true)
+    };
+    ($id:literal, $cutout:literal) => {
         ModelSrc {
             name: $id,
             gltf: include_bytes!(concat!("../assets/models/", $id, "/model.gltf")),
             bin: include_bytes!(concat!("../assets/models/", $id, "/model.bin")),
-            tex: TexBytes {
-                name: $id,
-                diff: include_bytes!(concat!("../assets/models/", $id, "/diff.jpg")),
-                nor: include_bytes!(concat!("../assets/models/", $id, "/nor.jpg")),
-                arm: include_bytes!(concat!("../assets/models/", $id, "/arm.jpg")),
-                alpha: Some(include_bytes!(concat!("../assets/models/", $id, "/alpha.jpg"))),
-            },
+            tex: TexBytes { at: concat!("models/", $id, "/"), cutout: $cutout },
         }
     };
 }
@@ -102,16 +86,7 @@ pub const TOOL_CHEST: ModelSrc = model!("metal_tool_chest");
 /// A petrol generator, and a field radio with its microphone, aerial and leads (Poly Haven, CC0).
 pub const GENERATOR: ModelSrc = model!("portable_generator");
 pub const RADIO_SET: ModelSrc = model!("vintage_radio_transceiver");
-pub const RADIO_BITS: ModelSrc = ModelSrc {
-    tex: TexBytes {
-        name: "vintage_radio_transceiver_accessories",
-        diff: include_bytes!("../assets/models/vintage_radio_transceiver/bits_diff.jpg"),
-        nor: include_bytes!("../assets/models/vintage_radio_transceiver/bits_nor.jpg"),
-        arm: include_bytes!("../assets/models/vintage_radio_transceiver/bits_arm.jpg"),
-        alpha: None,
-    },
-    ..RADIO_SET
-};
+pub const RADIO_BITS: ModelSrc = ModelSrc { tex: TexBytes { at: "models/vintage_radio_transceiver/bits_", cutout: false }, ..RADIO_SET };
 /// "Antique Iron Safe" by pixelgrapher (Sketchfab, CC-BY), set up by `tools/build_safe.py`.
 pub const SAFE: ModelSrc = model!("iron_safe");
 pub const CUPBOARD: ModelSrc = model!("painted_wooden_cabinet");
@@ -130,51 +105,28 @@ pub const PICKAXE: ModelSrc = model!("picke_dirty_01");
 pub const SERVICE_PISTOL: ModelSrc = model!("service_pistol");
 
 /// Fir twig atlas and bark from Poly Haven's `fir_tree_01`, used for the procedural trees.
-pub const FIR_TWIG: TexBytes = TexBytes {
-    name: "fir_twig",
-    diff: include_bytes!("../assets/textures/fir_twig/diff.jpg"),
-    nor: include_bytes!("../assets/textures/fir_twig/nor.jpg"),
-    arm: include_bytes!("../assets/textures/fir_twig/arm.jpg"),
-    alpha: Some(include_bytes!("../assets/textures/fir_twig/alpha.jpg")),
-};
-pub const FIR_BARK: TexBytes = TexBytes {
-    name: "fir_bark",
-    diff: include_bytes!("../assets/textures/fir_bark/diff.jpg"),
-    nor: include_bytes!("../assets/textures/fir_bark/nor.jpg"),
-    arm: include_bytes!("../assets/textures/fir_bark/arm.jpg"),
-    alpha: None,
-};
+pub const FIR_TWIG: TexBytes = TexBytes { at: "textures/fir_twig/", cutout: true };
+pub const FIR_BARK: TexBytes = TexBytes { at: "textures/fir_bark/", cutout: false };
 
-fn decode(bytes: &[u8], what: &str) -> (u32, Vec<[u8; 4]>) {
-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).unwrap_or_else(|e| panic!("bad embedded texture {what}: {e}")).to_rgba8();
-    let (w, h) = img.dimensions();
-    assert!(w == h && w.is_power_of_two(), "texture {what} must be square and a power of two");
-    (w, img.pixels().map(|p| p.0).collect())
-}
+/// The same firs seen from far off, one picture each (made by trees.rs).
+pub const FAR_FIRS: TexBytes = TexBytes { at: "textures/far_firs/", cutout: true };
 
 /// Build a PBR material from a texture set. Sets with an alpha mask become alpha-tested foliage.
 pub fn material(t: &TexBytes, images: &mut Assets<Image>, tint: Color) -> StandardMaterial {
-    let (size, mut diff) = decode(t.diff, t.name);
-    if let Some(a) = t.alpha {
-        let (asz, alpha) = decode(a, t.name);
-        assert_eq!(asz, size, "alpha mask for {} must match its colour map", t.name);
-        for (p, a) in diff.iter_mut().zip(alpha) {
-            p[3] = a[0];
-        }
-    }
-    let (ns, nor) = decode(t.nor, t.name);
-    let (as_, arm) = decode(t.arm, t.name);
-    let foliage = t.alpha.is_some();
-    let arm = images.add(image_with_mips(as_, arm, false));
+    let foliage = t.cutout;
+    let mask = format!("{}alpha", t.at);
+    let mut map = |name: &str, srgb: bool, mask: Option<&str>| Some(crate::textures::picture(&format!("{}{name}", t.at), srgb, mask, images));
+    let arm = map("arm", false, None);
     StandardMaterial {
         base_color: tint,
-        base_color_texture: Some(images.add(image_with_mips(size, diff, true))),
-        normal_map_texture: Some(images.add(image_with_mips(ns, nor, false))),
-        metallic_roughness_texture: Some(arm.clone()),
-        occlusion_texture: Some(arm),
+        base_color_texture: map("diff", true, foliage.then_some(&mask)),
+        normal_map_texture: map("nor", false, None),
+        metallic_roughness_texture: arm.clone(),
+        occlusion_texture: arm,
         perceptual_roughness: 1.0,
         metallic: 0.0,
-        reflectance: if foliage { 0.35 } else { 0.4 },
+        // Leaves catch the light every which way. Any real shine turns them white against a low sun.
+        reflectance: if foliage { 0.08 } else { 0.4 },
         alpha_mode: if foliage { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
         // Foliage cards are seen from both sides; keep their normals as authored (no flip) so
         // a whole plant shades as one soft volume.
@@ -190,6 +142,41 @@ pub fn material(t: &TexBytes, images: &mut Assets<Image>, tint: Color) -> Standa
 /// pieces of a "set" (six rocks laid out side by side) each come out centred on the origin.
 /// `filter` picks nodes by name.
 pub fn parts(src: &ModelSrc, filter: impl Fn(&str) -> bool) -> Vec<(String, Mesh)> {
+    parts_as(src, Detail::Close, filter)
+}
+
+/// How closely a model will be looked at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Detail {
+    /// Right up against it. Scans come with far more triangles than ever show; these are the ones
+    /// that do.
+    Close,
+    /// Across the street.
+    Far,
+}
+
+/// The triangles worth drawing of every scan, worked out ahead of time by the test
+/// `lighten_the_models`: for each, its model's name, which mesh and which part of it, how closely
+/// it's seen, and its corners.
+static LIGHT: LazyLock<HashMap<(String, u16, u16, u8), Vec<u32>>> = LazyLock::new(|| {
+    let mut all = HashMap::default();
+    let mut rest: &[u8] = include_bytes!("../assets/models/light.bin");
+    let mut take = |n: usize| {
+        let (a, b) = rest.split_at(n.min(rest.len()));
+        rest = b;
+        a
+    };
+    loop {
+        let [len] = *take(1) else { return all };
+        let name = String::from_utf8_lossy(take(len as usize)).into_owned();
+        let &[a, b, c, d, level, e, f, g, h] = take(9) else { return all };
+        let n = u32::from_le_bytes([e, f, g, h]) as usize;
+        let corners = take(n * 4).chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        all.insert((name, u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]), level), corners);
+    }
+});
+
+pub fn parts_as(src: &ModelSrc, detail: Detail, filter: impl Fn(&str) -> bool) -> Vec<(String, Mesh)> {
     let doc = gltf::Gltf::from_slice(src.gltf).unwrap_or_else(|e| panic!("bad model {}: {e}", src.name));
     let mut out = Vec::new();
     for node in doc.nodes() {
@@ -199,7 +186,7 @@ pub fn parts(src: &ModelSrc, filter: impl Fn(&str) -> bool) -> Vec<(String, Mesh
         }
         let (_, r, s) = node.transform().decomposed();
         let m = Mat4::from_scale_rotation_translation(Vec3::from(s), Quat::from_array(r), Vec3::ZERO);
-        out.push((name, build(src, &[(mesh, m)])));
+        out.push((name, build(src, &[(mesh, m)], detail)));
     }
     out
 }
@@ -217,7 +204,7 @@ pub fn parts_placed(src: &ModelSrc, place: Mat4, filter: impl Fn(&str) -> bool) 
         }
         let (t, r, sc) = node.transform().decomposed();
         let m = place * Mat4::from_scale_rotation_translation(Vec3::from(sc), Quat::from_array(r), Vec3::from(t));
-        out.push((name, build(src, &[(mesh, m)])));
+        out.push((name, build(src, &[(mesh, m)], Detail::Close)));
     }
     out
 }
@@ -225,6 +212,10 @@ pub fn parts_placed(src: &ModelSrc, place: Mat4, filter: impl Fn(&str) -> bool) 
 /// All matching nodes merged into one mesh with their full transforms, then moved so the model
 /// stands on y = 0 centred over the origin.
 pub fn whole(src: &ModelSrc, filter: impl Fn(&str) -> bool) -> Mesh {
+    whole_as(src, Detail::Close, filter)
+}
+
+pub fn whole_as(src: &ModelSrc, detail: Detail, filter: impl Fn(&str) -> bool) -> Mesh {
     let doc = gltf::Gltf::from_slice(src.gltf).unwrap_or_else(|e| panic!("bad model {}: {e}", src.name));
     // Walk the node tree so children (a toolbox lid's handle) sit where their parent puts them.
     fn walk<'a>(n: gltf::Node<'a>, parent: Mat4, filter: &dyn Fn(&str) -> bool, out: &mut Vec<(gltf::Mesh<'a>, Mat4)>) {
@@ -247,7 +238,7 @@ pub fn whole(src: &ModelSrc, filter: impl Fn(&str) -> bool) -> Mesh {
     for n in roots {
         walk(n, Mat4::IDENTITY, &filter, &mut list);
     }
-    let mut mesh = build(src, &list);
+    let mut mesh = build(src, &list, detail);
     if let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
         let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
         for v in p {
@@ -260,7 +251,7 @@ pub fn whole(src: &ModelSrc, filter: impl Fn(&str) -> bool) -> Mesh {
     mesh
 }
 
-fn build(src: &ModelSrc, list: &[(gltf::Mesh, Mat4)]) -> Mesh {
+fn build(src: &ModelSrc, list: &[(gltf::Mesh, Mat4)], detail: Detail) -> Mesh {
     let (mut pos, mut nrm, mut uv, mut idx) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 3]>::new(), Vec::<[f32; 2]>::new(), Vec::<u32>::new());
     for (mesh, m) in list {
         let nm = Mat3::from_mat4(*m).inverse().transpose();
@@ -268,21 +259,31 @@ fn build(src: &ModelSrc, list: &[(gltf::Mesh, Mat4)]) -> Mesh {
             // See-through parts (a till's display, a lamp's glass, a fan grille) would need their own
             // see-through material; leave them out. Foliage keeps its blended cards: it has an
             // alpha map of its own.
-            let see_through = src.tex.alpha.is_none() && prim.material().alpha_mode() == gltf::material::AlphaMode::Blend;
+            let see_through = !src.tex.cutout && prim.material().alpha_mode() == gltf::material::AlphaMode::Blend;
             if see_through || prim.material().name().is_some_and(|n| n.to_lowercase().contains("glass")) {
                 continue;
             }
             let r = prim.reader(|_| Some(src.bin));
-            let base = pos.len() as u32;
+            let light = LIGHT.get(&(src.name.to_string(), mesh.index() as u16, prim.index() as u16, detail as u8));
             let p: Vec<[f32; 3]> = r.read_positions().expect("model without positions").collect();
             let n: Vec<[f32; 3]> = r.read_normals().map(|n| n.collect()).unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; p.len()]);
             let t: Vec<[f32; 2]> = r.read_tex_coords(0).map(|t| t.into_f32().collect()).unwrap_or_else(|| vec![[0.0, 0.0]; p.len()]);
-            pos.extend(p.iter().map(|v| m.transform_point3(Vec3::from(*v)).to_array()));
-            nrm.extend(n.iter().map(|v| (nm * Vec3::from(*v)).normalize_or(Vec3::Y).to_array()));
-            uv.extend(t);
-            match r.read_indices() {
-                Some(i) => idx.extend(i.into_u32().map(|i| i + base)),
-                None => idx.extend(base..pos.len() as u32),
+            let corners: Vec<u32> = match (light, r.read_indices()) {
+                (Some(l), _) => l.clone(),
+                (None, Some(i)) => i.into_u32().collect(),
+                (None, None) => (0..p.len() as u32).collect(),
+            };
+            // Only what those corners use.
+            let mut moved = vec![u32::MAX; p.len()];
+            for i in corners {
+                let k = i as usize;
+                if moved[k] == u32::MAX {
+                    moved[k] = pos.len() as u32;
+                    pos.push(m.transform_point3(Vec3::from(p[k])).to_array());
+                    nrm.push((nm * Vec3::from(n[k])).normalize_or(Vec3::Y).to_array());
+                    uv.push(t[k]);
+                }
+                idx.push(moved[k]);
             }
         }
     }
@@ -300,6 +301,63 @@ fn build(src: &ModelSrc, list: &[(gltf::Mesh, Mat4)]) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Finds the triangles worth keeping of every scanned model: `Detail::Close` stays within a few
+    /// millimetres of the scan, `Detail::Far` within a few centimetres.
+    /// `cargo test lighten_the_models -- --ignored`
+    #[test]
+    #[ignore = "makes assets/models/light.bin"]
+    fn lighten_the_models() {
+        let mut out: Vec<u8> = Vec::new();
+        let mut names: Vec<_> = std::fs::read_dir("assets/models").unwrap().map(|e| e.unwrap().path()).filter(|p| p.join("model.gltf").exists()).collect();
+        names.sort();
+        for dir in names {
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            let doc = gltf::Gltf::from_slice(&std::fs::read(dir.join("model.gltf")).unwrap()).unwrap();
+            let bin = std::fs::read(dir.join("model.bin")).unwrap();
+            let leaves = dir.join("alpha.jpg").exists();
+            let mut told = [0; 3];
+            // What you hold up to your face stays as it was scanned, near enough.
+            let held = ["hatchet", "picke_dirty_01", "service_pistol", "long_life_food", "medical_box", "can_rusted"].contains(&&*name);
+            let (fine, care) = if held { (0.0012, 0.35) } else { (0.0035, 0.12) };
+            for mesh in doc.meshes() {
+                for prim in mesh.primitives() {
+                    let r = prim.reader(|_| Some(&bin));
+                    let p: Vec<[f32; 3]> = r.read_positions().unwrap().collect();
+                    let Some(i) = r.read_indices() else { continue };
+                    let i: Vec<u32> = i.into_u32().collect();
+                    let n: Vec<[f32; 3]> = r.read_normals().unwrap().collect();
+                    let uv: Vec<[f32; 2]> = r.read_tex_coords(0).map_or(vec![[0.0; 2]; p.len()], |t| t.into_f32().collect());
+                    let more: Vec<f32> = n.iter().zip(&uv).flat_map(|(n, t)| [n[0], n[1], n[2], t[0], t[1]]).collect();
+                    let bytes: Vec<u8> = p.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+                    let at = meshopt::VertexDataAdapter::new(&bytes, 12, 0).unwrap();
+                    told[0] += i.len() / 3;
+                    for (level, error, share) in [(0u8, fine, 0.04), (1, 0.02, 0.0)] {
+                        // (Leaves are cards. They're only thinned out for far off.)
+                        let few = if leaves { if level == 0 { continue } else { i.len() * 2 / 5 } } else { (i.len() as f32 * share) as usize };
+                        let mut kept = meshopt::simplify_with_attributes_and_locks(&i, &at, &more, &[care, care, care, 0.6, 0.6], 20, &vec![false; p.len()], few / 3 * 3, error, meshopt::SimplifyOptions::None, None);
+                        // Seams between parts of the picture can hold up a lot of triangles.
+                        if level == 1 && !leaves && kept.len() > (i.len() / 7).max(2100) {
+                            let rough = meshopt::simplify_with_attributes_and_locks(&i, &at, &more, &[0.1, 0.1, 0.1, 0.1, 0.1], 20, &vec![false; p.len()], (i.len() / 9).max(1800) / 3 * 3, 0.04, meshopt::SimplifyOptions::Permissive | meshopt::SimplifyOptions::Prune, None);
+                            if rough.len() < kept.len() {
+                                kept = rough;
+                            }
+                        }
+                        told[level as usize + 1] += kept.len() / 3;
+                        out.push(name.len() as u8);
+                        out.extend(name.as_bytes());
+                        out.extend((mesh.index() as u16).to_le_bytes());
+                        out.extend((prim.index() as u16).to_le_bytes());
+                        out.push(level);
+                        out.extend((kept.len() as u32).to_le_bytes());
+                        out.extend(kept.iter().flat_map(|i| i.to_le_bytes()));
+                    }
+                }
+            }
+            println!("N={name}: {told:?}");
+        }
+        std::fs::write("assets/models/light.bin", out).unwrap();
+    }
 
     #[test]
     fn models_parse() {

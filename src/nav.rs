@@ -55,20 +55,33 @@ impl Nav {
     /// Forget the squares round anything that's come or gone.
     pub fn refresh(&mut self, colliders: &Colliders) {
         (self.spent, self.fresh) = (false, 0);
-        let news = colliders.changes();
-        if self.cells.is_empty() || news.len() < self.seen || news.len() - self.seen > 400 {
+        let (news, now) = colliders.changes(self.seen);
+        self.seen = now;
+        let Some(news) = news.filter(|_| self.cells.len() < 150_000) else {
             self.cells.clear();
-        } else {
-            for (lo, hi) in &news[self.seen..] {
-                let (a, b) = (cell(Vec3::new(lo.x - 0.6, 0.0, lo.y - 0.6)), cell(Vec3::new(hi.x + 0.6, 0.0, hi.y + 0.6)));
+            return;
+        };
+        let spread = |(lo, hi): &(Vec2, Vec2)| (cell(Vec3::new(lo.x - 0.6, 0.0, lo.y - 0.6)), cell(Vec3::new(hi.x + 0.6, 0.0, hi.y + 0.6)));
+        if news.len() < 200 {
+            for (a, b) in news.iter().map(spread) {
                 for x in a.0..=b.0 {
                     for z in a.1..=b.1 {
                         self.cells.remove(&(x, z));
                     }
                 }
             }
+        } else {
+            // A whole street's gone up at once: whatever's in the same sixteen cells as any of it.
+            let mut squares = bevy::platform::collections::HashSet::new();
+            for (a, b) in news.iter().map(spread) {
+                for x in a.0 >> 4..=b.0 >> 4 {
+                    for z in a.1 >> 4..=b.1 >> 4 {
+                        squares.insert((x, z));
+                    }
+                }
+            }
+            self.cells.retain(|c, _| !squares.contains(&(c.0 >> 4, c.1 >> 4)));
         }
-        self.seen = news.len();
     }
 
     fn ground(&mut self, c: Cell, w: (&Colliders, &Terrain)) -> Option<f32> {

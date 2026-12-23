@@ -14,6 +14,10 @@ mara_nothing|4.15|Nothing new for you yet. Rest, then go and see what the forest
 corwin_hello_1|3.07|Customer! Or a robber. Which is it today?
 corwin_hello_2|2.73|Back again? Business is slow, so talk.
 corwin_nothing|4.15|Nothing for you right now. Come back when the world's changed a bit.
+varley_hello_1|2.84|Close enough. Hands. Good. What is it?
+varley_hello_2|3.10|You walk louder than you think. Sit down.
+varley_hello_3|3.68|Still in one piece. I'll put that on the inventory.
+varley_nothing|4.25|Nothing today. Clean your weapon. It's never the wrong time.
 trailer_1|4.02|They say there's still a way out. West, past the last gate.
 trailer_2|2.58|And between you and it, there's Redmarch.
 trailer_3|3.05|Take what you need. Count what you've got left.
@@ -105,7 +109,7 @@ task_hp_m28_brief|7.15|The mechanic Corwin talked about. Renn. Tobias Renn. He t
 task_hp_m28_done|2.69|Thank you. Tell him Mara's still keeping the fire.
 task_hp_m29_brief|6.75|Heading out? Then come and see me before you go. I've got something for you, and don't ask where I got it.
 task_hp_m29_done|3.64|Take it. Don't die in Cinderbrook, it's bad for business.
-task_hp_m30_brief|6.85|Go. The road north starts past the north camp and climbs over the ridge. Find Tobi. And come back to us, some day.
+task_hp_m30_brief|8.35|Go. Pick up the North Road at Kestrel Cross. It runs past Coldwater, and climbs over the ridge. Find Tobi. And come back to us, some day.
 task_hp_m30_done|3.85|Cinderbrook lies beyond the ridge. The road ends here, for now.
 task_hp_s01_brief|3.74|We drink faster than we can boil. Bring me some bottled water.
 task_hp_s01_done|2.13|Clean water. Better than gold.
@@ -195,3 +199,101 @@ task_hp_s39_brief|5.55|A rifle is harder. Twenty-five metal parts and a lot of p
 task_hp_s39_done|5.05|A rifle of your own. Redmarch just got a little more dangerous.
 task_hp_s40_brief|5.35|Out here, every night you live through is a victory. Survive three of them.
 task_hp_s40_done|2.89|Three nights. You're getting good at this.
+task_hp_m31_brief|15.45|You want the north road? The Garrison watches it. There's a man who used to sign their duty rosters, sleeping by the gate of St Osyth's church, south of the Row. Varley. Tell him I sent you. Keep your hands where he can see them.
+task_hp_m31_done|9.35|Corwin sent you. Then you're either brave or in debt. Varley. Quartermaster, once. I counted their boots until I couldn't stomach whose boots they were.
+task_hp_m32_brief|10.05|Everyone round here says they hate the Garrison. Saying it's cheap. They're at Depot Nine, out east past Stag Mere. Bring me two of their tags, and we'll talk about the road.
+task_hp_m32_done|4.85|Second Company. I packed their kit bags. All right. You mean it. Sit down.
+task_hp_m33_brief|12.45|Every depot keeps the week's patrol orders under lock and key, and never locks it. Get into Depot Nine, go through their crates and cabinets, and find that folder. Then we'll know who's on the north road, and when.
+task_hp_m33_done|8.65|Let's see. Coldwater, Coldwater, Coldwater. They've doubled the watch on the north road. And it's all called in from one place. The relay.
+task_hp_m34_brief|13.45|The Relay Station sits up in the north, beyond the Ridge Road. Every patrol in Hollow Pines talks through one set. Find it, and take the valves out of it. It'll take you a minute with both hands, so make sure you're alone first.
+task_hp_m34_done|5.95|I was listening. Half a sentence, then nothing. Best thing I've heard on that band in three years.
+task_hp_m35_brief|12.55|I've got a friend with a truck that still runs. He'll take people up the north road, but not on an empty tank. Leave him two cans of petrol at Ridge Fuel. He's shy. He'll find them.
+task_hp_m35_done|6.75|He's got them. Says one of them was a bit light. I told him he was welcome to go and complain to you.
+task_hp_m36_brief|14.25|Kestrel, to whoever pulled the plug on the relay. Nicely done. There's a family coming through Kestrel Cross on foot, and scavs coming down behind them. Get to the crossroads and hold it. Two and a half minutes. That's all they need.
+task_hp_m36_done|7.55|They're through. All five of them. I don't know your name, and I won't ask for it on this band. But I'll remember it was you. Kestrel out.
+task_hp_m37_brief|11.75|Without the relay they're blind, but there's still a watch in Coldwater, right on the north road. Take it away. Five of them, any way you like. After that there's nobody between you and the ridge.
+task_hp_m37_done|6.45|Then the road's open. I'd come with you, but somebody has to be here when the next one walks away from them.
+task_hp_s45_brief|8.35|There's an old couple holding on in Nettlefold, north-east of here. They won't open the door to anyone. Leave a medkit where they'll find it, and don't knock.
+task_hp_s45_done|3.92|They hung a white cloth in the window. That's thank you, in Nettlefold.
+task_hp_s46_brief|8.35|Something's died in the well at Hartsease. Take them four bottles of clean water, down the road to Pinewick, before they start drinking from the ditch.
+task_hp_s46_done|3.42|Good. Bad water kills slower than scavs, but it kills more.
+task_hp_s47_brief|11.35|Doctor Amory had her practice in Kestrel Cross. She took her good instruments home, every night, in a brown leather bag. Nobody's seen her since the autumn. Somebody's bound to have seen the bag.
+task_hp_s47_done|3.68|That's hers. Look, everything still in its loop. She'd want them used.
+task_hp_s48_brief|8.15|The cold's coming down off the ridge, and I've more mouths than tins. Six cans of stew and four of crackers would see us through to the new year.
+task_hp_s48_done|4.25|I'll hide half of it from Edda. She means well, but she gives it all away.
+task_hp_s49_brief|12.25|Coldwater had a surgery and two chemists before all this. It's a long walk, and the scavs know it too. Go through whatever's still shut. You can keep what you find. I only want to know if it's worth sending anyone.
+task_hp_s49_done|5.25|So there's something left. That's more than I expected. I'll send two, and I'll send them armed.
+task_hp_s50_brief|7.45|Gums are bleeding. It's always the first sign. Boil up some pine needles for me. Three bottles. It tastes like a fence, but it works.
+task_hp_s50_done|3.17|Awful. Perfect. Drink one yourself before you go.
+task_hp_s51_brief|9.05|I lost one last night I'd have kept with the right things on the shelf. Two saline drips, and three packs of clotting gauze. I don't want to say that sentence again.
+task_hp_s51_done|2.65|Next time, then. Next time I'll be ready.
+task_hp_s52_brief|9.75|There are children in Wrenhollow, and the scavs from the woods have been through their larder twice. Leave three cans of stew there. And if you should meet the ones who did it, I won't ask.
+task_hp_s52_done|4.05|They ate. That's a good day, out here. I'm not asking about the other thing.
+task_hp_s53_brief|9.55|My sister was buried at Moor Chapel, down towards Dunmoor, before the lines went. I never saw it done. Would you clear the leaves off, and stand there a moment? Somebody should.
+task_hp_s53_done|3.21|Thank you. Don't say anything. Just sit down a minute.
+task_hp_s54_brief|8.05|I've got people coming in along the Border Road, west of the Row, after dark. Be on it before they are. Three fewer scavs in the night would do it.
+task_hp_s54_done|4.95|They came in at first light, all of them. They said it was quiet. I said that was lucky.
+task_hp_s55_brief|10.25|I used to walk this once a month. Kestrel Cross, Dunmoor, Pinewick, Stagmere, back here for supper. Do the round for me and tell me who's still open.
+task_hp_s55_done|4.75|Nobody. Not one shop. Well, that's what I call a gap in the market.
+task_hp_s56_brief|11.95|Pinewick. Eight streets, five floors, and everyone left in a hurry. You can't carry it all, but you can make a start. Go through a dozen cupboards and see what a city throws away.
+task_hp_s56_done|5.95|You've got that look. Everyone has it the first time they see a whole street with the doors open.
+task_hp_s57_brief|15.55|A clerk from the Pinewick savings bank took a wallet of bearer bonds home the night they shut it. Paper, yes. But the people over the border still honour them. Find it, and carry it back in one piece. If you go down with it, it's gone.
+task_hp_s57_done|5.65|Look at that. Not even folded. I'd kiss you, but I've seen what you've been crawling through.
+task_hp_s58_brief|12.55|I'm sitting on four hundred shotgun shells and nobody wants them. What I need is a reputation. Put five scavs down with a twelve gauge and let it be known where you got the shells.
+task_hp_s58_done|3.81|Sold out by Thursday. You should have been in advertising.
+task_hp_s59_brief|8.35|Any fool can do it with a rifle. Four of them, with a pistol. I've a bet on with a man in Dunmoor, and I'd like to win one.
+task_hp_s59_done|5.25|He's paid up. In turnips, but he's paid up. Here's your half, in something better.
+task_hp_s60_brief|9.45|The scavs have started wearing good vests, and holes in a vest are bad for resale. So. Six of them, in the head, if you'd be so kind.
+task_hp_s60_done|2.90|Not a mark on them. The vests, I mean.
+task_hp_s61_brief|10.25|There's a trick to getting old in this trade, and it's distance. Three of them, from seventy metres or better. If you can see what they had for breakfast, you're too close.
+task_hp_s61_done|4.25|I didn't hear a thing from here. That's how I knew it was going well.
+task_hp_s62_brief|9.95|I had a customer ask me if the hatchets were any good. I said I'd find out. Two scavs, no gun. Don't look at me like that, it's market research.
+task_hp_s62_done|5.05|Good balance, holds an edge. I'll put that on the sign and leave the rest out.
+task_hp_s63_brief|8.95|They've taken to sleeping three to a room. Untidy. Roll something in with them. Two at least, with a grenade, and mind the furniture.
+task_hp_s63_done|2.16|I felt that one in my fillings.
+task_hp_s64_brief|9.65|The scavs at Birch Farm shot a cow. A cow! Do you know what a cow's worth? Go out there, north-east of Hartsease, and explain it to them.
+task_hp_s64_done|4.05|Poor old girl. Still. There's a steak in it for somebody.
+task_hp_s65_brief|8.25|Same again, up at Hagg Sawmill, by the pool. That lot rob the Ridge Road. Leave the saws, I've a buyer for the saws.
+task_hp_s65_done|4.55|Paid on the nail. Which, now you mention it, I also have for sale.
+task_hp_s66_brief|10.85|Payday at Moor Sawmill was a Friday. They shut the gates on a Thursday. So somewhere up there is a week's wages for thirty men, in a tin box. Work it out.
+task_hp_s66_done|5.55|One for you. One for me. One for you. Two for me. I carried the conversation.
+task_hp_s67_brief|11.65|The hotel in Stagmere had silver cutlery, and a manager with sense. He'd have hidden it with a friend in the town. It's a canteen of forks. I know how it sounds. Bring it.
+task_hp_s67_done|5.65|Fish knives. The world ends, and there are still fish knives. I love this job.
+task_hp_s68_brief|13.05|The Sexton wrote everything down. Who paid, who didn't, and who bought what. It's somewhere on Market Row, and I'd rather it was in my fire than in anyone's hands. No, you can't read it.
+task_hp_s68_done|4.45|You read it, didn't you? It was one time, and I needed the boots.
+task_hp_s69_brief|11.35|They've started charging a toll at Harrow End, on the road west. It's my road. Go and close the booth. Four of them, in one visit, and come home on your own feet.
+task_hp_s69_done|5.05|Free passage. As it says in the constitution, if there ever was one.
+task_hp_s70_brief|9.85|I'm thinking of getting into fish. Take a walk round Stag Mere, Long Water and Coldwater Mere, and tell me which has the fewest guns on the bank.
+task_hp_s70_done|4.75|All three? Then I'm out of fish. Here, that's what I'd have spent on rods.
+task_hp_s71_brief|9.05|I won't pretend I don't know some of them. I taught half of them to lace a boot. Six fewer, and maybe the rest will think about walking away as well.
+task_hp_s71_done|4.65|Six. I'll write the names down. Somebody ought to have them written down.
+task_hp_s72_brief|11.05|I know what Depot Nine should have on its shelves. I'd like to know what it's got. Open five of anything. If the count's short, someone there is selling, and someone who sells can be bought.
+task_hp_s72_done|4.45|Forty blankets short. That'll be Corporal Haddow. I might write to him.
+task_hp_s73_brief|8.35|A tag's the only thing the Garrison ever sends home. They've stopped bothering. Bring me eight, and I'll see they get where they should have gone.
+task_hp_s73_done|4.65|Eight letters. I've done more in one night. I'd hoped not to do it again.
+task_hp_s74_brief|9.05|You shoot like you're late for something. Slow down. Three, from sixty metres, with a proper marksman's rifle. Breathe out, and wait for the bottom of it.
+task_hp_s74_done|3.58|Better. You waited. I could tell from the spacing.
+task_hp_s75_brief|7.95|Now make it a hundred. The round drops, the wind doesn't care about you, and whoever you're aiming at is going to move. Three of them.
+task_hp_s75_done|4.45|A hundred metres. I've known sergeants who couldn't do that sober.
+task_hp_s76_brief|10.15|Last lesson. A hundred and twenty metres. In the head. Twice. Do that, and there's nothing more I can teach you, and I'd be obliged if you never came at me from the front.
+task_hp_s76_done|4.85|That's all of it, then. Take this. I was keeping it for somebody who'd earned it.
+task_hp_s77_brief|11.95|Fort Hagg, in the west. Don't let the name frighten you, it's a shed with opinions. But they keep a full section there. Go in, thin them out, and get out while they're still arguing about whose watch it was.
+task_hp_s77_done|5.25|The whole section? They'll have to send to Fort Varn for more. Good. That's a week's walk.
+task_hp_s78_brief|13.25|They'll get that relay going again, sooner or later. When they do, I'd like to be able to read it. There's a codebook. Grey cover, chained to nothing, because I'm the one who reported the chain broken. Bring it out alive.
+task_hp_s78_done|4.55|Still my handwriting in the margins. They never did replace me.
+task_hp_s79_brief|11.65|Haddow wrote back. He'll leave a crate at Eastgate Fuel, east of Pinewick, but the scavs have the place watched. Stand on that forecourt for two minutes and make enough noise that they forget about him.
+task_hp_s79_done|4.85|He got away clean, and so did the crate. You'll find your share's in there.
+task_hp_s80_brief|8.75|They only double the watch by day. I wrote the order. After dark there's one man awake, and he's thinking about his feet. Four of them, at night.
+task_hp_s80_done|5.55|They'll double the night watch now. That's eight tired men in the morning. You see how it works.
+task_hp_s81_brief|12.45|There's a camp by the south gate, on the road out. They turn people back there. Or they don't, and nobody hears of them again. Put their set out of action, and then stay. Let them come and see why it's gone quiet.
+task_hp_s81_done|4.55|You held it. On your own. I'd have put you up for something shiny, once.
+task_hp_s82_brief|11.45|Three more came over the wall last night with nothing but their shirts. I can feed them. I can't armour them. An assault helmet and an armoured carrier, any condition that isn't in two pieces.
+task_hp_s82_done|4.65|He's sleeping in it. I haven't the heart to tell him it's on back to front.
+task_hp_s83_brief|9.65|There are others like me. We don't meet. We leave things. Sixty rounds of five four five at Elder Chapel, up past Coldwater, and don't wait to see who comes.
+task_hp_s83_done|6.45|Somebody's left a chalk mark on the gate. That means they've got it. It also means they can't spell.
+task_hp_s84_brief|11.85|The signpost by the Row still has all its arms. Kestrel Cross. Harrow End. Coldwater. Stagmere. Dunmoor. Pinewick. Go and see if they're still there.
+task_hp_s84_done|5.05|Six towns, and not one light in a window. But you know the way now.
+task_hp_s85_brief|10.75|Three churches stand in Hollow Pines. St Osyth's, Moor Chapel, Elder Chapel. The roofs still keep the rain out, which is more than most.
+task_hp_s85_done|4.75|Nobody rings the bells. It would only tell someone where you are.
+task_hp_s86_brief|3.63|Three nights was luck. Ten would be a habit.
+task_hp_s86_done|5.15|Ten nights. You've stopped counting the noises, and started knowing them.

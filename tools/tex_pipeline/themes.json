@@ -518,6 +518,41 @@
           "id": "concrete_tiles_02"
         }
       ]
+    },
+    {
+      "name": "stone",
+      "relief": 0.014,
+      "size": 2048,
+      "count": 3,
+      "polyhaven_categories": [
+        "Stone/Walls"
+      ],
+      "ambientcg_queries": [
+        "stone wall"
+      ],
+      "want": [
+        "stone",
+        "old",
+        "wall"
+      ],
+      "avoid": [
+        "clean",
+        "new"
+      ],
+      "picks": [
+        {
+          "source": "polyhaven",
+          "id": "old_stone_wall"
+        },
+        {
+          "source": "polyhaven",
+          "id": "sandstone_blocks_05"
+        },
+        {
+          "source": "polyhaven",
+          "id": "rough_block_wall"
+        }
+      ]
     }
   ]
 }

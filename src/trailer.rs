@@ -55,13 +55,10 @@ pub fn log_shot(who: &'static str) {
 
 /// Camera moves: hide any tree standing within a few metres of the camera's path, so no trunk
 /// or bough fills the frame as the camera passes it. (The sundown raid's first take was spoilt
-/// by a backlit trunk right in front of the lens.)
-fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(&crate::world::ResourceNode, &mut Visibility)>, mut done: Local<Option<usize>>) {
+/// by a backlit trunk right in front of the lens.) Trees come and go as the camera moves, so
+/// this looks again every frame.
+fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(&crate::world::ResourceNode, &mut Visibility)>) {
     let Some(&plan_i) = st.shots.get(st.cur) else { return };
-    if *done == Some(st.cur) {
-        return;
-    }
-    *done = Some(st.cur);
     let View::Rail(keys) = &plans()[plan_i].view else { return };
     let path: Vec<Vec2> = keys.iter().map(|k| ground_at(&terrain, k.at).xz()).collect();
     for (node, mut vis) in &mut trees {
@@ -71,7 +68,7 @@ fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(
         let q = node.collider.pos.xz();
         let near = |a: Vec2, b: Vec2| q.distance(a + (b - a) * ((q - a).dot(b - a) / (b - a).length_squared().max(1e-4)).clamp(0.0, 1.0));
         if path.windows(2).any(|w| near(w[0], w[1]) < 3.5) {
-            *vis = Visibility::Hidden;
+            vis.set_if_neq(Visibility::Hidden);
         }
     }
 }
@@ -205,6 +202,9 @@ struct Foe {
     /// On the move to here (relative to the camp) at a jog, instead of standing.
     #[serde(default)]
     goal: Option<Vec2>,
+    /// Rounds left in the gun, to see it run dry.
+    #[serde(default)]
+    rounds: Option<u32>,
 }
 
 fn whole() -> f32 {
@@ -334,18 +334,7 @@ impl Plugin for TrailerPlugin {
             .add_systems(Update, (clear_camera_path, rest_camera.after(direct)))
             .add_systems(Update, letterbox.run_if(wide))
             .add_systems(Last, write_shots);
-        if std::env::var("HOLDOUT_TIMES").is_ok() {
-            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Last, times);
-        }
     }
-}
-
-/// `HOLDOUT_TIMES=1` logs how long each part of drawing a frame takes, slowest first.
-fn times(store: Res<bevy::diagnostic::DiagnosticsStore>) {
-    let mut all: Vec<_> = store.iter().filter(|d| d.path().as_str().ends_with("elapsed_gpu")).filter_map(|d| Some((d.value()?, d.path().as_str()))).collect();
-    all.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let list: Vec<_> = all.iter().take(16).map(|(ms, p)| format!("{} {ms:.0}", p.trim_start_matches("render/").trim_end_matches("/elapsed_gpu"))).collect();
-    info!("times (ms): {}", list.join(", "));
 }
 
 /// Just after a shot is set up, stop time until its models, textures and shaders have all
@@ -511,6 +500,7 @@ fn direct(
                 s.home = t.translation;
                 s.goal = t.translation;
                 s.hp = f.hp;
+                s.mag = f.rounds.unwrap_or(s.mag);
                 s.raid = f.raid;
                 s.cover = None;
                 s.awareness = if f.fight || f.free { 1.0 } else { 0.0 };

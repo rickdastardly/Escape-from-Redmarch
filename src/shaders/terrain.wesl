@@ -24,10 +24,16 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var normal_tex: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var surface_tex: texture_2d_array<f32>;
 // Per texel: metres left or right of the nearest path, metres along it, and its direction (whose
-// length is 1 for a dirt track up to 2 for a stony lane). See `path_map` in terrain_mat.rs.
+// length is 1 for a dirt track up to 2 for a stony lane, 3 for a tarmac road, 4 for a street and 5
+// for one with no line down it; it shrinks to nothing where a track gives out). See `path_map` in
+// terrain_mat.rs. This one is the middle of the map, close up; `road_tex` is all of it.
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var path_tex: texture_2d<f32>;
-// x: metres from the map's middle to its edge.
+// x: metres from the map's middle to its edge. y: how far out `path_tex` goes.
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> map_size: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var road_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var tar_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var tar_normal: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var tar_surface: texture_2d<f32>;
 
 const GRASS: i32 = 0;
 const LITTER: i32 = 1;
@@ -118,42 +124,61 @@ struct Path {
     across: f32,
     along: f32,
     dir: vec2<f32>,
-    // 0 dirt track, 1 stony lane.
+    // 0 dirt track, 1 stony lane, 2 tarmac, 3 street, 4 street with no line.
     stony: f32,
+    // Metres off the middle of the nearest tarmac, whichever road that is, as if it were an open
+    // road: a street is this much wider.
+    tar: f32,
 }
 
+const STREET_WIDER: f32 = 1.4;
+
 fn path_at(p: vec2<f32>) -> Path {
-    let size = vec2<f32>(textureDimensions(path_tex));
-    let metres = map_size.x * 2.0 / size.x;
-    let g = clamp((p + map_size.x) / metres - 0.5, vec2<f32>(0.0), size - 1.001);
+    if (max(abs(p.x), abs(p.y)) < map_size.y - 1.0) {
+        return path_in(path_tex, map_size.y, p);
+    }
+    return path_in(road_tex, map_size.x, p);
+}
+
+fn path_in(map: texture_2d<f32>, half: f32, p: vec2<f32>) -> Path {
+    let size = vec2<f32>(textureDimensions(map));
+    let metres = half * 2.0 / size.x;
+    let g = clamp((p + half) / metres - 0.5, vec2<f32>(0.0), size - 1.001);
     let i = floor(g);
     let f = g - i;
-    let near = textureLoad(path_tex, vec2<i32>(round(g)), 0);
+    let near = textureLoad(map, vec2<i32>(round(g)), 0);
     var out: Path;
     out.across = near.x;
     out.along = near.y;
     out.stony = length(near.zw) - 1.0;
     out.dir = normalize(near.zw + vec2<f32>(1e-5, 0.0));
-    if (abs(near.x) > 6.0) {
+    out.tar = 99.0;
+    if (abs(near.x) > 9.0) {
         return out;
     }
     // Each texel knows the path near it exactly; carry that to this spot and average the four.
     var total = 0.0;
     var sum = vec3<f32>(0.0);
     var dir = vec2<f32>(0.0);
-    let off0 = p - ((round(g) + 0.5) * metres - map_size.x);
+    let off0 = p - ((round(g) + 0.5) * metres - half);
     let reference = near.y + dot(off0, out.dir);
     for (var k = 0; k < 4; k++) {
         let c = vec2<f32>(f32(k & 1), f32(k >> 1));
-        let t = textureLoad(path_tex, vec2<i32>(i + c), 0);
+        let t = textureLoad(map, vec2<i32>(i + c), 0);
+        let kind = length(t.zw) - 1.0;
         let d = normalize(t.zw + vec2<f32>(1e-5, 0.0));
-        let off = p - ((i + c + 0.5) * metres - map_size.x);
+        let off = p - ((i + c + 0.5) * metres - half);
         let along = t.y + dot(off, d);
+        let across = t.x + dot(off, vec2<f32>(-d.y, d.x));
         // A texel nearer some other path has nothing to say about this one.
-        let w = (1.0 - abs(f.x - c.x)) * (1.0 - abs(f.y - c.y)) * step(abs(along - reference), 1.0) + 1e-5 * step(abs(along - reference), 1.0);
+        let same = step(abs(along - reference), 1.0);
+        let w = (1.0 - abs(f.x - c.x)) * (1.0 - abs(f.y - c.y)) * same + 1e-5 * same;
         total += w;
-        sum += w * vec3<f32>(t.x + dot(off, vec2<f32>(-d.y, d.x)), along, length(t.zw) - 1.0);
+        sum += w * vec3<f32>(across, along, kind);
         dir += w * d;
+        if (kind > 1.5 && same < 0.5 && abs(t.x) < 90.0) {
+            out.tar = min(out.tar, abs(across) - select(0.0, STREET_WIDER, kind > 2.5));
+        }
     }
     if (total > 0.0) {
         out.across = sum.x / total;
@@ -161,7 +186,15 @@ fn path_at(p: vec2<f32>) -> Path {
         out.stony = sum.z / total;
         out.dir = normalize(dir);
     }
+    if (out.stony > 1.5) {
+        out.tar = min(out.tar, abs(out.across) - select(0.0, STREET_WIDER, out.stony > 2.5));
+    }
     return out;
+}
+
+/// How much of a pixel `wide` metres across a stripe covers, `off` metres from its middle.
+fn stripe(off: f32, half: f32, wide: f32) -> f32 {
+    return clamp((half - abs(off)) / max(wide, 1e-4) + 0.5, 0.0, 1.0) * min(1.0, half * 2.0 / max(wide, 1e-4));
 }
 
 /// How deep in a wheel rut, 0..1, this far off the middle.
@@ -197,7 +230,7 @@ fn fragment(
     // A meadow is never one lawn: weedy stretches, drifts of dead leaves and the odd bald scrape.
     let scruff = lumps(p * 0.37 + vec2<f32>(29.0, 13.0)) * 0.6 + lumps(p * 1.3 + vec2<f32>(2.0, 19.0)) * 0.4;
     let scrape = lumps(p * 0.16 + vec2<f32>(51.0, 3.0)) * 0.5 + lumps(p * 0.8 + vec2<f32>(8.0, 44.0)) * 0.27 + lumps(p * 2.9 + vec2<f32>(33.0, 6.0)) * 0.23;
-    let bald = smoothstep(0.67, 0.77, scrape);
+    let bald = smoothstep(0.68, 0.86, scrape);
     // Weeds are first to come back round a scrape.
     let weedy = max(smoothstep(0.46, 0.7, scruff), smoothstep(0.57, 0.67, scrape));
     let fallen = smoothstep(0.54, 0.74, lumps(p * 0.21 + vec2<f32>(71.0, 27.0)) * 0.6 + clumps * 0.4);
@@ -210,7 +243,10 @@ fn fragment(
     w[WEEDS] = cover.a * (1.0 - worn) + turf * weedy * 0.9 + cover.g * mossy * 0.95;
     let soft = smoothstep(0.42, 0.62, drift);
     w[MUD] = cover.a * worn * soft;
-    w[DIRT] = cover.a * worn * (1.0 - soft) + cover.r * bald;
+    // (A scrape in the turf is dark earth with roots and dead leaves in it, not sand.)
+    w[DIRT] = cover.a * worn * (1.0 - soft) + cover.r * bald * 0.55;
+    w[MUD] += cover.r * bald * 0.6;
+    w[LITTER] += cover.r * bald * 0.35;
 
     // --- tracks and lanes ---
     let path = path_at(p);
@@ -219,20 +255,22 @@ fn fragment(
     var bed = 0.0;
     var tilt = vec2<f32>(0.0);
     let right = vec2<f32>(-path.dir.y, path.dir.x);
-    if (abs(path.across) < 5.0) {
+    if (abs(path.across) < 5.0 && path.stony < 1.5) {
         // Edges wander and fray.
         let ragged = (lumps(p * 2.9) - 0.5) * 0.45 + (lumps(p * 7.7 + vec2<f32>(7.0, 3.0)) - 0.5) * 0.3;
         let fray = (lumps(vec2<f32>(path.along * 0.32, side * 3.7)) - 0.5) * 0.7 + (clumps - 0.5) * 0.45 + ragged;
         let edge = abs(path.across) + fray;
-        let half_width = mix(1.5, 2.05, path.stony);
+        // It gives out towards an end that goes nowhere.
+        let gone = clamp(-path.stony, 0.0, 1.0);
+        let half_width = mix(1.5, 2.05, max(path.stony, 0.0)) - gone * gone * 2.6;
         bed = 1.0 - smoothstep(half_width - 0.5, half_width + 0.4, edge);
         let verge = (1.0 - smoothstep(half_width + 0.3, half_width + 1.9, edge)) * (1.0 - bed);
         // Nobody drives quite the same line twice.
         let line = path.across + (lumps(vec2<f32>(path.along * 0.11, 11.3)) - 0.5) * 0.35;
         let deep = 0.55 + 0.45 * lumps(vec2<f32>(path.along * 0.19, side * 5.1 + 2.0));
-        ruts = rut(line) * bed * deep;
+        ruts = rut(line) * bed * deep * (1.0 - gone);
         let slope = (rut(line + 0.03) - rut(line - 0.03)) / 0.06 * bed * deep;
-        tilt = right * slope * mix(0.085, 0.045, path.stony);
+        tilt = right * slope * mix(0.085, 0.045, max(path.stony, 0.0)) * (1.0 - gone);
         // Weeds left standing between the wheels, in stretches.
         let strip = (1.0 - smoothstep(0.05, 0.62, abs(line) + (clumps - 0.5) * 0.35 + ragged * 0.7)) * smoothstep(0.25, 0.6, lumps(vec2<f32>(path.along * 0.14, 23.0))) * bed;
 
@@ -243,10 +281,29 @@ fn fragment(
         let bare = bed * (1.0 - strip);
         let wheels = smoothstep(0.08, 0.8, ruts + (clumps - 0.5) * 0.3 + ragged * 0.35);
         w[WEEDS] += verge * 0.9 + strip;
-        w[TYRES] += bare * wheels * (1.0 - 0.7 * path.stony);
-        w[MUD] += bare * wheels * 0.7 * path.stony;
-        w[DIRT] += bare * (1.0 - wheels) * (1.0 - path.stony * smoothstep(0.3, 0.6, drift));
-        w[STONES] += bare * (1.0 - wheels) * path.stony * smoothstep(0.3, 0.6, drift);
+        let stony = max(path.stony, 0.0);
+        w[TYRES] += bare * wheels * (1.0 - 0.7 * stony);
+        w[MUD] += bare * wheels * 0.7 * stony;
+        w[DIRT] += bare * (1.0 - wheels) * (1.0 - stony * smoothstep(0.3, 0.6, drift));
+        w[STONES] += bare * (1.0 - wheels) * stony * smoothstep(0.3, 0.6, drift);
+    }
+
+    // Tarmac, with its edges broken away and mud and weeds creeping over them.
+    var tar = 0.0;
+    if (path.tar < 7.0) {
+        let chew = (lumps(p * 1.7 + vec2<f32>(9.0, 2.0)) - 0.5) * 0.5 + (lumps(p * 5.1 + vec2<f32>(1.0, 8.0)) - 0.5) * 0.22;
+        let edge = path.tar + chew;
+        tar = 1.0 - smoothstep(3.05, 3.17 + fwidth(path.tar) * 0.5, edge);
+        let verge = 1.0 - smoothstep(3.4, 5.4, path.tar + (clumps - 0.5) * 1.4);
+        for (var i = 0; i < COUNT; i++) {
+            w[i] *= 1.0 - verge;
+        }
+        let trodden = smoothstep(0.35, 0.65, drift) * (1.0 - smoothstep(3.1, 4.3, path.tar));
+        w[WEEDS] += verge * (1.0 - trodden);
+        w[DIRT] += verge * trodden;
+        bed *= 1.0 - tar;
+        ruts *= 1.0 - tar;
+        tilt *= 1.0 - tar;
     }
 
     // --- read the layers that show here ---
@@ -329,6 +386,7 @@ fn fragment(
 
     // --- broad changes of shade, and drier, yellower grass in places ---
     var albedo = mixed.colour * (0.78 + 0.26 * broad + 0.18 * drift);
+    albedo *= 1.0 - 0.28 * bald * cover.r;
     albedo *= mix(vec3<f32>(1.0), vec3<f32>(1.24, 1.05, 0.74), smoothstep(0.32, 0.72, broad * 0.6 + scruff * 0.4) * cover.r * (1.0 - bed));
 
     // --- wet ---
@@ -339,7 +397,7 @@ fn fragment(
     let hollow = lumps(p * 0.21 + vec2<f32>(5.0, 31.0)) * 0.7 + lumps(p * 0.67) * 0.3;
     let in_yard = cover.a * worn * (1.0 - bed) * (0.3 + hollow) - mixed.height * 0.10;
     let damp = max(smoothstep(0.45, 0.95, in_rut) * bed, smoothstep(0.55, 0.92, in_yard)) * level;
-    let water = max(smoothstep(0.86, 0.90, in_rut) * bed, smoothstep(0.90, 0.94, in_yard)) * level;
+    var water = max(smoothstep(0.86, 0.90, in_rut) * bed, smoothstep(0.90, 0.94, in_yard)) * level;
     albedo *= mix(1.0, 0.55, damp);
     albedo = mix(albedo, vec3<f32>(0.035, 0.028, 0.02), water * 0.75);
 
@@ -351,14 +409,46 @@ fn fragment(
     // The bumps soften with distance and under a film of water.
     let bumps = mix(0.75, 0.3, smoothstep(6.0, 45.0, away)) * (1.0 - damp * 0.6) * (1.0 - water);
     var lean = vec2<f32>(mixed.lean.x, -mixed.lean.y) * bumps + tilt * (1.0 - water);
+    var shade = mix(1.0, mixed.surface.x, 0.85) * (1.0 - 0.3 * ruts);
+    var wet = max(water, damp * 0.6);
+
+    if (tar > 0.0) {
+        let m = 1.0 / 5.0;
+        var colour = textureSampleGrad(tar_tex, ground_sampler, p * m, dx * m, dy * m).rgb * vec3<f32>(1.95, 1.91, 1.85);
+        // Years of patching and weather: long repairs, paler wheel tracks, silt towards the edges.
+        let mend = smoothstep(0.60, 0.64, lumps(vec2<f32>(path.along * 0.055, 31.0)) * 0.55 + lumps(vec2<f32>(path.along * 0.4, floor(path.across / 1.6 + 0.5) * 7.0)) * 0.45);
+        colour *= mix(1.0, 0.74, mend) * (0.86 + 0.22 * broad + 0.10 * drift);
+        colour *= 1.0 + 0.10 * rut(path.across * 0.62);
+        let silt = smoothstep(1.7, 3.2, path.tar + (clumps - 0.5) * 1.3) * smoothstep(0.3, 0.6, drift + 0.15);
+        colour = mix(colour, vec3<f32>(0.115, 0.098, 0.074), silt * 0.62);
+        // What's left of the white line down the middle.
+        let px = max(abs(dot(dx, right)), abs(dot(dy, right)));
+        let dash = path.along / 9.0;
+        let on = smoothstep(0.0, 0.02 + fwidth(dash), 0.34 - abs(fract(dash) - 0.5) * 1.0 - 0.17);
+        let left = 0.35 + 0.65 * smoothstep(0.35, 0.6, lumps(p * 0.7 + vec2<f32>(4.0, 66.0)) * 0.6 + lumps(p * 4.3) * 0.4);
+        colour = mix(colour, vec3<f32>(0.50, 0.49, 0.45), stripe(path.across, 0.06, px) * on * left * 0.75 * step(1.5, path.stony) * step(path.stony, 3.5) * (1.0 - silt));
+        // Rain lies in the dips.
+        let low = lumps(p * 0.24 + vec2<f32>(5.0, 90.0)) * 0.62 + lumps(p * 0.9 + vec2<f32>(3.0, 14.0)) * 0.38 + silt * 0.05;
+        let moist = smoothstep(0.42, 0.66, low);
+        let pond = smoothstep(0.70, 0.73, low) * smoothstep(0.975, 0.995, ng.y);
+        colour *= mix(1.0, 0.62, moist);
+        colour = mix(colour, vec3<f32>(0.030, 0.029, 0.027), pond * 0.75);
+        let s = textureSampleGrad(tar_surface, ground_sampler, p * m, dx * m, dy * m).rg;
+        let n2 = textureSampleGrad(tar_normal, ground_sampler, p * m, dx * m, dy * m).rg * 2.0 - 1.0;
+        albedo = mix(albedo, colour, tar);
+        rough = mix(rough, mix(mix(clamp(s.y, 0.75, 1.0), 0.55, moist), 0.07, pond), tar);
+        lean = mix(lean, vec2<f32>(n2.x, -n2.y) * mix(0.55, 0.0, smoothstep(4.0, 26.0, away)) * (1.0 - pond), tar);
+        shade = mix(shade, mix(1.0, s.x, 0.7), tar);
+        wet = mix(wet, max(pond, moist * 0.5), tar);
+        water = mix(water, pond, tar);
+    }
     let n = normalize(ng + vec3<f32>(lean.x, 0.0, lean.y));
     pbr_input.N = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), water));
 
     pbr_input.material.base_color = vec4<f32>(albedo, 1.0);
     pbr_input.material.perceptual_roughness = rough;
     pbr_input.material.metallic = 0.0;
-    pbr_input.material.reflectance = mix(vec3<f32>(0.15), vec3<f32>(0.36), max(water, damp * 0.6));
-    let shade = mix(1.0, mixed.surface.x, 0.85) * (1.0 - 0.3 * ruts);
+    pbr_input.material.reflectance = mix(vec3<f32>(0.15), vec3<f32>(0.36), wet);
     pbr_input.diffuse_occlusion = pbr_input.diffuse_occlusion * mix(shade, 1.0, water);
 
     var out: FragmentOutput;

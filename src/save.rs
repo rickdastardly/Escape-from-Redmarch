@@ -3,7 +3,8 @@
 //!
 //! What is kept: the time of day, where you are and how you're doing, everything you carry,
 //! your respawn point, and every piece you built, with its damage and what's in its storage.
-//! The forest itself regrows, so trees, rocks and loot crates start fresh on load.
+//! What you've looted, felled and picked is noted too, and which camps you've cleared (saves from
+//! before the big map start all that fresh).
 //!
 //! The file is human-readable RON at `saves/holdout.ron`, next to where the game was started.
 
@@ -54,7 +55,15 @@ struct SaveFile {
     #[serde(default)]
     flags: Vec<Vec2>,
     #[serde(default)]
-    quick: Option<[Option<crate::items::ItemId>; 4]>,
+    slots: Option<[Option<crate::items::ItemId>; 5]>,
+    /// Cupboards you've been in (town.rs), what you've felled and picked, with seconds until it's
+    /// back (land.rs), and the camps with nobody left in them (homes.rs).
+    #[serde(default)]
+    looted: Vec<(crate::mason::Stocked, crate::town::Rummaged)>,
+    #[serde(default)]
+    taken: Vec<(crate::land::Planted, f32)>,
+    #[serde(default)]
+    empty: Vec<(u16, f32)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -184,6 +193,7 @@ fn save_game(
     structures: Query<(&Structure, Option<&LootBox>)>,
     mut notify: MessageWriter<Notify>,
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
+    (shelves, land, homes, time): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if *mode == UiMode::Dead {
@@ -221,7 +231,10 @@ fn save_game(
         level: level.clone(),
         been: been.0.iter().copied().collect(),
         flags: flags.0.clone(),
-        quick: Some(quick.0),
+        slots: Some(quick.0),
+        looted: shelves.save(clock.now()),
+        taken: land.map_or_else(Vec::new, |l| l.save(time.elapsed_secs())),
+        empty: homes.save(clock.now()),
     };
     let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .map_err(|e| e.to_string())
@@ -257,6 +270,7 @@ fn load_game(
     mut looting: ResMut<crate::Looting>,
     mut notify: MessageWriter<Notify>,
     (mut story, mut skills, mut level, mut been, mut quick, mut flags): (ResMut<crate::story::Story>, ResMut<Skills>, ResMut<crate::level::Level>, ResMut<crate::deeds::Been>, ResMut<crate::quick::Quick>, ResMut<crate::minimap::Flags>),
+    (mut shelves, land, mut homes, mut director, scavs, time): (crate::town::Shelves, Option<ResMut<crate::land::Land>>, ResMut<crate::homes::Homes>, ResMut<crate::ai::Director>, Query<Entity, With<crate::ai::Scav>>, Res<Time>),
 ) {
     if !reqs.read().any(|r| *r == SaveRequest::Load) {
         return;
@@ -301,7 +315,7 @@ fn load_game(
     *level = file.level.clone();
     been.0 = file.been.iter().copied().collect();
     flags.0.clone_from(&file.flags);
-    if let Some(q) = file.quick {
+    if let Some(q) = file.slots {
         quick.0 = q;
     }
 
@@ -309,11 +323,13 @@ fn load_game(
     let mut max_uid = 0;
     let mut note = |g: &Grid| g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
     note(&file.inventory.pockets);
+    note(&file.inventory.pouch);
     file.inventory.slots.iter().flatten().for_each(|it| max_uid = max_uid.max(it.uid));
     for (it, g) in file.inventory.rig.iter().chain(file.inventory.backpack.iter()) {
         max_uid = max_uid.max(it.uid);
         g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
     }
+    file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.uid));
     for s in &file.structures {
         if let Some(g) = &s.storage {
             g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
@@ -329,6 +345,17 @@ fn load_game(
         }
     }
     inv.dirty = true;
+
+    // Whoever was about was in the other game.
+    for e in &scavs {
+        commands.entity(e).despawn();
+    }
+    director.start_again(file.day);
+    homes.load(&file.empty);
+    shelves.load(file.looted);
+    if let Some(mut l) = land {
+        l.load(file.taken, time.elapsed_secs());
+    }
 
     // Replace whatever you'd built this session with the saved base.
     for (e, s) in &structures {
@@ -410,12 +437,16 @@ mod tests {
             level: crate::level::Level { xp: 1234, ..default() },
             been: vec![0, 2],
             flags: vec![Vec2::new(4.0, -60.5)],
-            quick: None,
+            slots: None,
+            looted: vec![(crate::mason::Stocked { site: 11 << 32 | 40, nth: 3 }, crate::town::Rummaged { day: 3.2, unlocked: true, items: vec![Item::new(ItemId::Bandage, 1)], hidden: vec![0] })],
+            taken: Vec::new(),
+            empty: vec![(4, 3.9)],
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();
         assert_eq!(back.day, 3);
         assert_eq!(back.structures.len(), 2);
+        assert_eq!((back.looted[0].0.nth, back.looted[0].1.items.len(), back.empty[0]), (3, 1, (4, 3.9)));
         assert_eq!(back.tasks[0].progress, vec![9, 0]);
         assert_eq!(back.tracked.as_deref(), Some("hp_m01"));
         assert_eq!((Skills::from_save(&back.practice).0[0], back.practice.len(), back.level.xp, back.been.as_slice()), (12.0, 3, 1234, &[0, 2][..]));

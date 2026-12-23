@@ -5,10 +5,10 @@
 
 use bevy::{
     asset::RenderAssetUsages,
-    mesh::{Indices, PrimitiveTopology},
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use rand::{Rng, rngs::StdRng};
+use rand::{Rng, SeedableRng, rngs::StdRng};
 use std::f32::consts::TAU;
 
 /// Twig sprays in the atlas: (u0, u1, v0, v1). The stem of each spray is at the bottom (v1).
@@ -146,10 +146,30 @@ pub fn fir(rng: &mut StdRng, height: f32) -> TreeMeshes {
     fir_of(rng, height, 1.0)
 }
 
-/// The same tree with a third of the triangles, for the slopes round the edge of the map: fewer,
-/// bigger sprays.
-pub fn far_fir(rng: &mut StdRng, height: f32) -> TreeMeshes {
-    fir_of(rng, height, 1.75)
+/// Every fir there is, with how wide (from the middle) and how tall each one stands.
+pub fn firs() -> Vec<(TreeMeshes, Vec2)> {
+    let mut rng = StdRng::seed_from_u64(42);
+    (0..FIRS)
+        .map(|_| {
+            let h = rng.random_range(12.0..24.0);
+            let t = fir(&mut rng, h);
+            let mut size = Vec2::ZERO;
+            if let Some(VertexAttributeValues::Float32x3(p)) = t.needles.attribute(Mesh::ATTRIBUTE_POSITION) {
+                for p in p {
+                    size = size.max(Vec2::new(p[0].abs(), p[1]));
+                }
+            }
+            (t, size)
+        })
+        .collect()
+}
+
+pub const FIRS: usize = 8;
+
+/// Where a fir's picture is on the sheet of them (`assets/textures/far_firs`): u0, v0, u1, v1.
+pub fn far_uv(nth: usize) -> [f32; 4] {
+    let (x, y) = ((nth % 4) as f32 / 4.0, (nth / 4) as f32 / 2.0);
+    [x, y, x + 1.0 / 4.0, y + 1.0 / 2.0]
 }
 
 /// `coarse` spaces the foliage out and makes each spray bigger to fill the gaps.
@@ -238,7 +258,148 @@ fn fir_of(rng: &mut StdRng, height: f32, coarse: f32) -> TreeMeshes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::SeedableRng;
+
+    /// A picture read from the assets, to look up as the graphics card would.
+    struct Sheet(image::RgbImage);
+    impl Sheet {
+        fn open(file: &str) -> Self {
+            Self(image::open(format!("assets/textures/{file}.jpg")).unwrap().to_rgb8())
+        }
+        fn at(&self, uv: Vec2) -> Vec3 {
+            let (w, h) = self.0.dimensions();
+            let p = Vec2::new(uv.x.rem_euclid(1.0) * w as f32, uv.y.rem_euclid(1.0) * h as f32).as_uvec2();
+            let c = self.0.get_pixel(p.x.min(w - 1), p.y.min(h - 1)).0;
+            Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) / 255.0
+        }
+    }
+
+    /// Draws every fir from the side and saves the sheet that stands in for them far off:
+    /// `cargo test --release bake_the_far_firs -- --ignored`
+    #[test]
+    #[ignore = "makes assets/textures/far_firs"]
+    fn bake_the_far_firs() {
+        const TILE: [usize; 2] = [512, 1024];
+        /// Little pixels to a pixel, each way.
+        const FINE: usize = 4;
+        let (w, h) = (TILE[0] * FINE, TILE[1] * FINE);
+        let twig = [Sheet::open("fir_twig/diff"), Sheet::open("fir_twig/arm"), Sheet::open("fir_twig/alpha")];
+        let bark = [Sheet::open("fir_bark/diff"), Sheet::open("fir_bark/arm")];
+        let linear = |c: Vec3| c.powf(2.2);
+        let blank = || image::RgbImage::new(TILE[0] as u32 * 4, TILE[1] as u32 * 2);
+        let (mut diff, mut nor, mut arm, mut alpha) = (blank(), blank(), blank(), blank());
+        for (nth, (t, size)) in firs().into_iter().enumerate() {
+            // Depth, colour, normal, and occlusion with roughness.
+            let mut dots = vec![(f32::MIN, Vec3::ZERO, Vec3::ZERO, Vec2::ZERO); w * h];
+            for (mesh, needles) in [(&t.bark, false), (&t.needles, true)] {
+                let read = |a| match mesh.attribute(a) {
+                    Some(VertexAttributeValues::Float32x3(v)) => v.iter().map(|v| Vec3::from(*v)).collect::<Vec<_>>(),
+                    _ => vec![],
+                };
+                let (pos, nrm) = (read(Mesh::ATTRIBUTE_POSITION), read(Mesh::ATTRIBUTE_NORMAL));
+                let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else { panic!() };
+                let tint = |i: usize| match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+                    Some(VertexAttributeValues::Float32x4(c)) => Vec3::new(c[i][0], c[i][1], c[i][2]),
+                    _ => Vec3::new(0.694, 0.787, 0.694),
+                };
+                let idx: Vec<usize> = mesh.indices().unwrap().iter().collect();
+                for t in idx.chunks(3) {
+                    let on = |i: usize| Vec2::new((pos[i].x / size.x * 0.5 + 0.5) * w as f32, (1.0 - pos[i].y / size.y) * h as f32);
+                    let [a, b, c] = [on(t[0]), on(t[1]), on(t[2])];
+                    let area = (b - a).perp_dot(c - a);
+                    if area.abs() < 1e-3 {
+                        continue;
+                    }
+                    let (lo, hi) = (a.min(b).min(c).max(Vec2::ZERO), a.max(b).max(c).min(Vec2::new(w as f32, h as f32)));
+                    for y in lo.y as usize..hi.y.ceil() as usize {
+                        for x in lo.x as usize..hi.x.ceil() as usize {
+                            let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                            let k = Vec3::new((c - b).perp_dot(p - b), (a - c).perp_dot(p - c), (b - a).perp_dot(p - a)) / area;
+                            if k.min_element() < 0.0 {
+                                continue;
+                            }
+                            let at = pos[t[0]] * k.x + pos[t[1]] * k.y + pos[t[2]] * k.z;
+                            let dot = &mut dots[y * w + x];
+                            if at.z <= dot.0 {
+                                continue;
+                            }
+                            let u = Vec2::from(uv[t[0]]) * k.x + Vec2::from(uv[t[1]]) * k.y + Vec2::from(uv[t[2]]) * k.z;
+                            if needles && twig[2].at(u).x < 0.5 {
+                                continue;
+                            }
+                            let set = if needles { &twig[..2] } else { &bark[..] };
+                            let n = nrm[t[0]] * k.x + nrm[t[1]] * k.y + nrm[t[2]] * k.z;
+                            let s = set[1].at(u);
+                            // Dark in by the trunk and under the skirts, open at the tips.
+                            let reach = (size.y - at.y).max(0.6) * 0.27;
+                            let open = (at.xz().length() / reach.min(size.x)).clamp(0.0, 1.0);
+                            let shade = 0.34 + 0.66 * open * open * (3.0 - 2.0 * open);
+                            *dot = (at.z, linear(set[0].at(u)) * tint(t[0]), n.normalize_or(Vec3::Z), Vec2::new(shade * s.x, s.y));
+                        }
+                    }
+                }
+            }
+            // Down to size.
+            let mut small = vec![(Vec3::ZERO, Vec3::ZERO, Vec2::ZERO, 0.0f32); TILE[0] * TILE[1]];
+            for (i, d) in dots.iter().enumerate().filter(|(_, d)| d.0 > f32::MIN) {
+                let s = &mut small[i / w / FINE * TILE[0] + i % w / FINE];
+                *s = (s.0 + d.1, s.1 + d.2, s.2 + d.3, s.3 + 1.0);
+            }
+            for s in &mut small {
+                if s.3 > 0.0 {
+                    *s = (s.0 / s.3, s.1 / s.3, s.2 / s.3, s.3 / (FINE * FINE) as f32);
+                }
+            }
+            // The colours carry on past the edge, so none of the background shows round it.
+            let mut known: Vec<bool> = small.iter().map(|s| s.3 > 0.0).collect();
+            for _ in 0..40 {
+                let (was, had) = (small.clone(), known.clone());
+                for y in 0..TILE[1] {
+                    for x in 0..TILE[0] {
+                        let i = y * TILE[0] + x;
+                        if had[i] {
+                            continue;
+                        }
+                        let mut sum = (Vec3::ZERO, Vec3::ZERO, Vec2::ZERO, 0.0);
+                        for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+                            let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                            if nx < 0 || ny < 0 || nx >= TILE[0] as i32 || ny >= TILE[1] as i32 {
+                                continue;
+                            }
+                            let j = ny as usize * TILE[0] + nx as usize;
+                            if had[j] {
+                                sum = (sum.0 + was[j].0, sum.1 + was[j].1, sum.2 + was[j].2, sum.3 + 1.0);
+                            }
+                        }
+                        if sum.3 > 0.0 {
+                            small[i] = (sum.0 / sum.3, sum.1 / sum.3, sum.2 / sum.3, 0.0);
+                            known[i] = true;
+                        }
+                    }
+                }
+            }
+            let n = small.iter().filter(|s| s.3 > 0.5).count() as f32;
+            let usual = small.iter().filter(|s| s.3 > 0.5).fold((Vec3::ZERO, Vec3::ZERO, Vec2::ZERO), |t, s| (t.0 + s.0 / n, t.1 + s.1 / n, t.2 + s.2 / n));
+            for (s, _) in small.iter_mut().zip(&known).filter(|(_, k)| !**k) {
+                *s = (usual.0, usual.1, usual.2, 0.0);
+            }
+            let [u, v, ..] = far_uv(nth);
+            let (x0, y0) = ((u * 4.0) as usize * TILE[0], (v * 2.0) as usize * TILE[1]);
+            for (i, s) in small.iter().enumerate() {
+                let (x, y) = ((x0 + i % TILE[0]) as u32, (y0 + i / TILE[0]) as u32);
+                let px = |v: Vec3| image::Rgb((v.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round().to_array().map(|c| c as u8));
+                diff.put_pixel(x, y, px(s.0.powf(1.0 / 2.2)));
+                nor.put_pixel(x, y, px(s.1.normalize_or(Vec3::Z).with_z(s.1.z.max(0.05)).normalize() * 0.5 + 0.5));
+                arm.put_pixel(x, y, px(Vec3::new(s.2.x, s.2.y, 0.0)));
+                // A needle's width of cover is enough to count at arm's length; keep that far off.
+                alpha.put_pixel(x, y, px(Vec3::splat(s.3)));
+            }
+        }
+        std::fs::create_dir_all("assets/textures/far_firs").unwrap();
+        for (name, sheet) in [("diff", diff), ("nor", nor), ("arm", arm), ("alpha", alpha)] {
+            let mut out = std::fs::File::create(format!("assets/textures/far_firs/{name}.jpg")).unwrap();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 94).encode_image(&sheet).unwrap();
+        }
+    }
 
     #[test]
     fn a_trunk_faces_out_and_spreads_at_its_foot() {

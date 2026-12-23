@@ -9,6 +9,7 @@
 //! * Wind is always there, quieter under a roof; crickets come out at night.
 
 use crate::{
+    gun_anim::{Doing, moments},
     ai::Scav,
     building::{Piece, Structure},
     clips::{Bank, Knobs, OPEN, Voice},
@@ -273,13 +274,14 @@ fn listen(time: Res<Time>, ear: Query<&GlobalTransform, With<SpatialListener>>, 
 /// Keep every placed sound where it is as you turn and move, a few of them re-measured each frame.
 fn place(time: Res<Time<Real>>, ears: Res<Ears>, terrain: Res<Terrain>, colliders: Res<Colliders>, ear: Query<&Transform, (With<SpatialListener>, Without<Placed>)>, mut q: Query<(&mut Placed, &mut Transform)>) {
     let Ok(ear) = ear.single().map(|t| t.translation) else { return };
-    let mut budget = 6;
+    let mut budget = 2;
     for (mut p, mut t) in &mut q {
         t.translation = towards(p.at, ear);
         p.due -= time.delta_secs();
         if p.due <= 0.0 && budget > 0 {
             budget -= 1;
-            p.due = 0.2;
+            // What's far off changes slowly.
+            p.due = (p.at.distance(ear) / 120.0).clamp(0.2, 0.8);
             p.walls = hearing::between(p.at, ear, &terrain, &colliders);
         }
         let (gain, cutoff) = heard(p.at, ear, p.near, p.walls, p.shut, p.vol, &ears);
@@ -418,78 +420,23 @@ fn works(gun: HandKind) -> &'static str {
     }
 }
 
-/// A sound that goes with a moment in a movement: when, which, how loud.
-type Cue = (f32, &'static str, f32);
-
-/// The moments in the movements of gun_anim.rs that make a noise, by how far through they are.
-fn cues(gun: HandKind, doing: Doing) -> Vec<Cue> {
-    let pistol = gun.is_handgun();
-    match doing {
-        Doing::Nothing => vec![],
-        Doing::Shells(n) => {
-            // The shares of the time that `feed` uses.
-            let whole = 0.4 + 0.55 * n;
-            (0..n as usize).map(|i| ((0.2 + 0.55 * (i as f32 + 0.46)) / whole, "press", 0.6)).collect()
-        }
-        Doing::Swap { dry } => {
-            // `swap` runs on to 1.25 when the gun was empty and the bolt has to be worked.
-            let end = if dry { 1.25 } else { 1.0 };
-            let mut c = if pistol { vec![(0.07, "mag_out", 0.6), (0.65, "mag_in", 0.8)] } else { vec![(0.16, "mag_out", 0.7), (0.66, "mag_in", 0.9)] };
-            match (dry, pistol) {
-                (true, true) => c.push((0.80, "bolt_home", 0.8)),
-                (true, false) => c.extend([(0.93, "bolt_back", 0.8), (1.02, "bolt_home", 0.9)]),
-                _ => {}
-            }
-            c.into_iter().map(|(at, what, vol)| (at / end, what, vol)).collect()
-        }
-        Doing::Look if gun == HandKind::Mr133 => vec![(0.3, "bolt_back", 0.35), (0.7, "bolt_home", 0.35)],
-        Doing::Look => vec![(0.17, "mag_out", 0.45), (0.78, "mag_in", 0.5)],
-        Doing::Rack => vec![(0.28, "bolt_back", 0.8), (0.42, "bolt_home", 0.8), (0.56, "bolt_back", 0.8), (0.70, "bolt_home", 0.9)],
-        Doing::Pump => vec![(0.27, "bolt_back", 0.75), (0.47, "bolt_home", 0.8)],
-    }
-}
-
-/// What the hands are doing to a gun.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-enum Doing {
-    #[default]
-    Nothing,
-    /// Changing the magazine, with the gun empty (`dry`) or not.
-    Swap { dry: bool },
-    Shells(f32),
-    Look,
-    Rack,
-    /// The pump, after a shot. Its cues are in seconds.
-    Pump,
-}
-
 /// The sounds of the hands at work, in time with them: stop halfway and the rest never comes.
-fn handling(mut s: Speaker, hands: Res<Hands>, players: Query<&Player>, mut was: Local<(Doing, f32)>) {
-    let busy = hands.reload.or(hands.check).or(hands.clear);
-    let u = busy.map_or(0.0, |t| (1.0 - t / hands.reload_total.max(0.01)).clamp(0.0, 1.0));
+fn handling(mut s: Speaker, hands: Res<Hands>, players: Query<&Player>, mut was: Local<(Option<Doing>, f32)>) {
     let since = players.single().map_or(10.0, |p| p.since_shot);
-    let (doing, u) = if hands.reload.is_some() {
-        (if hands.kind == HandKind::Mr133 { Doing::Shells(hands.shells) } else { Doing::Swap { dry: hands.dry } }, u)
-    } else if let Some(th) = hands.thumb {
-        (Doing::Look, (th.t / crate::weapons::THUMB_OUT * 0.5).min(0.5))
-    } else if hands.check.is_some() {
-        (Doing::Look, u)
-    } else if hands.clear.is_some() {
-        (Doing::Rack, u)
-    } else if hands.kind == HandKind::Mr133 && since < 0.8 {
-        (Doing::Pump, since)
-    } else {
-        (Doing::Nothing, 0.0)
-    };
-    let from = if was.0 == doing && was.1 <= u { was.1 } else { 0.0 };
-    for (_, what, vol) in cues(hands.kind, doing).into_iter().filter(|c| c.0 > from && c.0 <= u) {
+    let (doing, u) = crate::gun_anim::doing(&hands);
+    // The pump after a shot goes by the clock, in seconds.
+    let pump = doing == Doing::Nothing && hands.kind == HandKind::Mr133 && since < 0.8;
+    let (key, u) = if pump { (None, since) } else { (Some(doing), u) };
+    let cues: Vec<(f32, &str, f32)> = if pump { vec![(0.27, "bolt_back", 0.75), (0.47, "bolt_home", 0.8)] } else { moments(hands.kind, doing).iter().filter_map(|m| m.sound.map(|(what, vol)| (m.at, what, vol))).collect() };
+    let from = if was.0 == key && was.1 <= u { was.1 } else { 0.0 };
+    for (_, what, vol) in cues.into_iter().filter(|c| c.0 > from && c.0 <= u) {
         s.play(Play::new(works(hands.kind), what, vol));
         crate::trailer::log_shot(what);
         if what == "mag_out" {
             s.play(Play::new("gear/cloth", "", 0.5));
         }
     }
-    *was = (doing, u);
+    *was = (key, u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -701,13 +648,13 @@ mod tests {
                 assert!(loud < 50.0 || files(folder, "near") > 1, "{folder} near");
                 assert!(folder.ends_with("pistol") || files(folder, "far") > 1, "{folder} far");
             }
-            for doing in [Doing::Swap { dry: true }, Doing::Swap { dry: false }, Doing::Look, Doing::Rack, Doing::Shells(3.0), Doing::Pump] {
-                if (g == HandKind::Mr133) != matches!(doing, Doing::Shells(_) | Doing::Pump) && !matches!(doing, Doing::Look | Doing::Rack) {
+            for doing in [Doing::Swap { dry: true, fast: false }, Doing::Swap { dry: false, fast: true }, Doing::Look, Doing::Chamber, Doing::Out, Doing::Seat, Doing::Rack, Doing::Shells(3.0)] {
+                if (g == HandKind::Mr133) != matches!(doing, Doing::Shells(_)) && !matches!(doing, Doing::Look | Doing::Chamber | Doing::Rack) {
                     continue;
                 }
-                let c = cues(g, doing);
-                assert!(!c.is_empty() && c.windows(2).all(|w| w[0].0 < w[1].0) && c.iter().all(|c| c.0 > 0.0 && c.0 < 1.0), "{g:?} {doing:?}: {c:?}");
-                for (_, what, _) in c {
+                let c = moments(g, doing);
+                assert!(!c.is_empty() && c.windows(2).all(|w| w[0].at < w[1].at) && c.iter().all(|c| c.at > 0.0 && c.at < 1.0), "{g:?} {doing:?}: {c:?}");
+                for (what, _) in c.iter().filter_map(|m| m.sound) {
                     assert!(files(works(g), what) > 0, "{} has no {what}", works(g));
                 }
             }

@@ -18,12 +18,24 @@ ron = "0.12"
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
+# How much memory the graphics card has left (safety.rs). Both are what Bevy already uses.
+wgpu = { version = "30", default-features = false }
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+ash = { version = "0.38", default-features = false }
+
+# Only for making assets/models/light.bin (models.rs).
+[dev-dependencies]
+meshopt = "0.7"
+
 [features]
 # Faster iterative compiles during development: cargo run --features dev
 dev = ["bevy/dynamic_linking"]
 # Hardware ray-traced lighting (Bevy Solari). Needs a GPU with ray tracing support,
 # such as an NVIDIA RTX card. Toggle it in game with F8. Build with: cargo run --release --features rtx
 rtx = ["bevy/bevy_solari"]
+
+[build-dependencies]
+winresource = "0.1"
 
 [profile.dev]
 opt-level = 1

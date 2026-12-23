@@ -1,0 +1,435 @@
+//! Buildings as a list of parts. street.rs, village.rs and town.rs say what a building is made of
+//! by calling a [`Builder`], which only writes it down in a [`Recipe`]: that can be done on another
+//! thread. [`Recipe::raise`] then puts it up, with all the masonry of one finish in a single mesh,
+//! so a whole house is a dozen things to draw instead of two hundred.
+
+use crate::{
+    FarCopy, Interact, Interactable,
+    ground::Ground,
+    items::{Item, LootBox, LootTable, roll_loot},
+    locks::{Lock, Locked},
+    physics::{ColKind, Collider, Colliders, Shape},
+    street::{InteriorLight, Kit},
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::visibility::VisibilityRange,
+    light::NotShadowCaster,
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
+    platform::collections::HashMap,
+    prelude::*,
+};
+use rand::rngs::StdRng;
+
+type Mat = Handle<StandardMaterial>;
+
+/// Triangles being gathered into one mesh, placed round `Recipe::centre`.
+#[derive(Default, Clone)]
+pub struct Geo {
+    pos: Vec<[f32; 3]>,
+    nrm: Vec<[f32; 3]>,
+    tan: Vec<[f32; 4]>,
+    uv: Vec<[f32; 2]>,
+    idx: Vec<u32>,
+}
+
+/// A box's faces: which way each looks, then its right and up as its picture lies on it.
+const FACES: [(Vec3, Vec3, Vec3); 6] =
+    [(Vec3::X, Vec3::NEG_Z, Vec3::Y), (Vec3::NEG_X, Vec3::Z, Vec3::Y), (Vec3::Y, Vec3::X, Vec3::NEG_Z), (Vec3::NEG_Y, Vec3::X, Vec3::Z), (Vec3::Z, Vec3::X, Vec3::Y), (Vec3::NEG_Z, Vec3::NEG_X, Vec3::Y)];
+
+impl Geo {
+    /// A box, `tex` metres to a repeat of its picture. (The same one `building::box_mesh` makes.)
+    fn slab(&mut self, at: Vec3, rot: Quat, size: Vec3, tex: f32) {
+        for (n, u, v) in FACES {
+            let (w, h) = ((u * size).abs().max_element(), (v * size).abs().max_element());
+            let (c, hu, hv) = (n * size * 0.5, u * w * 0.5, v * h * 0.5);
+            let (nw, tw) = ((rot * n).to_array(), (rot * u).extend(1.0).to_array());
+            let first = self.pos.len() as u32;
+            for (su, sv) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0f32)] {
+                self.pos.push((at + rot * (c + hu * su + hv * sv)).to_array());
+                self.nrm.push(nw);
+                self.tan.push(tw);
+                self.uv.push([(su * 0.5 + 0.5) * w / tex, (0.5 - sv * 0.5) * h / tex]);
+            }
+            self.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+        }
+    }
+
+    fn add(&mut self, mesh: &Mesh, tf: &Transform) {
+        let read = |a| if let Some(VertexAttributeValues::Float32x3(v)) = mesh.attribute(a) { v.as_slice() } else { &[] };
+        let (pos, nrm) = (read(Mesh::ATTRIBUTE_POSITION), read(Mesh::ATTRIBUTE_NORMAL));
+        let first = self.pos.len() as u32;
+        self.pos.extend(pos.iter().map(|p| tf.transform_point(Vec3::from(*p)).to_array()));
+        self.nrm.extend(nrm.iter().map(|n| (tf.rotation * (Vec3::from(*n) / tf.scale)).normalize_or(Vec3::Y).to_array()));
+        match mesh.attribute(Mesh::ATTRIBUTE_TANGENT) {
+            Some(VertexAttributeValues::Float32x4(t)) => self.tan.extend(t.iter().map(|t| (tf.rotation * Vec3::new(t[0], t[1], t[2])).extend(t[3]).to_array())),
+            // Any way along the surface will do for something with no picture on it.
+            _ => self.tan.extend(self.nrm[first as usize..].iter().map(|n| Vec3::from(*n).any_orthonormal_vector().extend(1.0).to_array()).collect::<Vec<_>>()),
+        }
+        match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+            Some(VertexAttributeValues::Float32x2(t)) => self.uv.extend(t),
+            _ => self.uv.extend(vec![[0.0; 2]; pos.len()]),
+        }
+        match mesh.indices() {
+            Some(i) => self.idx.extend(i.iter().map(|i| first + i as u32)),
+            None => self.idx.extend(first..first + pos.len() as u32),
+        }
+    }
+
+    /// Everything in `other` too, moved by `by`.
+    pub fn join(&mut self, other: &Geo, by: Vec3) {
+        let first = self.pos.len() as u32;
+        self.pos.extend(other.pos.iter().map(|p| (Vec3::from(*p) + by).to_array()));
+        self.nrm.extend(&other.nrm);
+        self.tan.extend(&other.tan);
+        self.uv.extend(&other.uv);
+        self.idx.extend(other.idx.iter().map(|i| first + i));
+    }
+
+    pub fn mesh(self) -> Mesh {
+        // (The ray tracer makes its own copy from the one in main memory.)
+        let kept = if cfg!(feature = "rtx") { RenderAssetUsages::default() } else { RenderAssetUsages::RENDER_WORLD };
+        Mesh::new(PrimitiveTopology::TriangleList, kept)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tan)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
+            .with_inserted_indices(Indices::U32(self.idx))
+    }
+}
+
+/// A scanned prop: as it is close up, and a light copy for further off.
+#[derive(Clone)]
+pub struct Prop {
+    pub close: Handle<Mesh>,
+    pub far: Handle<Mesh>,
+    pub mat: Mat,
+    pub size: Vec3,
+}
+
+/// A scanned prop put somewhere, or just something solid if it has no looks of its own.
+#[derive(Clone)]
+struct Thing {
+    prop: Option<Prop>,
+    at: Transform,
+    name: &'static str,
+    loot: Option<Loot>,
+    lock: Option<Lock>,
+    metal: bool,
+}
+
+#[derive(Clone)]
+struct Loot {
+    label: String,
+    grid: (u8, u8),
+    table: LootTable,
+    items: Vec<Item>,
+    radius: f32,
+    /// Which of the building's this is, for remembering what was taken.
+    nth: u16,
+}
+
+/// Which container of which building this is, for `town::Looted`.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Stocked {
+    pub site: u64,
+    pub nth: u16,
+}
+
+/// In a building that's always standing (Market Row's, and the middle villages'): what to fill it
+/// with again once you've been gone a while.
+#[derive(Component)]
+pub struct Refills(pub LootTable);
+
+/// What a finish is, and whether it casts a shadow.
+type Finish = (AssetId<StandardMaterial>, bool);
+
+/// Everything it takes to put something up.
+#[derive(Default, Clone)]
+pub struct Recipe {
+    pub centre: Vec3,
+    pub parts: HashMap<Finish, (Mat, Geo)>,
+    things: Vec<Thing>,
+    /// Belonging to one of the things, or to the building itself.
+    solids: Vec<(Option<usize>, Vec3, Shape, ColKind)>,
+    floor: Option<Ground>,
+    rooms: Vec<Transform>,
+    /// Overhead cables.
+    wires: Geo,
+}
+
+/// How far off a prop is still worth drawing, and where its light copy takes over.
+fn reach(size: Vec3) -> (f32, f32) {
+    let s = size.max_element();
+    (3.0 + s * 6.0, 32.0 + s * 48.0)
+}
+
+/// (No margins: Bevy fades within them with a dither pattern, which is grain by another name.)
+fn seen(from: f32, to: f32) -> VisibilityRange {
+    VisibilityRange { start_margin: from..from, end_margin: to..to, use_aabb: false }
+}
+
+impl Recipe {
+    /// How many things in it can be searched.
+    pub fn boxes(&self) -> usize {
+        self.things.iter().filter(|t| t.loot.is_some()).count()
+    }
+
+    /// Put it up. `site`: which one it is, if what's taken from it is to be remembered, and what
+    /// was in a container when it was last seen. Returns everything it's made of.
+    pub fn raise(self, commands: &mut Commands, meshes: &mut Assets<Mesh>, colliders: &mut Colliders, kit: &Kit, site: Option<u64>, then: &dyn Fn(Stocked, &str, u8, u8) -> Option<(LootBox, bool)>) -> Vec<Entity> {
+        let mut all = Vec::with_capacity(self.parts.len() + self.things.len() * 2 + 1);
+        let at = Transform::from_translation(self.centre);
+        let body = commands.spawn((Name::new("Building"), at)).id();
+        all.push(body);
+        if let Some(g) = self.floor {
+            colliders.paint(body, g);
+        }
+        for ((_, shadow), (mat, geo)) in self.parts {
+            let mut e = commands.spawn((Mesh3d(meshes.add(geo.mesh())), MeshMaterial3d(mat), at));
+            if !shadow {
+                e.insert(NotShadowCaster);
+            }
+            all.push(e.id());
+        }
+        if !self.wires.idx.is_empty() {
+            all.push(commands.spawn((Mesh3d(meshes.add(self.wires.mesh())), MeshMaterial3d(kit.wire.clone()), at, NotShadowCaster)).id());
+        }
+        let mut ids = Vec::with_capacity(self.things.len());
+        for t in self.things {
+            let mut e = commands.spawn((t.at, Name::new(t.name), Visibility::default()));
+            if let Some(p) = &t.prop {
+                let (swap, end) = reach(p.size * t.at.scale);
+                e.insert((Mesh3d(p.close.clone()), MeshMaterial3d(p.mat.clone()), seen(0.0, swap)));
+                e.with_child((FarCopy, Mesh3d(p.far.clone()), MeshMaterial3d(p.mat.clone()), Transform::IDENTITY, seen(swap, end)));
+            }
+            if let Some(l) = t.loot {
+                e.insert(Interactable { kind: Interact::Loot, label: format!("Search {}", l.label.to_lowercase()), radius: l.radius });
+                let id = site.map(|site| Stocked { site, nth: l.nth });
+                let was = id.and_then(|id| {
+                    e.insert(id);
+                    if id.site < crate::town::ALWAYS {
+                        e.insert(Refills(l.table));
+                    }
+                    then(id, &l.label, l.grid.0, l.grid.1)
+                });
+                let open = was.as_ref().is_some_and(|w| w.1);
+                e.insert(was.map_or_else(|| LootBox::filled(&l.label, l.grid.0, l.grid.1, l.items), |w| w.0));
+                if let Some(lock) = t.lock {
+                    e.insert(Locked { unlocked: open, ..Locked::new(lock) });
+                }
+            }
+            let id = e.id();
+            if t.metal {
+                colliders.paint(id, Ground::Metal);
+            }
+            ids.push(id);
+        }
+        for (of, pos, shape, kind) in self.solids {
+            colliders.add(Collider { entity: of.map_or(body, |i| ids[i]), pos, shape, kind, solid: true });
+        }
+        for room in self.rooms {
+            all.push(commands.spawn((Name::new("Room light"), InteriorLight, LightProbe { falloff: Vec3::new(0.06, 0.06, 0.1) }, EnvironmentMapLight { diffuse_map: kit.indoor.clone(), specular_map: kit.indoor.clone(), intensity: 9000.0, ..default() }, room)).id());
+        }
+        all.extend(ids);
+        all
+    }
+}
+
+/// Writes a building down. The coordinates it takes are the world's.
+pub struct Builder<'a> {
+    pub kit: &'a Kit,
+    pub out: Recipe,
+    /// Only what shows from across town: no small trim, no props, nothing indoors.
+    pub shell: bool,
+    /// What's being built now is indoors.
+    pub inside: bool,
+    /// Paint for the window frames.
+    pub trim: Mat,
+    boxes: u16,
+}
+
+impl<'a> Builder<'a> {
+    pub fn new(kit: &'a Kit, centre: Vec3, shell: bool) -> Self {
+        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), boxes: 0 }
+    }
+
+    fn part(&mut self, mat: &Mat, shadow: bool) -> &mut Geo {
+        &mut self.out.parts.entry((mat.id(), shadow)).or_insert_with(|| (mat.clone(), Geo::default())).1
+    }
+
+    /// Whether something this size is left out.
+    fn skipped(&self, size: Vec3) -> bool {
+        // Two ways across, the second biggest: a pipe is long, but it's thin.
+        let wide = size.x + size.y + size.z - size.max_element() - size.min_element();
+        self.shell && (self.inside || wide < 0.11)
+    }
+
+    /// A textured box centred at `c`, turned by `yaw`; solid unless `solid` is false.
+    pub fn slab(&mut self, c: Vec3, size: Vec3, yaw: f32, mat: Mat, tex_m: f32, solid: bool) {
+        if self.skipped(size) {
+            return;
+        }
+        let at = c - self.out.centre;
+        self.part(&mat, true).slab(at, Quat::from_rotation_y(yaw), size, tex_m);
+        if solid {
+            self.out.solids.push((None, c, Shape::Box { half: size * 0.5, yaw }, ColKind::Masonry));
+        }
+    }
+
+    /// A box at any angle, with nothing solid about it.
+    pub fn board(&mut self, at: Transform, size: Vec3, mat: Mat, tex_m: f32) {
+        if self.skipped(size) {
+            return;
+        }
+        let c = at.translation - self.out.centre;
+        self.part(&mat, true).slab(c, at.rotation, size, tex_m);
+    }
+
+    /// Any other shape.
+    pub fn piece(&mut self, mesh: &Mesh, at: Transform, mat: Mat, shadow: bool) {
+        if self.shell && self.inside {
+            return;
+        }
+        let at = at.with_translation(at.translation - self.out.centre);
+        self.part(&mat, shadow).add(mesh, &at);
+    }
+
+    /// A manhole cover or a drain, let into the ground.
+    pub fn iron(&mut self, name: &'static str, at: Vec3, yaw: f32) {
+        let (mesh, mat) = self.kit.ironwork[name].clone();
+        self.thing(Thing { prop: Some(Prop { close: mesh.clone(), far: mesh, mat, size: Vec3::splat(0.7) }), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot: None, lock: None, metal: false });
+    }
+
+    /// A cable hanging between two points.
+    pub fn wire(&mut self, a: Vec3, b: Vec3, sag: f32) {
+        let c = self.out.centre;
+        self.out.wires.add(&crate::scans::cable(a - c, b - c, sag, crate::street::WIRE_R), &Transform::IDENTITY);
+    }
+
+    /// Something solid that isn't drawn by itself.
+    pub fn solid(&mut self, pos: Vec3, half: Vec3, yaw: f32) {
+        self.out.solids.push((None, pos, Shape::Box { half, yaw }, ColKind::Masonry));
+    }
+
+    /// A see-through pane: no shadow (sunlight comes through), kept out of the ray tracer.
+    pub fn pane(&mut self, c: Vec3, size: Vec3, yaw: f32, solid: bool) {
+        if self.shell {
+            return;
+        }
+        let (mat, at) = (self.kit.glass.clone(), c - self.out.centre);
+        self.part(&mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+        if solid {
+            self.solid(c, size * 0.5, yaw);
+        }
+    }
+
+    /// A weathering stain: a `w` x `h` quad centred at `c`, facing `rot * +Z`, its texture
+    /// repeating every `tile` metres along the wall from `u0` (so neighbours don't match).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stain(&mut self, c: Vec3, rot: Quat, w: f32, h: f32, tile: f32, u0: f32, grime: bool) {
+        if self.shell && (w < 2.0 || h < 0.5) {
+            return;
+        }
+        let (u1, hw, hh) = (u0 + w / tile, w * 0.5, h * 0.5);
+        let at = c - self.out.centre;
+        let mat = if grime { self.kit.grime.clone() } else { self.kit.streaks.clone() };
+        let g = self.part(&mat, false);
+        let first = g.pos.len() as u32;
+        for (p, uv) in [([-hw, -hh], [u0, 1.0]), ([hw, -hh], [u1, 1.0]), ([hw, hh], [u1, 0.0]), ([-hw, hh], [u0, 0.0])] {
+            g.pos.push((at + rot * Vec3::new(p[0], p[1], 0.0)).to_array());
+            g.nrm.push((rot * Vec3::Z).to_array());
+            g.tan.push((rot * Vec3::X).extend(1.0).to_array());
+            g.uv.push(uv);
+        }
+        g.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+
+    fn thing(&mut self, t: Thing) -> usize {
+        self.out.things.push(t);
+        self.out.things.len() - 1
+    }
+
+    /// A small prop with no collider and nothing to search (stock on shelves, light fittings).
+    pub fn decor(&mut self, name: &'static str, at: Vec3, rot: Quat, scale: f32) {
+        self.decor_as(name, Transform::from_translation(at).with_rotation(rot).with_scale(Vec3::splat(scale)));
+    }
+
+    pub fn decor_as(&mut self, name: &'static str, at: Transform) {
+        if !self.shell {
+            self.thing(Thing { prop: Some(self.kit.props[name].clone()), at, name, loot: None, lock: None, metal: false });
+        }
+    }
+
+    /// Something to bump into that `decor` has already drawn: a heap of tyres, a stack of crates.
+    pub fn block(&mut self, name: &'static str, at: Vec3, half: Vec3, yaw: f32) {
+        if !self.shell {
+            let i = self.thing(Thing { prop: None, at: Transform::from_translation(at - Vec3::Y * half.y), name, loot: None, lock: None, metal: false });
+            self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
+        }
+    }
+
+    /// A scanned prop standing at `at`. `loot` makes it searchable. Gives back which it was, for
+    /// `lock`.
+    pub fn place(&mut self, name: &'static str, at: Vec3, yaw: f32, loot: Option<(&str, u8, u8, LootTable, f32)>, rng: &mut StdRng) -> usize {
+        if self.shell {
+            return 0;
+        }
+        let prop = self.kit.props[name].clone();
+        let size = prop.size;
+        let loot = loot.map(|(label, w, h, table, radius)| {
+            self.boxes += 1;
+            Loot { label: label.into(), grid: (w, h), table, items: roll_loot(table, rng), radius, nth: self.boxes - 1 }
+        });
+        let metal = !matches!(name, "box" | "cupboard" | "desk" | "drawers" | "low_table" | "sideboard" | "sofa" | "suitcase" | "weapon_crate");
+        let i = self.thing(Thing { prop: Some(prop), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot, lock: None, metal });
+        self.out.solids.push((Some(i), at + Vec3::Y * size.y * 0.5, Shape::Box { half: size * 0.5, yaw }, ColKind::Prop));
+        i
+    }
+
+    pub fn lock(&mut self, thing: usize, lock: Lock) {
+        if let Some(t) = self.out.things.get_mut(thing) {
+            t.lock = Some(lock);
+        }
+    }
+
+    /// What the floor sounds like underfoot.
+    pub fn floor(&mut self, made: Ground) {
+        self.out.floor = Some(made);
+    }
+
+    /// A room's own dim light, filling a box (see `street::InteriorLight`).
+    pub fn room(&mut self, at: Transform) {
+        if !self.shell {
+            self.out.rooms.push(at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slab_is_the_same_box_as_ever() {
+        let size = Vec3::new(3.0, 1.2, 0.25);
+        let mut g = Geo::default();
+        g.slab(Vec3::ZERO, Quat::IDENTITY, size, 2.0);
+        let was = crate::building::box_mesh(size, 2.0);
+        let Some(VertexAttributeValues::Float32x3(p)) = was.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+        let Some(VertexAttributeValues::Float32x2(uv)) = was.attribute(Mesh::ATTRIBUTE_UV_0) else { panic!() };
+        let Some(VertexAttributeValues::Float32x4(tan)) = was.attribute(Mesh::ATTRIBUTE_TANGENT) else { panic!() };
+        for i in 0..24 {
+            assert!(Vec3::from(g.pos[i]).distance(Vec3::from(p[i])) < 1e-4 && Vec2::from(g.uv[i]).distance(Vec2::from(uv[i])) < 1e-4, "corner {i}");
+            assert!(Vec4::from(g.tan[i]).distance(Vec4::from(tan[i])) < 1e-3, "tangent {i}: {:?} was {:?}", g.tan[i], tan[i]);
+        }
+        // Turned as its own mesh, or gathered in turned: the same.
+        let tf = Transform::from_xyz(4.0, 1.0, -2.0).with_rotation(Quat::from_rotation_y(0.7));
+        let (mut a, mut b) = (Geo::default(), Geo::default());
+        a.slab(tf.translation, tf.rotation, size, 2.0);
+        b.add(&was, &tf);
+        for i in 0..24 {
+            assert!(Vec3::from(a.pos[i]).distance(Vec3::from(b.pos[i])) < 1e-3 && Vec3::from(a.nrm[i]).distance(Vec3::from(b.nrm[i])) < 1e-3);
+        }
+    }
+}

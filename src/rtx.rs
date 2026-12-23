@@ -48,7 +48,7 @@ impl Plugin for RtxPlugin {
             app.add_plugins(bevy::solari::prelude::SolariPlugins)
                 .init_resource::<solari::RtMeshCache>()
                 .add_systems(Update, (solari::tag_raytracing_meshes, solari::tag_surfaces, solari::spawn_fire_proxies).run_if(|s: Res<RtxState>| s.enabled))
-                .add_systems(Update, solari::apply_camera);
+                .add_systems(Update, (solari::apply_camera, solari::forget));
         }
     }
 
@@ -115,6 +115,16 @@ mod solari {
         ember: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
     }
 
+    /// Let a copy go once nothing uses the mesh it came from: buildings and woods come and go as
+    /// you travel, and every copy is held on the graphics card.
+    pub fn forget(mut cache: ResMut<RtMeshCache>, mut gone: MessageReader<AssetEvent<Mesh>>) {
+        for e in gone.read() {
+            if let AssetEvent::Unused { id } = e {
+                cache.map.remove(id);
+            }
+        }
+    }
+
     /// Strip a mesh down to the exact layout Solari accepts. Returns None for meshes it can't use.
     fn rt_copy(src: &Mesh) -> Option<Mesh> {
         if src.primitive_topology() != PrimitiveTopology::TriangleList {
@@ -165,7 +175,7 @@ mod solari {
         mut cache: ResMut<RtMeshCache>,
         mut meshes: ResMut<Assets<Mesh>>,
         materials: Res<Assets<StandardMaterial>>,
-        q: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, Has<bevy::mesh::skinning::SkinnedMesh>), (Without<RaytracingMesh3d>, Without<NotShadowCaster>, Without<SkipRt>)>,
+        q: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, Has<bevy::mesh::skinning::SkinnedMesh>), (Without<RaytracingMesh3d>, Without<NotShadowCaster>, Without<SkipRt>, Without<crate::FarCopy>)>,
         names: Query<&Name>,
         parents: Query<&ChildOf>,
         places: Query<&GlobalTransform>,

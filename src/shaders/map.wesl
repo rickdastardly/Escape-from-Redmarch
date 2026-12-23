@@ -14,6 +14,9 @@ struct MapView {
     look: vec4<f32>,
     // What you've built: its sheet's middle and width in metres (never 0), and 1 if there is any.
     plan: vec4<f32>,
+    // The sheet of what's round you: its middle, its width in metres (never 0), and how much of it
+    // shows over the one of everything.
+    close: vec4<f32>,
     // Places to be: x, z, radius in metres, 1 if it's there.
     spots: array<vec4<f32>, 4>,
 }
@@ -23,8 +26,10 @@ struct MapView {
 @group(1) @binding(2) var sheet_s: sampler;
 @group(1) @binding(3) var plan: texture_2d<f32>;
 @group(1) @binding(4) var plan_s: sampler;
+@group(1) @binding(5) var close: texture_2d<f32>;
+@group(1) @binding(6) var close_s: sampler;
 
-const LAND: f32 = 400.0;
+const LAND: f32 = 4096.0;
 const GOLD = vec3<f32>(0.85, 0.53, 0.10);
 const INK = vec3<f32>(0.78, 0.75, 0.62);
 
@@ -43,6 +48,10 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let uv = g / LAND + 0.5;
     // (A little sharper than the usual choice of size, so walls stay crisp.)
     var c = textureSampleBias(sheet, sheet_s, uv, -0.8).rgb;
+    let cv = (g - m.close.xy) / m.close.z + 0.5;
+    let near = textureSampleBias(close, close_s, cv, -0.8).rgb;
+    let inside = (0.5 - max(abs(cv.x - 0.5), abs(cv.y - 0.5))) * m.close.z;
+    c = mix(c, near, smoothstep(0.0, 14.0, inside) * m.close.w);
     let pv = (g - m.plan.xy) / m.plan.z + 0.5;
     let built = textureSample(plan, plan_s, pv);
     let in_plan = step(abs(pv.x - 0.5), 0.499) * step(abs(pv.y - 0.5), 0.499) * m.plan.w;

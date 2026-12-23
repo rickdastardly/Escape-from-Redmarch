@@ -17,6 +17,11 @@ mara_nothing | mara | Nothing new for you yet. Rest, then go and see what the fo
 corwin_hello_1 | drifter | Customer! Or a robber. Which is it today?
 corwin_hello_2 | drifter | Back again? Business is slow, so talk.
 corwin_nothing | drifter | Nothing for you right now. Come back when the world's changed a bit.
+# Varley, who was the Garrison's quartermaster
+varley_hello_1 | varley | Close enough. Hands. Good. What is it?
+varley_hello_2 | varley | You walk louder than you think. Sit down.
+varley_hello_3 | varley | Still in one piece. I'll put that on the inventory.
+varley_nothing | varley | Nothing today. Clean your weapon. It's never the wrong time.
 # Corwin's four lines in the trailer (trailer/timeline.json says when).
 trailer_1 | drifter | They say there's still a way out. West, past the last gate.
 trailer_2 | drifter | And between you and it, there's Redmarch.

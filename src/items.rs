@@ -36,14 +36,14 @@ pub enum ItemId {
     Batteries,
     CircuitBoard,
     IntelFolder,
-    // Gear added 20 Dec (Megan: more rigs, bigger backpacks).
+    // Gear added 20 Dec (more rigs, bigger backpacks).
     AssaultPack,
     FieldRucksack,
     DuffelBag,
     TacticalVest,
     PlateCarrier,
     ArmorCarrier,
-    // Guns and their ammunition added 20 Dec (Megan: "a lot more weapons, modular").
+    // Guns and their ammunition added 20 Dec (a lot more weapons, all modular).
     Ammo545,
     Ammo12g,
     Ammo9x39,
@@ -116,6 +116,8 @@ pub enum ItemId {
     SlrMag20,
     PistolMag,
     MakarovMag,
+    /// Off a Garrison soldier (23 Dec). Varley wants them; Corwin pays for them.
+    DogTag,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -252,6 +254,7 @@ impl ItemId {
             ChemistKey => d("Chemist's key", "CHEMIST", 1, 1, 1, Valuable, "Opens medicine cabinets in chemists' shops."),
             CrateKey => d("Padlock key", "PADLOCK", 1, 1, 1, Valuable, "Opens the gun crates scavs keep on Market Row."),
             SafeKey => d("Iron safe key", "SAFE", 1, 1, 1, Valuable, "Rare. Opens the iron safes behind shop counters."),
+            DogTag => d("Garrison tag", "TAG", 1, 1, 10, Valuable, "A soldier's name, number and blood group."),
             IntelFolder => d("Intel folder", "INTEL", 2, 1, 1, Valuable, "Scav orders and maps. Someone will pay for these."),
         }
     }
@@ -354,7 +357,40 @@ impl ItemId {
             ChemistKey => "A small steel key on a ring with a green tag. It fits the medicine cabinets behind the counter in chemists' shops. It doesn't wear out, so keep it.",
             CrateKey => "Scavs lock their gun crates with the same padlock all over the valley, and this opens it. The yellow tag has a number nobody remembers.",
             SafeKey => "A heavy iron key as long as your finger. Shopkeepers locked their takings away with it when the town emptied. Whoever runs Market Row usually has it on them.",
+            DogTag => "Two stamped steel plates on a ball chain, off a Garrison soldier. Someone might want to know who they were. Someone else might pay to know how many you have.",
             IntelFolder => "Scav orders, patrol routes and hand-drawn maps in a battered folder. Someone will pay well for what's in here.",
+        }
+    }
+
+    /// So many of them, in words for the middle of a sentence: "a medkit", "3 cans of stew".
+    pub fn counted(self, n: u32) -> String {
+        use ItemId::*;
+        let of = |one: &str, many: &str| if n == 1 { format!("a {one}") } else { format!("{n} {many}") };
+        match self {
+            CannedStew => return of("can of stew", "cans of stew"),
+            HotStew => return of("tin of hot stew", "tins of hot stew"),
+            Crackers => return of("pack of crackers", "packs of crackers"),
+            Water => return of("bottle of water", "bottles of water"),
+            LakeWater => return of("bottle of lake water", "bottles of lake water"),
+            PineTea => return of("bottle of pine tea", "bottles of pine tea"),
+            ClottingGauze => return of("pack of clotting gauze", "packs of clotting gauze"),
+            Painkillers => return of("pack of painkillers", "packs of painkillers"),
+            _ => {}
+        }
+        let name = self.def().name;
+        // Names stay as they are; ordinary words lose their capital.
+        let first = name.split(' ').next().unwrap_or_default();
+        let plain = first.chars().skip(1).all(|c| c.is_ascii_lowercase() || c == '\'' || c == '-') && self != DogTag;
+        let name = if plain { name[..1].to_lowercase() + &name[1..] } else { name.to_string() };
+        let mass = matches!(self, Wood | Stone | Cloth | Fiber | IronOre | Ammo12g | BlackFurniture) || name.ends_with('s');
+        if mass {
+            if n == 1 { name } else { format!("{n} {name}") }
+        } else if n == 1 {
+            // (An "L", an "M" and an "A" said by themselves start with a vowel.)
+            let an = name.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'M', 'L']);
+            format!("{} {name}", if an { "an" } else { "a" })
+        } else {
+            format!("{n} {name}s")
         }
     }
 
@@ -449,6 +485,7 @@ impl ItemId {
             CircuitBoard => 90,
             Wristwatch => 140,
             GoldChain => 320,
+            DogTag => 95,
             IntelFolder => 450,
             FuelCan => 110,
             ChemistKey => 180,
@@ -587,6 +624,7 @@ impl ItemId {
             GoldChain => 0.05,
             Batteries => 0.025,
             CircuitBoard => 0.12,
+            DogTag => 0.03,
             IntelFolder => 0.3,
             FuelCan => 4.4,
             ChemistKey | CrateKey => 0.03,
@@ -861,6 +899,8 @@ pub enum GridRef {
     Pockets,
     Rig,
     Backpack,
+    /// The pouch under your clothes: small, and yours even if you're killed.
+    Pouch,
     Loot,
 }
 
@@ -911,6 +951,8 @@ impl Slot {
 #[derive(Resource, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Inventory {
     pub pockets: Grid,
+    #[serde(default = "pouch")]
+    pub pouch: Grid,
     pub rig: Option<(Item, Grid)>,
     pub backpack: Option<(Item, Grid)>,
     /// Weapons and tools equipped on the character, indexed by `Slot`. (Older saves have none:
@@ -924,6 +966,11 @@ pub struct Inventory {
     /// Extra kg your own strength is good for (skills.rs).
     #[serde(skip)]
     pub back: f32,
+}
+
+/// An empty pouch: two by two.
+pub fn pouch() -> Grid {
+    Grid::new(2, 2)
 }
 
 /// Saves from before a slot was added have fewer of them; the rest are empty.
@@ -1075,7 +1122,7 @@ impl Inventory {
     /// backpack themselves. Loaded rounds count too.
     pub fn weight(&self) -> f32 {
         let grid = |g: &Grid| g.items.iter().map(|p| p.item.weight()).sum::<f32>();
-        let mut w = grid(&self.pockets);
+        let mut w = grid(&self.pockets) + grid(&self.pouch);
         for (it, g) in [&self.rig, &self.backpack].into_iter().flatten() {
             w += it.id.weight() + grid(g);
         }
@@ -1126,6 +1173,7 @@ impl Inventory {
     pub fn starter() -> Self {
         let mut inv = Inventory {
             pockets: Grid::new(4, 1),
+            pouch: pouch(),
             rig: None,
             backpack: Some((Item::new(ItemId::SlingBag, 1), Grid::new(4, 3))),
             slots: Default::default(),
@@ -1158,6 +1206,7 @@ impl Inventory {
             GridRef::Pockets => Some(&self.pockets),
             GridRef::Rig => self.rig.as_ref().map(|(_, g)| g),
             GridRef::Backpack => self.backpack.as_ref().map(|(_, g)| g),
+            GridRef::Pouch => Some(&self.pouch),
             GridRef::Loot => None,
         }
     }
@@ -1167,17 +1216,18 @@ impl Inventory {
             GridRef::Pockets => Some(&mut self.pockets),
             GridRef::Rig => self.rig.as_mut().map(|(_, g)| g),
             GridRef::Backpack => self.backpack.as_mut().map(|(_, g)| g),
+            GridRef::Pouch => Some(&mut self.pouch),
             GridRef::Loot => None,
         }
     }
 
     fn grids_mut(&mut self) -> impl Iterator<Item = &mut Grid> {
-        let Inventory { pockets, rig, backpack, .. } = self;
-        rig.as_mut().map(|(_, g)| g).into_iter().chain(Some(pockets)).chain(backpack.as_mut().map(|(_, g)| g))
+        let Inventory { pockets, rig, backpack, pouch, .. } = self;
+        rig.as_mut().map(|(_, g)| g).into_iter().chain(Some(pockets)).chain(backpack.as_mut().map(|(_, g)| g)).chain(Some(pouch))
     }
 
     fn grids(&self) -> impl Iterator<Item = &Grid> {
-        self.rig.as_ref().map(|(_, g)| g).into_iter().chain(Some(&self.pockets)).chain(self.backpack.as_ref().map(|(_, g)| g))
+        self.rig.as_ref().map(|(_, g)| g).into_iter().chain(Some(&self.pockets)).chain(self.backpack.as_ref().map(|(_, g)| g)).chain(Some(&self.pouch))
     }
 
     /// Add an item: weapons and tools go straight into an empty equipment slot that takes them,
@@ -1241,8 +1291,8 @@ impl Inventory {
         if let Some(i) = self.slots.iter().position(|s| s.as_ref().is_some_and(|i| i.uid == uid)) {
             return self.slots[i].as_mut();
         }
-        let Inventory { pockets, rig, backpack, .. } = self;
-        let mut grids = vec![pockets];
+        let Inventory { pockets, rig, backpack, pouch, .. } = self;
+        let mut grids = vec![pockets, pouch];
         for (it, g) in [rig, backpack].into_iter().flatten() {
             if it.uid == uid {
                 return Some(it);
@@ -1781,6 +1831,13 @@ impl LootBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn things_are_counted_in_plain_words() {
+        for (id, n, say) in [(ItemId::Medkit, 1, "a medkit"), (ItemId::Medkit, 2, "2 medkits"), (ItemId::CannedStew, 3, "3 cans of stew"), (ItemId::Wood, 50, "50 wood"), (ItemId::DogTag, 2, "2 Garrison tags"), (ItemId::Ak74m, 1, "an AK-74M assault rifle"), (ItemId::Batteries, 2, "2 batteries"), (ItemId::AssaultHelmet, 1, "an assault helmet"), (ItemId::Ammo545, 60, "60 5.45x39 rounds")] {
+            assert_eq!(id.counted(n), say);
+        }
+    }
 
     #[test]
     fn weapons_and_tools_go_to_their_slots() {

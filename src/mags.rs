@@ -115,8 +115,9 @@ pub fn spares(inv: &Inventory, gun: &Item) -> Vec<(u16, u16)> {
 }
 
 /// Change the magazine in gun `gun` for `mag` from your bags. The old one goes where the new one
-/// was, or anywhere it fits; what doesn't fit is handed back.
-pub fn change(inv: &mut Inventory, gun: u32, mag: u32) -> Vec<Item> {
+/// was, or anywhere it fits; what doesn't fit is handed back, and all of it if you don't mean to
+/// `keep` it.
+pub fn change(inv: &mut Inventory, gun: u32, mag: u32, keep: bool) -> Vec<Item> {
     let Some((r, i)) = whereabouts(inv, mag) else { return Vec::new() };
     if inv.find(gun).is_none() {
         return Vec::new();
@@ -129,7 +130,7 @@ pub fn change(inv: &mut Inventory, gun: u32, mag: u32) -> Vec<Item> {
         None => vec![item],
     };
     inv.dirty = true;
-    if left.is_empty() {
+    if left.is_empty() || !keep {
         return left;
     }
     let mut old = left.remove(0);
@@ -182,6 +183,8 @@ pub struct Press {
 pub struct Pressing {
     pub jobs: VecDeque<Press>,
     t: f32,
+    /// How long one takes, as things are.
+    every: f32,
 }
 
 impl Pressing {
@@ -193,6 +196,11 @@ impl Pressing {
     pub fn stop(&mut self) {
         self.jobs.clear();
         self.t = 0.0;
+    }
+
+    /// How far along the round in your fingers is.
+    pub fn along(&self) -> f32 {
+        (self.t / self.every.max(0.05)).clamp(0.0, 1.0)
     }
 
     pub fn busy(&self) -> bool {
@@ -257,7 +265,7 @@ fn work(
         UiMode::Inventory => {}
         // You can walk about while you do it, but not run or fight.
         UiMode::Play => {
-            if you.sprinting || mouse.just_pressed(MouseButton::Left) || hands.reload.is_some() || hands.throwing || medic.job.is_some() || hands.swing.is_some() {
+            if you.sprinting || mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) || hands.reload.is_some() || hands.throwing || medic.job.is_some() || hands.swing.is_some() {
                 p.stop();
                 notify.write(Notify("Stopped loading magazines".into()));
                 return;
@@ -276,6 +284,7 @@ fn work(
         return;
     };
     let one = per_round(id) * you.knack.press * body.clumsy() * if job.out { 0.55 } else { 1.0 };
+    p.every = one;
     p.t += time.delta_secs();
     while p.t >= one {
         p.t -= one;
@@ -363,7 +372,7 @@ mod tests {
         let all = total(&inv, Ammo9);
         let (mag, packed) = spare(&inv, inv.find(gun).unwrap(), None).expect("the starter kit has spares");
         assert!(!packed);
-        assert!(change(&mut inv, gun, mag).is_empty());
+        assert!(change(&mut inv, gun, mag, true).is_empty());
         assert_eq!(inv.find(gun).unwrap().loaded, 8);
         assert_eq!(total(&inv, Ammo9), all);
         // With eight in the gun an eight-round spare is no better.

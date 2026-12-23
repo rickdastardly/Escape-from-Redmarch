@@ -2,7 +2,7 @@
 
 Writes assets/textures/weather/{streaks,base}.png: white RGB with the stain in alpha, tiling
 along u. Everything is built from wide, smooth shapes (Gaussians, low sine terms) and blurred,
-so there's no fine grain: Megan wants a clear image.
+so there's no fine grain: the picture has to stay clear.
 
     python3 tools/make_weather.py
 """

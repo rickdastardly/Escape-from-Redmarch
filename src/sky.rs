@@ -33,6 +33,10 @@ pub struct DayClock {
 }
 
 impl DayClock {
+    /// Days since the start, and the part of one so far.
+    pub fn now(&self) -> f32 {
+        self.day as f32 + self.t
+    }
     pub fn is_night(&self) -> bool {
         !(0.24..0.77).contains(&self.t)
     }
@@ -157,7 +161,7 @@ fn grading(punch: f32, cold: f32) -> ColorGrading {
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
 /// `dress_camera` adds the sky, ambient occlusion, reflections and fog to suit the settings.
 ///
-/// Nothing here may add noise to the image (Megan's standing rule: no film grain). The tonemapper's
+/// Nothing here may add noise to the image (standing rule: no film grain). The tonemapper's
 /// deband dither stays off, and Bevy's screen-space effects, which normally lean on per-frame
 /// noise, run on fixed patterns instead (see `calm_shaders.rs`).
 pub fn camera_components() -> impl Bundle {
@@ -189,10 +193,10 @@ pub fn camera_components() -> impl Bundle {
 }
 
 /// Contact shadows in corners, under eaves and around everything that touches the ground.
-fn occlusion() -> ScreenSpaceAmbientOcclusion {
+fn occlusion(ways: u32) -> ScreenSpaceAmbientOcclusion {
     ScreenSpaceAmbientOcclusion {
-        // Four directions, three steps each way: with the 3x3 pattern that's 36 directions.
-        quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Custom { slice_count: 4, samples_per_slice_side: 3 },
+        // Three steps each way, in up to four directions: with the 3x3 pattern that's 36 of them.
+        quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Custom { slice_count: ways, samples_per_slice_side: 3 },
         radius: 0.9,
         constant_object_thickness: 0.35,
     }
@@ -200,13 +204,13 @@ fn occlusion() -> ScreenSpaceAmbientOcclusion {
 
 /// Reflections in puddles, wet tarmac, glass-smooth paint and bare metal. Rougher surfaces use
 /// the sky's light alone.
-fn reflections() -> ScreenSpaceReflections {
+fn reflections(steps: u32) -> ScreenSpaceReflections {
     ScreenSpaceReflections {
         min_perceptual_roughness: 0.0..0.0,
         max_perceptual_roughness: 0.38..0.55,
         thickness: 0.4,
         // Fine steps, because there's no noise to hide coarse ones (they'd leave ragged edges).
-        linear_steps: 192,
+        linear_steps: steps,
         bisection_steps: 6,
         edge_fadeout: 0.0..0.0,
         ..default()
@@ -222,10 +226,12 @@ fn dress_camera(
     rtx: Res<crate::rtx::RtxState>,
     calm: Res<crate::calm_shaders::CalmShaders>,
     overcast: Option<Res<OvercastSky>>,
+    rate: Res<crate::smooth::Rate>,
     cams: Query<(Entity, Has<Skybox>, Has<AtmosphereSettings>), With<Camera3d>>,
     new: Query<(), Added<Camera3d>>,
 ) {
-    if new.is_empty() && !settings.is_changed() && !rtx.is_changed() && !calm.is_changed() {
+    let rung = rate.rung();
+    if new.is_empty() && !rate.is_changed() && !settings.is_changed() && !rtx.is_changed() && !calm.is_changed() {
         return;
     }
     for (e, cloudy, clear) in &cams {
@@ -244,19 +250,19 @@ fn dress_camera(
                 cam.remove::<(Skybox, EnvironmentMapLight)>().insert((AtmosphereSettings::default(), AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() }));
             }
         }
-        if settings.ambient_occlusion && !rtx.enabled && calm.ok("ssao") {
-            cam.insert(occlusion());
+        if settings.ambient_occlusion && rung.occlusion > 0 && !rtx.enabled && calm.ok("ssao") {
+            cam.insert(occlusion(rung.occlusion));
         } else {
             cam.remove::<ScreenSpaceAmbientOcclusion>();
         }
-        if settings.reflections && !rtx.enabled && calm.ok("ssr") {
-            cam.insert(reflections());
+        if settings.reflections && rung.mirror > 0 && !rtx.enabled && calm.ok("ssr") {
+            cam.insert(reflections(rung.mirror));
         } else {
             cam.remove::<ScreenSpaceReflections>();
         }
-        if settings.volumetric_fog && calm.ok("volumetric_fog") {
+        if settings.volumetric_fog && rung.fog > 0 && calm.ok("volumetric_fog") {
             // No jitter: that's noise. The colour is set by the time of day in `update_lighting`.
-            cam.insert(VolumetricFog { ambient_color: Color::BLACK, ambient_intensity: 1.0, jitter: 0.0, step_count: std::env::var("HOLDOUT_FOG_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(56) });
+            cam.insert(VolumetricFog { ambient_color: Color::BLACK, ambient_intensity: 1.0, jitter: 0.0, step_count: std::env::var("HOLDOUT_FOG_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(rung.fog) });
         } else {
             cam.remove::<VolumetricFog>();
         }

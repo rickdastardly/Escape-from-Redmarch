@@ -72,6 +72,8 @@ pub struct Player {
     pub stance: Option<f32>,
     /// The crouch key was down last frame, and the wheel was turned while it was.
     pub crouch_key: (bool, bool),
+    /// The same for the silent walking key.
+    pub quiet_key: (bool, bool),
     /// Crouched by a single press, for those who'd rather not hold the key.
     pub crouch_on: bool,
     pub crouch_v: f32,
@@ -139,6 +141,7 @@ impl Default for Player {
             zoom: 1.0,
             stance: None,
             crouch_key: (false, false),
+            quiet_key: (false, false),
             crouch_on: false,
             crouch_v: 0.0,
             lean_v: 0.0,
@@ -228,6 +231,8 @@ impl Default for Vitals {
 pub struct Focus {
     pub target: Option<(Entity, Interact, String)>,
     pub water: bool,
+    /// The spot you're looking at on it.
+    pub at: Option<Vec3>,
 }
 
 #[derive(Resource)]
@@ -515,12 +520,14 @@ fn movement(
     p.prone += ((if down { 1.0 } else { 0.0 }) - p.prone) * (dt * 4.5).min(1.0);
     p.prone = if p.prone < 0.004 { 0.0 } else { p.prone };
     // Hold crouch to go all the way down. Turn the wheel while you hold it and you stop at that
-    // height, and stay there when you let go; another tap stands you up.
+    // height, and stay there when you let go; another tap stands you up. (With a toggle, the wheel
+    // still wants the key held.)
+    let on_key = held(Action::Crouch) || settings.ctrl_crouch && keys.pressed(KeyCode::ControlLeft);
     let wheel = if build.active { 0.0 } else { scroll.delta.y };
     let (was_held, turned) = p.crouch_key;
     if crouching {
-        p.crouch_key = (true, was_held && turned || wheel != 0.0);
-        if wheel != 0.0 {
+        p.crouch_key = (true, was_held && turned || wheel != 0.0 && on_key);
+        if wheel != 0.0 && on_key {
             p.stance = Some((p.stance.unwrap_or(1.0) - wheel.signum() * 0.15).clamp(0.0, 1.0));
         }
     } else {
@@ -549,9 +556,18 @@ fn movement(
         vitals.stamina = (vitals.stamina - rose * 2.5 * kg / 85.0).max(0.0);
     }
 
-    // Pace on the wheel (the wheel picks pieces while building).
-    if !build.active && !crouching && scroll.delta.y != 0.0 {
-        p.pace = (p.pace + scroll.delta.y.signum() * 0.2).clamp(0.0, 1.0);
+    // How quietly you walk: a tap for silent or loud, or hold the key and set it with the wheel.
+    let (was_down, set) = p.quiet_key;
+    if held(Action::Quiet) {
+        p.quiet_key = (true, was_down && set || wheel != 0.0);
+        if wheel != 0.0 {
+            p.pace = (p.pace + wheel.signum() * 0.2).clamp(0.0, 1.0);
+        }
+    } else {
+        if was_down && !set {
+            p.pace = if p.pace > 0.3 { 0.0 } else { 1.0 };
+        }
+        p.quiet_key = (false, false);
     }
 
     // Lean, as far as there's room. E leans right only when it has nothing to open or talk to.
@@ -919,6 +935,7 @@ fn respawn(
     spawn: Res<SpawnPoint>,
     level: Res<crate::level::Level>,
     mut q: Query<(&mut Player, &mut Transform)>,
+    (mut commands, yours, mut notify): (Commands, Query<Entity, With<crate::drops::Yours>>, MessageWriter<Notify>),
 ) {
     if *mode != UiMode::Dead || !keys.just_pressed(KeyCode::Space) {
         return;
@@ -926,8 +943,12 @@ fn respawn(
     *v = Vitals::default();
     *body = Body::default();
     // A name people know gets you a better kit (level.rs).
-    *inv = crate::level::kit(level.level());
+    let mut kit = crate::level::kit(level.level());
     if let Ok((mut p, mut tr)) = q.single_mut() {
+        crate::drops::fall(&mut commands, &mut inv, tr.translation, yours.iter());
+        std::mem::swap(&mut kit.pouch, &mut inv.pouch);
+        *inv = kit;
+        notify.write(Notify("Your gear is where you fell. Get to it before you're killed again, or it's gone.".into()));
         tr.translation = spawn.0 + Vec3::Y * 0.2;
         *p = Player { yaw: p.yaw, pace: p.pace, knack: p.knack, ..default() };
     }
@@ -944,6 +965,7 @@ fn focus(
 ) {
     focus.target = None;
     focus.water = false;
+    focus.at = None;
     if *mode != UiMode::Play {
         return;
     }
@@ -971,6 +993,7 @@ fn focus(
         let blocked = wall.as_ref().is_some_and(|w| w.dist + 0.25 < t && w.entity != Some(e));
         if !blocked {
             focus.target = Some((e, kind, label));
+            focus.at = Some(o + d * wall.map_or(t + 0.1, |w| w.dist.min(t + 0.4)));
             return;
         }
     }
@@ -978,6 +1001,7 @@ fn focus(
         let p = o + d * t;
         if p.y < terrain.water_at(p.x, p.z) + 0.05 && wall.is_none_or(|w| w.dist > t) {
             focus.water = true;
+            focus.at = Some(p);
         }
     }
 }
@@ -995,26 +1019,46 @@ pub(crate) fn interact(
     mut spawn: ResMut<SpawnPoint>,
     mut fibers: Query<(&mut FiberPlant, &mut Visibility)>,
     transforms: Query<&GlobalTransform>,
-    mut notify: MessageWriter<Notify>,
+    (mut notify, mut reach): (MessageWriter<Notify>, ResMut<crate::reach::Reach>),
     mut doors: MessageWriter<DoorToggle>,
-    (mut talk, mut deeds): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>),
+    (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
     (mut structures, mut locks): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>),
 ) {
-    if *mode != UiMode::Play || !binds.just_pressed(&keys, crate::settings::Action::Interact) {
+    if *mode != UiMode::Play {
         return;
     }
-    // Down the sights, E is for leaning.
-    if hands.ads > 0.4 && binds.key(crate::settings::Action::Interact) == binds.key(crate::settings::Action::LeanRight) {
-        return;
-    }
-    if let Some((e, kind, _)) = &focus.target {
-        match kind {
-            Interact::Loot => {
-                if let Ok(mut l) = locks.get_mut(*e) {
-                    if inv.count(l.lock.key()) == 0 {
+    let asked = binds.just_pressed(&keys, crate::settings::Action::Interact);
+    // Down the sights, the key is for leaning, if they share one.
+    let leaning = hands.ads > 0.4 && binds.key(crate::settings::Action::Interact) == binds.key(crate::settings::Action::LeanRight);
+    if asked && !leaning && !reach.on() {
+        use crate::reach::How;
+        let near = |e: Entity| transforms.get(e).map(|t| t.translation());
+        match &focus.target {
+            Some((e, kind, _)) => match (How::of(*kind), near(*e)) {
+                (Some(how), Ok(at)) => {
+                    let shut = locks.get(*e).is_ok_and(|l| !l.unlocked);
+                    if let Some(l) = locks.get(*e).ok().filter(|l| shut && inv.count(l.lock.key()) == 0) {
                         notify.write(Notify(l.hint()));
                         return;
                     }
+                    reach.start(if shut { How::Key } else { how }, Some((*e, *kind)), focus.at.unwrap_or(at));
+                }
+                // Somebody to talk to.
+                _ => {
+                    talk.write(crate::story::TalkTo(*e));
+                }
+            },
+            None if focus.water => reach.start(How::Dip, None, focus.at.unwrap_or_default()),
+            None => {}
+        }
+        return;
+    }
+    // The hand's got there.
+    let Some(touched) = reach.touch.take() else { return };
+    if let Some((e, kind)) = &touched {
+        match kind {
+            Interact::Loot => {
+                if let Ok(mut l) = locks.get_mut(*e) {
                     notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
                     l.unlocked = true;
                     deeds.write(Deed::Unlocked);
@@ -1037,8 +1081,9 @@ pub(crate) fn interact(
             Interact::Door => {
                 doors.write(DoorToggle(*e));
             }
-            Interact::Talk => {
-                talk.write(crate::story::TalkTo(*e));
+            Interact::Talk => {}
+            Interact::Errand => {
+                errand.write(crate::errands::Begin(*e));
             }
             Interact::Lantern => {
                 if let Ok(mut s) = structures.get_mut(*e) {
@@ -1091,11 +1136,11 @@ pub(crate) fn interact(
                 }
             }
         }
-    } else if focus.water && inv.count(ItemId::EmptyBottle) > 0 {
+    } else if inv.count(ItemId::EmptyBottle) > 0 {
         inv.take(ItemId::EmptyBottle, 1);
         inv.add(Item::new(ItemId::LakeWater, 1));
         notify.write(Notify("Bottle filled. Boil it at a fire before you drink it.".into()));
-    } else if focus.water && v.drink_cd <= 0.0 {
+    } else if v.drink_cd <= 0.0 {
         v.hydration = (v.hydration + 15.0).min(100.0);
         v.drink_cd = 1.0;
         notify.write(Notify("You drink from the lake (+15 hydration)".into()));

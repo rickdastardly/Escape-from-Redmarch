@@ -8,6 +8,8 @@
 //! cargo run --release -- ground                        pack the terrain layers into texture arrays
 //! cargo run --release -- local --dir OUT --size 2048 --albedo a.png --normal n.png --orm o.png
 //!                                                      convert one model's own textures (glTF layout)
+//! cargo run --release -- pack --dir ../../assets --out OUT
+//!                                                      compress every JPEG set and model for shipping
 //! ```
 //!
 //! Which sets get built is set in `themes.json`: each theme's `picks`, or if it has none, its
@@ -20,6 +22,7 @@ mod encode;
 mod ground;
 mod grunge;
 mod ktx2;
+mod pack;
 mod sky;
 mod source;
 
@@ -136,7 +139,7 @@ fn args() -> Result<Args> {
             "--size" => a.size = value()?.parse()?,
             "--no-ao" => a.no_ao = true,
             "--dir" => a.dir = value()?.into(),
-            "search" | "preview" | "build" | "local" | "ground" => a.command = arg,
+            "search" | "preview" | "build" | "local" | "ground" | "pack" => a.command = arg,
             _ => bail!("unknown argument {arg}"),
         }
     }
@@ -150,6 +153,10 @@ fn main() -> Result<()> {
     let args = args()?;
     if args.command == "local" {
         return local(&args);
+    }
+    if args.command == "pack" {
+        println!("packed: {:.0} MB", pack::build(&args.dir, &args.out)? as f64 / 1e6);
+        return Ok(());
     }
     let config: Config = serde_json::from_str(include_str!("../themes.json")).context("themes.json")?;
     std::fs::create_dir_all(&args.cache)?;

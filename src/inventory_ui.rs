@@ -43,7 +43,7 @@ pub struct InvUi {
 
 impl InvUi {
     fn find(inv: &Inventory, id: ItemId) -> Option<(GridRef, u8, u8, Item)> {
-        [GridRef::Pockets, GridRef::Rig, GridRef::Backpack]
+        [GridRef::Pockets, GridRef::Rig, GridRef::Backpack, GridRef::Pouch]
             .into_iter()
             .find_map(|r| inv.grid(r).and_then(|g| g.items.iter().find(|p| p.item.id == id).map(|p| (r, p.x, p.y, p.item.clone()))))
     }
@@ -116,6 +116,15 @@ enum GearSlot {
     Weapon(Slot),
     Rig,
     Backpack,
+}
+
+impl InvUi {
+    /// What the mouse is over: in your bags, or on you.
+    pub fn pointed(&self, inv: &Inventory) -> Option<ItemId> {
+        self.hover
+            .and_then(|(r, x, y)| inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.id)))
+            .or_else(|| self.hover_gear.and_then(|g| gear_item(inv, g)).map(|i| i.id))
+    }
 }
 
 /// What's in a character slot.
@@ -369,9 +378,18 @@ fn rebuild(
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| container(c, "POCKETS", &inv.pockets, GridRef::Pockets));
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| crate::quick::row(c, &quick, &inv, &binds));
                 });
-                if let Some((it, g)) = &inv.rig {
-                    container(c, it.id.def().name, g, GridRef::Rig);
-                }
+                // Your rig, and the pouch beside it.
+                c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() }).with_children(|r| {
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| {
+                        if let Some((it, g)) = &inv.rig {
+                            container(c, it.id.def().name, g, GridRef::Rig);
+                        }
+                    });
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(110), ..default() }).with_children(|c| {
+                        container(c, "POUCH", &inv.pouch, GridRef::Pouch);
+                        c.spawn((Text::new("You keep this even if you're killed"), font(11.0), TextColor(MUTED)));
+                    });
+                });
                 if let Some((it, g)) = &inv.backpack {
                     container(c, it.id.def().name, g, GridRef::Backpack);
                 } else {
@@ -400,7 +418,7 @@ fn rebuild(
         });
         // The bottom line: what the mouse does.
         p.spawn((Node { height: px(30), padding: UiRect::horizontal(px(24)), column_gap: px(26), align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)))).with_children(|f| {
-            for (k, what) in [("Click or drag", "move"), ("Shift-click", "quick move"), ("R", "rotate"), ("Right-click", "examine, use, load, modify"), ("6 to 9", "put on a quick slot"), ("Click a body part", "treat it"), ("Shift-click a recipe", "make five")] {
+            for (k, what) in [("Click or drag", "move"), ("Ctrl-click", "quick move"), ("Alt-click", "equip"), ("R", "rotate"), ("Right-click", "examine, use, load, modify"), ("Point, 4 to 8", "put it on that number"), ("Click a body part", "treat it"), ("Shift-click a recipe", "make five")] {
                 f.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
                     r.spawn((Text::new(k), font(11.0), TextColor(TEXT)));
                     r.spawn((Text::new(what), font(11.0), TextColor(MUTED)));
@@ -606,7 +624,7 @@ fn section(c: &mut ChildSpawnerCommands, title: &str) {
 /// Something you're carrying things in: its name, how full it is, a sort button and its cells.
 fn container(c: &mut ChildSpawnerCommands, name: &str, g: &Grid, r: GridRef) {
     let (used, all) = g.used();
-    c.spawn(Node { width: px((g.w as f32 * CPX).max(if r == GridRef::Pockets { 200.0 } else { 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
+    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
         t.spawn((Text::new(name.to_uppercase()), font(11.0), TextColor(TEXT.with_alpha(0.8))));
         t.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
             t.spawn((Text::new(format!("{used} / {all}")), font(11.0), TextColor(if used == all { Color::srgb(0.95, 0.55, 0.25) } else { MUTED })));
@@ -1649,8 +1667,14 @@ fn on_cell_click(
                 place_held(&mut ui, &mut inv, loot_box.as_deref_mut(), r, x, y, &mut notify, &mut sfx);
                 return;
             }
-            let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+            let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight, KeyCode::ControlLeft, KeyCode::ControlRight]);
             if r == GridRef::Loot && still_hidden(loot_box.as_deref(), x, y) {
+                return;
+            }
+            // Alt puts it straight on, or in your hands.
+            if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) && r != GridRef::Loot && inv.grid(r).and_then(|g| g.items.get(g.at(x, y)?)).is_some_and(|p| Slot::ALL.into_iter().any(|s| s.accepts(p.item.id))) {
+                equip_from(r, x, y, &mut inv, &mut ui, &mut notify);
+                sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
                 return;
             }
             let Some(g) = grid!() else { return };
@@ -2423,9 +2447,8 @@ fn still_hidden(lb: Option<&LootBox>, x: u8, y: u8) -> bool {
 }
 
 /// Leave things on the ground, to be picked up again.
-pub fn drop_at(commands: &mut Commands, at: Vec3, items: Vec<Item>) {
-    commands.spawn((Name::new("Dropped items"), Transform::from_translation(at), Visibility::default(), LootBox::open("Dropped items", 6, 4, items), Interactable { kind: Interact::Loot, label: "Pick up dropped items".into(), radius: 0.6 }));
-}
+
+pub use crate::drops::drop_at;
 
 /// Every kind of round, for the armour panel.
 const AMMO: [ItemId; 10] = [ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];

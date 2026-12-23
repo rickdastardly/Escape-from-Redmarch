@@ -1,6 +1,6 @@
 //! Fixes to four of Bevy 0.20.1's own shaders, swapped in as they load.
 //!
-//! Megan's standing rule is no film grain, and Bevy's screen-space effects get their quality from
+//! The standing rule is no film grain, and Bevy's screen-space effects get their quality from
 //! noise that changes every frame and is meant to be blurred away later. On the move it isn't,
 //! and it crawls over the picture. These versions use fixed patterns instead:
 //!

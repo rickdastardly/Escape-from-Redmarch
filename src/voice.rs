@@ -78,7 +78,7 @@ impl Plugin for VoicePlugin {
 
 fn spawn_subtitle(mut commands: Commands) {
     commands
-        .spawn((Node { position_type: PositionType::Absolute, bottom: px(150), width: percent(100), justify_content: JustifyContent::Center, ..default() }, GlobalZIndex(40), Pickable::IGNORE))
+        .spawn((Node { position_type: PositionType::Absolute, bottom: px(196), width: percent(100), justify_content: JustifyContent::Center, ..default() }, GlobalZIndex(40), Pickable::IGNORE))
         .with_children(|p| {
             p.spawn((
                 Subtitle,
@@ -131,9 +131,10 @@ pub fn hush(commands: &mut Commands, speaking: &mut Speaking) {
     speaking.left = 0.0;
 }
 
-fn subtitle(speaking: Res<Speaking>, menu: Res<crate::menu::Menu>, mut q: Query<(&mut Text, &mut Visibility, &mut BackgroundColor), With<Subtitle>>) {
-    // The intro draws its own subtitles inside the letterbox.
-    let show = speaking.left > 0.0 && menu.screen != crate::menu::Screen::Intro;
+fn subtitle(speaking: Res<Speaking>, menu: Res<crate::menu::Menu>, mode: Res<crate::UiMode>, mut q: Query<(&mut Text, &mut Visibility, &mut BackgroundColor), With<Subtitle>>) {
+    // The intro draws its own subtitles inside the letterbox, and a task on offer has the words in
+    // its window.
+    let show = speaking.left > 0.0 && *mode != crate::UiMode::Talk && menu.screen != crate::menu::Screen::Intro;
     for (mut t, mut v, mut bg) in &mut q {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
         if show {

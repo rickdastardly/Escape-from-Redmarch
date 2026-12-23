@@ -151,6 +151,7 @@ fn rebuild(
     (story, skills, level): (Res<Story>, Res<Skills>, Res<Level>),
     inv: Res<Inventory>,
     clock: Res<DayClock>,
+    player: Query<&Transform, With<Player>>,
     (sheets, mut materials): (Res<crate::minimap::Sheets>, ResMut<Assets<crate::minimap::MapMaterial>>),
     roots: Query<Entity, With<JournalRoot>>,
     mut last: Local<(bool, u32)>,
@@ -168,7 +169,8 @@ fn rebuild(
         return;
     }
     let tab = j.tab;
-    let (at, mpp) = j.jump.take().or(j.view).unwrap_or((Vec2::ZERO, HALF * 2.0 / MAP));
+    let at = player.single().map_or(Vec2::ZERO, |t| t.translation.xz());
+    let (at, mpp) = j.jump.take().or(j.view).unwrap_or((at, 2.0));
     let pane = crate::minimap::Pane { size: Vec2::splat(MAP), at, mpp, turn: 0.0, round: false, big: true };
     // Default selection: the followed task, else the first open one.
     if j.selected.is_none_or(|s| s >= story.defs.len() || story.status[s] == Status::Locked) {
@@ -257,7 +259,7 @@ fn explore(
     pane.at = pane.at.clamp(-room, room);
     j.bypass_change_detection().view = Some((pane.at, pane.mpp));
     // The longest round distance that fits.
-    let long = [200.0, 100.0, 50.0, 20.0, 10.0].into_iter().find(|m| m / pane.mpp < 190.0).unwrap_or(10.0);
+    let long = [1000.0, 500.0, 200.0, 100.0, 50.0, 20.0, 10.0].into_iter().find(|m| m / pane.mpp < 190.0).unwrap_or(10.0);
     for (bar, mut node, text) in &mut bars {
         if bar.0 {
             node.width = px(long / pane.mpp);
@@ -568,6 +570,9 @@ fn tasks_tab(root: &mut ChildSpawnerCommands, story: &Story, inv: &Inventory, cl
                 let done = story.status[i] == Status::Done || story.met(i, k, inv, clock.day);
                 let tail = if b > 1 && story.status[i] == Status::Active { format!("  {a}/{b}") } else { String::new() };
                 p.spawn((Text::new(format!("{}  {}{tail}", if done { "+" } else { "-" }, o.text(d.contact()))), font(17.0), TextColor(if done { DONE } else { INK })));
+            }
+            if d.one_life && story.status[i] != Status::Done {
+                p.spawn((Text::new(story::ONE_LIFE), font(15.0), TextColor(GOLD)));
             }
             if story.status[i] == Status::Done {
                 // What they said when it was done.

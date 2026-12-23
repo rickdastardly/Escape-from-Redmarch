@@ -64,10 +64,18 @@ pub enum Action {
     Quick3,
     Quick4,
     MapZoom,
+    // Added 23 Dec.
+    Quick5,
+    CheckChamber,
+    /// Tapped, silent or loud; held, the wheel sets anything between.
+    Quiet,
 }
 
+/// What an action is bound to when it isn't bound to anything (no keyboard has this key).
+pub const NONE: KeyCode = KeyCode::Abort;
+
 impl Action {
-    pub const ALL: [Action; 44] = [
+    pub const ALL: [Action; 47] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -76,6 +84,7 @@ impl Action {
         Action::Crouch,
         Action::Jump,
         Action::Prone,
+        Action::Quiet,
         Action::LeanLeft,
         Action::LeanRight,
         Action::FreeLook,
@@ -86,20 +95,22 @@ impl Action {
         Action::Treat,
         Action::Reload,
         Action::CheckMag,
+        Action::CheckChamber,
         Action::Inspect,
-        Action::Quick1,
-        Action::Quick2,
-        Action::Quick3,
-        Action::Quick4,
         Action::FireMode,
         Action::ZeroUp,
         Action::ZeroDown,
         Action::Light,
         Action::Rifle,
+        Action::Secondary,
         Action::Pistol,
+        Action::Quick1,
+        Action::Quick2,
+        Action::Quick3,
+        Action::Quick4,
+        Action::Quick5,
         Action::Hatchet,
         Action::Pickaxe,
-        Action::Secondary,
         Action::Holster,
         Action::ModRifle,
         Action::BuildMode,
@@ -150,13 +161,16 @@ impl Action {
             Action::Grenade => "Frag grenade (hold)",
             Action::Smoke => "Smoke grenade (hold)",
             Action::Prone => "Go prone",
+            Action::Quiet => "Silent / loud walk (hold + wheel)",
             Action::Treat => "Treat worst wound",
-            Action::CheckMag => "Check / clear gun",
+            Action::CheckMag => "Check magazine / clear jam",
+            Action::CheckChamber => "Check chamber",
             Action::Inspect => "Look over your gun",
-            Action::Quick1 => "Quick slot 1",
-            Action::Quick2 => "Quick slot 2",
-            Action::Quick3 => "Quick slot 3",
-            Action::Quick4 => "Quick slot 4",
+            Action::Quick1 => "Slot 4",
+            Action::Quick2 => "Slot 5",
+            Action::Quick3 => "Slot 6",
+            Action::Quick4 => "Slot 7",
+            Action::Quick5 => "Slot 8",
             Action::ZeroUp => "Sights further",
             Action::ZeroDown => "Sights nearer",
             Action::Light => "Weapon light / laser",
@@ -173,15 +187,15 @@ impl Action {
             Action::Sprint => ShiftLeft,
             Action::Crouch => KeyC,
             Action::Jump => Space,
-            Action::Interact => KeyE,
+            Action::Interact => KeyF,
             Action::Inventory => Tab,
             Action::Reload => KeyR,
             Action::FireMode => KeyB,
             Action::Rifle => Digit1,
-            Action::Pistol => Digit2,
-            Action::Hatchet => Digit3,
-            Action::Pickaxe => Digit4,
-            Action::Secondary => Digit5,
+            Action::Secondary => Digit2,
+            Action::Pistol => Digit3,
+            Action::Hatchet => Digit9,
+            Action::Pickaxe => Digit0,
             Action::Holster => KeyH,
             Action::ModRifle => KeyK,
             Action::Map => KeyM,
@@ -197,22 +211,49 @@ impl Action {
             Action::LeanLeft => KeyQ,
             Action::LeanRight => KeyE,
             Action::FreeLook => AltLeft,
-            Action::Grenade => KeyV,
-            Action::Smoke => KeyN,
-            Action::Prone => KeyX,
-            Action::Treat => KeyF,
+            // Grenades and medicine go on a number, or on a key you pick.
+            Action::Grenade | Action::Smoke | Action::Treat => NONE,
+            Action::Prone => KeyV,
+            Action::Quiet => CapsLock,
             Action::CheckMag => KeyT,
+            Action::CheckChamber => KeyY,
             Action::Inspect => KeyI,
-            Action::Quick1 => Digit6,
-            Action::Quick2 => Digit7,
-            Action::Quick3 => Digit8,
-            Action::Quick4 => Digit9,
+            Action::Quick1 => Digit4,
+            Action::Quick2 => Digit5,
+            Action::Quick3 => Digit6,
+            Action::Quick4 => Digit7,
+            Action::Quick5 => Digit8,
             Action::ZeroUp => PageUp,
             Action::ZeroDown => PageDown,
             Action::Light => KeyL,
         }
     }
 }
+
+/// The keys these had before 23 December (settings files without `keys`): whoever still has them
+/// gets the new ones.
+fn moved(a: Action, key: &str) -> bool {
+    let was = match a {
+        Action::Interact => "E",
+        Action::Pistol => "2",
+        Action::Hatchet => "3",
+        Action::Pickaxe => "4",
+        Action::Secondary => "5",
+        Action::Quick1 => "6",
+        Action::Quick2 => "7",
+        Action::Quick3 => "8",
+        Action::Quick4 => "9",
+        Action::Treat => "F",
+        Action::Grenade => "V",
+        Action::Prone => "X",
+        Action::Smoke => "N",
+        // M was the rifle bench before the world map took it.
+        Action::ModRifle => "M",
+        _ => return false,
+    };
+    was == key
+}
+const KEYS_NOW: u8 = 1;
 
 macro_rules! keys {
     ($($k:ident => $n:literal),* $(,)?) => {
@@ -240,10 +281,16 @@ keys! {
 }
 
 pub fn key_name(k: KeyCode) -> &'static str {
+    if k == NONE {
+        return "-";
+    }
     KEYS.iter().find(|(c, _)| *c == k).map(|(_, n)| *n).unwrap_or("?")
 }
 
 fn key_from_name(n: &str) -> Option<KeyCode> {
+    if n == "-" {
+        return Some(NONE);
+    }
     KEYS.iter().find(|(_, s)| *s == n).map(|(c, _)| *c)
 }
 
@@ -274,6 +321,10 @@ pub struct Settings {
     pub reflections: bool,
     pub volumetric_fog: bool,
     pub rtx: bool,
+    /// Frames a second to keep up, by drawing more cheaply when it has to (smooth.rs); 0 is never.
+    pub keep_fps: u16,
+    /// The step it had got to.
+    pub rung: u8,
     pub fov: f32,
     /// Exposure offset in stops; positive is brighter.
     pub brightness: f32,
@@ -299,6 +350,9 @@ pub struct Settings {
     pub map_turns: bool,
     /// Red marks pointing at whoever hit you.
     pub hit_marks: bool,
+    /// Which set of default keys `binds` was saved with.
+    #[serde(default)]
+    keys: u8,
     /// Saved as (action, key name).
     binds: Vec<(Action, String)>,
 }
@@ -312,6 +366,8 @@ impl Default for Settings {
             shadows: 2,
             post_high: true,
             textures: 2,
+            keep_fps: 100,
+            rung: 2,
             overcast: true,
             ambient_occlusion: true,
             reflections: true,
@@ -332,6 +388,7 @@ impl Default for Settings {
             map_round: true,
             map_turns: true,
             hit_marks: true,
+            keys: KEYS_NOW,
             binds: Vec::new(),
         }
     }
@@ -372,10 +429,22 @@ impl Binds {
         self.0.iter().find(|(x, _)| *x == a).map(|(_, k)| *k).unwrap_or(a.default_key())
     }
     pub fn pressed(&self, keys: &ButtonInput<KeyCode>, a: Action) -> bool {
-        keys.pressed(self.key(a))
+        self.has(a) && keys.pressed(self.key(a))
     }
     pub fn just_pressed(&self, keys: &ButtonInput<KeyCode>, a: Action) -> bool {
-        keys.just_pressed(self.key(a))
+        self.has(a) && keys.just_pressed(self.key(a))
+    }
+    /// Whether it's on any key at all.
+    pub fn has(&self, a: Action) -> bool {
+        self.key(a) != NONE
+    }
+    /// Put the saved keys over the defaults. From an `old` file, only those that had been changed.
+    fn take(&mut self, saved: &[(Action, String)], old: bool) {
+        for (a, n) in saved.iter().filter(|(a, n)| !(old && moved(*a, n))) {
+            if let (Some(k), Some(b)) = (key_from_name(n), self.0.iter_mut().find(|b| b.0 == *a)) {
+                b.1 = k;
+            }
+        }
     }
     pub fn defaults() -> Self {
         Binds(Action::ALL.iter().map(|a| (*a, a.default_key())).collect())
@@ -384,7 +453,7 @@ impl Binds {
     pub fn set(&mut self, a: Action, k: KeyCode) {
         let old = self.key(a);
         for (x, key) in self.0.iter_mut() {
-            if *key == k && *x != a {
+            if *key == k && *x != a && k != NONE {
                 *key = old;
             }
             if *x == a {
@@ -398,20 +467,13 @@ impl Settings {
     pub fn load() -> (Settings, Binds) {
         let s: Settings = std::fs::read_to_string(SETTINGS_FILE).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
         let mut binds = Binds::defaults();
-        for (a, n) in &s.binds {
-            // M was the rifle bench before the world map took it (demo build 13).
-            if *a == Action::ModRifle && n == "M" {
-                continue;
-            }
-            if let Some(k) = key_from_name(n) {
-                binds.set(*a, k);
-            }
-        }
+        binds.take(&s.binds, s.keys < KEYS_NOW);
         (s, binds)
     }
 
     pub fn save(&self, binds: &Binds) {
         let mut s = self.clone();
+        s.keys = KEYS_NOW;
         s.binds = binds.0.iter().map(|(a, k)| (*a, key_name(*k).to_string())).collect();
         let _ = std::fs::create_dir_all("saves");
         if let Ok(t) = ron::ser::to_string_pretty(&s, ron::ser::PrettyConfig::default()) {
@@ -434,7 +496,7 @@ impl Plugin for SettingsPlugin {
         if let Some(t) = std::env::var("HOLDOUT_TEXTURES").ok().and_then(|v| v.parse().ok()) {
             s.textures = t;
         }
-        app.insert_resource(s).insert_resource(b).add_systems(Update, apply.run_if(resource_changed::<Settings>));
+        app.insert_resource(s).insert_resource(b).add_systems(Update, apply.run_if(|s: Res<Settings>, r: Res<crate::smooth::Rate>| s.is_changed() || r.is_changed()));
     }
 }
 
@@ -448,10 +510,10 @@ fn apply(
     suns: Query<Entity, With<crate::sky::Celestial>>,
     cams: Query<Entity, With<crate::player::PlayerCamera>>,
     mut rtx: ResMut<RtxState>,
-    mut volume: ResMut<GlobalVolume>,
+    (mut volume, rate): (ResMut<GlobalVolume>, Res<crate::smooth::Rate>),
     showcase: Option<Res<crate::showcase::Showcase>>,
 ) {
-    if showcase.is_none() {
+    if showcase.is_none() && s.is_changed() {
         for mut w in &mut windows {
             let (rw, rh) = RESOLUTIONS[s.resolution.min(RESOLUTIONS.len() - 1)];
             w.mode = match s.display {
@@ -465,9 +527,13 @@ fn apply(
             w.present_mode = if s.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
         }
     }
-    let (size, far) = [(1024, 60.0), (2048, 100.0), (4096, 150.0)][s.shadows.min(2) as usize];
-    // (Filming on a slow machine can ask for a smaller one.)
-    shadow_map.size = std::env::var("HOLDOUT_SHADOW_MAP").ok().and_then(|v| v.parse().ok()).unwrap_or(size);
+    let (size, far): (usize, f32) = [(1024, 60.0), (2048, 100.0), (4096, 150.0)][s.shadows.min(2) as usize];
+    let rung = rate.rung();
+    let (size, far) = (size.min(rung.shadow_map), far.min(rung.shadow_far));
+    // (Filming on a slow machine can ask for a smaller one, and for shadows that end nearer.)
+    let asked = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
+    shadow_map.size = asked("HOLDOUT_SHADOW_MAP").unwrap_or(size);
+    let far = asked("HOLDOUT_SHADOW_FAR").map_or(far, |v| v as f32);
     for e in &suns {
         commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: if s.shadows == 0 { 2 } else { 4 }, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: far, overlap_proportion: 0.25 }.build());
     }
@@ -483,4 +549,42 @@ fn apply(
         rtx.enabled = want_rtx;
     }
     volume.volume = Volume::Linear(s.volume);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two actions on one key only where they can't both be meant: turning a piece and reloading,
+    /// taking one down and lying down.
+    #[test]
+    fn no_two_things_on_one_key() {
+        let b = Binds::defaults();
+        for (i, (a, k)) in b.0.iter().enumerate() {
+            for (c, l) in &b.0[i + 1..] {
+                let apart = [*a, *c].iter().any(|x| matches!(x, Action::BuildRotate | Action::Demolish | Action::Upgrade));
+                assert!(k != l || *k == NONE || apart, "{a:?} and {c:?} are both on {}", key_name(*k));
+            }
+            assert!(*k == NONE || key_from_name(key_name(*k)) == Some(*k), "{a:?} wouldn't be saved");
+        }
+        assert_eq!(b.0.len(), Action::ALL.len());
+        for a in [Action::Grenade, Action::Smoke, Action::Treat] {
+            assert!(!b.has(a), "nothing is thrown or used from a key nobody chose");
+        }
+    }
+
+    /// An old settings file gets the new keys, but keeps what its owner had changed.
+    #[test]
+    fn old_files_get_the_new_keys() {
+        let mut b = Binds::defaults();
+        let saved = [(Action::Interact, "E"), (Action::Pistol, "2"), (Action::Treat, "F"), (Action::Jump, "Enter"), (Action::Grenade, "O")].map(|(a, k)| (a, k.to_string()));
+        b.take(&saved, true);
+        assert_eq!(b.key(Action::Interact), KeyCode::KeyF);
+        assert_eq!(b.key(Action::Pistol), KeyCode::Digit3);
+        assert_eq!(b.key(Action::Treat), NONE);
+        assert_eq!((b.key(Action::Jump), b.key(Action::Grenade)), (KeyCode::Enter, KeyCode::KeyO));
+        // Saved by this version, E is E because somebody wanted it.
+        b.take(&saved, false);
+        assert_eq!(b.key(Action::Interact), KeyCode::KeyE);
+    }
 }

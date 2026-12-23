@@ -300,14 +300,14 @@ pub fn fern_mesh(rng: &mut StdRng) -> Mesh {
 // Textures
 // ---------------------------------------------------------------------------------------------
 
-fn sampler_repeat() -> ImageSampler {
+pub fn sampler_repeat() -> ImageSampler {
     ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear,
         mipmap_filter: ImageFilterMode::Linear,
-        anisotropy_clamp: 8,
+        anisotropy_clamp: crate::textures::anisotropy(),
         ..default()
     })
 }
