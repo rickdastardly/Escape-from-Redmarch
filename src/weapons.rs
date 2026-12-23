@@ -10,7 +10,7 @@ use crate::{
     mags,
     items::{Inventory, Item, ItemId},
     health::Body,
-    physics::{Colliders, ray_capsule},
+    physics::{Colliders, ray_body},
     player::{Player, PlayerCamera, Vitals},
     rig::{self, Hold, Motion, Rig},
     sky::ExposureState,
@@ -1206,7 +1206,7 @@ pub fn cast_shot(origin: Vec3, dir: Vec3, max: f32, colliders: &Colliders, terra
         if s.dead {
             continue;
         }
-        if let Some((t, head)) = ray_capsule(origin, dir, tr.translation, 0.3, if s.crouch && s.aiming { 1.2 } else { 1.78 }) {
+        if let Some((t, head)) = ray_body(origin, dir, tr.translation, tr.translation + s.skull, 0.3) {
             if t < max && best.as_ref().is_none_or(|b| t < b.0) {
                 best = Some((t, ShotHit { point: origin + dir * t, normal: -dir, target: ShotTarget::Scav(e, head) }));
             }

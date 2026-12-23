@@ -116,7 +116,7 @@ Sketchfab models, licensed [CC Attribution 4.0](https://creativecommons.org/lice
 - Raid pack: "Tactical Explorer Backpack" by yronthal, https://sketchfab.com/3d-models/tactical-explorer-backpack-adc0e037e7ce458ebd5418ba8f30d22b
 - Plate carrier: the plate carrier from "Vest Armor Holster LowPoly GameReady Pack" by 00amza, https://sketchfab.com/3d-models/vest-armor-holster-lowpoly-gameready-pack-7c41d35e505c4057abe60f89537408bd (it replaced "Tactical Plate Carrier Vest - Game Ready" by Exactly, whose tall collar looked wrong when worn)
 - Tactical vest: "Modern Tactical Vest / Plate Carrier" by Exactly, https://sketchfab.com/3d-models/modern-tactical-vest-plate-carrier-abe8e567ae72431384ee7535845b6f45
-- Armour carrier: "Free - Armor Plate Carrier - Gameready Metahuman" by Karnaval (Sketchfab Free Standard licence), https://sketchfab.com/3d-models/free-armor-plate-carrier-gameready-metahuman-39d3b162b14444d487eb39186268e7a7
+- Armour carrier: the plate carrier from "Military Character Kit 1.1 (CC0)" by britdawgmasterfunk (listed as CC Attribution), https://sketchfab.com/3d-models/military-character-kit-11-cc0-bf37b98b99534ed2b5eb4507f0564e1d, recoloured and made lighter by `tools/make_carrier.py`
 - Chest rig: "Military chest rig" by Pieter Ferreira, https://sketchfab.com/3d-models/military-chest-rig-31e7a2e8130d4f41a1c97e2e8327f815
 
 Guns (`assets/guns/`, normalised by `tools/build_gun.py`; item pictures rendered from them):

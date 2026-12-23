@@ -1,7 +1,7 @@
 # dump every weapon as triangles in its view-model space (game coords) -> npz
-import bpy, numpy as np, math
+import bpy, numpy as np, math, os
 from mathutils import Matrix, Vector
-R="/home/user/holdout/assets/"
+R=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","assets","")
 def T(x,y,z): return np.array(Matrix.Translation((x,y,z)))
 def RY(a): return np.array(Matrix.Rotation(a,4,'Y'))
 def S(s): return np.array(Matrix.Diagonal((s,s,s,1)))

@@ -6,3 +6,4 @@
 __pycache__/
 trailer/sound.wav
 installer/target
+assets/voices/.cache

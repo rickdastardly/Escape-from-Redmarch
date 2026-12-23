@@ -1,7 +1,8 @@
 # Model shortlist for approval (20 Dec, 2 PM)
 
 All of these are free to download from Sketchfab under licences that allow use in a game:
-**CC-BY** means we credit the author in CREDITS.md; **Free Standard** means no credit is needed;
+**CC-BY** means we credit the author in CREDITS.md; **Free Standard** (Sketchfab's own licence)
+doesn't allow the model's file to be passed on, so none of those are used: the files here are public;
 **CC0** means no conditions at all. I left out anything marked NonCommercial or NoDerivs, anything
 ripped from another game, and sci-fi or cartoon models.
 

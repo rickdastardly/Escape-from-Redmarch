@@ -670,8 +670,8 @@ ITEMS = [
     ("pinetea", (1, 2), lambda: proc_bottle((0.50, 0.36, 0.04), (0.12, 0.30, 0.14)), dict(view="tq")),
     ("hotstew", (1, 1), proc_hot_stew, dict(view="tq")),
     ("slingbag", (3, 3), lambda: proc_pack((0.6, 0.3, 0.7), (0.17, 0.19, 0.21), False, True), dict(view="tq")),
-    # Backpacks and rigs from Sketchfab (CC-BY / Free Standard, see CREDITS.md), downloaded
-    # to Game Project/incoming/sketchfab/<name>/model.glb.
+    # Backpacks and rigs from Sketchfab (CC-BY, see CREDITS.md), downloaded
+    # to incoming/sketchfab/<name>/model.glb (or wherever SKETCHFAB_DIR says).
     ("hikingpack", (3, 4), "sketchfab:b1_soviet_pack", dict(view="tq")),
     ("assaultpack", (4, 4), "sketchfab:b4_military_pack", dict(view="tq")),
     ("raidpack", (4, 5), "sketchfab:b6_explorer_pack", dict(view="tq")),
@@ -680,7 +680,7 @@ ITEMS = [
     ("chestrig", (3, 2), "sketchfab:r4_chest_rig", dict(view="front")),
     ("tacticalvest", (3, 3), "sketchfab:r2_tactical_vest", dict(view="front")),
     ("platecarrier", (3, 3), "sketchfab:r5_vest_pack", dict(view="front", keep="Vest_Vest_0")),
-    ("armorcarrier", (3, 3), "sketchfab:r3_armor_carrier", dict(view="front")),
+    ("armorcarrier", (3, 3), "sketchfab:r6_carrier", dict(view="front")),
     ("steelhelmet", (2, 2), worn("steelhelmet"), dict(view="tq")),
     ("compositehelmet", (2, 2), worn("compositehelmet"), dict(view="tq")),
     ("assaulthelmet", (2, 2), worn("assaulthelmet"), dict(view="tq")),
@@ -699,7 +699,7 @@ ITEMS = [
 
 AK_CLASSIC = {"base/akm", "muzzle/slant", "grip/bakelite", "stock/wood", "handguard/wood", "dustcover/akm", "mag/steel"}
 
-SKETCHFAB = os.environ.get("SKETCHFAB_DIR", "/mnt/project-files/Game Project/incoming/sketchfab")
+SKETCHFAB = os.environ.get("SKETCHFAB_DIR", "incoming/sketchfab")
 GUNS_DIR = os.environ.get("GUNS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "guns"))
 
 def load_source(src, opts=None):

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fetch a Poly Haven model (1k glTF) into assets/models/<id>/{model.gltf,model.bin,diff,nor,arm.jpg}
-id=$1; dst=/home/user/holdout/assets/models/$id; mkdir -p $dst
+id=$1; dst=$(cd "$(dirname "$0")/.." && pwd)/assets/models/$id; mkdir -p "$dst"
 curl -s "https://api.polyhaven.com/files/$id" > /tmp/m_$id.json
 python3 - "$id" "$dst" <<'PY'
 import json,sys,subprocess

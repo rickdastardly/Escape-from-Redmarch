@@ -805,6 +805,11 @@ fn shove(kind: HandKind) -> f32 {
     }
 }
 
+/// The middle of the head: the bone's at the bottom of it.
+fn skull(sk: &Skeleton) -> Vec3 {
+    sk.pos(HEAD) + (sk.pos(HEAD) - sk.pos(NECK)).normalize_or(Vec3::Y).lerp(Vec3::Y, 0.5) * 0.09
+}
+
 fn move_bodies(
     time: Res<Time>,
     terrain: Res<Terrain>,
@@ -846,6 +851,7 @@ fn move_bodies(
         let at = Transform { translation: root.translation + turn * gun.1, rotation: turn * gun.0, ..default() };
         s.muzzle = Some(at.transform_point(crate::ai::muzzle(s.weapon, &s.mods)));
         s.hand = root.translation + turn * sk.pos(ARM[1] + 2);
+        s.skull = turn * skull(&sk);
         s.up = l.motion.up();
         if l.motion.landed > 0 {
             // A footstep to hear (audio.rs), as each foot comes down.
@@ -985,10 +991,15 @@ mod tests {
         for fps in [24.0, 60.0] {
             let mut was: Option<([Vec3; N], [Option<Vec3>; 2], Vec3)> = None;
             let mut worst = (0.0f32, 0.0f32);
+            let mut tall = (f32::MAX, 0.0f32);
             play(&drill(), fps, |c, m, sk, gun, _| {
                 let turn = Quat::from_rotation_y(c.yaw);
                 let world: [Vec3; N] = std::array::from_fn(|i| c.pos + turn * sk.pos(i));
                 let planted = [0, 1].map(|i| (m.own >= 1.0 && m.feet[i].swing.is_none() && c.step).then(|| world[LEG[i] + 3]));
+                if c.hold == Hold::Aim && m.arms >= 1.0 {
+                    let up = skull(sk).y;
+                    tall = (tall.0.min(up), tall.1.max(up));
+                }
                 for p in world {
                     assert!(p.is_finite() && p.y > -0.06, "a bone at {p} in {:?}", c.hold);
                 }
@@ -1021,6 +1032,8 @@ mod tests {
                 was = Some((world, planted, gun.1));
             });
             println!("{fps} fps: a planted foot slips at most {:.4} m a frame, and nothing moves faster than {:.1} m/s", worst.0, worst.1);
+            println!("the middle of the head is {:.2} m up on one knee and {:.2} m standing", tall.0, tall.1);
+            assert!((0.95..1.35).contains(&tall.0) && (1.5..1.75).contains(&tall.1), "{tall:?}");
             assert!(worst.0 < 0.02, "a planted foot slides {:.3} m", worst.0);
         }
     }

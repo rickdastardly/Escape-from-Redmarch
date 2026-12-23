@@ -32,7 +32,8 @@ The FluidR3_GM soundfont is MIT licensed (Debian/Ubuntu package `fluid-soundfont
 3. Before anything ships, run it with `HOLDOUT_MEMREPORT=1` and keep "reserved" under 5 GB, so it runs well on a card with 8 GB.
 4. Put `EscapeFromRedmarch.exe`, `assets/`, `CREDITS.md`, `PATCH_NOTES.md`, `README.txt` and `licenses/` in a folder called `EscapeFromRedmarch/`, and zip that as `EscapeFromRedmarch-Windows.zip`. GitHub takes files of up to 2 GB on a release.
 5. Build the setup program: `cd installer && cargo build --release --target x86_64-pc-windows-gnu`. It comes out as `EscapeFromRedmarch-Setup.exe`. It always fetches `EscapeFromRedmarch-Windows.zip` from the latest release, so it only needs building again when it changes itself.
-6. Make a GitHub release with a tag such as `demo-build-28`, attach **both files under exactly those names**, paste in that build's patch notes, and leave "Set as the latest release" ticked. Never commit the zip.
+6. Make a GitHub release with a tag such as `demo-build-28`, paste in that build's patch notes, and leave "Set as the latest release" ticked. The installer fetches from whichever release is latest, so that release needs **both files under exactly those names**.
+7. Attach the files, either by hand (edit the release and drop them in) or by pushing them: `.github/workflows/release.yml` does it when a branch called `release-files` is pushed. That branch has no history in common with `main` and holds `release.txt` (the release's tag), `SHA256.txt`, `EscapeFromRedmarch-Setup.exe`, the zip in pieces of under 50 MB (`split -b 48M -d -a 3 EscapeFromRedmarch-Windows.zip pieces/EscapeFromRedmarch-Windows.zip.`), and a copy of the workflow. Delete the branch once the release has its files, so nobody clones 1.7 GB they don't need. Never commit the zip to `main`.
 
 ## Website
 

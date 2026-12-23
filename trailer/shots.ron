@@ -1,7 +1,9 @@
 // The trailer's shots. The game films them with HOLDOUT_TRAILER=<name>,<name> (see trailer/README.md);
 // src/trailer.rs says what every field means. Distances are metres, times of day 0 to 1 (0.5 is
 // noon), and frames 1/24 s. Points are (x, z, height above the ground): +z is south, and Market
-// Row runs along z = 96. The scav camps are at (-95, 70), (112, 92) and (-70, -112).
+// Row runs along z = 96. The scav camps are at (-95, 70), (112, 92) and (-70, -112). With `from`
+// they're counted along (x) and across (z) a town's own streets: Pinewick's main one runs along
+// z = 20 there, with houses from 6.5 m either side of its middle.
 //
 // frames: how many are saved. warm: how many go by first, unsaved, for everyone to get going.
 [
@@ -17,20 +19,21 @@
         // the other scav for the second.
         fire: [(20, 44), (64, 92)],
     ),
-    // 2. Three scavs at the west camp firing at the camera, which edges along low.
+    // 2. Three scavs in the main street of Pinewick firing at the camera, which edges along low.
     (
         name: "scavs_firing",
         time: 0.44,
         warm: 48, frames: 120,
+        from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (-88.0, 76.5, 1.3), look: (-96.0, 69.0, 1.1)),
-            (at: (-89.2, 77.4, 1.35), look: (-96.6, 69.6, 1.1)),
+            (at: (11.0, 19.6, 1.3), look: (20.0, 19.0, 1.2), lens: Some(30.0)),
+            (at: (10.4, 19.0, 1.35), look: (20.0, 19.0, 1.2), lens: Some(30.0)),
         ]),
-        camp: (-95.0, 70.0),
-        foes: [(at: (-3.0, -2.0), fight: true, raid: true), (at: (1.0, -4.5), fight: true, raid: true), (at: (-2.0, 3.0), fight: true, raid: true)],
+        camp: (20.0, 20.0),
+        foes: [(at: (-0.5, -2.2), fight: true, raid: true), (at: (4.0, -0.8), fight: true, raid: true), (at: (1.6, 0.8), fight: true, raid: true)],
         // The player stands just behind the camera, so the scavs fire towards the lens. (With
         // the player at the camera itself they never saw it and held fire.)
-        decoy: Some((-86.8, 78.6)),
+        decoy: Some((8.0, 20.4)),
     ),
     // 3. Down the VSS scope at a scav standing by the north camp's fire: one shot.
     (
@@ -42,23 +45,30 @@
         foes: [(at: (1.0, -1.0), fight: false, hp: 40.0, target: true)],
         fire: [(34, 34)],
     ),
-    // 4. A slow push down Market Row at street level.
+    // 4. A slow push down Pinewick's main street at eye height.
     (
         name: "street_push",
         time: 0.40,
         warm: 24, frames: 96,
+        from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (-55.0, 97.0, 1.65), look: (39.0, 96.5, 2.4)),
-            (at: (-50.5, 97.0, 1.65), look: (39.0, 96.5, 2.4)),
+            (at: (-41.0, 20.4, 1.65), look: (50.0, 19.6, 4.2)),
+            (at: (-36.5, 20.4, 1.65), look: (50.0, 19.6, 4.2)),
         ]),
-        camp: (-95.0, 70.0),
+        camp: (0.0, 20.0),
     ),
-    // 5. The intro's move over the roofs of Market Row.
-    // The same street from just over the roofs (the old move put a chair frame across the lens).
-    (name: "rooftops_over", time: 0.36, warm: 24, frames: 72, view: Rail([
-        (at: (-44.0, 97.0, 15.0), look: (18.0, 96.0, 2.0)),
-        (at: (-31.0, 97.0, 13.0), look: (30.0, 96.0, 2.0)),
-    ]), camp: (-95.0, 70.0)),
+    // 5. Down between the roofs of Pinewick's main street, and the intro's move over Market Row.
+    (
+        name: "rooftops_over",
+        time: 0.36,
+        warm: 24, frames: 72,
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Rail([
+            (at: (-60.0, 20.0, 21.0), look: (20.0, 20.0, 5.0)),
+            (at: (-47.0, 20.0, 18.5), look: (32.0, 20.0, 5.0)),
+        ]),
+        camp: (0.0, 20.0),
+    ),
     (name: "rooftops", time: 0.36, warm: 24, frames: 72, view: Intro(from: 17.0, to: 20.0), camp: (-95.0, 70.0)),
     // 6. Walking through the pines in the early morning, rifle lowered.
     (
@@ -87,8 +97,8 @@
         time: 0.751,
         warm: 48, frames: 96,
         view: Rail([
-            (at: (31.0, 28.0, 1.7), look: (15.0, 10.5, 1.6)),
-            (at: (29.8, 27.6, 1.7), look: (15.2, 10.2, 1.6)),
+            (at: (26.0, 25.4, 1.8), look: (14.6, 9.4, 1.7), lens: Some(34.0)),
+            (at: (25.2, 25.0, 1.8), look: (14.8, 9.2, 1.7), lens: Some(34.0)),
         ]),
         camp: (22.0, 20.0),
         foes: [
@@ -98,16 +108,17 @@
         ],
         decoy: Some((16.8, 12.9)), campfire: Some((19.6, 14.2)),
     ),
-    // 9. A high, slow drift towards Market Row and the forest beyond it.
+    // 9. High over the edge of Pinewick, coming down towards the middle of it.
     (
         name: "aerial_flyover",
         time: 0.38,
         warm: 24, frames: 96,
+        from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (-92.0, 100.0, 40.0), look: (5.0, 92.0, 0.0)),
-            (at: (-66.0, 97.0, 37.0), look: (25.0, 90.0, 0.0)),
+            (at: (-118.0, -58.0, 40.0), look: (30.0, 24.0, 4.0)),
+            (at: (-92.0, -46.0, 34.0), look: (56.0, 28.0, 4.0)),
         ]),
-        camp: (-95.0, 70.0),
+        camp: (0.0, 20.0),
     ),
     // A supply drop coming down by the track: it lands on frame 57, and the smoke starts.
     (
@@ -172,8 +183,8 @@
         time: 0.43,
         warm: 40, frames: 108,
         view: Rail([
-            (at: (-13.0, 99.4, 1.35), look: (3.0, 95.6, 1.1)),
-            (at: (-11.8, 99.0, 1.4), look: (3.0, 95.8, 1.4)),
+            (at: (-11.0, 97.4, 1.35), look: (4.0, 95.8, 1.1), lens: Some(30.0)),
+            (at: (-10.0, 97.2, 1.4), look: (4.0, 95.8, 1.3), lens: Some(30.0)),
         ]),
         camp: (4.0, 96.0),
         foes: [(at: (-1.5, -1.4), fight: true, raid: true), (at: (1.8, 1.5), fight: true, raid: true), (at: (4.2, -1.8), fight: true, raid: true)],
@@ -194,13 +205,14 @@
         decoy: Some((-21.0, 97.6)),
         lobs: [(k: 1, what: SmokeGrenade, from: (-4.0, 95.6, 0.4), to: (-3.0, 95.4, 0.1), fuse: 0.3)],
     ),
-    // 15. A built-up AK-74M (red dot, suppressor, light) on Market Row.
+    // 15. A built-up AK-74M (red dot, suppressor, light) in Pinewick.
     (
         name: "fp_red_dot",
         time: 0.42,
         warm: 40, frames: 96,
-        view: Fp(at: (-14.0, 97.6), look: (3.0, 95.6, 1.3), gun: Some(Ak74m), ads: true),
-        camp: (4.0, 96.0),
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Fp(at: (-34.0, 20.6), look: (0.0, 20.0, 1.3), gun: Some(Ak74m), ads: true),
+        camp: (-21.0, 20.0),
         foes: [(at: (-1.0, -1.0), fight: true, target: true), (at: (4.0, 1.6), fight: true)],
         fire: [(14, 36), (54, 80)],
         parts: [SideRail, RedDot, Suppressor545, WeaponLight],
@@ -233,7 +245,7 @@
         warm: 40, frames: 100,
         view: Fp(at: (-16.0, 98.6), look: (3.0, 96.0, 1.2), gun: Some(Ak74m)),
         camp: (4.0, 96.0),
-        foes: [(at: (3.0, 0.4), fight: true, raid: true, hp: 400.0)],
+        foes: [(at: (-7.0, 0.2), fight: true, raid: true, hp: 400.0)],
         fire: [(3, 8)],
         reload: Some(16),
     ),

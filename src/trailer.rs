@@ -12,7 +12,7 @@
 
 use crate::{
     Interact, Interactable, Looting, UiMode,
-    ai::{Mode, Scav, ScavRig},
+    ai::{Mode, Scav},
     building::{self, BaseGrid, BuildAssets, BuildState},
     items::{Inventory, ItemId},
     physics::Colliders,
@@ -205,6 +205,9 @@ struct Foe {
     /// Rounds left in the gun, to see it run dry.
     #[serde(default)]
     rounds: Option<u32>,
+    /// One of the Garrison's, in their kit.
+    #[serde(default)]
+    garrison: bool,
 }
 
 fn whole() -> f32 {
@@ -270,6 +273,42 @@ struct Plan {
     /// The raid base stands in the clearing (for the whole run of shots).
     #[serde(default)]
     base: bool,
+    /// Every point above is counted from here instead of the middle of the map, along (x) and
+    /// across (z) something turned this far from east towards south: a town's streets, say.
+    #[serde(default)]
+    from: Option<(Vec2, f32)>,
+}
+
+impl Plan {
+    /// Its points as they are on the map.
+    fn placed(mut self) -> Self {
+        let Some((at, turn)) = self.from.take() else { return self };
+        let f = crate::region::Frame { at, turn };
+        let up = |p: &mut [f32; 3]| (p[0], p[1]) = f.out(Vec2::new(p[0], p[1])).into();
+        match &mut self.view {
+            View::Fp { at, look, .. } => {
+                *at = f.out(*at);
+                up(look);
+            }
+            View::Rail(keys) => keys.iter_mut().for_each(|k| {
+                up(&mut k.at);
+                up(&mut k.look);
+            }),
+            View::Intro { .. } => {}
+        }
+        for p in [Some(&mut self.camp), self.decoy.as_mut(), self.campfire.as_mut()].into_iter().flatten() {
+            *p = f.out(*p);
+        }
+        for l in &mut self.lobs {
+            up(&mut l.from);
+            up(&mut l.to);
+        }
+        // (Where the scavs are is counted from the camp already, so these only turn.)
+        for p in self.foes.iter_mut().flat_map(|f| [Some(&mut f.at), f.goal.as_mut()]).flatten() {
+            *p = Vec2::from_angle(turn).rotate(*p);
+        }
+        self
+    }
 }
 
 /// Every shot there is, from `trailer/shots.ron`: what they are, where the camera goes, who's in
@@ -279,7 +318,8 @@ fn plans() -> &'static [Plan] {
     ALL.get_or_init(|| {
         let path = std::env::var("HOLDOUT_TRAILER_SHOTS").unwrap_or_else(|_| "trailer/shots.ron".into());
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("trailer: can't read {path}: {e}"));
-        ron::from_str(&text).unwrap_or_else(|e| panic!("trailer: {path}: {e}"))
+        let all: Vec<Plan> = ron::from_str(&text).unwrap_or_else(|e| panic!("trailer: {path}: {e}"));
+        all.into_iter().map(Plan::placed).collect()
     })
 }
 
@@ -309,6 +349,10 @@ struct Trailer {
     last: Option<(usize, u32)>,
     /// Time is stopped until the shot's scenery has arrived (see `hold_still`).
     holding: bool,
+    /// The buildings and woods round the shot are still going up, so there's nothing to draw yet.
+    raising: bool,
+    /// The shot's scavs have been put in.
+    cast: bool,
     /// How many shots have had their scenery arrive.
     settled: usize,
 }
@@ -325,7 +369,7 @@ impl Plugin for TrailerPlugin {
         let out = std::env::var("HOLDOUT_TRAILER_OUT").unwrap_or_else(|_| "footage".into());
         info!("trailer: filming {:?} into {out}", shots.iter().map(|&i| &plans()[i].name).collect::<Vec<_>>());
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps())))
-            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, settled: 0 })
+            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0 })
             .add_systems(Update, hold_still.before(direct))
             .add_systems(Update, direct.before(crate::player::look).before(crate::weapons::aim_and_fire).before(crate::building::place))
             .add_systems(Update, frame_camera.after(crate::player::camera_motion).after(crate::weapons::aim_and_fire))
@@ -345,11 +389,21 @@ fn hold_still(
     server: Res<AssetServer>,
     (surfaces, shaders): (Res<crate::surface::Surfaces>, Res<crate::surface::ShadersLeft>),
     scavs: Option<Res<crate::ai::ScavAssets>>,
-    mut held: Local<u32>,
-    mut ready: Local<u32>,
+    (place, cam): (crate::menu::Place, Query<&GlobalTransform, With<PlayerCamera>>),
+    (mut raised, mut held, mut ready): (Local<u32>, Local<u32>, Local<u32>),
 ) {
     let hold = st.k == 1 && st.settled == st.cur && st.cur < st.shots.len();
-    if hold {
+    if hold && !st.cast {
+        // First whatever stands there: a town takes a few hundred frames to go up, and none of
+        // them are worth drawing.
+        *raised += 1;
+        let up = *raised > 4 && cam.single().is_ok_and(|c| place.ready(c.translation().xz()));
+        (st.holding, st.raising) = (true, !up && *raised < 6000);
+        if !st.raising {
+            info!("trailer: the place is up after {} frames", *raised);
+            *raised = 0;
+        }
+    } else if hold {
         let there = surfaces.load_progress(&server) >= 1.0 && scavs.is_none_or(|s| s.load_progress(&server) >= 1.0) && shaders.count() == 0;
         *held += 1;
         *ready = if there { *ready + 1 } else { 0 };
@@ -369,7 +423,7 @@ fn hold_still(
 /// Most warm-up frames are only there for the scavs to get going, so they aren't drawn: that's a
 /// third of the filming time saved. Drawing starts again a few frames before the first saved one.
 fn rest_camera(st: Res<Trailer>, mut cam: Query<&mut Camera, With<PlayerCamera>>) {
-    let draw = st.staged && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 10 >= warm(&plans()[i])));
+    let draw = st.staged && !st.raising && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 10 >= warm(&plans()[i])));
     for mut c in &mut cam {
         if c.is_active != draw {
             c.is_active = draw;
@@ -395,7 +449,7 @@ fn direct(
     terrain: Res<Terrain>,
     mut player: Query<(&mut Player, &mut Transform), Without<Scav>>,
     mut scavs: Query<(Entity, &mut Transform, &mut Scav), Without<Player>>,
-    rigs: Query<(), With<ScavRig>>,
+    (people, mut rng): (Option<Res<crate::ai::ScavAssets>>, ResMut<crate::WorldRng>),
     (mut inv, mut hands, mut mode, mut build): (ResMut<Inventory>, ResMut<Hands>, ResMut<UiMode>, ResMut<BuildState>),
     (mut mouse, mut keys): (ResMut<ButtonInput<MouseButton>>, ResMut<ButtonInput<KeyCode>>),
     (ba, wa, mut colliders, mut grid): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>, ResMut<Colliders>, ResMut<BaseGrid>),
@@ -409,9 +463,9 @@ fn direct(
     vitals.health = 100.0;
     vitals.hurt = 0.0;
     vitals.stamina = 100.0;
-    // Let the world load and the scavs get their bodies before the first shot.
+    // Let the world load before the first shot.
     if !st.staged {
-        if st.frame < 48 || rigs.iter().count() < 5 {
+        if st.frame < 48 || people.is_none() {
             return;
         }
         st.staged = true;
@@ -438,6 +492,21 @@ fn direct(
         }
     }
     if st.holding {
+        // The place is up: put the shot's own scavs in it.
+        if let (true, false, false, Some(people), Some(&i)) = (st.k == 1, st.raising, st.cast, &people, st.shots.get(st.cur)) {
+            let plan = &plans()[i];
+            for f in &plan.foes {
+                let at = plan.camp + f.at;
+                let at = Vec3::new(at.x, terrain.height(at.x, at.y), at.y);
+                let role = if f.garrison { crate::ai::Role::Garrison } else { crate::ai::Role::Scav };
+                let e = crate::ai::spawn_as(&mut commands, people, &terrain, at, at, f.raid, role, &mut rng.0);
+                if f.target {
+                    st.target = Some(e);
+                }
+                st.foes.push((e, *f));
+            }
+            st.cast = true;
+        }
         return;
     }
     // Move on to the next shot only once the last frame of this one has been drawn, so every
@@ -480,36 +549,10 @@ fn direct(
         st.target = None;
         st.loot_target = None;
         looting.0 = None;
-        let camp = Vec3::new(plan.camp.x, terrain.height(plan.camp.x, plan.camp.y), plan.camp.y);
-        // Cast the ones already nearest the spot first.
-        let mut free: Vec<(Entity, f32)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| {
-                // With `HOLDOUT_GANG` the patrol is the Sexton, with the guards behind.
-                let place = match s.role {
-                    crate::ai::Role::Sexton if plan.name == "scav_patrol" => -2.0,
-                    crate::ai::Role::Guard(_) if plan.name == "scav_patrol" => -1.0,
-                    _ => t.translation.xz().distance(plan.camp),
-                };
-                (e, place)
-            }).collect();
-        free.sort_by(|a, b| b.1.total_cmp(&a.1));
-        for f in &plan.foes {
-            let Some((e, _)) = free.pop() else { break };
-            if let Ok((_, mut t, mut s)) = scavs.get_mut(e) {
-                let at = camp + Vec3::new(f.at.x, 0.0, f.at.y);
-                t.translation = Vec3::new(at.x, terrain.height(at.x, at.z), at.z);
-                s.home = t.translation;
-                s.goal = t.translation;
-                s.hp = f.hp;
-                s.mag = f.rounds.unwrap_or(s.mag);
-                s.raid = f.raid;
-                s.cover = None;
-                s.awareness = if f.fight || f.free { 1.0 } else { 0.0 };
-                s.mode = if f.fight || f.free { Mode::Engage } else { Mode::Idle };
-            }
-            if f.target {
-                st.target = Some(e);
-            }
-            st.foes.push((e, *f));
+        // Nobody but the shot's own scavs, who are put in once the place is up.
+        st.cast = false;
+        for (e, ..) in &scavs {
+            commands.entity(e).despawn();
         }
         if let View::Fp { at, look, gun, .. } = plan.view {
             let y = terrain.height(at.x, at.y);
@@ -530,6 +573,17 @@ fn direct(
         }
     }
 
+    if st.k == 1 {
+        for (e, f) in &st.foes {
+            let Ok((_, _, mut s)) = scavs.get_mut(*e) else { continue };
+            s.hp = f.hp;
+            s.mag = f.rounds.unwrap_or(s.mag);
+            s.raid = f.raid;
+            s.awareness = if f.fight || f.free { 1.0 } else { 0.0 };
+            s.mode = if f.fight || f.free { Mode::Engage } else { Mode::Idle };
+        }
+    }
+
     if let (true, Some(k), Some(ba), Some(wa)) = (plan.name == "build_fort", st.k.checked_sub(warm(plan)).map(|k| k + 1), &ba, &wa) {
         // However many pieces are due by this frame, less those by the last.
         let due = |k: u32| if preview() { k as usize * 100 } else { (k.saturating_sub(FORT.1 - 1) as f32 * FORT.2) as usize };
@@ -542,22 +596,10 @@ fn direct(
         throws.write(crate::grenade::Throw { kind: l.what, from, vel: crate::grenade::lob(from, to), by_player: true, fuse: Some(l.fuse) });
     }
 
-    // Keep the cast in character; everyone else stays calm and out of it. Anyone else near a
-    // fight is sent to stand well behind the camera, out of the picture.
+    // Keep the cast in character; anyone else stays calm and out of it.
     let player_pos = ptr.translation;
-    let away = (player_pos.xz() - plan.camp).normalize_or(Vec2::X);
-    let behind = player_pos.xz() + away * 30.0;
-    let mut n = 0.0;
     let camp3 = Vec3::new(plan.camp.x, terrain.height(plan.camp.x, plan.camp.y), plan.camp.y);
     for (e, mut t, mut s) in &mut scavs {
-        let cast = st.foes.iter().any(|f| f.0 == e);
-        if !cast && !s.dead && !plan.foes.is_empty() && (t.translation.xz().distance(plan.camp) < 45.0 || t.translation.xz().distance(behind) < 12.0) {
-            let at = behind + away.perp() * (n * 2.5 - 6.0);
-            n += 1.0;
-            t.translation = Vec3::new(at.x, terrain.height(at.x, at.y), at.y);
-            s.home = t.translation;
-            s.goal = t.translation;
-        }
         match st.foes.iter().find(|f| f.0 == e).map(|f| f.1) {
             // Left to it.
             Some(f) if f.free => {}
@@ -698,6 +740,12 @@ fn direct(
     if let Some(k) = saved {
         let path = format!("{}/{}/f_{:04}.png", st.out, plan.name, k);
         if k == 1 {
+            for (e, f) in &st.foes {
+                match scavs.get(*e) {
+                    Ok((_, t, s)) => info!("trailer: one of them is at {:.1}, sent to {:.1}, {:?}{}", t.translation, plan.camp + f.at, s.mode, if s.dead { ", dead" } else { "" }),
+                    Err(_) => warn!("trailer: one of them is gone"),
+                }
+            }
             let _ = std::fs::create_dir_all(format!("{}/{}", st.out, plan.name));
             let _ = std::fs::remove_file(format!("{}/{}/shots.txt", st.out, plan.name));
         }

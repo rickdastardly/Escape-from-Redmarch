@@ -58,7 +58,7 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "28";
+pub const BUILD: &str = "28.1";
 const NEWS: [(&str, &str); 8] = [
     ("Four kilometres of it", "A city, five towns, sixteen villages, and a thousand buildings you can walk into and search."),
     ("Scavs that move", "They run, sidestep, lean, flinch and reload with their whole bodies."),
@@ -766,7 +766,7 @@ fn last_game(root: &mut ChildSpawnerCommands, card: impl Bundle, l: &crate::save
 /// The people whose work this is made with (the full list, with links, is CREDITS.md).
 const CREDITS: [(&str, &str); 7] = [
     ("GUNS (SKETCHFAB, CC-BY 4.0)", "suspensy, FJH, SpatialNeglect, VITALIY MARUSEV, Artem Goyko, FractalStructure"),
-    ("GEAR, HANDS, VEHICLES AND STREET (SKETCHFAB, CC-BY 4.0)", "TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, Karnaval, Pieter Ferreira, bobeer, Rashad Ibrahimli, ROH3D, Renafox, sergeilihandristov, Colin.Greenall"),
+    ("GEAR, HANDS, VEHICLES AND STREET (SKETCHFAB, CC-BY 4.0)", "TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, britdawgmasterfunk, Pieter Ferreira, bobeer, Rashad Ibrahimli, ROH3D, Renafox, sergeilihandristov, Colin.Greenall"),
     ("PEOPLE", "Microsoft Rocketbox (MIT)"),
     ("TEXTURES AND SKY", "Poly Haven and ambientCG (CC0)"),
     ("SOUND (CC0)", "Free Firearm Sound Library by Ben Jaszczak, Kenney, Warfork, rubberduck, garsipal"),

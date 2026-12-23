@@ -148,7 +148,7 @@ fn laser(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, colliders: R
             near = Some((d, n));
         }
         for (tr, s) in &scavs {
-            if let Some((d, _)) = crate::physics::ray_capsule(from, dir, tr.translation, 0.3, 1.78).filter(|(d, _)| !s.dead && near.is_none_or(|b| *d < b.0)) {
+            if let Some((d, _)) = crate::physics::ray_body(from, dir, tr.translation, tr.translation + s.skull, 0.3).filter(|(d, _)| !s.dead && near.is_none_or(|b| *d < b.0)) {
                 near = Some((d, -dir));
             }
         }

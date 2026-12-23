@@ -2,7 +2,7 @@
 can wear or carry, so the inventory can show what's equipped (Blender 4.0, Eevee).
 
     DISPLAY=:99 blender -b --python tools/render_loadout.py -- assets/characters/soldier_05.glb \
-        "Game Project/incoming/sketchfab" /tmp/icons/src assets/icons/loadout [names...]
+        incoming/sketchfab /tmp/icons/src assets/icons/loadout [names...]
 
 Set WORN=<file.glb> to also write what scavs wear in the game, each piece in the space of the bone it
 rides on (tools/dress_soldiers.py should have been run on the soldier first).
@@ -10,7 +10,7 @@ rides on (tools/dress_soldiers.py should have been run on the soldier first).
 The base is the Rocketbox soldier in plain combat uniform (no vest of his own), in his idle pose.
 Each layer is the same size, from the same camera, with the body as a holdout: whatever the body
 hides is cut out, so the game just stacks the layers over the base. Backpacks and rigs come from
-the Sketchfab downloads (credits in assets/textures/CREDITS.md); the rifle from the game's AK
+the Sketchfab downloads (credits in assets/textures/CREDITS.md; r6_carrier is made by tools/make_carrier.py); the rifle from the game's AK
 kit, the pistol, hatchet and pickaxe from Poly Haven.
 """
 import bpy, sys, os, math
@@ -513,7 +513,7 @@ GEAR = {
     "tacticalvest": lambda: wear_chest(sketchfab("r2_tactical_vest"), 0.5, NECK.z + 0.03),
     # This one has a tall padded collar; cut it off at the shoulders.
     "platecarrier": lambda: platecarrier(),
-    "armorcarrier": lambda: wear_chest(sketchfab("r3_armor_carrier"), float(os.environ.get("AC_W", "0.44")), NECK.z + float(os.environ.get("AC_TOP", "0.02")), 0.03, float(os.environ.get("AC_FWD", "0.045"))),
+    "armorcarrier": lambda: wear_chest(sketchfab("r6_carrier"), float(os.environ.get("AC_W", "0.49")), NECK.z + float(os.environ.get("AC_TOP", "0.02")), 0.03, float(os.environ.get("AC_FWD", "0.0"))),
     # Rifles slung across the back: primary muzzle-up over the right shoulder, secondary over
     # the left, a little further out.
     "primary": lambda: place(ak(), 0.9, (0, math.radians(-28), 0), Vector((-0.03, BACK + 0.05, SPINE2.z - 0.02))),
@@ -553,8 +553,8 @@ def sidearm():
 
 # What scavs wear in the game: the bone each piece rides on, and how many triangles it keeps.
 WORN = os.environ.get("WORN")
-RIDES = {"steelhelmet": ("Head", 3000), "compositehelmet": ("Head", 4500), "assaulthelmet": ("Head", 4200), "tacticalvest": ("Spine2", 6000), "platecarrier": ("Spine2", 6000), "armorcarrier": ("Spine2", 6000), "hikingpack": ("Spine2", 4000), "assaultpack": ("Spine2", 5000)}
-THICKER = {"armorcarrier": 0.075, "platecarrier": 0.012, "tacticalvest": 0.012, "hikingpack": 0.02, "assaultpack": 0.02}
+RIDES = {"steelhelmet": ("Head", 3000), "compositehelmet": ("Head", 4500), "assaulthelmet": ("Head", 4200), "tacticalvest": ("Spine2", 6000), "platecarrier": ("Spine2", 6000), "armorcarrier": ("Spine2", 8000), "hikingpack": ("Spine2", 4000), "assaultpack": ("Spine2", 5000)}
+THICKER = {"armorcarrier": 0.02, "platecarrier": 0.012, "tacticalvest": 0.012, "hikingpack": 0.02, "assaultpack": 0.02}
 worn_objs = []
 
 

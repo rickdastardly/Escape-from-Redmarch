@@ -475,11 +475,15 @@ fn ray_shape(o: Vec3, d: Vec3, c: &Collider) -> Option<(f32, Vec3, f32)> {
 
 /// Ray against a vertical capsule (used for characters). Returns distance and whether it hit the head.
 pub fn ray_capsule(o: Vec3, d: Vec3, feet: Vec3, radius: f32, height: f32) -> Option<(f32, bool)> {
+    ray_body(o, d, feet, feet + Vec3::Y * (height - 0.12), radius)
+}
+
+/// The same for someone whose head isn't straight over their feet: leaning, kneeling, running.
+pub fn ray_body(o: Vec3, d: Vec3, feet: Vec3, skull: Vec3, radius: f32) -> Option<(f32, bool)> {
     // Head sphere first.
-    let head = feet + Vec3::Y * (height - 0.12);
-    let head_hit = ray_sphere(o, d, head, 0.13);
+    let head_hit = ray_sphere(o, d, skull, 0.13);
     let a = feet + Vec3::Y * radius;
-    let b = feet + Vec3::Y * (height - 0.3);
+    let b = feet.lerp(skull, 0.8).with_y(skull.y - 0.18);
     // Sample the segment as a few spheres; accurate enough for gameplay.
     let mut best: Option<f32> = None;
     for i in 0..=6 {

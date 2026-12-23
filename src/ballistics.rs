@@ -9,7 +9,7 @@ use crate::{
     audio::{Sfx, SfxKind},
     health::Part,
     items::{Inventory, ItemId},
-    physics::{ColKind, Colliders, ray_capsule},
+    physics::{ColKind, Colliders, ray_body, ray_capsule},
     player::{Damage, Player, PlayerCamera},
     terrain::Terrain,
     ai::{Scav, hit_scav},
@@ -215,10 +215,9 @@ fn fly(
                     if s.dead || Some(se) == b.owner {
                         continue;
                     }
-                    let tall = if s.crouch && s.aiming { 1.2 } else { 1.78 };
-                    if let Some((t, head)) = ray_capsule(a, dir, tr.translation, 0.3, tall) {
+                    if let Some((t, head)) = ray_body(a, dir, tr.translation, tr.translation + s.skull, 0.3) {
                         if t <= len && t < wall_d && victim.is_none_or(|v| t < v.0) {
-                            victim = Some((t, Some(se), part_hit(a + dir * t, dir, tr, tall, head)));
+                            victim = Some((t, Some(se), part_hit(a + dir * t, dir, tr, s.skull.y + 0.12, head)));
                         }
                     }
                 }
@@ -329,9 +328,18 @@ fn fly(
             let dir = b.vel.normalize();
             let len = (b.vel.length() * dt).min(flown * 0.9).clamp(0.5, 9.0);
             let blend = (1.0 - flown / 30.0).clamp(0.0, 1.0);
-            *tr = Transform::from_translation(b.pos - dir * len * 0.5 + s.offset * blend).looking_to(dir, Vec3::Y).with_scale(Vec3::new(1.0, 1.0, len));
+            let tip = b.pos + s.offset * blend;
+            let wide = ear.map_or(1.0, |ear| thickness(tip, dir, len, ear));
+            *tr = Transform::from_translation(tip - dir * len * 0.5).looking_to(dir, Vec3::Y).with_scale(Vec3::new(wide, wide, len));
         }
     }
+}
+
+/// How thick to draw a streak ending at `tip`, next to its 18 mm mesh: about two pixels wherever
+/// it is, so it isn't a glowing bar by your ear or a broken line across the valley.
+fn thickness(tip: Vec3, dir: Vec3, len: f32, eye: Vec3) -> f32 {
+    let near = tip - dir * (tip - eye).dot(dir).clamp(0.0, len);
+    ((0.002 + near.distance(eye) * 0.0018) / 0.018).clamp(0.12, 12.0)
 }
 
 /// The part of a standing body a bullet struck, from where it met the capsule round it.

@@ -4,7 +4,7 @@
 
 A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, build somewhere to hold, take on tasks from the survivors and fight the scavs who run the streets.
 
-**Status:** early development, demo build 28. The first of eight territories, the Hollow Pines, is playable: four kilometres across, with a city, five towns and sixteen villages.
+**Status:** early development, demo build 28.1. The first of eight territories, the Hollow Pines, is playable: four kilometres across, with a city, five towns and sixteen villages.
 
 ![Trailer still](media/trailer_still.jpg)
 
@@ -14,9 +14,11 @@ A first-person survival game about scavenging, base building and combat, written
 
 ## Download and play (Windows)
 
-**The easy way:** download **`EscapeFromRedmarch-Setup.exe`** from the [latest release](../../releases/latest) and run it. It's a small program that downloads the whole game, checks it, and puts it on your Start menu. Run it again later to update (it keeps your saves), or to remove the game.
+### [Download the installer](../../releases/latest/download/EscapeFromRedmarch-Setup.exe) (4 MB)
 
-**By hand:** download **`EscapeFromRedmarch-Windows.zip`** from the same page. It's the complete game in one file. Unzip it anywhere and run `EscapeFromRedmarch.exe`. Keep the `assets` folder next to the exe.
+That's the only file you need. Run it and it downloads the whole game (1.7 GB), checks it, and puts it on your Start menu. Run it again later to update (it keeps your saves), or to remove the game.
+
+If you'd rather do it by hand, [the complete game is also there as one zip](../../releases/latest/download/EscapeFromRedmarch-Windows.zip). Unzip it anywhere and run `EscapeFromRedmarch.exe`. Keep the `assets` folder next to the exe.
 
 Neither exe is code-signed yet, so Windows SmartScreen may warn you. Choose **More info**, then **Run anyway**.
 
@@ -59,7 +61,7 @@ You can change every key in Esc > Settings > Controls.
 
 ## Building from source
 
-You need Rust 1.97 or newer. The game uses Bevy 0.20.1.
+You need Rust 1.97.1 or newer. The game uses Bevy 0.20.1.
 
 ```sh
 cargo run --release              # play

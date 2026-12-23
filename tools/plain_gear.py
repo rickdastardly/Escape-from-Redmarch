@@ -7,7 +7,6 @@ import numpy as np
 # copy plain cloth from (left, top).
 PATCHES = {
     "r2_tactical_vest": ("armor", (0.199, 0.151, 0.257, 0.238), (0.30, 0.27)),
-    "r3_armor_carrier": ("Plate_Carrier", (0.415, 0.582, 0.443, 0.614), (0.160, 0.690)),
 }
 
 # Download: what each material is dyed (linear RGB for its average colour, and how much of the

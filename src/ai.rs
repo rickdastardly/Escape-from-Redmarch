@@ -122,6 +122,8 @@ pub struct Scav {
     /// Where the muzzle is, as drawn, and the throwing hand.
     pub muzzle: Option<Vec3>,
     pub hand: Vec3,
+    /// The middle of the head as drawn, from the feet.
+    pub skull: Vec3,
 }
 
 /// What someone is to the others.
@@ -207,6 +209,7 @@ impl Scav {
             pitch: 0.0,
             look: Vec2::ZERO,
             muzzle: None,
+            skull: Vec3::Y * 1.66,
             hand: Vec3::ZERO,
         }
     }
