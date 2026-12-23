@@ -1,2 +1,0 @@
-e3e20b470efc952a9e8ef757d2fe4c6d29e24a35bab4b544ce5cf423df22190c  EscapeFromRedmarch-Windows.zip
-8374b1ff87e56b570934c221ab15ae952fa6f1ffd6199c4b5cc7f991189ee779  EscapeFromRedmarch-Setup.exe
