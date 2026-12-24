@@ -78,6 +78,10 @@ pub enum SfxKind {
     Crash,
     Thud,
     Clang,
+    /// A tree giving way, coming down, and a rock going to bits.
+    TreeCrack,
+    TreeFall,
+    Rubble,
     /// One of each sort, for the sliders in the settings.
     Sample(u8),
 }
@@ -407,6 +411,9 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 s.play(Play::new("impacts/flesh", "heavy", 1.0).at(e.at, 9.0));
                 Play::new("vehicle", "crash", 0.45).pitch(0.8)
             }
+            SfxKind::TreeCrack => Play { near: 12.0, ..Play::new("world/tree", "crack", 1.0) },
+            SfxKind::TreeFall => Play { near: 16.0, ..Play::new("world/tree", "fall", 1.0) },
+            SfxKind::Rubble => Play { near: 8.0, ..Play::new("world/tree", "rubble", 0.9) },
             SfxKind::Clang => Play::new("impacts/metal", "", 0.9),
             SfxKind::Skill => Play::new("ui", "skill", 0.8),
             SfxKind::Level => Play::new("ui", "level", 1.0),

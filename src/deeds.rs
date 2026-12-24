@@ -29,6 +29,9 @@ pub enum Foe {
     Garrison,
     Guard,
     Sexton,
+    /// The Red Tide's, and the Chapter's.
+    Tide,
+    Chapter,
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -56,6 +59,10 @@ pub enum Deed {
     /// A container looked into for the first time.
     Searched { drop: bool },
     Unlocked,
+    /// Your banner put up, an attack on what you hold seen off, and somebody won over.
+    Claimed,
+    Held,
+    Befriended,
     Built(Piece),
     Mended,
     Crafted(ItemId, u32),
@@ -123,9 +130,11 @@ pub(crate) fn foe(s: &Scav) -> Foe {
     match s.role {
         Role::Sexton => Foe::Sexton,
         Role::Guard(_) => Foe::Guard,
-        Role::Scav if s.raid => Foe::Raider,
-        Role::Scav => Foe::Scav,
-        Role::Garrison => Foe::Garrison,
+        _ if s.side == crate::factions::Side::Garrison => Foe::Garrison,
+        _ if s.side == crate::factions::Side::Tide => Foe::Tide,
+        _ if s.side == crate::factions::Side::Chapter => Foe::Chapter,
+        _ if s.raid => Foe::Raider,
+        _ => Foe::Scav,
     }
 }
 

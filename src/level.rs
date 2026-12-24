@@ -140,6 +140,8 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
                 Foe::Scav => (200, "Scav down"),
                 Foe::Raider => (250, "Raider down"),
                 Foe::Garrison => (350, "Garrison soldier down"),
+                Foe::Tide => (300, "Red Tide raider down"),
+                Foe::Chapter => (300, "Chapter warden down"),
                 Foe::Guard => (400, "Guard down"),
                 Foe::Sexton => (1200, "The Sexton is down"),
             };
@@ -168,6 +170,9 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
         Deed::Lived => say(250, "Survived another day".into()),
         Deed::HeldOff => say(600, "Raid beaten off".into()),
         Deed::Built(_) => say(10, "Built".into()),
+        Deed::Claimed => say(400, "Ground taken".into()),
+        Deed::Held => say(500, "Ground held".into()),
+        Deed::Befriended => say(350, "A friend made".into()),
         Deed::Mended => (5, None),
         Deed::Crafted(..) => say(10, "Crafted".into()),
         Deed::Repaired => say(25, "Repaired".into()),

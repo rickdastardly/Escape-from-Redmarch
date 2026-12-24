@@ -277,7 +277,7 @@ fn fly(
         commands.entity(e).despawn();
         // Whoever the fragments can see gets them.
         for (st, mut s) in &mut scavs {
-            if s.dead {
+            if s.dead || g.by_player && s.side == crate::factions::Side::Yours {
                 continue;
             }
             let harm = blast(at, st.translation, if s.crouch { 1.15 } else { 1.75 }, &colliders);

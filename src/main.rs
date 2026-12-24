@@ -30,7 +30,10 @@ mod devview;
 mod drive;
 mod drops;
 mod errands;
+mod factions;
+mod felling;
 mod fire;
+mod folk;
 mod fonts;
 mod grass;
 mod grenade;
@@ -297,7 +300,7 @@ fn main() {
             weapons::WeaponsPlugin,
             guns::GunsPlugin,
             building::BuildingPlugin,
-            (ai::AiPlugin, limbs::LimbsPlugin, own_body::OwnBodyPlugin),
+            (ai::AiPlugin, factions::FactionsPlugin, folk::FolkPlugin, limbs::LimbsPlugin, own_body::OwnBodyPlugin),
             hud::HudPlugin,
             inventory_ui::InventoryUiPlugin,
             showcase::ShowcasePlugin,
@@ -305,7 +308,7 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), grenade::GrenadePlugin, gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), (grenade::GrenadePlugin, felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, scans::ScansPlugin, devview::DevViewPlugin))

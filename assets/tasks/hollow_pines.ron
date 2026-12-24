@@ -1,4 +1,4 @@
-// Territory 1, Hollow Pines: 37 main and 86 side tasks.
+// Territory 1, Hollow Pines: 37 main and 91 side tasks.
 // Givers: "narrator" and "kestrel" start their tasks by themselves; "mara", "corwin" and "varley"
 // are people you talk to (F). `turn_in` is who you go back to, when that isn't the giver.
 // Places: the shelter (0, 4), Mara's camp (18, -30), Corwin's camp (26, 58), the lake (62, -48),
@@ -1786,5 +1786,72 @@
         turn_in: "varley",
         done: "The lights stayed on. A girl was born at four in the morning. They don't know your name, and it's better that way.",
         rewards: [(Mag545x30, 3), (Ammo545, 90), (Cash, 600)],
+    ),
+    (
+        id: "hp_f1",
+        title: "A flag of your own",
+        kind: Side,
+        giver: "mara",
+        requires: ["hp_m09"],
+        brief: "A house is one thing. Holding ground is another. There are old flagpoles all over these woods, by the good spots. Clear one out, put your own colours up, and people will start to think of you as somebody.",
+        objectives: [
+            Take(count: 1, label: "Clear a site and put your banner up"),
+        ],
+        done: "I saw it from the lake. It's a good flag. People have been asking whose it is. I told them.",
+        rewards: [(Cash, 150), (MetalParts, 6)],
+    ),
+    (
+        id: "hp_f2",
+        title: "Somebody at your back",
+        kind: Side,
+        giver: "corwin",
+        requires: ["hp_m05"],
+        brief: "You know what your trouble is? You've got nobody to blame. Get some company. There's a forester up at Hagg Sawmill, starving to death out of pride, and a post rider by St Osyth's with a bad leg.",
+        objectives: [
+            Befriend(count: 1, label: "Win somebody over: find out what they need"),
+        ],
+        done: "See? Two heads. Twice the brains, twice the snacks.",
+        rewards: [(Cash, 90), (CannedStew, 2)],
+    ),
+    (
+        id: "hp_f3",
+        title: "Two flags is a border",
+        kind: Side,
+        giver: "varley",
+        requires: ["hp_f1"],
+        brief: "One flag is a camp. Three is a country. Take two more, and put somebody on each who can shoot.",
+        objectives: [
+            Take(count: 2, label: "Put your banner up over 2 more sites"),
+        ],
+        done: "Three. Now they'll come for you. That's how you know it's real. Man your posts.",
+        rewards: [(Ammo545, 90), (Cash, 300)],
+        level: 5,
+    ),
+    (
+        id: "hp_f4",
+        title: "A company",
+        kind: Side,
+        giver: "varley",
+        requires: ["hp_f2"],
+        brief: "I've commanded people who were ordered to follow me. It's worth very little. Find me three who'd follow you for nothing.",
+        objectives: [
+            Befriend(count: 3, label: "Win 3 people over"),
+        ],
+        done: "Good people. I'd have taken any of them. Don't waste them.",
+        rewards: [(AssaultHelmet, 1), (Cash, 300)],
+        level: 6,
+    ),
+    (
+        id: "hp_f5",
+        title: "Harrow Hall",
+        kind: Side,
+        giver: "mara",
+        requires: ["hp_m08"],
+        brief: "My grandmother was in service at Harrow Hall. There's a tin of letters she never got back for. It'll be in what's left of the kitchen. I know it's silly.",
+        objectives: [
+            Find(near: In("Harrow Hall"), what: "the letter tin", label: "Find the tin of letters at Harrow Hall"),
+        ],
+        done: "That's her. That's her writing. She says the cook's a tyrant, and the footman has nice ears. That's my grandfather.",
+        rewards: [(Cash, 130), (PineTea, 2)],
     ),
 ]

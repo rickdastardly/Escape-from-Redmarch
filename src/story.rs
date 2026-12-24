@@ -17,6 +17,7 @@ use crate::{
     hud::font,
     items::{Inventory, Item, ItemId},
     player::{Player, PlayerCamera},
+    factions::{Side, Ties},
     sky::DayClock,
     terrain::Terrain,
     voice::{self, Say, Speaking},
@@ -27,7 +28,16 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-pub const TERRITORIES: [&str; 1] = [include_str!("../assets/tasks/hollow_pines.ron")];
+pub const TERRITORIES: [&str; 8] = [
+    include_str!("../assets/tasks/hollow_pines.ron"),
+    include_str!("../assets/tasks/cinderlands.ron"),
+    include_str!("../assets/tasks/merrow_coast.ron"),
+    include_str!("../assets/tasks/orrin_vale.ron"),
+    include_str!("../assets/tasks/sallow_fen.ron"),
+    include_str!("../assets/tasks/the_marches.ron"),
+    include_str!("../assets/tasks/the_wells.ron"),
+    include_str!("../assets/tasks/varn_flats.ron"),
+];
 
 const INK: Color = Color::srgb(0.9, 0.88, 0.8);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.6);
@@ -105,15 +115,19 @@ pub enum Who {
     Garrison,
     Raider,
     Sexton,
+    Tide,
+    Chapter,
 }
 
 impl Who {
     pub(crate) fn is(self, f: Foe) -> bool {
         match self {
-            Who::Scav => f != Foe::Garrison,
+            Who::Scav => !matches!(f, Foe::Garrison | Foe::Chapter),
             Who::Garrison => f == Foe::Garrison,
             Who::Raider => f == Foe::Raider,
             Who::Sexton => f == Foe::Sexton,
+            Who::Tide => f == Foe::Tide,
+            Who::Chapter => f == Foe::Chapter,
         }
     }
 }
@@ -156,12 +170,15 @@ pub enum Objective {
     /// Something there to see to. `what` is the words you see when you look at it.
     Work { at: Spot, secs: f32, what: String, label: String },
     /// Stay there for `secs` while `waves` lots of them come at you.
-    Hold { at: Spot, secs: u32, waves: u32, #[serde(default)] garrison: bool, label: String },
+    Hold { at: Spot, secs: u32, waves: u32, #[serde(default)] garrison: bool, #[serde(default)] by: Option<Side>, label: String },
     /// Come to a stop there at the wheel of a pickup, with this much in the back of it (unloaded then).
     Drive { at: Spot, #[serde(default)] load: Vec<(ItemId, u32)>, label: String },
     /// Pick up this many after taking the task (chopping, mining, picking or looting).
     Gather { item: ItemId, count: u32 },
     Survive { nights: u32 },
+    /// Put your banner up over this many sites, or win this many people over (factions.rs).
+    Take { count: u32, label: String },
+    Befriend { count: u32, label: String },
     /// Talk to the person you hand the task in to.
     Talk { label: String },
 }
@@ -177,6 +194,7 @@ impl Objective {
             Objective::Have { count, .. } | Objective::Deliver { count, .. } | Objective::Kill { count, .. } | Objective::Build { count, .. } => *count,
             Objective::Craft { count, .. } | Objective::Search { count, .. } | Objective::Gather { count, .. } => *count,
             Objective::Survive { nights } => *nights,
+            Objective::Take { count, .. } | Objective::Befriend { count, .. } => *count,
             Objective::Hold { secs, .. } => *secs,
         }
     }
@@ -195,7 +213,7 @@ impl Objective {
         let n = |c: u32, i: &ItemId| i.counted(c);
         match self {
             Objective::Reach { label, .. } | Objective::Kill { label, .. } | Objective::Search { label, .. } | Objective::Talk { label } => label.clone(),
-            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } | Objective::Drive { label, .. } => label.clone(),
+            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } | Objective::Drive { label, .. } | Objective::Take { label, .. } | Objective::Befriend { label, .. } => label.clone(),
             Objective::Have { item: i, count } => format!("Carry {}", n(*count, i)),
             Objective::Deliver { item: i, count } => match contact {
                 Some(c) => format!("Bring {} {}", name_of(c), n(*count, i)),
@@ -227,6 +245,9 @@ pub struct TaskDef {
     /// Your level has to be at least this before it's offered.
     #[serde(default)]
     pub level: u32,
+    /// Who won't thank you for it.
+    #[serde(default)]
+    pub against: Vec<Side>,
     /// Die, and it's all to do again.
     #[serde(default)]
     pub one_life: bool,
@@ -275,26 +296,41 @@ pub struct Person {
     /// Their camp fire.
     pub at: Vec2,
     model: &'static str,
+    /// Whose side they're on, and what the map calls them.
+    pub side: Side,
+    pub label: &'static str,
     greet: &'static [&'static str],
     nothing: &'static str,
 }
 
-pub static PEOPLE: [Person; 3] = [
-    Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
-    Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
+pub static PEOPLE: [Person; 17] = [
+    Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", side: Side::Loose, label: "Mara's camp", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
+    Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", side: Side::Loose, label: "Corwin's camp", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
     // Outside St Osyth's, by the gate.
-    Person { id: "varley", name: "Varley", at: Vec2::new(117.5, 320.5), model: "characters/soldier_05.glb", greet: &["varley_hello_1", "varley_hello_2", "varley_hello_3"], nothing: "varley_nothing" },
+    Person { id: "varley", name: "Varley", at: Vec2::new(117.5, 320.5), model: "characters/soldier_05.glb", side: Side::Loose, label: "Varley", greet: &["varley_hello_1", "varley_hello_2", "varley_hello_3"], nothing: "varley_nothing" },
+    // One or two for each of the other territories, by a fire of their own.
+    Person { id: "magda", name: "Magda", at: Vec2::new(-3383.0, 786.6), model: "characters/folk_townswoman.glb", side: Side::Loose, label: "Magda's fire", greet: &["magda_hello_1", "magda_hello_2"], nothing: "magda_nothing" },
+    Person { id: "tallow", name: "Tallow", at: Vec2::new(-2799.8, -1239.0), model: "characters/scav_worker.glb", side: Side::Tide, label: "Tallow's office", greet: &["tallow_hello_1", "tallow_hello_2"], nothing: "tallow_nothing" },
+    Person { id: "hester", name: "Captain Rowe", at: Vec2::new(2854.9, 787.0), model: "characters/folk_skipper.glb", side: Side::Union, label: "Captain Rowe", greet: &["hester_hello_1", "hester_hello_2"], nothing: "hester_nothing" },
+    Person { id: "quill", name: "Quill", at: Vec2::new(2580.2, -305.8), model: "characters/scav_hoodie.glb", side: Side::Loose, label: "Quill", greet: &["quill_hello_1", "quill_hello_2"], nothing: "quill_nothing" },
+    Person { id: "lammas", name: "Provost Lammas", at: Vec2::new(-270.8, -2847.5), model: "characters/folk_elder.glb", side: Side::Chapter, label: "Provost Lammas", greet: &["lammas_hello_1", "lammas_hello_2"], nothing: "lammas_nothing" },
+    Person { id: "imre", name: "Imre", at: Vec2::new(-776.2, -2367.2), model: "characters/scav_woodsman.glb", side: Side::Loose, label: "Imre's fire", greet: &["imre_hello_1", "imre_hello_2"], nothing: "imre_nothing" },
+    Person { id: "sedge", name: "Nan Sedge", at: Vec2::new(-2805.5, 2865.1), model: "characters/folk_jacket.glb", side: Side::Fen, label: "Nan Sedge", greet: &["sedge_hello_1", "sedge_hello_2"], nothing: "sedge_nothing" },
+    Person { id: "crispin", name: "Crispin Vole", at: Vec2::new(-1214.0, 2800.0), model: "characters/scav_flannel.glb", side: Side::Loose, label: "Vole's salvage", greet: &["crispin_hello_1", "crispin_hello_2"], nothing: "crispin_nothing" },
+    Person { id: "strand", name: "Captain Strand", at: Vec2::new(2626.3, -2046.7), model: "characters/soldier_05.glb", side: Side::Garrison, label: "Captain Strand", greet: &["strand_hello_1", "strand_hello_2"], nothing: "strand_nothing" },
+    Person { id: "dessa", name: "Dessa Pike", at: Vec2::new(2601.1, -1307.2), model: "characters/folk_drover.glb", side: Side::Loose, label: "Dessa", greet: &["dessa_hello_1", "dessa_hello_2"], nothing: "dessa_nothing" },
+    Person { id: "isolde", name: "Matron Vane", at: Vec2::new(-2845.5, -2342.1), model: "characters/folk_matron.glb", side: Side::Wells, label: "Matron Vane", greet: &["isolde_hello_1", "isolde_hello_2"], nothing: "isolde_nothing" },
+    Person { id: "barnaby", name: "Barnaby Loxley", at: Vec2::new(-1732.7, -2678.9), model: "characters/folk_porter.glb", side: Side::Loose, label: "Barnaby", greet: &["barnaby_hello_1", "barnaby_hello_2"], nothing: "barnaby_nothing" },
+    Person { id: "katya", name: "Katya Orlen", at: Vec2::new(221.6, 3069.4), model: "characters/folk_fitter.glb", side: Side::Lines, label: "Katya Orlen", greet: &["katya_hello_1", "katya_hello_2"], nothing: "katya_nothing" },
+    Person { id: "dez", name: "Dez", at: Vec2::new(2137.3, 2831.3), model: "characters/folk_denim.glb", side: Side::Loose, label: "The Last Station", greet: &["dez_hello_1", "dez_hello_2"], nothing: "dez_nothing" },
 ];
 
 /// Name shown on subtitles and in the log.
 pub fn name_of(who: &str) -> &'static str {
-    match who {
-        "mara" => "Mara",
-        "corwin" => "Corwin",
-        "varley" => "Varley",
-        "kestrel" => "Kestrel (radio)",
-        _ => "",
+    if who == "kestrel" {
+        return "Kestrel (radio)";
     }
+    PEOPLE.iter().find(|p| p.id == who).map_or("", |p| p.name)
 }
 
 #[derive(Resource)]
@@ -307,6 +343,10 @@ pub struct Story {
     pub tracked: Option<usize>,
     /// The task being offered in the talk window.
     pub offer: Option<usize>,
+    /// One you said "later" to: the next they've got comes first when you ask again.
+    passed: Option<usize>,
+    /// What tasks just done do for how sides think of you.
+    thanks: Vec<(Side, f32)>,
     /// Seconds until the next self-starting task may start (so briefings don't talk over each other).
     wait: f32,
     /// Bumped on every change, for the UI.
@@ -324,7 +364,7 @@ impl Story {
         }
         let n = defs.len();
         let progress = defs.iter().map(|d| vec![0; d.objectives.len()]).collect();
-        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, wait: 4.0, rev: 0 }
+        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, thanks: Vec::new(), wait: 4.0, rev: 0 }
     }
 
     pub fn index(&self, id: &str) -> Option<usize> {
@@ -457,7 +497,7 @@ pub fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
 }
 
 /// Give `n` of `id`, split into stacks; returns what didn't fit.
-fn give(inv: &mut Inventory, id: ItemId, n: u32) -> Vec<Item> {
+pub(crate) fn give(inv: &mut Inventory, id: ItemId, n: u32) -> Vec<Item> {
     let mut rest = Vec::new();
     if id.magazine().is_some() {
         for _ in 0..n {
@@ -531,7 +571,7 @@ impl Plugin for StoryPlugin {
             .add_message::<Opened>()
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
-            .add_systems(Update, (track, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
+            .add_systems(Update, (track, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
             .add_systems(Update, rig_people);
     }
 }
@@ -586,7 +626,14 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
             "varley" => 3,
             _ => 0,
         };
-        let clip = server.load(GltfAssetLabel::Animation(idle).from_asset(p.model));
+        // (Only the first two have moves of their own: everybody shares a skeleton.)
+        let from = match p.id {
+            "mara" | "corwin" => p.model,
+            _ if p.model.contains("folk_") && i % 2 == 0 => "characters/mara.glb",
+            _ => "characters/soldier_05.glb",
+        };
+        let idle = if from.contains("soldier") { 3 } else if from.contains("mara") { 1 } else { idle };
+        let clip = server.load(GltfAssetLabel::Animation(idle).from_asset(from));
         let (graph, node) = AnimationGraph::from_clip(clip);
         anims.push((graphs.add(graph), node));
     }
@@ -611,6 +658,28 @@ fn rig_people(
         commands.entity(pe).insert(AnimationGraphHandle(graph.clone()));
         player.play(*node).repeat();
         body.rigged = true;
+    }
+}
+
+/// Ground taken and people won over, and what everybody makes of the tasks you've done.
+fn company(mut done: MessageReader<crate::deeds::Deed>, mut story: ResMut<Story>, mut ties: ResMut<Ties>, mut notify: MessageWriter<Notify>) {
+    use crate::deeds::Deed;
+    for d in done.read() {
+        if !matches!(d, Deed::Claimed | Deed::Befriended) {
+            continue;
+        }
+        for i in (0..story.defs.len()).filter(|i| story.status[*i] == Status::Active).collect::<Vec<_>>() {
+            for k in 0..story.defs[i].objectives.len() {
+                if matches!((&story.defs[i].objectives[k], d), (Objective::Take { .. }, Deed::Claimed) | (Objective::Befriend { .. }, Deed::Befriended)) {
+                    story.advance((i, k), 1, &mut notify);
+                }
+            }
+        }
+    }
+    if !story.thanks.is_empty() {
+        for (s, by) in std::mem::take(&mut story.thanks) {
+            notify.write_batch(ties.shift(s, by).map(Notify));
+        }
     }
 }
 
@@ -771,6 +840,8 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
         got.push(if *n == 1 { id.def().name.to_string() } else { format!("{n} x {}", id.def().name) });
     }
     story.status[i] = Status::Done;
+    let thanks = PEOPLE.iter().find(|p| p.id == def.giver).map(|p| (p.side, if def.kind == Kind::Main { 10.0 } else { 7.0 }));
+    story.thanks.extend(thanks.into_iter().chain(def.against.iter().map(|s| (*s, -5.0))));
     deeds.write(crate::deeds::Deed::Task { main: def.kind == Kind::Main });
     if story.tracked == Some(i) {
         story.tracked = (0..story.defs.len()).filter(|j| story.status[*j] == Status::Active).min_by_key(|j| (story.defs[*j].kind != Kind::Main, *j));
@@ -783,7 +854,7 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
     }
 }
 
-fn drop_spill(commands: &mut Commands, at: Vec3, spill: Vec<Item>, notify: &mut MessageWriter<Notify>) {
+pub(crate) fn drop_spill(commands: &mut Commands, at: Vec3, spill: Vec<Item>, notify: &mut MessageWriter<Notify>) {
     if spill.is_empty() {
         return;
     }
@@ -828,7 +899,8 @@ fn talk(
             drop_spill(&mut commands, at, spill, &mut notify);
             continue;
         }
-        if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Available && story.defs[*i].giver == person.id) {
+        let on_offer: Vec<usize> = (0..story.defs.len()).filter(|i| story.status[*i] == Status::Available && story.defs[*i].giver == person.id).collect();
+        if let Some(i) = on_offer.iter().find(|i| story.passed.is_some_and(|p| **i > p)).or(on_offer.first()).copied() {
             story.offer = Some(i);
             *mode = UiMode::Talk;
             say.write(Say::line(format!("task_{}_brief", story.defs[i].id), person.name));
@@ -906,6 +978,7 @@ fn offer_keys(
         story.tracked = Some(i);
         notify.write(Notify(format!("Task accepted: {}", story.defs[i].title)));
     } else {
+        story.passed = Some(i);
         voice::hush(&mut commands, &mut speaking);
     }
     let who = PEOPLE.iter().position(|p| p.id == story.defs[i].giver);
@@ -973,7 +1046,10 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::setting
 }
 
 #[derive(Component)]
-struct Tracker;
+pub struct Tracker;
+
+/// Where it sits with nothing over it.
+pub const TRACKER_TOP: f32 = 292.0;
 
 /// The followed task, under the mini map.
 fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, clock: Res<DayClock>, mode: Res<UiMode>, roots: Query<Entity, With<Tracker>>, mut last: Local<(u32, String)>) {
@@ -1005,7 +1081,7 @@ fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, cl
         .spawn((
             Tracker,
             Pickable::IGNORE,
-            Node { position_type: PositionType::Absolute, right: px(20), top: px(292), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
+            Node { position_type: PositionType::Absolute, right: px(20), top: px(TRACKER_TOP), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
             BackgroundGradient::from(LinearGradient::to_left(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 100.0)])),
         ))
         .with_children(|p| {
@@ -1084,7 +1160,7 @@ mod tests {
         for src in TERRITORIES {
             all.extend(parse(src).expect("task file parses"));
         }
-        assert!(all.len() >= 70);
+        assert!(all.len() >= 300, "{}", all.len());
         let ids: HashSet<&str> = all.iter().map(|d| d.id.as_str()).collect();
         assert_eq!(ids.len(), all.len(), "task ids are unique");
         for d in &all {
@@ -1095,7 +1171,7 @@ mod tests {
             for o in &d.objectives {
                 assert!(o.spot().is_none_or(|s| s.round().is_some()), "{}: no such place as {:?}", d.id, o.spot());
             }
-            assert!(["narrator", "kestrel", "mara", "corwin", "varley"].contains(&d.giver.as_str()), "{} giver", d.id);
+            assert!(["narrator", "kestrel"].contains(&d.giver.as_str()) || PEOPLE.iter().any(|p| p.id == d.giver), "{} giver", d.id);
             assert!(voice::exists(&format!("task_{}_brief", d.id)), "{} brief is voiced", d.id);
             assert!(voice::exists(&format!("task_{}_done", d.id)), "{} done is voiced", d.id);
             // Something has to be able to hand in Talk objectives.

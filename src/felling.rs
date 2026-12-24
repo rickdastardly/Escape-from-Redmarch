@@ -1,0 +1,373 @@
+//! What a hatchet and a pickaxe do to what they hit. A tree shudders at each blow; the last one
+//! cracks through, and it leans, gathers speed as anything top-heavy does, comes down along the
+//! ground there is, bounces on its branches and lies there. A rock loses its corners blow by blow,
+//! and bursts.
+
+use crate::{
+    WorldRng,
+    ai::{Scav, hit_scav},
+    audio::{Sfx, SfxKind},
+    fire::FireMaterial,
+    grenade::{Puff, card},
+    health::Part,
+    player::Player,
+    sky::DayClock,
+    terrain::Terrain,
+    world::{NodeKind, WorldAssets},
+};
+use bevy::prelude::*;
+use rand::Rng;
+
+/// A blow that landed on something to cut or break (weapons.rs).
+#[derive(Message, Clone, Copy)]
+pub struct Blow {
+    pub node: Entity,
+    pub kind: NodeKind,
+    pub at: Vec3,
+    pub normal: Vec3,
+    /// Which way it was swung.
+    pub dir: Vec3,
+    /// How much of it is left, 0 to 1.
+    pub left: f32,
+}
+
+/// A trunk on its way down, or lying there.
+#[derive(Component)]
+pub struct Falling {
+    pub axis: Vec3,
+    pub start: Quat,
+    pub tall: f32,
+    angle: f32,
+    speed: f32,
+    /// How far over the ground lets it go.
+    rest: f32,
+    bounces: u8,
+    /// Seconds since the last blow, and since it settled.
+    age: f32,
+    lying: f32,
+}
+
+impl Falling {
+    pub fn new(axis: Vec3, start: Quat, tall: f32, foot: Vec3, ground: impl Fn(Vec2) -> f32) -> Self {
+        // Along the way it's going, whatever sticks up furthest is what it comes to rest on.
+        let way = axis.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = (2..=10)
+            .map(|k| {
+                let d = tall * k as f32 * 0.09;
+                let p = foot + way * d;
+                ((ground(p.xz()) + 0.28 - foot.y) / d).atan()
+            })
+            .fold(-0.5f32, f32::max);
+        Falling { axis, start, tall, angle: 0.0, speed: 0.0, rest: std::f32::consts::FRAC_PI_2 - up, bounces: 0, age: 0.0, lying: 0.0 }
+    }
+
+    /// Lean it a bit further. True as it hits the ground, each time it does.
+    fn step(&mut self, dt: f32) -> bool {
+        self.age += dt;
+        if self.age < CREAK {
+            // Still held by the last of the wood, and going a little at a time.
+            let k = self.age / CREAK;
+            self.angle = 0.045 * k * k + 0.004 * (self.age * 17.0).sin().max(0.0) * k;
+            self.speed = 0.09;
+            return false;
+        }
+        if self.lying > 0.0 {
+            self.lying += dt;
+            return false;
+        }
+        // A pole falling about its foot, slowed by the air in its branches.
+        self.speed += (1.5 * 9.81 / self.tall * self.angle.sin() - 0.22 * self.speed * self.speed) * dt;
+        self.angle += self.speed * dt;
+        if self.angle < self.rest {
+            return false;
+        }
+        self.angle = self.rest;
+        self.bounces += 1;
+        if self.bounces > 3 || self.speed < 0.12 {
+            (self.speed, self.lying) = (0.0, dt.max(1e-3));
+            return self.bounces <= 1;
+        }
+        self.speed *= -0.2;
+        true
+    }
+
+    fn turn(&self) -> Quat {
+        Quat::from_axis_angle(self.axis, self.angle) * self.start
+    }
+}
+
+/// How long it stands and creaks after the last blow.
+const CREAK: f32 = 1.15;
+
+/// Rocking from a blow.
+#[derive(Component)]
+struct Shudder {
+    axis: Vec3,
+    base: Quat,
+    t: f32,
+    hard: f32,
+}
+
+/// A rock with bits knocked off: how big it was, and is.
+#[derive(Component)]
+struct Chipped {
+    full: Vec3,
+    to: f32,
+    now: f32,
+}
+
+/// A piece of rock or a splinter in the air.
+#[derive(Component)]
+struct Chip {
+    vel: Vec3,
+    spin: Vec3,
+    size: Vec3,
+    age: f32,
+    life: f32,
+}
+
+#[derive(Resource)]
+struct Splinter(Handle<Mesh>, Handle<StandardMaterial>);
+
+pub struct FellingPlugin;
+
+impl Plugin for FellingPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Blow>().add_systems(Startup, setup).add_systems(Update, (blows, shudder, wear, fall, chips).run_if(resource_exists::<WorldAssets>));
+    }
+}
+
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    commands.insert_resource(Splinter(meshes.add(Cuboid::new(0.02, 0.007, 0.075)), mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.26), perceptual_roughness: 0.9, ..default() })));
+}
+
+/// What dust is lit by, near enough.
+fn daylight(clock: &DayClock) -> f32 {
+    (clock.sun_height() * 2.2 + 0.25).clamp(0.05, 1.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blows(
+    mut commands: Commands,
+    mut blows: MessageReader<Blow>,
+    (world, splinter, clock, time): (Res<WorldAssets>, Res<Splinter>, Res<DayClock>, Res<Time>),
+    mut fires: ResMut<Assets<FireMaterial>>,
+    mut rng: ResMut<WorldRng>,
+    nodes: Query<(&Transform, Option<&Shudder>, Option<&Chipped>, Option<&Children>)>,
+    looks: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let rng = &mut rng.0;
+    for b in blows.read() {
+        let Ok((tr, shaking, chipped, children)) = nodes.get(b.node) else { continue };
+        let done = b.left <= 0.0;
+        let mut spray = |commands: &mut Commands, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, n: usize, size: (f32, f32), kick: f32, life: f32, from: f32| {
+            for _ in 0..n {
+                let any = Vec3::new(rng.random_range(-1.0..1.0), rng.random_range(-0.3..1.0), rng.random_range(-1.0..1.0));
+                let vel = (b.normal * 0.8 + any * 0.75 + Vec3::Y * 0.55) * kick * rng.random_range(0.5..1.2);
+                let s = Vec3::new(rng.random_range(0.7..1.2), rng.random_range(0.6..1.0), rng.random_range(0.7..1.3)) * rng.random_range(size.0..size.1);
+                let at = b.at + any * from;
+                commands.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::from_translation(at).with_rotation(Quat::from_scaled_axis(any * 3.0)).with_scale(s),
+                    Chip { vel, spin: any * 9.0, size: s, age: 0.0, life: life * rng.random_range(0.7..1.2) },
+                    bevy::light::NotShadowCaster,
+                ));
+            }
+        };
+        if b.kind == NodeKind::Tree {
+            spray(&mut commands, &splinter.0, &splinter.1, if done { 14 } else { 6 }, (0.6, 1.3), 2.6, 3.0, 0.03);
+            if done {
+                sfx.write(Sfx { kind: SfxKind::TreeCrack, at: Some(b.at) });
+            } else {
+                let base = shaking.map_or(tr.rotation, |s| s.base);
+                let axis = Vec3::Y.cross(b.dir.with_y(0.0)).normalize_or(Vec3::X);
+                commands.entity(b.node).insert(Shudder { axis, base, t: 0.0, hard: 1.0 + (1.0 - b.left) * 1.6 });
+            }
+            continue;
+        }
+        // The same stone as the rock, in small.
+        let look = children.into_iter().flat_map(|c| c.iter()).find_map(|c| looks.get(c).ok());
+        if let Some((mesh, mat)) = look {
+            let s = tr.scale.x;
+            spray(&mut commands, &mesh.0, &mat.0, if done { 5 } else { 4 }, (0.022, 0.05), 3.0, 5.0, 0.05);
+            if done {
+                spray(&mut commands, &mesh.0, &mat.0, 9, (0.10 * s, 0.24 * s), 2.7, 26.0, 0.42 * s);
+            }
+        }
+        if done {
+            sfx.write(Sfx { kind: SfxKind::Rubble, at: Some(b.at) });
+            commands.entity(b.node).remove::<Chipped>();
+            commands.entity(b.node).entry::<Transform>().and_modify({
+                let full = chipped.map(|c| c.full);
+                move |mut t| {
+                    // Whole again for when it's back.
+                    if let Some(f) = full {
+                        t.scale = f;
+                    }
+                }
+            });
+        } else {
+            let (full, now) = chipped.map_or((tr.scale, 1.0), |c| (c.full, c.now));
+            commands.entity(b.node).insert(Chipped { full, to: 0.74 + 0.26 * b.left, now });
+        }
+        let day = daylight(&clock);
+        for k in 0..if done { 5 } else { 1 } {
+            let size = if done { 1.7 } else { 0.55 };
+            let dust = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (Vec3::new(0.42, 0.40, 0.37) * day).extend(if done { 0.5 } else { 0.4 }), time.elapsed_secs_wrapped(), 1.6).soften(0.2));
+            let out = Vec3::new(rng.random_range(-1.0..1.0), rng.random_range(0.1..0.9), rng.random_range(-1.0..1.0)) * if done { 0.9 } else { 0.4 };
+            card(&mut commands, &world, dust, b.at + out * 0.3 * (k > 0) as u8 as f32, Quat::IDENTITY, Puff { vel: out + b.normal * 0.5, slow: 2.4, size: (0.15, size), grow: 3.0, age: 0.0, life: 1.5 });
+        }
+    }
+}
+
+/// A trunk rocks and is still again.
+fn shudder(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Shudder, &mut Transform)>) {
+    for (e, mut s, mut t) in &mut q {
+        s.t += time.delta_secs();
+        let a = 0.0055 * s.hard * (s.t * 23.0).sin() * (-s.t * 5.5).exp();
+        t.rotation = Quat::from_axis_angle(s.axis, a) * s.base;
+        if s.t > 0.9 {
+            t.rotation = s.base;
+            commands.entity(e).remove::<Shudder>();
+        }
+    }
+}
+
+/// A rock gets smaller with each blow, all at once and not by magic: it jumps, and then it's less.
+fn wear(time: Res<Time>, mut q: Query<(&mut Chipped, &mut Transform)>) {
+    for (mut c, mut t) in &mut q {
+        if (c.now - c.to).abs() < 1e-4 {
+            continue;
+        }
+        c.now = c.to + (c.now - c.to) * (-time.delta_secs() * 26.0).exp();
+        if (c.now - c.to).abs() < 0.0005 {
+            c.now = c.to;
+        }
+        // Off the top and the sides more than the bottom.
+        t.scale = c.full * Vec3::new(c.now, 1.0 - (1.0 - c.now) * 1.25, c.now);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fall(
+    mut commands: Commands,
+    time: Res<Time>,
+    (terrain, world, clock): (Res<Terrain>, Res<WorldAssets>, Res<DayClock>),
+    mut fires: ResMut<Assets<FireMaterial>>,
+    mut q: Query<(Entity, &mut Falling, &mut Transform)>,
+    me: Query<&GlobalTransform, With<Player>>,
+    mut scavs: Query<(&mut Scav, &Transform), Without<Falling>>,
+    mut rng: ResMut<WorldRng>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let me = me.single().map_or(Vec3::ZERO, |t| t.translation());
+    let rng = &mut rng.0;
+    for (e, mut f, mut t) in &mut q {
+        // (A long frame doesn't send it through the ground.)
+        let mut hit = false;
+        let mut left = time.delta_secs().min(0.25);
+        while left > 0.0 {
+            hit |= f.step(left.min(0.02));
+            left -= 0.02;
+        }
+        t.rotation = f.turn();
+        let foot = t.translation;
+        let along = t.rotation * Vec3::Y;
+        if hit && f.bounces == 1 {
+            sfx.write(Sfx { kind: SfxKind::TreeFall, at: Some(foot + along * f.tall * 0.5) });
+            let day = daylight(&clock);
+            for k in 0..9 {
+                let d = f.tall * (0.12 + k as f32 * 0.095);
+                let side = f.axis * rng.random_range(-1.0..1.0);
+                let p = foot + along * d + side * 0.8;
+                let p = p.with_y(terrain.height(p.x, p.z) + 0.25);
+                let dust = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (Vec3::new(0.34, 0.29, 0.22) * day).extend(0.42), time.elapsed_secs_wrapped(), 2.2).soften(0.4));
+                card(&mut commands, &world, dust, p, Quat::IDENTITY, Puff { vel: side * 1.5 + Vec3::Y * 0.55, slow: 1.8, size: (0.4, rng.random_range(1.6..2.9)), grow: 2.2, age: 0.0, life: 2.1 });
+            }
+            // Anybody under it had their chance to hear it.
+            for (mut s, st) in &mut scavs {
+                let to = st.translation - foot;
+                let d = to.dot(along);
+                if !s.dead && d > 0.5 && d < f.tall * 0.8 && (to - along * d).with_y(0.0).length() < 0.8 {
+                    hit_scav(&mut s, Part::Chest, 160.0, 10.0, foot, rng);
+                    s.by_player = true;
+                }
+            }
+        }
+        // It lies there while you're about, and is gone once you've turned your back on it a while.
+        if f.lying > 45.0 && me.distance(foot + along * f.tall * 0.4) > 34.0 || f.lying > 420.0 {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+fn chips(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, mut q: Query<(Entity, &mut Chip, &mut Transform)>) {
+    let dt = time.delta_secs().min(0.05);
+    for (e, mut c, mut t) in &mut q {
+        c.age += dt;
+        if c.age > c.life {
+            commands.entity(e).despawn();
+            continue;
+        }
+        if c.vel != Vec3::ZERO {
+            c.vel.y -= 9.81 * dt;
+            t.translation += c.vel * dt;
+            t.rotation = Quat::from_scaled_axis(c.spin * dt) * t.rotation;
+            let floor = terrain.height(t.translation.x, t.translation.z) + c.size.y * 0.25;
+            if t.translation.y < floor {
+                t.translation.y = floor;
+                if c.vel.length() < 1.1 {
+                    c.vel = Vec3::ZERO;
+                } else {
+                    c.vel = Vec3::new(c.vel.x * 0.5, -c.vel.y * 0.28, c.vel.z * 0.5);
+                    c.spin *= 0.45;
+                }
+            }
+        }
+        // The last of it settles into the grass.
+        let k = ((c.life - c.age) / 1.2).clamp(0.0, 1.0);
+        if k < 1.0 {
+            t.scale = c.size * k;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(ground: impl Fn(Vec2) -> f32) -> (Falling, f32, u32) {
+        let mut f = Falling::new(Vec3::Z, Quat::IDENTITY, 12.0, Vec3::ZERO, ground);
+        let (mut t, mut hits, mut was) = (0.0, 0, 0.0);
+        let mut landed = 0.0;
+        while t < 20.0 {
+            let hit = f.step(1.0 / 60.0);
+            t += 1.0 / 60.0;
+            if hit {
+                hits += 1;
+                if landed == 0.0 {
+                    landed = t;
+                }
+            } else if hits == 0 && t > CREAK {
+                assert!(f.angle >= was, "it only goes one way");
+            }
+            was = f.angle;
+        }
+        (f, landed, hits)
+    }
+
+    /// It takes its time, speeds up, comes down flat and stays down.
+    #[test]
+    fn a_tree_comes_down_and_stays_down() {
+        let (f, landed, hits) = run(|_| 0.0);
+        assert!((2.5..6.5).contains(&landed), "{landed}");
+        assert!((1..=3).contains(&hits), "{hits}");
+        assert!(f.lying > 5.0 && f.angle > 1.4 && f.angle < 1.6, "{}", f.angle);
+        // Uphill it stops sooner, downhill it goes further.
+        let (up, ..) = run(|p| -p.x * 0.3);
+        let (down, ..) = run(|p| p.x * 0.3);
+        assert!((up.angle - down.angle).abs() > 0.4, "{} {}", up.angle, down.angle);
+    }
+}

@@ -210,9 +210,11 @@ fn fly(
             let wall_d = wall.as_ref().map_or(f32::MAX, |w| w.dist).min(ground.as_ref().map_or(f32::MAX, |g| g.0));
             // People.
             let mut victim: Option<(f32, Option<Entity>, Part)> = None;
-            if b.by_player || b.owner.is_none() {
+            let from = b.owner.and_then(|o| scavs.get(o).ok()).map(|(_, _, s)| s.side);
+            {
                 for (se, tr, s) in &scavs {
-                    if s.dead || Some(se) == b.owner {
+                    // (Nobody hits their own.)
+                    if s.dead || Some(se) == b.owner || from == Some(s.side) || b.by_player && s.side == crate::factions::Side::Yours {
                         continue;
                     }
                     if let Some((t, head)) = ray_body(a, dir, tr.translation, tr.translation + s.skull, 0.3) {
@@ -223,12 +225,12 @@ fn fly(
                 }
             }
             if !b.by_player {
-                if let Some((tr, pl)) = player {
+                if let Some((tr, pl)) = player.filter(|_| from != Some(crate::factions::Side::Yours)) {
                     let tall = pl.height();
                     let feet = tr.translation + pl.lean_offset(tr.rotation) * 0.7;
                     let body = Transform { translation: feet, ..*tr };
                     if let Some((t, head)) = ray_capsule(a, dir, feet, if pl.prone > 0.5 { 0.26 } else { 0.32 }, tall) {
-                        if t <= len && t < wall_d {
+                        if t <= len && t < wall_d && victim.is_none_or(|v| t < v.0) {
                             victim = Some((t, None, part_hit(a + dir * t, dir, &body, tall, head)));
                         }
                     }
@@ -268,6 +270,8 @@ fn fly(
                             }
                             hit_scav(&mut s, part, dmg, b.round.pen * b.punch().sqrt(), b.from, rng);
                             s.by_player = b.by_player;
+                            // They know who that was.
+                            s.foe = b.owner.filter(|_| !b.by_player);
                         }
                         sfx.write(Sfx { kind: SfxKind::Hit(Surface::Flesh), at: Some(at) });
                     }

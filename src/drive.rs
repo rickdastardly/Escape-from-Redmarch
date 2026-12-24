@@ -691,7 +691,7 @@ fn get_in(
                     notify.write(Notify("It's as good as it's going to get".into()));
                 } else if inv.count(ItemId::MetalParts) >= PARTS {
                     inv.take(ItemId::MetalParts, PARTS);
-                    t.hp = (t.hp + 45.0).min(100.0);
+                    t.hp = if players.iter().any(|p| p.0.knack.top.mechanic) { 100.0 } else { (t.hp + 45.0).min(100.0) };
                     sfx.write(Sfx { kind: SfxKind::Build, at: Some(at.translation) });
                     notify.write(Notify(format!("You patch the engine up ({:.0}%)", t.hp)));
                 } else {
@@ -798,7 +798,7 @@ fn roll(
                 t.crank = 0.85;
             }
             if t.engine {
-                t.fuel -= dt * (0.0011 + 0.0135 * t.go.load * (t.go.revs / 3000.0));
+                t.fuel -= dt * p.knack.thirst * (0.0011 + 0.0135 * t.go.load * (t.go.revs / 3000.0));
                 if t.fuel <= 0.0 {
                     (t.fuel, t.engine) = (0.0, false);
                     notify.write(Notify("It coughs and dies. The tank's dry.".into()));
@@ -841,7 +841,7 @@ fn roll(
         *tr = t.go.place();
         if worst > 2.5 {
             sfx.write(Sfx { kind: SfxKind::Crash, at: Some(tr.translation + Vec3::Y * 0.8) });
-            t.hp = (t.hp - (worst - 2.5).powi(2) * 0.55 * t.make().soft).max(0.0);
+            t.hp = (t.hp - (worst - 2.5).powi(2) * 0.55 * t.make().soft * if mine { p.knack.knocks } else { 1.0 }).max(0.0);
             if mine {
                 p.shake = p.shake.max((worst * 0.1).min(1.2));
                 if worst > 9.0 && body.fall(4.5 + worst * 0.6) {

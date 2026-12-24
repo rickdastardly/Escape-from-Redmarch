@@ -15,12 +15,13 @@ S = 160   # drawn at this, shown at 48 to 96
 GLYPHS = {
     'endurance': ('run', 'body', .66), 'strength': ('biceps', 'body', .66), 'vitality': ('heart-beats', 'body', .62),
     'grit': ('mailed-fist', 'body', .62), 'metabolism': ('stomach', 'body', .62), 'awareness': ('human-ear', 'body', .62),
+    'felling': ('axe-in-log', 'body', .66),
     'marksmanship': ('on-target', 'combat', .66), 'recoil': ('gunshot', 'combat', .66), 'handling': ('hand-grip', 'combat', .62),
     'magazines': ('machine-gun-magazine', 'combat', .66), 'throwing': ('throwing-ball', 'combat', .66),
-    'melee': ('crossed-axes', 'combat', .66), 'armour': ('kevlar-vest', 'combat', .62),
+    'melee': ('crossed-axes', 'combat', .66), 'armour': ('kevlar-vest', 'combat', .62), 'leadership': ('rally-the-troops', 'combat', .66),
     'medicine': ('bandage-roll', 'field', .62), 'stealth': ('footsteps', 'field', .66), 'scavenging': ('backpack', 'field', .62),
     'guncare': ('monkey-wrench', 'field', .64), 'building': ('hammer-nails', 'field', .66), 'crafting': ('anvil', 'field', .66),
-    'bartering': ('shaking-hands', 'field', .68),
+    'bartering': ('shaking-hands', 'field', .68), 'driving': ('steering-wheel', 'field', .62),
 }
 GUNS = {'m_rifle': 'rifle', 'm_ak74m': 'ak74m', 'm_aks74u': 'aks74u', 'm_slr': 'slr', 'm_mr133': 'mr133', 'm_vss': 'vss', 'm_pistol': 'pistol', 'm_makarov': 'makarov'}
 # Top and bottom of the plate, and its rim, for each group.
@@ -67,7 +68,7 @@ def main(icons, chrome):
     import base64
     html += ''.join(f'<img src="data:image/svg+xml;base64,{base64.b64encode(c.replace("<svg ", "<svg xmlns=\"http://www.w3.org/2000/svg\" ").encode()).decode()}">' for c in cells)
     d = tempfile.mkdtemp(); open(d + '/a.html', 'w').write(html)
-    subprocess.run([chrome, '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--default-background-color=00000000', f'--window-size={cols * S},{rows * S}', f'--screenshot={d}/a.png', f'file://{d}/a.html'], check=True, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    subprocess.run([chrome, '--headless', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--default-background-color=00000000', f'--window-size={cols * S},{rows * S}', f'--screenshot={d}/a.png', f'file://{d}/a.html'], check=True, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     sheet = Image.open(d + '/a.png').convert('RGBA')
     os.makedirs(OUT, exist_ok=True)
     for i, name in enumerate(names):

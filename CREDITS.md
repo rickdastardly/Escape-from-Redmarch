@@ -144,6 +144,8 @@ Barlow and Barlow Condensed by Jeremy Tribby, [SIL Open Font Licence 1.1](https:
 
 Microsoft Rocketbox (MIT, "Copyright (c) 2020 Microsoft"): `Female_Adult_08` (mara.glb) and `Male_Adult_05` (corwin.glb), each with the `idle_neutral_01` motion capture, converted by `tools/rocketbox_to_glb.py`.
 
+Also from Microsoft Rocketbox (MIT), added 24 Dec, converted the same way at 1K: `Female_Adult_04` (folk_drover.glb), `_07` (folk_townswoman.glb), `_09` (folk_matron.glb), `_12` (folk_runner.glb), `_13` (folk_skipper.glb), `_14` (folk_jacket.glb), `Construction_Female_01` (folk_fitter.glb), `Medical_Female_01` (folk_nurse.glb), `Male_Adult_03` (folk_elder.glb), `_12` (folk_denim.glb), `_13` (folk_porter.glb), `Wood_Male_01` (folk_wood.glb), `Construction_Male_01` (folk_rigger.glb) and `Medical_Male_01` (folk_doctor.glb).
+
 ## Building kit: Market Row facades and roofs (20 Dec, night), Poly Haven, CC0
 
 Bricks: `large_red_bricks`, `red_brick_03`, `brick_4` and `brown_brick_02` (Rob Tuytel), `dark_brick_wall` (Dario Barresi, Dimitrios Savva), `painted_brick` (Amal Kumar). Render: `white_stucco` (Amal Kumar), tinted per building. Roofs: `roof_slates_03` and `grey_roof_tiles` (Rob Tuytel), `clay_roof_tiles_02` (Amal Kumar). Roller shutters: `rusty_metal_shutter` (Charlotte Baglioni) and `painted_metal_shutter` (Charlotte Baglioni, Dario Barresi, Rico Cilliers). Fetched with `tools/ph_tex.sh`.
@@ -180,7 +182,7 @@ Manhole, inspection cover and drain (`assets/textures/street/`): ambientCG `Manh
 
 # Skill icons (22 Dec 2026)
 
-The pictures for skills (`assets/icons/skills/`) are drawn by `tools/skill_icons.py` round glyphs by Lorc, Delapouite and other contributors from https://game-icons.net, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and put on plates: run, biceps, heart-beats, mailed-fist, stomach, human-ear, on-target, gunshot, hand-grip, machine-gun-magazine, throwing-ball, crossed-axes, kevlar-vest, bandage-roll, footsteps, backpack, monkey-wrench, hammer-nails, anvil and shaking-hands. The weapon masteries use this game's own gun pictures, and the level badges are drawn in the script.
+The pictures for skills (`assets/icons/skills/`) are drawn by `tools/skill_icons.py` round glyphs by Lorc, Delapouite and other contributors from https://game-icons.net, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and put on plates: run, biceps, heart-beats, mailed-fist, stomach, human-ear, axe-in-log, on-target, gunshot, hand-grip, machine-gun-magazine, throwing-ball, crossed-axes, kevlar-vest, rally-the-troops, bandage-roll, footsteps, backpack, monkey-wrench, hammer-nails, anvil, shaking-hands and steering-wheel. The weapon masteries use this game's own gun pictures, and the level badges are drawn in the script.
 
 # Sounds (`assets/audio/`, 22 Dec 2026)
 

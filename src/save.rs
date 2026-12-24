@@ -70,6 +70,9 @@ struct SaveFile {
     /// What's lying about, your gear where you were killed included (drops.rs).
     #[serde(default)]
     dropped: Vec<crate::drops::BagSave>,
+    /// Who thinks what of you, what you hold and who's with you (factions.rs).
+    #[serde(default)]
+    ties: Option<crate::factions::Ties>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -198,7 +201,7 @@ fn save_game(
     mut notify: MessageWriter<Notify>,
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
     (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
-    bags: crate::drops::Bags,
+    (bags, ties): (crate::drops::Bags, Res<crate::factions::Ties>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if *mode == UiMode::Dead {
@@ -242,6 +245,7 @@ fn save_game(
         empty: homes.save(clock.now()),
         trucks: garage.save(),
         dropped: bags.save(),
+        ties: Some(ties.clone()),
     };
     let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .map_err(|e| e.to_string())
@@ -278,7 +282,7 @@ fn load_game(
     mut notify: MessageWriter<Notify>,
     (mut story, mut skills, mut level, mut been, mut quick, mut flags): (ResMut<crate::story::Story>, ResMut<Skills>, ResMut<crate::level::Level>, ResMut<crate::deeds::Been>, ResMut<crate::quick::Quick>, ResMut<crate::minimap::Flags>),
     (mut shelves, land, mut homes, mut director, scavs, time): (crate::town::Shelves, Option<ResMut<crate::land::Land>>, ResMut<crate::homes::Homes>, ResMut<crate::ai::Director>, Query<Entity, With<crate::ai::Scav>>, Res<Time>),
-    (mut garage, terrain, bags): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags),
+    (mut garage, terrain, bags, mut ties): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags, ResMut<crate::factions::Ties>),
 ) {
     if !reqs.read().any(|r| *r == SaveRequest::Load) {
         return;
@@ -323,6 +327,8 @@ fn load_game(
     *level = file.level.clone();
     been.0 = file.been.iter().copied().collect();
     flags.0.clone_from(&file.flags);
+    *ties = file.ties.clone().unwrap_or_default();
+    ties.settle();
     if let Some(q) = file.slots {
         quick.0 = q;
     }
@@ -460,6 +466,7 @@ mod tests {
             empty: vec![(4, 3.9)],
             trucks: Vec::new(),
             dropped: Vec::new(),
+            ties: None,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();

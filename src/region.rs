@@ -1247,6 +1247,28 @@ mod tests {
         }
     }
 
+    /// `HOLDOUT_BY="Ashfold;Ironholt" cargo test camp_spots -- --ignored --nocapture`: level, open
+    /// ground just outside each of those, for somebody to have a fire on.
+    #[test]
+    #[ignore]
+    fn camp_spots() {
+        let t = crate::terrain::Terrain::generate(crate::terrain::SEED);
+        for name in std::env::var("HOLDOUT_BY").unwrap_or_default().split(';') {
+            let Some(p) = REGION.places.iter().find(|p| p.name == name) else { continue };
+            let found = (4..60).flat_map(|r| (0..36).map(move |a| (r as f32 * 4.0, a as f32 * 0.1745))).find_map(|(r, a)| {
+                let dir = Vec2::from_angle(a);
+                let at = p.frame.at + dir * r;
+                let road = REGION.road_dist(at);
+                let level = (0..8).all(|k| {
+                    let q = at + Vec2::from_angle(k as f32 * 0.785) * 5.5;
+                    (t.height(q.x, q.y) - t.height(at.x, at.y)).abs() < 0.7 && t.height(q.x, q.y) > t.water_at(q.x, q.y) + 0.3
+                });
+                (!p.holds(at, 3.0) && (9.0..34.0).contains(&road) && level && REGION.free(at, 8.0) && REGION.sites_near(at).all(|s| !s.covers(at, 9.0)) && REGION.homes.iter().all(|h| h.at.distance(at) > 45.0)).then_some(at)
+            });
+            println!("CAMP {name} {found:?}");
+        }
+    }
+
     use crate::cities::overlap;
 
     #[test]

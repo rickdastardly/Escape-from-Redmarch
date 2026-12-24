@@ -117,5 +117,13 @@
         (kind: Camp, name: "Scav camp", at: (-820, -1620), seed: 114),
         (kind: Camp, name: "Scav camp", at: (640, 60), seed: 115),
         (kind: Camp, name: "Scav camp", at: (-160, 1760), seed: 116),
+        (kind: Claim(Yard), name: "Miller's Yard", at: (-300, 150), seed: 480),
+        (kind: Claim(Quarry), name: "Pine Quarry", at: (520, 480), seed: 481),
+        (kind: Claim(Stockade), name: "The Border Boxes", at: (-720, 420), seed: 482),
+        (kind: Claim(Hilltop), name: "Kestrel Knoll", at: (-351, -726), seed: 483),
+        (kind: Claim(Ruin), name: "Harrow Hall", at: (-1250, 600), seed: 484),
+        (kind: Claim(Garden), name: "The Rectory Garden", at: (300, 330), seed: 485),
+        (kind: Claim(Mast), name: "Ridge Mast", at: (900, -900), seed: 486),
+        (kind: Claim(Shore), name: "Long Water Landing", at: (584, 1274), seed: 487),
     ],
 )

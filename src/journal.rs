@@ -6,6 +6,7 @@
 #![allow(deprecated)]
 
 use crate::{
+    factions::{Crests, Naming, Ties},
     UiMode, fonts,
     hud::font,
     items::Inventory,
@@ -31,6 +32,7 @@ pub enum Tab {
     Map,
     Tasks,
     Skills,
+    Factions,
 }
 
 #[derive(Resource, Default)]
@@ -57,6 +59,11 @@ impl Journal {
     pub fn show_map(&mut self, view: Option<(Vec2, f32)>) {
         self.jump = view;
         self.open_at(Tab::Map);
+    }
+
+    /// Something it shows has changed.
+    pub fn stale(&mut self) {
+        self.dirty = true;
     }
 
     /// Have it show `tab` when it next opens.
@@ -86,8 +93,9 @@ impl Plugin for JournalPlugin {
     }
 }
 
-fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<UiMode>, mut j: ResMut<Journal>, menu: Res<crate::menu::Menu>) {
-    if !menu.started {
+fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<UiMode>, mut j: ResMut<Journal>, menu: Res<crate::menu::Menu>, naming: Res<Naming>) {
+    // (Nor while a name's being typed.)
+    if !menu.started || naming.0.is_some() {
         return;
     }
     let map = binds.just_pressed(&keys, Action::Map);
@@ -141,6 +149,7 @@ fn rebuild(
     player: Query<&Transform, With<Player>>,
     (sheets, mut materials): (Res<crate::minimap::Sheets>, ResMut<Assets<crate::minimap::MapMaterial>>),
     roots: Query<Entity, With<JournalRoot>>,
+    (ties, naming, mut images, mut crests): (Res<Ties>, Res<Naming>, ResMut<Assets<Image>>, ResMut<Crests>),
     mut last: Local<(bool, u32)>,
 ) {
     let open = *mode == UiMode::Journal;
@@ -181,7 +190,7 @@ fn rebuild(
                     t.spawn((Text::new("REDMARCH"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(5.0), TextColor(GOLD)));
                     t.spawn((Text::new(crate::region::REGION.lands[crate::region::REGION.land_at(me)].name.to_uppercase()), fonts::title(44.0), LetterSpacing::Px(3.0), TextColor(INK)));
                 });
-                for (label, t) in [("MAP  (M)", Tab::Map), ("TASKS  (J)", Tab::Tasks), ("SKILLS AND LEVEL", Tab::Skills)] {
+                for (label, t) in [("MAP  (M)", Tab::Map), ("TASKS  (J)", Tab::Tasks), ("SKILLS AND LEVEL", Tab::Skills), ("FACTIONS", Tab::Factions)] {
                     h.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, JBtn::Tab(t), Node { padding: UiRect::new(px(4), px(4), px(4), px(6)), border: UiRect::bottom(px(2)), margin: UiRect::bottom(px(6)), ..default() }, BorderColor::all(if t == tab { GOLD } else { Color::NONE })))
                         .with_child((Text::new(label), fonts::with(&fonts::TITLE_MEDIUM, 24.0), LetterSpacing::Px(3.0), TextColor(if t == tab { INK } else { DIM })));
                 }
@@ -194,6 +203,7 @@ fn rebuild(
                 Tab::Map => map_tab(root, pane, &sheets, &mut materials, me),
                 Tab::Tasks => tasks_tab(root, &story, &inv, &clock, selected),
                 Tab::Skills => skills_tab(root, &skills, &level, chosen),
+                Tab::Factions => crate::factions::page(root, &ties, &naming, &mut images, &mut crests, clock.now()),
             }
             let help = if tab == Tab::Map { "Wheel: closer and further.   Drag: move about.   Click: put up a mark, or take one down.   Esc or the same key closes" } else { "Esc or the same key closes" };
             root.spawn((Text::new(help), font(12.0), TextColor(DIM)));
@@ -333,7 +343,7 @@ struct Detail;
 fn skills_tab(root: &mut ChildSpawnerCommands, skills: &Skills, level: &Level, chosen: Option<Skill>) {
     root.spawn(Node { column_gap: px(36), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|row| {
         row.spawn(Node { width: px(336), flex_direction: FlexDirection::Column, row_gap: px(9), flex_shrink: 0.0, ..default() }).with_children(|c| you(c, level));
-        row.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, row_gap: px(10), ..default() }).with_children(|c| {
+        row.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|c| {
             for g in Group::ALL {
                 c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|c| {
                     c.spawn((Text::new(g.name()), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
@@ -390,25 +400,40 @@ fn short(s: Skill) -> &'static str {
     s.gun().map_or(s.name(), |g| g.def().short)
 }
 
+/// The skill you're pointing at: what it's about, what it does for you now, what the next rank and
+/// the tenth do, and how to get there.
 fn explain(d: &mut ChildSpawnerCommands, skills: &Skills, s: Skill) {
     let r = skills.rank(s);
+    let mastered = r >= skills::TOP;
     if let Some(img) = crate::icons::skill(s.key()) {
         d.spawn((ImageNode::new(img), Node { width: px(104), height: px(104), flex_shrink: 0.0, ..default() }));
     }
-    d.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), flex_grow: 1.0, ..default() }).with_children(|c| {
+    d.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(7), flex_grow: 1.0, flex_basis: px(0), ..default() }).with_children(|c| {
         c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Baseline, ..default() }).with_children(|h| {
             h.spawn((Text::new(s.name().to_uppercase()), fonts::title(26.0), LetterSpacing::Px(1.5), TextColor(INK)));
-            h.spawn((Text::new(if r >= skills::TOP { "MASTERED".to_string() } else { format!("RANK {r} OF {}", skills::TOP) }), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(if r > 0 { GOLD } else { DIM })));
+            h.spawn((Text::new(if mastered { "MASTERED".to_string() } else { format!("RANK {r} OF {}", skills::TOP) }), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(if r > 0 { GOLD } else { DIM })));
         });
         pips(c, skills, s, 6.0);
-        if r > 0 {
-            c.spawn((Text::new(s.gives(r)), font(15.0), TextColor(INK)));
-        }
-        if r < skills::TOP {
-            c.spawn((Text::new(format!("Rank {}:  {}", r + 1, s.gives(r + 1))), font(14.0), TextColor(if r > 0 { DIM } else { INK.with_alpha(0.75) })));
-        }
-        c.spawn((Text::new(format!("Rank {}:  {}", skills::TOP, s.top())), font(14.0), TextColor(if r >= skills::TOP { GOLD } else { GOLD.with_alpha(0.6) })));
-        c.spawn((Text::new(format!("To get better:  {}", s.how().to_lowercase())), font(13.0), TextColor(DIM)));
+        c.spawn((Text::new(s.about()), font(13.5), TextColor(INK.with_alpha(0.82))));
+        c.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+            let now = if r > 0 { s.gives(r) } else { "Nothing yet: the first rank comes quickly".into() };
+            let mut cell = |head: String, body: String, lit: bool, gold: bool| {
+                let edge = if gold { GOLD.with_alpha(if lit { 0.8 } else { 0.35 }) } else { LINE };
+                row.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(3), flex_grow: 1.0, flex_basis: px(0), padding: UiRect::axes(px(10), px(7)), border: UiRect::left(px(3)), ..default() }, BorderColor::all(edge), BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if lit { 0.045 } else { 0.015 }))))
+                    .with_children(|b| {
+                        b.spawn((Text::new(head), fonts::with(&fonts::TITLE_MEDIUM, 12.0), LetterSpacing::Px(2.0), TextColor(if gold { GOLD } else { DIM })));
+                        b.spawn((Text::new(body), font(13.5), TextColor(INK.with_alpha(if lit { 1.0 } else { 0.62 }))));
+                    });
+            };
+            cell("NOW".into(), now, r > 0, false);
+            if !mastered {
+                cell(format!("RANK {}", r + 1), s.gives(r + 1), false, false);
+            }
+            cell(format!("RANK {}", skills::TOP), if mastered { s.top().into() } else { format!("{}. {}", s.gives(skills::TOP), s.top()) }, mastered, true);
+        });
+        let (so_far, wanted) = skills.towards(s);
+        let how = if mastered { "Nothing left to learn, and you keep it when you die".into() } else { format!("{}.  Practice towards rank {}:  {so_far:.0} of {wanted:.0}", s.how(), r + 1) };
+        c.spawn((Text::new(how), font(13.0), TextColor(DIM)));
     });
 }
 

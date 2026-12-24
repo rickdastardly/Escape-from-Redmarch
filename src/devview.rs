@@ -26,6 +26,10 @@
 //!   `do=<forward|back|left|right|jump|light>+...` held down (light is a tap); `bytruck=<n>` stands you where x,z,yaw
 //!   say, measured from it. Without either, `do=<forward|back|left|right|jump|sprint>+...` walks you off
 //! - `fly=<m>` holds you that far off the ground, with nothing in your hands
+//! - `own` puts your banner up over the site nearest to you, `ask` starts a talk with whoever's (or
+//!   whichever pole is) nearest, `factions` opens that page, `friends=<n>` has that many with you,
+//!   and `clash=<side>/<side>` stands three of each across from one another
+//! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
 //!
@@ -50,7 +54,7 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(PreUpdate, truck.after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, sides).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -131,6 +135,87 @@ fn truck(
     }
 }
 
+/// `bynode=` and `chop`.
+fn chop(file: Res<LookFile>, nodes: Query<(&crate::world::ResourceNode, &Transform), Without<Player>>, terrain: Option<Res<Terrain>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, u32)>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
+    let has = |w: &str| line.split_whitespace().any(|x| x == w);
+    if line != was.0 {
+        *was = (line.clone(), 0);
+    }
+    was.1 += 1;
+    let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    if let (3, Some(kind), &[x, z, yaw, ..]) = (was.1, line.split_whitespace().find_map(|w| w.strip_prefix("bynode=")), v.as_slice()) {
+        let from = Vec2::new(x, z);
+        if let Some((n, t)) = nodes.iter().filter(|(n, _)| format!("{:?}", n.kind) == kind).min_by(|a, b| a.1.translation.xz().distance(from).total_cmp(&b.1.translation.xz().distance(from))) {
+            let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+            let at = t.translation.xz() - crate::drive::ahead(yaw) * off;
+            tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
+            (p.yaw, p.pitch) = (yaw, if n.kind == crate::world::NodeKind::Tree { p.pitch } else { -0.5 });
+        }
+    }
+    let down = has("chop") && was.1 > 8;
+    if down && !mouse.pressed(MouseButton::Left) {
+        mouse.press(MouseButton::Left);
+    } else if !down && was.1 < 6 && mouse.pressed(MouseButton::Left) {
+        mouse.release(MouseButton::Left);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sides(
+    mut commands: Commands,
+    file: Res<LookFile>,
+    (terrain, assets): (Option<Res<Terrain>>, Option<Res<crate::ai::ScavAssets>>),
+    mut ties: ResMut<crate::factions::Ties>,
+    mut talk: MessageWriter<crate::story::TalkTo>,
+    who: Query<(Entity, &crate::Interactable, &GlobalTransform)>,
+    player: Query<&Transform, With<Player>>,
+    (mut journal, mut mode): (ResMut<crate::journal::Journal>, ResMut<crate::UiMode>),
+    mut rng: ResMut<crate::WorldRng>,
+    mut was: Local<(String, u32)>,
+) {
+    use crate::factions::{Held, Side, claims};
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let (Some(terrain), Some(assets), Ok(me)) = (terrain, assets, player.single()) else { return };
+    *was = if was.0 == line { (line.clone(), was.1 + 1) } else { (line.clone(), 0) };
+    let has = |w: &str| line.split_whitespace().any(|x| x == w);
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k));
+    if was.1 == 3 {
+        if has("own") {
+            if let Some(c) = claims().min_by(|a, b| a.frame.at.distance(me.translation.xz()).total_cmp(&b.frame.at.distance(me.translation.xz()))) {
+                ties.sites.insert(c.name.into(), Held { by: Side::Yours, guards: 2, since: -5.0, attack: None });
+                ties.founded = true;
+            }
+        }
+        if let Some(n) = val("friends=").and_then(|n| n.parse().ok()) {
+            for p in crate::folk::PEOPLE.iter().step_by(5).take(n) {
+                ties.folk.insert(p.id.into(), crate::folk::Bond { friend: true, along: true, ..default() });
+            }
+        }
+        if let Some((a, b)) = val("clash=").and_then(|c| c.split_once('/')) {
+            for (name, off) in [(a, -9.0f32), (b, 9.0)] {
+                let Some(side) = Side::ALL.into_iter().chain([Side::Loose, Side::Yours]).find(|s| format!("{s:?}") == name) else { continue };
+                for k in 0..3 {
+                    let at = me.translation + me.rotation * Vec3::new(off, 0.0, -11.0 - k as f32 * 2.2);
+                    let e = crate::ai::spawn_for(&mut commands, &assets, &terrain, at, at, false, crate::ai::Role::Scav, side, None, None, &mut rng.0);
+                    commands.entity(e).insert(crate::homes::Walker);
+                }
+            }
+        }
+    }
+    if was.1 == 4 && has("factions") {
+        journal.open_at(crate::journal::Tab::Factions);
+        *mode = crate::UiMode::Journal;
+    }
+    // (They take a moment to turn up.)
+    if was.1 > 4 && was.1 % 6 == 0 && has("ask") && *mode == crate::UiMode::Play {
+        if let Some((e, ..)) = who.iter().filter(|(_, i, _)| i.kind == crate::Interact::Talk).min_by(|a, b| a.2.translation().distance(me.translation).total_cmp(&b.2.translation().distance(me.translation))) {
+            talk.write(crate::story::TalkTo(e));
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn look(
     file: Res<LookFile>,
@@ -170,7 +255,7 @@ fn look(
     clock.t = hour / 24.0;
     let has = |w: &str| words.contains(&w);
     let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
-    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || val("bench").is_some() || has("scope") || val("trade").is_some() {
+    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
         for (e, v) in hidden.drain(..) {
             if let Ok((_, mut u)) = ui.get_mut(e) {
                 *u = v;

@@ -381,13 +381,20 @@ fn clock_text(clock: Res<DayClock>, mut q: Query<&mut Text, With<ClockText>>) {
     }
 }
 
-fn notify_text(n: Res<Notifications>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
+fn notify_text(n: Res<Notifications>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut task: Query<&mut Node, (With<crate::story::Tracker>, Without<NotifyText>)>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
     // Under the mini map in play; just above the bottom line over a full screen.
     let low = matches!(*mode, UiMode::Inventory | UiMode::Bench | UiMode::Trade);
     for mut p in &mut place {
         let (top, bottom, right) = if low { (auto(), px(44), px(34)) } else { (px(crate::minimap::below(&settings)), auto(), px(22)) };
         if p.top != top {
             (p.top, p.bottom, p.right) = (top, bottom, right);
+        }
+    }
+    // The task you're on moves down out of their way.
+    let top = px((crate::minimap::below(&settings) + 6.0 + n.0.len() as f32 * 21.0).max(crate::story::TRACKER_TOP));
+    for mut t in &mut task {
+        if t.top != top {
+            t.top = top;
         }
     }
     for (mut t, _c) in &mut q {

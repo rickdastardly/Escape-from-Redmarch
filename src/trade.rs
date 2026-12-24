@@ -12,6 +12,7 @@ use crate::{
     inventory_ui::{Scroller, Scrolls},
     items::{Category, GridRef, Inventory, Item, ItemId, Rarity},
     sky::DayClock,
+    factions::Ties,
     story::{PEOPLE, Status, Story},
 };
 use bevy::{prelude::*, text::LetterSpacing};
@@ -30,6 +31,20 @@ fn deals_in(who: usize, cat: Category) -> bool {
         "mara" => matches!(cat, Medical | Food | Resource | Backpack | Rig | Valuable),
         // What a quartermaster walked off with.
         "varley" => matches!(cat, Ammo | Magazine | Helmet | Rig | Part | Medical | Valuable),
+        "magda" => matches!(cat, Tool | Resource | Food | Medical | Valuable),
+        "tallow" => matches!(cat, Weapon | Ammo | Magazine | Part | Valuable),
+        "hester" => matches!(cat, Food | Rig | Backpack | Resource | Medical | Valuable),
+        "quill" => matches!(cat, Electronics | Valuable | Part | Weapon),
+        "lammas" => matches!(cat, Medical | Helmet | Rig | Ammo | Valuable),
+        "imre" => matches!(cat, Tool | Resource | Food | Magazine | Valuable),
+        "sedge" => matches!(cat, Food | Medical | Resource | Backpack | Valuable),
+        "crispin" => matches!(cat, Tool | Electronics | Valuable | Part),
+        "strand" => matches!(cat, Weapon | Ammo | Magazine | Helmet | Rig | Valuable),
+        "dessa" => matches!(cat, Ammo | Magazine | Part | Medical | Rig | Valuable),
+        "isolde" => matches!(cat, Medical | Food | Resource | Valuable),
+        "barnaby" => matches!(cat, Tool | Valuable | Backpack | Food),
+        "katya" => matches!(cat, Electronics | Tool | Resource | Part | Valuable),
+        "dez" => matches!(cat, Electronics | Valuable | Food | Magazine),
         _ => matches!(cat, Weapon | Ammo | Magazine | Part | Tool | Helmet | Electronics | Valuable),
     }
 }
@@ -73,9 +88,9 @@ pub fn stock(who: usize, day: u32) -> Vec<Offer> {
 }
 
 /// How much of a discount the tasks you've done for them have earned: 2.5% each, 25% at most.
-pub fn standing(story: &Story, who: usize) -> f32 {
+pub fn standing(story: &Story, ties: &Ties, who: usize) -> f32 {
     let done = (0..story.defs.len()).filter(|i| story.status[*i] == Status::Done && story.defs[*i].giver == PEOPLE[who].id).count();
-    (done as f32 * 0.025).min(0.25)
+    (done as f32 * 0.025).min(0.25) + ties.discount(PEOPLE[who].side)
 }
 
 /// What a lot costs you.
@@ -163,10 +178,10 @@ struct Buy(usize);
 #[derive(Component)]
 struct Sell(u32);
 
-fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, keys: Res<ButtonInput<KeyCode>>, (story, level): (Res<Story>, Res<crate::level::Level>), mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, keys: Res<ButtonInput<KeyCode>>, (story, level, ties): (Res<Story>, Res<crate::level::Level>, Res<Ties>), mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     let Ok(b) = q.get(ev.event_target()) else { return };
     let who = deal.who;
-    let k = standing(&story, who) + knack.single().map_or(0.0, |p| p.knack.prices);
+    let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
     let times = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 5 } else { 1 };
     deal.dirty = true;
     for n in 0..times {
@@ -194,9 +209,9 @@ fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Pla
     }
 }
 
-fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, story: Res<Story>, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, ties): (Res<Story>, Res<Ties>), mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     let Ok(s) = q.get(ev.event_target()) else { return };
-    let k = standing(&story, deal.who) + knack.single().map_or(0.0, |p| p.knack.prices);
+    let k = standing(&story, &ties, deal.who) + knack.single().map_or(0.0, |p| p.knack.prices);
     let Some(it) = inv.find(s.0).cloned() else { return };
     let paid = offer_for(deal.who, &it, k);
     if paid == 0 {
@@ -219,7 +234,7 @@ fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::P
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
 }
 
-fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, inv: Res<Inventory>, story: Res<Story>, level: Res<crate::level::Level>, knack: Query<&crate::player::Player>, scrolls: Res<Scrolls>) {
+fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, inv: Res<Inventory>, (story, ties): (Res<Story>, Res<Ties>), level: Res<crate::level::Level>, knack: Query<&crate::player::Player>, scrolls: Res<Scrolls>) {
     if *mode != UiMode::Trade || !(deal.dirty || inv.dirty) {
         return;
     }
@@ -229,7 +244,7 @@ fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, in
     }
     let who = deal.who;
     let person = &PEOPLE[who];
-    let k = standing(&story, who) + knack.single().map_or(0.0, |p| p.knack.prices);
+    let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
     let level = level.level();
     let money = inv.count(ItemId::Cash);
     let root = commands

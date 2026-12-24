@@ -64,7 +64,7 @@ macro_rules! emblems {
 }
 
 emblems! {
-    "armour", "awareness", "badge0", "badge1", "badge2", "badge3", "badge4", "badge5", "badge6", "badge7", "bartering", "building", "crafting", "endurance", "grit", "guncare", "handling", "m_ak74m", "m_aks74u", "m_makarov", "m_mr133", "m_pistol", "m_rifle", "m_slr", "m_vss", "magazines", "marksmanship", "medicine", "melee", "metabolism", "recoil", "scavenging", "stealth", "strength", "throwing", "vitality",
+    "armour", "awareness", "badge0", "badge1", "badge2", "badge3", "badge4", "badge5", "badge6", "badge7", "bartering", "building", "crafting", "driving", "endurance", "felling", "grit", "guncare", "handling", "leadership", "m_ak74m", "m_aks74u", "m_makarov", "m_mr133", "m_pistol", "m_rifle", "m_slr", "m_vss", "magazines", "marksmanship", "medicine", "melee", "metabolism", "recoil", "scavenging", "stealth", "strength", "throwing", "vitality",
 }
 
 static EMBLEMS: OnceLock<HashMap<&'static str, Handle<Image>>> = OnceLock::new();

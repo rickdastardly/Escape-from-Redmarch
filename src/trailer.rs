@@ -69,8 +69,10 @@ fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(
             [a, a + (b - a).clamp_length_max(14.0)]
         })
         .collect();
+    let felled = &plans()[plan_i];
     for (node, mut vis) in &mut trees {
-        if node.kind != crate::world::NodeKind::Tree {
+        // (Not the one that's being felled.)
+        if node.kind != crate::world::NodeKind::Tree || !felled.blows.is_empty() && node.collider.pos.xz().distance(felled.camp) < 3.0 {
             continue;
         }
         let q = node.collider.pos.xz();
@@ -301,6 +303,12 @@ struct Plan {
     /// The pickup goes along the road by itself.
     #[serde(default)]
     drive: Option<Outing>,
+    /// Stand at arm's length from the nearest tree, rock or ore, facing it from where `at` is.
+    #[serde(default)]
+    node: Option<crate::world::NodeKind>,
+    /// Camera shots: the tree or rock nearest `camp` takes a blow on each of these saved frames.
+    #[serde(default)]
+    blows: Vec<u32>,
     /// Every point above is counted from here instead of the middle of the map, along (x) and
     /// across (z) something turned this far from east towards south: a town's streets, say.
     #[serde(default)]
@@ -483,6 +491,7 @@ fn direct(
     (mut mouse, mut keys): (ResMut<ButtonInput<MouseButton>>, ResMut<ButtonInput<KeyCode>>),
     (ba, wa, mut colliders, mut grid): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>, ResMut<Colliders>, ResMut<BaseGrid>),
     (things, mut looting, mut throws): (Query<(Entity, &GlobalTransform, &Interactable), Without<crate::locks::Locked>>, ResMut<Looting>, MessageWriter<crate::grenade::Throw>),
+    (mut nodes, mut blows): (Query<(Entity, &mut crate::world::ResourceNode, &Transform, Option<&crate::world::TreeLook>), (Without<Scav>, Without<Player>, Without<crate::world::Depleted>)>, MessageWriter<crate::felling::Blow>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let st = &mut *tr_state;
@@ -591,7 +600,15 @@ fn direct(
             let (yaw, pitch) = look_angles(eye, ground_at(&terrain, look));
             p.yaw = yaw;
             p.pitch = pitch;
-            st.base_yaw = yaw;
+            if let Some((_, n, t, _)) = plan.node.and_then(|kind| nodes.iter().filter(|n| n.1.kind == kind).min_by(|a, b| a.2.translation.xz().distance(at).total_cmp(&b.2.translation.xz().distance(at)))) {
+                let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+                let to = t.translation.xz();
+                let from = to + (at - to).normalize_or(Vec2::Y) * off;
+                ptr.translation = Vec3::new(from.x, terrain.height(from.x, from.y) + 0.05, from.y);
+                let low = if n.kind == crate::world::NodeKind::Tree { 1.5 } else { 0.5 * t.scale.y };
+                (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);
+            }
+            st.base_yaw = p.yaw;
             inv.hands = gun.and_then(|g| inv.first_of(g));
             if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
                 it.mods = plan.parts.clone();
@@ -673,6 +690,20 @@ fn direct(
 
     // First person: aim, walk, shoot and build on cue.
     let saved = st.k.checked_sub(warm(plan)).map(|k| k + 1);
+    if saved.is_some_and(|k| plan.blows.contains(&k))
+        && let Some(wa) = &wa
+        && let Some((e, mut n, t, look)) = nodes.iter_mut().min_by(|a, b| a.2.translation.xz().distance(plan.camp).total_cmp(&b.2.translation.xz().distance(plan.camp)))
+    {
+        // From whichever side `decoy` is on.
+        let from = plan.decoy.unwrap_or(plan.camp + Vec2::Y * 2.0);
+        let dir = (t.translation.xz() - from).normalize_or(Vec2::X);
+        let dir = Vec3::new(dir.x, -0.2, dir.y);
+        let tool = if n.kind == crate::world::NodeKind::Tree { ItemId::Hatchet } else { ItemId::Pickaxe };
+        let at = t.translation + Vec3::Y * 1.1 - dir * 0.3 * t.scale.x;
+        let force = n.hp / 20.0 / plan.blows.iter().filter(|b| Some(**b) >= saved).count() as f32;
+        _ = crate::world::harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut n, t, look, Vec3::new(from.x, at.y, from.y), tool, wa, (1.0, force + 0.001), &mut rng.0);
+        blows.write(crate::felling::Blow { node: e, kind: n.kind, at, normal: -dir, dir, left: (n.hp / n.max).max(0.0) });
+    }
     if let View::Fp { ads, .. } = plan.view {
         hands.force_ads = ads;
         let eye = ptr.translation + Vec3::Y * STAND_EYE;

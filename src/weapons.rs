@@ -1321,7 +1321,7 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx, mut locks): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>),
+    (mut notify, mut sfx, mut locks, mut chopped): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
@@ -1349,7 +1349,10 @@ fn melee(
             }
             match h.target {
                 ShotTarget::Scav(e, head) => {
-                    if let Ok((_, tr, mut s)) = scavs.get_mut(e) {
+                    // Your own people get out of the way of it.
+                    if let Ok((_, tr, mut s)) = scavs.get_mut(e)
+                        && s.side != crate::factions::Side::Yours
+                    {
                         use crate::health::Part;
                         let (strong, assassin) = players.single().map_or((1.0, false), |p| (p.knack.blow, p.knack.top.backstab));
                         // From behind, someone who doesn't know you're there can't brace for it.
@@ -1383,7 +1386,13 @@ fn melee(
                                 p.clatter = p.clatter.max(heard);
                             }
                             if let Ok((mut node, tr, look)) = nodes.get_mut(e) {
-                                match harvest_hit(&mut commands, &mut colliders, e, &mut node, tr, look, o, tool, &world, rng) {
+                                let was = node.hp;
+                                let knack = players.single().map_or((1.0, 1.0), |p| (p.knack.haul, if p.knack.top.fell { 2.0 } else { 1.0 }));
+                                let got = harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut node, tr, look, o, tool, &world, knack, rng);
+                                if node.hp < was {
+                                    chopped.write(crate::felling::Blow { node: e, kind: node.kind, at: h.point, normal: h.normal, dir: d, left: (node.hp / node.max).max(0.0) });
+                                }
+                                match got {
                                     Ok(yields) => {
                                         for (id, n) in yields {
                                             if inv.add(Item::new(id, n)).is_some() {

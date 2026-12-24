@@ -4,6 +4,7 @@ use crate::{
     Interact, Interactable, Notify, WorldRng,
     ballistics::{Bullet, meet_armour, spawn_bullet},
     building::{BaseInfo, StructureDamage},
+    factions::{Side, Ties},
     health::Part,
     items::{Item, ItemId, LootBox, LootTable, roll_loot},
     limbs::{Cue, Hold, Limbs},
@@ -69,6 +70,13 @@ pub struct Scav {
     /// A backpack, with what they've picked up in it.
     pub pack: Option<ItemId>,
     pub role: Role,
+    /// Whose people they are, and seconds they'll go on holding what you did against you.
+    pub side: Side,
+    pub riled: f32,
+    /// Who they're after, if it isn't you.
+    pub foe: Option<Entity>,
+    /// Goes where you go.
+    pub follows: bool,
     /// Parts on their gun (guns.rs).
     pub mods: Vec<ItemId>,
     /// Rounds snapping past keep heads down: over 1 they stop shooting back. Fades quickly.
@@ -179,6 +187,10 @@ impl Scav {
             helmet: None,
             pack: None,
             role: Role::Scav,
+            side: Side::Loose,
+            riled: 0.0,
+            foe: None,
+            follows: false,
             mods: Vec::new(),
             suppress: 0.0,
             lame: 0.0,
@@ -255,6 +267,30 @@ impl Scav {
             beat: None,
             hips: None,
         }
+    }
+}
+
+/// Somebody to shoot at, as far as whoever's shooting is concerned.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    /// None is you.
+    who: Option<Entity>,
+    side: Side,
+    at: Vec3,
+    eye: Vec3,
+    vel: Vec3,
+    moving: f32,
+    crouch: f32,
+    prone: f32,
+    lean: f32,
+    /// In a fight already.
+    roused: bool,
+}
+
+impl Mark {
+    fn of(e: Entity, at: Vec3, s: &Scav) -> Self {
+        let ahead = Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos());
+        Self { who: Some(e), side: s.side, at, eye: at + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 }, vel: ahead * s.speed, moving: (s.speed / 4.0).min(1.0), crouch: s.crouch as u8 as f32, prone: 0.0, lean: 0.0, roused: s.mode == Mode::Engage }
     }
 }
 
@@ -578,8 +614,16 @@ pub fn spawn_as(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: 
 /// The same, with a gun of our choosing if there's one named.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: Vec3, home: Vec3, raid: bool, role: Role, gun: Option<ItemId>, rng: &mut impl Rng) -> Entity {
+    let side = if role == Role::Garrison { Side::Garrison } else { Side::Loose };
+    spawn_for(commands, a, terrain, at, home, raid, role, side, None, gun, rng)
+}
+
+/// Somebody of one side or another, with the body and gun named if there are any.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: Vec3, home: Vec3, raid: bool, role: Role, side: Side, face: Option<Handle<WorldAsset>>, gun: Option<ItemId>, rng: &mut impl Rng) -> Entity {
     let weapon = gun.unwrap_or_else(|| match role {
-        Role::Scav => pick_weapon(rng),
+        Role::Scav if !side.drilled() => pick_weapon(rng),
+        Role::Scav => if rng.random::<f32>() < 0.6 { side.guns()[rng.random_range(0..side.guns().len())] } else { pick_weapon(rng) },
         Role::Garrison => if rng.random::<f32>() < 0.6 { [ItemId::Ak74m, ItemId::Aks74u, ItemId::Rifle][rng.random_range(0..3)] } else { pick_weapon(rng) },
         Role::Guard(_) => if rng.random() { ItemId::Ak74m } else { ItemId::Aks74u },
         Role::Sexton => ItemId::Ak74m,
@@ -589,26 +633,35 @@ pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, a
     s.yaw = rng.random_range(0.0..6.28);
     // About one in five wears body armour, and it's seen some use. Raiders come better dressed.
     // The Garrison's own have the pick of it.
-    let raid = raid || role == Role::Garrison;
-    let r = rng.random::<f32>() * if role == Role::Garrison { 0.3 } else if raid { 0.6 } else { 1.0 };
+    let (tough, drilled) = (raid, side.drilled());
+    let raid = tough || drilled;
+    let r = rng.random::<f32>() * if drilled { 0.3 } else if raid { 0.6 } else { 1.0 };
     // Dealt out in turn, so that a camp isn't three of the same man.
     static DEALT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let which = match role {
-        Role::Scav | Role::Garrison => (DEALT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) * 3 + 1) % a.bodies.len(),
+        Role::Scav | Role::Garrison => {
+            let n = DEALT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) * 3 + 1;
+            match side.dress() {
+                [] => n % a.bodies.len(),
+                some => some[n % some.len()],
+            }
+        }
         // The guards are the two soldiers with their kit built in. The Sexton wears a hood.
         Role::Guard(_) => (at.x > ROW.x) as usize,
         Role::Sexton => 4,
     };
-    let body = a.bodies[which].clone();
+    let known = face.is_some();
+    let body = face.unwrap_or_else(|| a.bodies[which].clone());
     // What they wear shows, so you know where to aim. The first two soldiers have their vest and
     // helmet as part of the model.
-    let kitted = which < 2;
+    // (Nothing's put on over the clothes of somebody with a name.)
+    let kitted = which < 2 || known;
     // `HOLDOUT_GEARED` dresses everyone, each a little differently, to look at it all.
     let shown = std::env::var("HOLDOUT_GEARED").is_ok().then_some(which % 4);
     let r = shown.map_or(r, |k| [0.02, 0.08, 0.2, 0.9][k]);
     s.vest = if kitted { Some(ItemId::TacticalVest) } else if r < 0.05 { Some(ItemId::ArmorCarrier) } else if r < 0.12 { Some(ItemId::PlateCarrier) } else if r < 0.22 { Some(ItemId::TacticalVest) } else { None }.map(|id| (id, rng.random_range(0.35..0.9)));
     // (Not over a vest: those are fitted close.)
-    if s.vest.is_none() && (shown.is_some() || rng.random::<f32>() < 0.32) {
+    if !known && s.vest.is_none() && (shown.is_some() || rng.random::<f32>() < 0.32) {
         s.pack = Some(if rng.random() { ItemId::HikingPack } else { ItemId::AssaultPack });
     }
     let h = shown.map_or(rng.random::<f32>() * if raid { 0.6 } else { 1.0 }, |k| [0.02, 0.2, 0.08, 0.2][k]);
@@ -617,7 +670,7 @@ pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, a
         s.mods = crate::guns::random_parts(weapon, if raid { 0.4 } else { 0.22 }, rng);
         s.frags = (rng.random::<f32>() < if raid { 0.6 } else { 0.35 }) as u8;
     }
-    s.role = role;
+    (s.role, s.side) = (role, side);
     if role == Role::Sexton {
         // The best of what comes through the Row, and all of it can be yours.
         s.hp = 150.0;
@@ -687,8 +740,14 @@ fn grow_limbs(mut commands: Commands, scavs: Query<Entity, (With<ScavRig>, Witho
 }
 
 /// Find each scav's chest bone once the skeleton exists.
-fn attach_guns(bones: Query<(Entity, &Name), Added<Name>>, parents: Query<&ChildOf>, mut scavs: Query<&mut HeldGun>) {
+fn attach_guns(mut commands: Commands, bands: Option<Res<crate::factions::Bands>>, bones: Query<(Entity, &Name), Added<Name>>, parents: Query<&ChildOf>, mut scavs: Query<&mut HeldGun>, who: Query<&Scav>) {
     for (bone, name) in &bones {
+        // An armband says whose they are.
+        if let (true, Some(bands)) = (matches!(name.as_str(), "Bip01 L UpperArm" | "Bip01 R UpperArm"), &bands) {
+            if let Some((mesh, mat)) = parents.iter_ancestors(bone).find_map(|e| who.get(e).ok()).and_then(|s| bands.of(s.side)) {
+                commands.spawn((crate::factions::Band, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_xyz(0.13, 0.0, 0.0), ChildOf(bone)));
+            }
+        }
         let (chest, head) = (name.as_str() == "Bip01 Spine2", name.as_str() == "Bip01 Head");
         if !chest && !head {
             continue;
@@ -747,10 +806,12 @@ fn undress(looted: Query<(&Scav, &LootBox), Changed<LootBox>>, mut worn: Query<(
 /// How long the arms take to move from one pose to the next.
 const BLEND_SECS: f32 = 0.25;
 
-fn hear_shots(mut shots: MessageReader<Gunshot>, mut scavs: Query<(&Transform, &mut Scav)>) {
+fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut scavs: Query<(&Transform, &mut Scav)>) {
     for s in shots.read() {
         for (tr, mut sc) in &mut scavs {
-            if sc.dead {
+            // (It's nothing to them if they've no quarrel with you, and yours stay by you.)
+            let mind = sc.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(sc.side));
+            if sc.dead || sc.side == Side::Yours || s.by_player && !mind {
                 continue;
             }
             let d = tr.translation.distance(s.pos);
@@ -792,7 +853,7 @@ fn think(
     spawn: Res<crate::player::SpawnPoint>,
     hands: Res<crate::weapons::Hands>,
     clouds: Query<(&Transform, &crate::grenade::Cloud)>,
-    settings: Res<crate::settings::Settings>,
+    (settings, ties): (Res<crate::settings::Settings>, Option<Res<Ties>>),
     mut was_busy: Local<bool>,
 ) {
     let dt = time.delta_secs();
@@ -803,7 +864,8 @@ fn think(
     let caught = busy && !std::mem::replace(&mut *was_busy, busy);
     let friends = scavs.iter().filter(|(_, _, s)| !s.dead && s.mode == Mode::Engage).count();
     // Where you've just been seen, and by whom: they shout, and the rest hear it.
-    let mut seen_from: Option<Vec3> = None;
+    let mut seen_from: Vec<(Vec3, Side, Vec3)> = Vec::new();
+    let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
     // Grace period and safe zone: nobody spots you in the first two minutes, or inside the
     // spawn clearing unless they're raiding or already fighting you.
     let in_safe_zone = ptr.translation.with_y(0.0).distance(spawn.0.with_y(0.0)) < SAFE_RADIUS;
@@ -815,6 +877,14 @@ fn think(
             continue;
         }
         s.think -= dt;
+        s.riled = (s.riled - dt).max(0.0);
+        let minds = s.side != Side::Yours && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)));
+        let mut foe = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f)));
+        if s.foe.is_some() && foe.is_none() {
+            // Down, or gone.
+            (s.foe, s.sees, s.awareness, s.last_seen, s.cover) = (None, false, 0.0, None, None);
+            (s.mode, s.idle_t, s.rush, s.sweep) = (Mode::Idle, 1.5, 0.0, 0);
+        }
         if s.think <= 0.0 {
             s.think = 0.2;
             let eye = tr.translation + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
@@ -827,13 +897,31 @@ fn think(
             // Low and still is hard to see; running is easy.
             range *= (1.0 - player.crouch * 0.35) * (1.0 - player.prone * 0.4) * if player.sprinting { 1.2 } else { 1.0 };
             let in_cone = angle < 1.25 || dist < 7.0 || s.mode == Mode::Engage;
-            let protected = (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
-            s.sees = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
+            let protected = !minds || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
+            let you = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
+            // Then anybody else they've a quarrel with, the nearest first.
+            let reach = if clock.is_night() { 34.0 } else { 75.0 };
+            let mut near: Vec<(f32, &Mark)> = folk
+                .iter()
+                .filter(|m| m.who != Some(e) && ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)))
+                .map(|m| (m.at.distance(tr.translation), m))
+                .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
+                // (Whoever's with you doesn't start it.)
+                .filter(|(d, m)| !s.follows || m.roused || *d < 16.0 || ties.as_ref().is_some_and(|t| t.hot > 0.0))
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let found = near.into_iter().take(3).find(|(d, m)| (!you || *d < dist * 0.6) && line_of_sight(eye, m.eye, &colliders, &terrain) && !crate::grenade::smoked(eye, m.eye, clouds.iter())).map(|(_, m)| m);
+            s.sees = you || found.is_some();
+            if found.is_some() || you {
+                (s.foe, foe) = (found.and_then(|m| m.who), found);
+            }
         }
-        let dist = tr.translation.distance(ptr.translation);
+        // Whoever it is they're after.
+        let (mark, yours) = foe.map_or((ptr.translation, true), |m| (m.at, false));
+        let dist = tr.translation.distance(mark);
         s.suppress = (s.suppress - dt * if s.role == Role::Sexton { 1.2 } else { 0.55 }).max(0.0);
         // Footsteps: they turn and come looking once they've heard enough.
-        let quiet = (grace || in_safe_zone) && !s.raid;
+        let quiet = !minds || !yours || (grace || in_safe_zone) && !s.raid;
         if alive && !quiet && !s.sees && dist < player.noise && s.mode != Mode::Engage {
             s.awareness = (s.awareness + dt * (0.35 + 0.9 * (1.0 - dist / player.noise))).min(0.95);
             if s.awareness > 0.6 {
@@ -847,10 +935,10 @@ fn think(
             if s.awareness >= 1.0 {
                 if s.mode != Mode::Engage {
                     s.engaged_t = 0.0;
-                    seen_from = Some(tr.translation);
+                    seen_from.push((tr.translation, s.side, mark));
                 }
                 s.mode = Mode::Engage;
-                s.last_seen = Some(ptr.translation);
+                s.last_seen = Some(mark);
                 s.lost_t = 0.0;
             }
         } else if s.mode == Mode::Engage {
@@ -865,15 +953,15 @@ fn think(
         }
         s.rush = (s.rush - dt).max(0.0);
         // One or two of them come at you while your gun's in pieces, if they're in a state to.
-        if caught && skill.team && s.mode == Mode::Engage && dist < 26.0 && s.hp > 50.0 && s.suppress < 0.6 && s.heal_t <= 0.0 && (dist < 12.0 || e.index_u32() % 2 == 0) {
+        if caught && yours && skill.team && s.mode == Mode::Engage && dist < 26.0 && s.hp > 50.0 && s.suppress < 0.6 && s.heal_t <= 0.0 && (dist < 12.0 || e.index_u32() % 2 == 0) {
             s.rush = 3.2;
             s.shout = Some("scav_rush");
         }
     }
-    if let Some(at) = seen_from {
+    for (at, side, mark) in seen_from {
         for (_, tr, mut s) in &mut scavs {
-            if !s.dead && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 {
-                (s.last_seen, s.mode, s.sweep) = (Some(ptr.translation), Mode::Search, 2);
+            if !s.dead && s.side == side && !s.follows && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 {
+                (s.last_seen, s.mode, s.sweep) = (Some(mark), Mode::Search, 2);
                 s.awareness = s.awareness.max(0.7);
             }
         }
@@ -910,10 +998,13 @@ fn act(
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
     let taken: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(e, _, s)| s.cover.map(|c| (e, c.at))).chain(others.iter().copied()).collect();
+    let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
+    let you = Mark { who: None, side: Side::Yours, at: ptr.translation, eye: pcam, vel: player.vel, moving: player.moving, crouch: player.crouch, prone: player.prone, lean: player.lean, roused: false };
     for (e, mut tr, mut s) in &mut scavs {
         if s.dead {
             continue;
         }
+        let mark = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f))).copied().unwrap_or(you);
         s.flinch = (s.flinch - dt * 2.4).max(0.0);
         if s.reload_t > 0.0 {
             s.reload_t -= dt;
@@ -927,7 +1018,7 @@ fn act(
             continue;
         }
         s.raised = false;
-        let to_player = ptr.translation - pos;
+        let to_player = mark.at - pos;
         let dist = to_player.length();
         let mut want = Vec3::ZERO;
         // Where that's towards, if it's a place and not only a direction.
@@ -939,6 +1030,21 @@ fn act(
             (Role::Guard(who), Some((e, at))) if who == e && !crate::trailer::active() => Some(at),
             _ => None,
         };
+        // And those with you keep to you: at a run if they've fallen behind.
+        let mut late = 1.0f32;
+        if s.follows {
+            let gap = pos.distance(you.at);
+            s.home = you.at;
+            if gap > 38.0 && s.mode != Mode::Idle && s.mode != Mode::Patrol && !s.sees {
+                (s.mode, s.foe, s.last_seen, s.cover, s.awareness) = (Mode::Idle, None, None, None, 0.0);
+            }
+            if gap > 5.5 && (s.mode == Mode::Idle || s.goal.distance(you.at) > 5.0) && matches!(s.mode, Mode::Idle | Mode::Patrol) {
+                let side = if e.index_u32() % 2 == 0 { 1.0 } else { -1.0 };
+                let ahead = Quat::from_rotation_y(player.yaw);
+                (s.goal, s.mode) = (you.at + ahead * Vec3::new(1.7 * side, 0.0, 1.6 + (e.index_u32() % 3) as f32), Mode::Patrol);
+            }
+            late = if gap > 16.0 { 4.9 } else if gap > 8.0 { 3.4 } else { 1.9 };
+        }
         if let Some(at) = ward {
             s.home = at;
             if s.mode == Mode::Idle && pos.distance(at) > 7.0 {
@@ -947,13 +1053,16 @@ fn act(
             // Falling behind, they jog to catch up.
             speed = if pos.distance(at) > 9.0 { 2.8 } else { 1.6 };
         }
+        if s.follows {
+            speed = late;
+        }
         match s.mode {
             Mode::Idle => {
                 (s.aiming, s.crouch) = (false, false);
                 s.idle_t -= dt;
                 if s.idle_t <= 0.0 {
                     let a = rng.random_range(0.0..6.28f32);
-                    let (near, r) = if ward.is_some() { (1.8, 4.5) } else if s.raid { (3.0, 8.0) } else { (3.0, 22.0) };
+                    let (near, r) = if ward.is_some() || s.follows { (1.8, 4.5) } else if s.raid { (3.0, 8.0) } else { (3.0, 22.0) };
                     s.goal = s.home + Vec3::new(a.cos(), 0.0, a.sin()) * rng.random_range(near..r);
                     if s.role == Role::Sexton {
                         // Up and down the middle of the road.
@@ -1018,20 +1127,20 @@ fn act(
                 // Badly hurt, they get further back and see to it before they come on again.
                 if s.hp < 45.0 && s.meds > 0 && s.heal_t <= 0.0 {
                     (s.meds, s.heal_t, s.rush, s.flank) = (s.meds - 1, HEAL_SECS, 0.0, 0.0);
-                    s.cover = find_cover(pos - flat * 8.0, 16.0, pcam, &colliders, &terrain, |c| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6));
+                    s.cover = find_cover(pos - flat * 8.0, 16.0, mark.eye, &colliders, &terrain, |c| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6));
                     s.cover_t = 14.0;
                     (s.out, s.peek_t) = (false, 0.0);
                     if fighting > 1 {
                         s.shout = Some("scav_heal");
                     }
                 }
-                if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(ptr.translation) < 6.0)) {
+                if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(mark.at) < 6.0)) {
                     // With someone else keeping you busy, some of them come round the side.
                     let friends = fighting - 1;
                     s.flank = if skill.team && friends > 0 && dist > 14.0 && rng.random::<f32>() < 0.45 { if rng.random::<bool>() { 1.0 } else { -1.0 } } else { 0.0 };
                     let around = pos + (Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * 7.0) * s.flank.abs();
                     let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6);
-                    s.cover = find_cover(around, 14.0, pcam, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, pcam, &colliders, &terrain, full));
+                    s.cover = find_cover(around, 14.0, mark.eye, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, mark.eye, &colliders, &terrain, full));
                     s.cover_t = rng.random_range(6.0..12.0) + 3.0 * s.flank.abs();
                     if s.flank != 0.0 && rng.random::<f32>() < 0.5 {
                         s.shout = Some("scav_flank");
@@ -1076,7 +1185,7 @@ fn act(
                     }
                 } else if dist > 35.0 || !s.sees {
                     // On to where you are, or were when they last saw you.
-                    let at = if s.sees { ptr.translation } else { s.last_seen.unwrap_or(ptr.translation) };
+                    let at = if s.sees { mark.at } else { s.last_seen.unwrap_or(mark.at) };
                     let d = (at - pos).with_y(0.0);
                     if d.length() > 1.5 {
                         (want, going) = (d.normalize(), Some(at));
@@ -1096,7 +1205,7 @@ fn act(
                     // You're busy with your gun: now.
                     (s.cover, s.cover_t) = (None, 0.5);
                     (want, speed, face, holding) = (flat, 4.2, Some(to_player), false);
-                    going = Some(ptr.translation);
+                    going = Some(mark.at);
                 }
                 if s.heal_t > 0.0 && holding {
                     s.heal_t -= dt;
@@ -1110,7 +1219,7 @@ fn act(
                 if !s.sees && holding && !healing && s.engaged_t > 3.0 && s.cover_t < 3.0 && (2.0..6.0).contains(&s.lost_t) {
                     // Lost sight from cover: push forward to find the player again.
                     s.cover = None;
-                    going = Some(s.last_seen.unwrap_or(ptr.translation));
+                    going = Some(s.last_seen.unwrap_or(mark.at));
                     want = flat;
                     holding = false;
                 }
@@ -1135,9 +1244,9 @@ fn act(
                     let quiet = g.loud * parts.loud < 50.0;
                     let round = crate::ballistics::round(s.weapon.rounds()[0]);
                     let muzzle = barrel(&s, pos, &colliders);
-                    let mut aim = pcam - Vec3::Y * if player.prone > 0.5 { 0.05 } else { 0.35 };
+                    let mut aim = mark.eye - Vec3::Y * if mark.prone > 0.5 { 0.05 } else { 0.35 };
                     if pinning {
-                        aim = s.last_seen.unwrap_or(ptr.translation) + Vec3::Y * 1.25;
+                        aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.25;
                         if s.burst == 0 && rng.random::<f32>() < 0.3 {
                             s.shout = Some("scav_pin");
                         }
@@ -1145,9 +1254,9 @@ fn act(
                     // They hold over for the drop and lead a runner, though not perfectly.
                     let speed = round.speed * g.barrel;
                     let (drop, eta) = crate::ballistics::drop_at(&round, speed, muzzle.distance(aim));
-                    aim += Vec3::Y * drop + if pinning { Vec3::ZERO } else { player.vel.with_y(0.0) * eta * 0.75 };
-                    let mut spread = (2.2 + dist * 0.05 + player.moving * 0.4 - (s.engaged_t * 0.4).min(1.4)).max(0.8);
-                    spread += 0.6 * player.crouch + 0.5 * player.prone + 0.5 * player.lean.abs() + 2.2 * s.suppress + s.shaky;
+                    aim += Vec3::Y * drop + if pinning { Vec3::ZERO } else { mark.vel.with_y(0.0) * eta * 0.75 };
+                    let mut spread = (2.2 + dist * 0.05 + mark.moving * 0.4 - (s.engaged_t * 0.4).min(1.4)).max(0.8);
+                    spread += 0.6 * mark.crouch + 0.5 * mark.prone + 0.5 * mark.lean.abs() + 2.2 * s.suppress + s.shaky;
                     if s.role != Role::Scav {
                         spread *= 0.8;
                     }
@@ -1205,7 +1314,7 @@ fn act(
         if s.mode == Mode::Engage && s.frags > 0 && s.frag_cd <= 0.0 && *calm <= 0.0 && s.engaged_t > 6.0 && (10.0..27.0).contains(&dist) && !s.sees && s.lost_t < 4.0 {
             s.frag_cd = rng.random_range(2.0..5.0);
             let from = pos + Vec3::Y * 1.75;
-            let to = s.last_seen.unwrap_or(ptr.translation) + Vec3::new(rng.random_range(-2.0..2.0), 0.0, rng.random_range(-2.0..2.0));
+            let to = s.last_seen.unwrap_or(mark.at) + Vec3::new(rng.random_range(-2.0..2.0), 0.0, rng.random_range(-2.0..2.0));
             let vel = crate::grenade::lob(from, to);
             // Not into the wall or the branch right in front of them.
             if rng.random::<f32>() < 0.6 && colliders.raycast(from, vel.normalize(), 5.0).is_none() {
@@ -1316,7 +1425,7 @@ fn act(
         tr.rotation = Quat::from_rotation_y(s.yaw);
         // Eyes: on what they're fighting, on a noise they aren't sure of, or here and there.
         let eyes = next + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
-        let at = if s.sees { Some(pcam - Vec3::Y * 0.3) } else { s.last_seen.map(|p| p + Vec3::Y * 1.2) };
+        let at = if s.sees { Some(mark.eye - Vec3::Y * 0.3) } else { s.last_seen.map(|p| p + Vec3::Y * 1.2) };
         s.pitch = at.filter(|_| s.mode == Mode::Engage).map_or(0.0, |a| (a.y - eyes.y).atan2(a.xz().distance(eyes.xz()).max(0.5)));
         let t = time.elapsed_secs() + e.index_u32() as f32 * 3.7;
         s.look = if s.mode == Mode::Engage || s.awareness > 0.25 && dist < 60.0 {
@@ -1506,7 +1615,7 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
         items.push(Item::new(ItemId::Ammo545Ap, rng.random_range(20..45)));
         items.extend([ItemId::SafeKey, ItemId::IntelFolder, ItemId::GoldChain, ItemId::Medkit, ItemId::Adrenaline].map(|id| Item::new(id, 1)));
     }
-    if s.role == Role::Garrison {
+    if s.side == Side::Garrison {
         items.push(Item::new(ItemId::DogTag, 1));
     }
     for _ in 0..s.frags {
@@ -1721,6 +1830,41 @@ mod tests {
         assert!(s(0).mode == Mode::Engage);
         assert!(s(1).mode == Mode::Search && s(1).last_seen.is_some(), "he heard the shout");
         assert!(!matches!(s(2).mode, Mode::Search | Mode::Engage), "too far off to hear");
+    }
+
+    /// People with no quarrel with you leave you be, until you give them one.
+    #[test]
+    fn they_mind_their_own_business() {
+        let (mut app, all) = field(vec![(Vec3::new(0.0, 0.0, 20.0), 0.0), (Vec3::new(3.0, 0.0, 22.0), 0.0)]);
+        app.init_resource::<Ties>();
+        for (e, side) in all.iter().zip([Side::Union, Side::Yours]) {
+            app.world_mut().get_mut::<Scav>(*e).unwrap().side = side;
+        }
+        run(&mut app, 4.0);
+        assert!(all.iter().all(|e| app.world().get::<Scav>(*e).unwrap().mode != Mode::Engage));
+        app.world_mut().get_mut::<Scav>(all[0]).unwrap().riled = 60.0;
+        run(&mut app, 3.0);
+        assert!(app.world().get::<Scav>(all[0]).unwrap().mode == Mode::Engage, "you shot at him");
+        // And then whoever's with you takes your part.
+        assert!(app.world().get::<Scav>(all[1]).unwrap().foe.is_none(), "it's only between him and you");
+    }
+
+    /// Two sides who can't stand each other fight it out, whether you're there or not.
+    #[test]
+    fn old_enemies_find_each_other() {
+        let far = Vec3::new(300.0, 0.0, 300.0);
+        let (mut app, all) = field(vec![(far, 0.0), (far - Vec3::Z * 40.0, std::f32::consts::PI), (far + Vec3::X * 8.0, 0.0)]);
+        app.init_resource::<Ties>();
+        for (e, side) in all.iter().zip([Side::Garrison, Side::Tide, Side::Union]) {
+            app.world_mut().get_mut::<Scav>(*e).unwrap().side = side;
+        }
+        run(&mut app, 5.0);
+        let foe = |app: &App, i: usize| app.world().get::<Scav>(all[i]).unwrap().foe;
+        assert_eq!((foe(&app, 0), foe(&app, 1), foe(&app, 2)), (Some(all[1]), Some(all[0]), Some(all[1])));
+        // One of them goes down, and that's the end of it.
+        app.world_mut().get_mut::<Scav>(all[1]).unwrap().dead = true;
+        run(&mut app, 2.0);
+        assert!(foe(&app, 0).is_none() && app.world().get::<Scav>(all[0]).unwrap().mode != Mode::Engage);
     }
 
     /// What came of a fight.

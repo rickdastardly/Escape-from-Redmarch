@@ -2,6 +2,7 @@
 //! breaking up and regrowing what land.rs plants.
 
 use crate::{
+    felling::Falling,
     Interact, Interactable, Notify, WorldRng,
     items::{LootBox, LootTable, roll_loot},
     physics::{ColKind, Collider, Colliders, Shape},
@@ -12,7 +13,7 @@ use crate::{
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
 pub enum NodeKind {
     Tree,
     Rock,
@@ -40,13 +41,6 @@ pub struct TreeLook {
 
 #[derive(Component)]
 pub struct Stump(pub Entity);
-
-#[derive(Component)]
-pub struct Falling {
-    pub t: f32,
-    pub axis: Vec3,
-    pub start: Quat,
-}
 
 #[derive(Component)]
 pub struct FiberPlant {
@@ -99,7 +93,7 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camps>()
             .add_systems(Startup, (init_assets, populate, crate::land::break_ground, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
-            .add_systems(Update, (regrow_nodes, animate_falling, regrow_fiber, crate::street::interior_light));
+            .add_systems(Update, (regrow_nodes, regrow_fiber, crate::street::interior_light));
     }
 }
 
@@ -280,21 +274,6 @@ fn regrow_nodes(
     }
 }
 
-fn animate_falling(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Falling, &mut Transform)>) {
-    for (e, mut f, mut t) in &mut q {
-        f.t += time.delta_secs();
-        let k = (f.t / 2.2).min(1.0);
-        let angle = k * k * 1.45;
-        t.rotation = Quat::from_axis_angle(f.axis, angle) * f.start;
-        if f.t > 4.0 {
-            t.translation.y -= time.delta_secs() * 1.5;
-        }
-        if f.t > 6.0 {
-            commands.entity(e).despawn();
-        }
-    }
-}
-
 fn regrow_fiber(time: Res<Time>, mut q: Query<(&mut FiberPlant, &mut Visibility)>) {
     for (mut f, mut vis) in &mut q {
         if f.respawn > 0.0 {
@@ -310,6 +289,7 @@ fn regrow_fiber(time: Res<Time>, mut q: Query<(&mut FiberPlant, &mut Visibility)
 pub fn harvest_hit(
     commands: &mut Commands,
     colliders: &mut Colliders,
+    terrain: &Terrain,
     e: Entity,
     node: &mut ResourceNode,
     tr: &Transform,
@@ -317,6 +297,7 @@ pub fn harvest_hit(
     from: Vec3,
     tool: crate::items::ItemId,
     assets: &WorldAssets,
+    (haul, force): (f32, f32),
     rng: &mut StdRng,
 ) -> Result<Vec<(crate::items::ItemId, u16)>, &'static str> {
     use crate::items::ItemId::*;
@@ -328,7 +309,8 @@ pub fn harvest_hit(
         (NodeKind::Rock | NodeKind::Ore, Hatchet) => return Err("You need a pickaxe for rock"),
         _ => return Err(""),
     };
-    node.hp -= dmg;
+    let yields = yields.into_iter().map(|(id, n)| (id, (n as f32 * haul + rng.random_range(0.0..1.0)) as u16)).collect();
+    node.hp -= dmg * force;
     if node.hp <= 0.0 {
         node.respawn = 300.0;
         colliders.remove_entity(e);
@@ -337,7 +319,7 @@ pub fn harvest_hit(
             let away = (tr.translation - from).with_y(0.0).normalize_or(Vec3::X);
             let axis = Vec3::Y.cross(away).normalize_or(Vec3::Z);
             if let Some(look) = look {
-                commands.spawn((*tr, Visibility::default(), Falling { t: 0.0, axis, start: tr.rotation })).with_children(|c| {
+                commands.spawn((*tr, Visibility::default(), Falling::new(axis, tr.rotation, 13.0 * tr.scale.y, tr.translation, |p| terrain.height(p.x, p.y)))).with_children(|c| {
                     c.spawn((Mesh3d(look.bark.clone()), MeshMaterial3d(assets.bark_mat.clone()), Transform::IDENTITY));
                     c.spawn((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
                 });
