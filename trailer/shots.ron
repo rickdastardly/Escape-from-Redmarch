@@ -234,8 +234,9 @@
         name: "hook_rounds",
         time: 0.33, clear: Some(0.6),
         warm: 30, frames: 100,
-        view: Fp(at: (0.35, -5.3), look: (-0.1, 3.0, 0.9), gun: Some(Ak74m)),
-        camp: (0.0, 4.0),
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Fp(at: (-34.0, 20.6), look: (-25.7, 20.3, 0.9), gun: Some(Ak74m)),
+        camp: (-30.0, 20.0),
         press: [10, 26, 42, 58],
     ),
     // Where the magazine from the hook goes: two shots, a dry gun, and a man still coming.
@@ -315,6 +316,37 @@
     ),
     // Build 29 ---------------------------------------------------------------------------------
     // Four of the cities from the air, each a different shape.
+    // Pinewick after dark: the same street by firelight, with raiders coming down it.
+    (
+        name: "night_street", time: 0.752, clear: Some(0.6), warm: 60, frames: 100,
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Rail([
+            (at: (10.0, 15.4, 1.9), look: (22.0, 21.4, 1.2), lens: Some(46.0)),
+            (at: (11.0, 15.6, 1.8), look: (22.0, 21.0, 1.2), lens: Some(46.0)),
+        ]),
+        camp: (20.0, 20.0),
+        foes: [
+            (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
+            (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
+            (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u)),
+        ],
+        campfire: Some((17.6, 20.6)),
+    ),
+    (
+        name: "night_line", time: 0.752, clear: Some(0.6), warm: 48, frames: 80,
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Rail([
+            (at: (16.0, 14.8, 1.4), look: (20.6, 19.8, 1.25), lens: Some(40.0)),
+            (at: (15.5, 14.9, 1.35), look: (20.6, 19.7, 1.25), lens: Some(40.0)),
+        ]),
+        camp: (20.0, 20.0),
+        foes: [
+            (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
+            (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
+            (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u)),
+        ],
+        campfire: Some((22.4, 21.6)),
+    ),
     // Stills for the website: the cities that the trailer leaves out.
     (
         name: "web_pinewick", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
