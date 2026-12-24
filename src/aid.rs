@@ -71,7 +71,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
     use ItemId::*;
     let u = u.clamp(0.0, 1.0);
     // The arm you're working on, held out across your view; it waits for the medkit to be put down.
-    let late = if id == Medkit { 0.33 } else { 0.0 };
+    let late = if id == Medkit { 0.18 } else { 0.0 };
     let up = ramp(u, late, late + 0.13) * (1.0 - ramp(u, 0.88, 1.0));
     let arm = hand(LEFT_REST, Vec3::new(0.15, -0.09, -0.38) + Vec3::new(-0.10, -0.34, 0.05) * (1.0 - up), Vec3::new(0.93, 0.28, -0.22), 0.7);
     // The other comes in from the right, and goes back out of sight down there.
@@ -80,13 +80,16 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
     // Elbow low, so the forearm doesn't cross in front of what the hand is doing.
     let from_right = Vec3::new(-0.62, 0.62, -0.47);
     let from_below = Vec3::new(-0.35, 0.42, -0.80);
+    // Held upright in the fist with the elbow well out, so you can see the point go in.
+    let across = Vec3::new(-0.80, 0.60, -0.10);
     let flat = Quat::from_rotation_z(FRAC_PI_2);
     let mut a = Act { grip: Grip::Mid, held: None, right: Transform::default(), left: Some(arm), wound: 0.0, strap: false, braces: 0, strand: None };
 
     // Winding gauze on: the whole job for a bandage, the end of it for the bigger ones.
     let wind = match id {
         Bandage | ClottingGauze => Some((0.16, 0.86)),
-        Medkit | Splint | SurgicalKit if u > 0.49 => Some((0.59, 0.86)),
+        Medkit if u > 0.32 => Some((0.42, 0.86)),
+        Splint | SurgicalKit if u > 0.49 => Some((0.59, 0.86)),
         _ => None,
     };
     if let Some((from, to)) = wind {
@@ -108,9 +111,10 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
     }
     match id {
         Medkit => {
-            let k = ramp(u, 0.0, 0.12) * (1.0 - ramp(u, 0.36, 0.48));
+            // Out, tipped over to get at what's in it, and away.
+            let k = ramp(u, 0.0, 0.10) * (1.0 - ramp(u, 0.20, 0.31));
             a.held = Some(("Medkit", Quat::IDENTITY));
-            a.right = hand(RIGHT_REST, Vec3::new(0.07, -0.05, -0.33) + low(k), Vec3::new(-0.55, 0.35, -0.75), 0.0);
+            a.right = hand(RIGHT_REST, Vec3::new(0.05, -0.06, -0.32) + low(k), Vec3::new(-0.50, 0.42, -0.75), -0.35 * ramp(u, 0.08, 0.18));
         }
         Splint => {
             let k = ramp(u, 0.0, 0.14) * (1.0 - ramp(u, 0.42, 0.50));
@@ -124,7 +128,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             let k = ramp(u, 0.0, 0.12) * (1.0 - ramp(u, 0.40, 0.48));
             a.grip = Grip::Thin;
             a.held = Some(("Scalpel", Quat::from_rotation_x(PI)));
-            a.right = hand(RIGHT_REST, beside(&arm, 0.145 + 0.012 * (u * 60.0).sin(), 0.95, 0.125 + 0.004 * (u * 97.0).sin()) + away(k), Vec3::new(-0.70, 0.40, -0.60), -0.2);
+            a.right = hand(RIGHT_REST, beside(&arm, 0.19 + 0.012 * (u * 60.0).sin(), 0.7, 0.100 + 0.004 * (u * 97.0).sin()) + away(k), across, 0.8);
         }
         Tourniquet => {
             // Round the arm, then the rod is twisted tight.
@@ -145,7 +149,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             let jab = ramp(u, 0.34, 0.40) * (1.0 - ramp(u, 0.74, 0.80));
             a.grip = Grip::Thin;
             a.held = Some(("Pen", Quat::IDENTITY));
-            a.right = hand(RIGHT_REST, beside(&arm, 0.165, 1.05, 0.118 + 0.05 * (1.0 - jab)) + away(k), Vec3::new(-0.80, 0.28, -0.50), -0.25);
+            a.right = hand(RIGHT_REST, beside(&arm, 0.20, 0.5, 0.096 + 0.05 * (1.0 - jab)) + away(k), across, 0.9);
         }
         SalineDrip => {
             // The bag's held up so it runs down the tube.
