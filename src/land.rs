@@ -409,6 +409,8 @@ pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<
     // HOLDOUT_LITE thins the world for quick test renders in a software renderer.
     let thin = std::env::var("HOLDOUT_LITE").is_ok() && !crate::trailer::active();
     let swap = if thin { 55.0 } else { SWAP };
+    // (Filming on a slow machine can have the simpler trees begin nearer.)
+    let swap = std::env::var("HOLDOUT_SWAP").ok().and_then(|v| v.parse().ok()).unwrap_or(swap);
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
     commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, resting: false });
 }

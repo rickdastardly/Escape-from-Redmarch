@@ -557,7 +557,7 @@ fn apply(
     shadow_map.size = asked("HOLDOUT_SHADOW_MAP").unwrap_or(size);
     let far = asked("HOLDOUT_SHADOW_FAR").map_or(far, |v| v as f32);
     for e in &suns {
-        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: if s.shadows == 0 { 2 } else { 4 }, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: far, overlap_proportion: 0.25 }.build());
+        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: if s.shadows == 0 || far < 30.0 { 2 } else { 4 }, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: far, overlap_proportion: 0.25 }.build());
     }
     for e in &cams {
         if s.post_high {
