@@ -31,7 +31,9 @@ const VIEWS: [(&str, &[u8]); 6] = [
 
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
-    let off = args.next().is_some_and(|a| a == "--uninstall");
+    // The copy left in the game's folder is called Uninstall, and does that when it's double-clicked too.
+    let called = std::env::current_exe().ok().and_then(|e| Some(e.file_stem()?.eq_ignore_ascii_case("uninstall"))).unwrap_or(false);
+    let off = args.next().is_some_and(|a| a == "--uninstall") || called;
     let mut dir = pc::usual_place();
     if off {
         let here = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf()));

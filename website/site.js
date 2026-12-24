@@ -46,5 +46,6 @@
   fetch('build.json').then((r) => r.json()).then((b) => {
     document.querySelectorAll('[data-build]').forEach((e) => { e.textContent = `${b.name}, ${b.date}. ${b.size}`; });
     $('[data-sum]').textContent = b.sha256;
+    if (b.news) $('[data-news]').textContent = b.news;
   }).catch(() => {});
 }
