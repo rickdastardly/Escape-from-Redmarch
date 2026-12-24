@@ -1235,6 +1235,35 @@ impl Region {
 mod tests {
     use super::*;
 
+    /// The map on the website: `HOLDOUT_WEBMAP=website/map.json` writes out where everything is.
+    #[test]
+    #[ignore]
+    fn web_map() {
+        let Ok(file) = std::env::var("HOLDOUT_WEBMAP") else { return };
+        let r = &*REGION;
+        let list = |v: Vec<String>| format!("[{}]", v.join(","));
+        let lands = r.lands.iter().map(|l| format!("[{:?},{:?},{:.0},{:.0}]", l.name, l.about, l.at.x, l.at.y)).collect();
+        // Twenty-four points round each shore.
+        let lakes = r.lakes.iter().map(|l| {
+            let shore = (0..24).map(|i| i as f32 / 24.0 * std::f32::consts::TAU).map(|a| l.at + Vec2::from_angle(a) * l.r * l.reach(a)).map(|p| format!("{:.0},{:.0}", p.x, p.y)).collect();
+            format!("[{:?},{}]", l.name, list(shore))
+        }).collect();
+        let roads = r.roads.iter().map(|w| format!("[{},{}]", w.way as u8, list(w.points.iter().map(|p| format!("{:.0},{:.0}", p.x, p.y)).collect()))).collect();
+        let places = r.places.iter().map(|p| {
+            let (kind, about) = match p.kind {
+                PlaceKind::City => ("city".into(), ""),
+                PlaceKind::Town => ("town".into(), ""),
+                PlaceKind::Village => ("village".into(), ""),
+                PlaceKind::Spot(SpotKind::Claim(c)) => ("claim".into(), c.about()),
+                PlaceKind::Spot(k) => (format!("{k:?}").to_lowercase(), ""),
+            };
+            format!("[{:?},{kind:?},{:.0},{:.0},{about:?}]", p.name, p.frame.at.x, p.frame.at.y)
+        }).collect();
+        // Middle, half sizes and degrees round.
+        let houses = r.sites.iter().filter_map(|s| s.plan().map(|(at, half)| format!("{:.0},{:.0},{:.0},{:.0},{:.0}", at.x, at.y, half.x, half.y, -s.yaw.to_degrees().rem_euclid(180.0)))).collect();
+        std::fs::write(file, format!("{{\"lands\":{},\"lakes\":{},\"roads\":{},\"places\":{},\"houses\":{}}}\n", list(lands), list(lakes), list(roads), list(places), list(houses))).unwrap();
+    }
+
     /// Where to stand for a look at each place from its front, for HOLDOUT_LOOK.
     #[test]
     #[ignore]

@@ -17,6 +17,7 @@
     <a href="#controls">Controls</a>
   </nav>
   <a class="get" href="#download">Download</a>
+  <i class="along" aria-hidden="true"></i>
 </header>
 
 <main id="home">
@@ -37,7 +38,27 @@
 <section id="country" class="country">
   <div class="head">
     <h2>Eight kilometres, eight cities</h2>
-    <p>Every one was laid out by itself, on its own ground, in its own brick and stone. Every building opens. Pick where you'd live.</p>
+    <p>Every one was laid out by itself, on its own ground, in its own brick and stone. Every building opens. This is the game's own map, down to the last shed: drag it, zoom in, and pick where you'd live.</p>
+  </div>
+  <div class="chart">
+    <div class="sheet">
+      <canvas tabindex="0" role="img" aria-label="Map of Redmarch. Arrow keys move it, plus and minus zoom. The cities are also listed below."></canvas>
+      <div class="zoom"><button type="button" data-in aria-label="Zoom in">+</button><button type="button" data-out aria-label="Zoom out">−</button><button type="button" data-whole>Whole map</button></div>
+    </div>
+    <div class="ground">
+      <div aria-live="polite">
+        <p data-kind>Where to begin</p>
+        <h3 data-place>Sixty-one places to settle</h3>
+        <p data-about>Every flag on the map is good ground for a base: hilltops, quarries, ruins, walled gardens. Tap one to see what's there.</p>
+        <p data-where></p>
+      </div>
+      <div class="act">
+        <button type="button" class="button" data-drive hidden>Drive there</button>
+        <button type="button" class="button" data-settle hidden>Put your flag up</button>
+        <button type="button" class="plain" data-surprise>Find me somewhere</button>
+      </div>
+      <div class="show" data-show role="group" aria-label="Show on the map"></div>
+    </div>
   </div>
   <div class="places" role="tablist" aria-label="Cities"></div>
   <figure class="place" role="tabpanel" aria-live="polite">
@@ -52,6 +73,19 @@
     <p>They were fighting each other before you got here. Cross one and it remembers, and so do its enemies. Win people over, choose a name and an emblem, put your banner up over ground you've cleared, and hold it when they come to take it back.</p>
   </div>
   <ul class="flags"></ul>
+  <div class="maker">
+    <div class="pole"><canvas width="960" height="680" role="img" aria-label="Your banner"></canvas><h3 data-flag-name>Your people</h3></div>
+    <div class="pick">
+      <h3>Make yours</h3>
+      <label for="flag-name">Name</label>
+      <input id="flag-name" maxlength="26" autocomplete="off" spellcheck="false" placeholder="Your people">
+      <p>Emblem</p>
+      <div class="marks" data-marks></div>
+      <p>Colour</p>
+      <div class="paints" data-paints></div>
+      <button type="button" class="plain" data-any>Surprise me</button>
+    </div>
+  </div>
 </section>
 
 <section class="do">
@@ -77,7 +111,11 @@
 </section>
 
 <section id="controls" class="keys">
-  <div class="head"><h2>Controls</h2><p>All of them can be changed in the settings.</p></div>
+  <div class="head"><h2>Controls</h2><p>Press a key and see what it does. All of them can be changed in the settings.</p></div>
+  <div class="board">
+    <p class="told" aria-live="polite"></p>
+    <div class="desk"><div class="rows"></div><div class="mouse"><button type="button" data-key="Mouse0" aria-label="Left mouse button: fire or swing"></button><button type="button" data-key="Mouse2" aria-label="Right mouse button: aim"></button></div></div>
+  </div>
   <dl></dl>
 </section>
 
@@ -99,6 +137,9 @@
 <footer>
   <p>Escape from Redmarch is made with the Bevy engine. Credits for every model, texture and sound are <a href="https://github.com/rickdastardly/Escape-from-Redmarch/blob/main/CREDITS.md">listed on GitHub</a>.</p>
 </footer>
+<dialog class="large" aria-label="Larger picture"><img alt=""><button type="button" autofocus>Close</button></dialog>
 <script src="site.js"></script>
+<script src="map.js"></script>
+<script src="banner.js"></script>
 </body>
 </html>
