@@ -104,10 +104,11 @@ mod imp {
         _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey(ENTRY);
     }
 
-    /// A program can't delete itself: carry on from a copy in the temporary folder.
+    /// A program can't delete itself, or the folder it was started in: carry on from a copy in the
+    /// temporary folder.
     pub fn step_aside(dir: &Path) -> bool {
         let copy = std::env::temp_dir().join("EscapeFromRedmarch-Uninstall.exe");
-        std::env::current_exe().and_then(|me| std::fs::copy(me, &copy)).and_then(|_| std::process::Command::new(&copy).arg("--uninstall").arg(dir).spawn()).is_ok()
+        std::env::current_exe().and_then(|me| std::fs::copy(me, &copy)).and_then(|_| std::process::Command::new(&copy).arg("--uninstall").arg(dir).current_dir(std::env::temp_dir()).spawn()).is_ok()
     }
 }
 
