@@ -255,7 +255,7 @@ fn dress_camera(
         } else {
             cam.remove::<ScreenSpaceAmbientOcclusion>();
         }
-        if settings.reflections && rung.mirror > 0 && !rtx.enabled && calm.ok("ssr") {
+        if settings.reflections && rung.mirror > 0 && std::env::var_os("HOLDOUT_NO_MIRROR").is_none() && !rtx.enabled && calm.ok("ssr") {
             cam.insert(reflections(rung.mirror));
         } else {
             cam.remove::<ScreenSpaceReflections>();

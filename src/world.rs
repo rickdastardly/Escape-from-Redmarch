@@ -36,6 +36,8 @@ pub struct Depleted;
 #[derive(Component, Clone)]
 pub struct TreeLook {
     pub bark: Handle<Mesh>,
+    /// How far the bark is from the middle, at the height an axe hits it.
+    pub girth: f32,
     pub needles: Handle<Mesh>,
 }
 

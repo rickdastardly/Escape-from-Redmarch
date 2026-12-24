@@ -411,29 +411,40 @@ impl Colliders {
 fn ray_shape(o: Vec3, d: Vec3, c: &Collider) -> Option<(f32, Vec3, f32)> {
     match c.shape {
         Shape::Cyl { r, h } => {
+            // Through the side, and through the top and bottom: whichever it's past last, it came in by.
             let oc = o.xz() - c.pos.xz();
             let dd = d.xz();
             let a = dd.length_squared();
-            if a < 1e-8 {
-                return None;
-            }
-            let b = oc.dot(dd);
             let cc = oc.length_squared() - r * r;
-            let disc = b * b - a * cc;
-            if disc < 0.0 {
-                return None;
-            }
-            let t = (-b - disc.sqrt()) / a;
-            if t < 0.0 {
-                return None;
-            }
-            let y = o.y + d.y * t;
-            if y < c.pos.y || y > c.pos.y + h {
+            let (side_in, side_out) = if a < 1e-8 {
+                if cc > 0.0 {
+                    return None;
+                }
+                (f32::MIN, f32::MAX)
+            } else {
+                let b = oc.dot(dd);
+                let disc = b * b - a * cc;
+                if disc < 0.0 {
+                    return None;
+                }
+                ((-b - disc.sqrt()) / a, (-b + disc.sqrt()) / a)
+            };
+            let (low, high) = (c.pos.y - o.y, c.pos.y + h - o.y);
+            let (cap_in, cap_out) = if d.y.abs() < 1e-8 {
+                if low > 0.0 || high < 0.0 {
+                    return None;
+                }
+                (f32::MIN, f32::MAX)
+            } else {
+                ((low / d.y).min(high / d.y), (low / d.y).max(high / d.y))
+            };
+            let (t, exit) = (side_in.max(cap_in), side_out.min(cap_out));
+            if t < 0.0 || t > exit {
                 return None;
             }
             let p = o + d * t;
-            let n = Vec3::new(p.x - c.pos.x, 0.0, p.z - c.pos.z).normalize_or(Vec3::Y);
-            Some((t, n, (-b + disc.sqrt()) / a))
+            let n = if cap_in > side_in { Vec3::Y * -d.y.signum() } else { Vec3::new(p.x - c.pos.x, 0.0, p.z - c.pos.z).normalize_or(Vec3::Y) };
+            Some((t, n, exit))
         }
         Shape::Box { half, yaw } => {
             let inv = Quat::from_rotation_y(-yaw);
@@ -521,6 +532,20 @@ mod tests {
     use rand::{Rng, SeedableRng};
 
     /// The grid finds what looking at every single thing would.
+    /// Swinging a pickaxe down at a rock hits the top of it, and a round over it still goes over.
+    #[test]
+    fn a_rock_can_be_hit_from_above() {
+        let mut c = Colliders::default();
+        c.add(Collider { entity: Entity::from_raw_u32(7).unwrap(), pos: Vec3::ZERO, shape: Shape::Cyl { r: 1.0, h: 1.0 }, kind: ColKind::Rock, solid: true });
+        let eye = Vec3::new(-1.6, 1.7, 0.0);
+        let hit = c.raycast(eye, (Vec3::new(0.0, 0.5, 0.0) - eye).normalize(), 2.3).expect("it went through the top");
+        assert!((hit.point.y - 1.0).abs() < 1e-3 && hit.normal == Vec3::Y && hit.thick > 0.0, "{:?} {:?}", hit.point, hit.normal);
+        assert!((c.raycast(Vec3::new(0.0, 3.0, 0.0), Vec3::NEG_Y, 5.0).unwrap().dist - 2.0).abs() < 1e-4);
+        let side = c.raycast(Vec3::new(-3.0, 0.5, 0.0), Vec3::X, 5.0).unwrap();
+        assert!((side.dist - 2.0).abs() < 1e-4 && side.normal.x < -0.99 && (side.thick - 2.0).abs() < 1e-3);
+        assert!(c.raycast(Vec3::new(-3.0, 1.1, 0.0), Vec3::X, 9.0).is_none() && c.raycast(eye, Vec3::Y, 9.0).is_none());
+    }
+
     #[test]
     fn rays_hit_what_they_should() {
         let all = Colliders::read_back(include_str!("../tests/market_row.txt"));

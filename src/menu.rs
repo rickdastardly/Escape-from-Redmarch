@@ -175,7 +175,7 @@ const GRAPHICS_ROWS: [Row; 15] = [
     Row::Brightness,
 ];
 /// Frame rates to choose from; 0 leaves everything as it's set.
-const KEEP: [u16; 5] = [0, 60, 100, 120, 144];
+const KEEP: [u16; 7] = [0, 60, 100, 120, 144, 200, 240];
 const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouch, Row::CtrlCrouch];
 const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
 const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
@@ -441,7 +441,7 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
         Row::Resolution => s.resolution = wrap(s.resolution as i32 + d, RESOLUTIONS.len() as i32) as usize,
         Row::Vsync => s.vsync = !s.vsync,
         Row::KeepUp => {
-            let i = KEEP.iter().position(|k| *k == s.keep_fps).unwrap_or(2) as i32;
+            let i = KEEP.iter().position(|k| *k == s.keep_fps).unwrap_or(5) as i32;
             s.keep_fps = KEEP[wrap(i + d, KEEP.len() as i32) as usize];
         }
         Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 3) as u8,

@@ -330,6 +330,9 @@ pub struct Settings {
     pub keep_fps: u16,
     /// The step it had got to.
     pub rung: u8,
+    /// Which defaults for those two the file was saved with.
+    #[serde(default)]
+    pace: u8,
     pub fov: f32,
     /// Exposure offset in stops; positive is brighter.
     pub brightness: f32,
@@ -367,12 +370,13 @@ impl Default for Settings {
         Settings {
             display: DisplayMode::Borderless,
             resolution: 2,
-            vsync: true,
+            vsync: false,
             shadows: 2,
             post_high: true,
             textures: 2,
-            keep_fps: 100,
+            keep_fps: 200,
             rung: 2,
+            pace: PACE_NOW,
             overcast: true,
             ambient_occlusion: true,
             reflections: true,
@@ -468,9 +472,22 @@ impl Binds {
     }
 }
 
+/// Build 29 aims for 200 frames a second, not 100, and doesn't wait for the screen.
+const PACE_NOW: u8 = 1;
+
 impl Settings {
+    /// A file from before that, with what it came with left alone, gets the new defaults.
+    fn quicken(mut self) -> Self {
+        if self.pace < PACE_NOW && self.vsync && self.keep_fps == 100 {
+            (self.vsync, self.keep_fps) = (false, 200);
+        }
+        self.pace = PACE_NOW;
+        self
+    }
+
     pub fn load() -> (Settings, Binds) {
         let s: Settings = std::fs::read_to_string(SETTINGS_FILE).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
+        let s = s.quicken();
         let mut binds = Binds::defaults();
         binds.take(&s.binds, s.keys < KEYS_NOW);
         (s, binds)
@@ -478,7 +495,7 @@ impl Settings {
 
     pub fn save(&self, binds: &Binds) {
         let mut s = self.clone();
-        s.keys = KEYS_NOW;
+        (s.keys, s.pace) = (KEYS_NOW, PACE_NOW);
         s.binds = binds.0.iter().map(|(a, k)| (*a, key_name(*k).to_string())).collect();
         let _ = std::fs::create_dir_all("saves");
         if let Ok(t) = ron::ser::to_string_pretty(&s, ron::ser::PrettyConfig::default()) {
@@ -559,6 +576,15 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Somebody who left the frame rate alone gets the new aim; somebody who chose one keeps it.
+    #[test]
+    fn old_files_get_the_new_frame_rate() {
+        let read = |t: &str| ron::from_str::<Settings>(t).unwrap().quicken();
+        assert_eq!((read("(vsync: true, keep_fps: 100)").vsync, read("(vsync: true, keep_fps: 100)").keep_fps), (false, 200));
+        assert_eq!(read("(vsync: true, keep_fps: 144)").keep_fps, 144);
+        assert!(read("(vsync: true, keep_fps: 100, pace: 1)").vsync);
+    }
 
     /// Two actions on one key only where they can't both be meant: turning a piece and reloading,
     /// taking one down and lying down.

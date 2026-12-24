@@ -301,7 +301,7 @@
         view: Fp(at: (-2172.0, -240.0), look: (-2180.0, -246.0, 1.5), gun: Some(Hatchet)),
         camp: (-2172.0, -240.0),
         node: Some(Tree),
-        fire: [(1, 400)],
+        fire: [(1, 170)],
     ),
     // A pickaxe into a rock until there's nothing left of it.
     (
@@ -311,6 +311,6 @@
         view: Fp(at: (-2172.0, -240.0), look: (-2180.0, -246.0, 0.5), gun: Some(Pickaxe)),
         camp: (-2172.0, -240.0),
         node: Some(Rock),
-        fire: [(1, 400)],
+        fire: [(1, 150)],
     ),
 ]

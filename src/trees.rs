@@ -164,6 +164,13 @@ pub fn firs() -> Vec<(TreeMeshes, Vec2)> {
         .collect()
 }
 
+/// How thick a trunk is where an axe goes in: the furthest its bark comes out at about chest height.
+pub fn girth(bark: &Mesh) -> f32 {
+    let Some(VertexAttributeValues::Float32x3(p)) = bark.attribute(Mesh::ATTRIBUTE_POSITION) else { return 0.36 };
+    let r = p.iter().filter(|p| (0.85..1.55).contains(&p[1])).map(|p| p[0].hypot(p[2])).filter(|r| *r < 0.6).fold(0.0, f32::max);
+    if r > 0.1 { r } else { 0.36 }
+}
+
 pub const FIRS: usize = 8;
 
 /// Where a fir's picture is on the sheet of them (`assets/textures/far_firs`): u0, v0, u1, v1.
@@ -270,6 +277,14 @@ mod tests {
             let p = Vec2::new(uv.x.rem_euclid(1.0) * w as f32, uv.y.rem_euclid(1.0) * h as f32).as_uvec2();
             let c = self.0.get_pixel(p.x.min(w - 1), p.y.min(h - 1)).0;
             Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) / 255.0
+        }
+    }
+
+    #[test]
+    fn trunks_are_as_thick_as_they_look() {
+        for (t, _) in firs() {
+            let r = girth(&t.bark);
+            assert!((0.27..0.56).contains(&r) && r != 0.36, "{r}");
         }
     }
 

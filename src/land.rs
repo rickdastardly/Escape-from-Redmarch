@@ -218,7 +218,7 @@ struct Kit {
 
 impl Kit {
     fn new(world: &WorldAssets, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, far: &mut Assets<FarTrees>, swap: f32) -> Self {
-        let (firs, sizes) = trees::firs().into_iter().map(|(t, size)| (TreeLook { bark: meshes.add(t.bark), needles: meshes.add(t.needles) }, size)).unzip();
+        let (firs, sizes) = trees::firs().into_iter().map(|(t, size)| (TreeLook { girth: trees::girth(&t.bark), bark: meshes.add(t.bark), needles: meshes.add(t.needles) }, size)).unzip();
         let mut set = |src: &ModelSrc, tint: Color, shape: fn(Mesh) -> Mesh| {
             let mat = mats.add(m::material(&src.tex, images, tint));
             let both = m::parts_as(src, Detail::Close, |_| true).into_iter().zip(m::parts_as(src, Detail::Far, |_| true));
@@ -583,7 +583,7 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
     const FLOOR: usize = Ring::Floor as usize;
     Some(match (ring, p.kind) {
         (SOLID, Kind::Fir(k)) => {
-            let e = solid(commands, NodeKind::Tree, 100.0, p.at, Shape::Cyl { r: 0.36 * s, h: 14.0 * s }, ColKind::Tree);
+            let e = solid(commands, NodeKind::Tree, 100.0, p.at, Shape::Cyl { r: kit.firs[k as usize].girth * s, h: 14.0 * s }, ColKind::Tree);
             commands.entity(e).insert(kit.firs[k as usize].clone());
             e
         }
