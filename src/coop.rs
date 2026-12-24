@@ -510,12 +510,13 @@ mod tests {
     }
 
     /// Somebody to look at: walks, runs and shoots round a spot until it's stopped.
-    /// `REDMARCH_LINE=.. REDMARCH_PASS=.. REDMARCH_WORLD=.. AT=x,y,z cargo test a_friend_to_look_at -- --ignored`
+    /// `REDMARCH_LINE=.. REDMARCH_PASS=.. REDMARCH_WORLD=.. AT=x,z cargo test a_friend_to_look_at -- --ignored`
     #[test]
     #[ignore = "a friend to look at, not a check"]
     fn a_friend_to_look_at() {
         let line = Line::open(Call::asked().unwrap());
         let at: Vec<f32> = std::env::var("AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+        let ground = crate::terrain::Terrain::generate(crate::terrain::SEED);
         let start = std::time::Instant::now();
         let mut shots = 0;
         while start.elapsed().as_secs() < 900 {
@@ -538,7 +539,8 @@ mod tests {
             let (still, shooting) = (t % 12.0 > 7.0, t % 12.0 > 9.0);
             let yaw = if still { 0.0 } else { std::f32::consts::PI - a };
             let hold = if still { ((t / 12.0).floor() * 12.0 + 7.0) as f32 * 0.5 } else { a };
-            let spot = [at[0] + hold.cos() * 3.0, at[1], at[2] + hold.sin() * 3.0];
+            let (x, z) = (at[0] + hold.cos() * 3.0, at[1] + hold.sin() * 3.0);
+            let spot = [x, ground.height(x, z), z];
             if shooting && (t * 20.0) as u32 % 4 == 0 {
                 shots += 1;
                 say(&line, &Word::Shot(Shot { from: [spot[0], spot[1] + 1.45, spot[2] - 0.8], ways: vec![[0.0, 5.0, -850.0]], round: ItemId::Ammo545, gun: ItemId::Ak74m, loud: 150.0 }), false);
