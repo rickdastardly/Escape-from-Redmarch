@@ -1054,15 +1054,21 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
             ));
         }
         let shadow = TextShadow { offset: Vec2::splat(1.0), color: Color::srgba(0.0, 0.0, 0.0, 0.9) };
+        // Each on a dark strip of its own, or it's lost against a pale picture.
+        let strip = BackgroundColor(Color::srgba(0.02, 0.022, 0.02, 0.62));
+        let one_line = || TextLayout::default().with_no_wrap();
         t.spawn((
             Text::new(it.id.def().short),
+            one_line(),
             font(9.0),
-            TextColor(TEXT.with_alpha(0.85)),
+            TextColor(TEXT.with_alpha(0.95)),
             shadow,
-            Node { position_type: PositionType::Absolute, right: px(3), top: px(1), ..default() },
+            strip,
+            Node { position_type: PositionType::Absolute, right: px(0), top: px(0), padding: UiRect::horizontal(px(3)), ..default() },
             Pickable::IGNORE,
         ));
-        let mut count = t.spawn((Text::new(label), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(3), bottom: px(2), ..default() }, Pickable::IGNORE));
+        let bare = label.is_empty();
+        let mut count = t.spawn((Text::new(label), one_line(), font(11.0), TextColor(ACCENT), shadow, if bare { BackgroundColor(Color::NONE) } else { strip }, Node { position_type: PositionType::Absolute, right: px(0), bottom: px(0), padding: UiRect::horizontal(px(3)), ..default() }, Pickable::IGNORE));
         if let Some(cap) = crate::mags::holds(it.id) {
             count.insert(RoundsLeft(it.uid));
             let f = it.heft(cap);

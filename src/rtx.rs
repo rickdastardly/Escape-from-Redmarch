@@ -29,6 +29,13 @@ pub struct RtxState {
     pub enabled: bool,
 }
 
+/// It's about to look like something else: whatever the ray tracer made of it is out of date.
+#[cfg_attr(not(feature = "rtx"), allow(unused_variables))]
+pub fn forget(e: &mut EntityCommands) {
+    #[cfg(feature = "rtx")]
+    e.try_remove::<(bevy::solari::prelude::RaytracingMesh3d, solari::SkipRt)>();
+}
+
 /// Marks a light that should be turned into an emissive proxy for the ray tracer.
 #[derive(Component)]
 pub struct FireLight;

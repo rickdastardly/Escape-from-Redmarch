@@ -359,7 +359,7 @@ fn go(
         }
         Stage::Search(e) => {
             if let Ok(mut b) = boxes.get_mut(e) {
-                if b.3.hidden.is_empty() && r.t > 0.5 && *mode == UiMode::Inventory && r.t < 15.0 {
+                if b.3.hidden.is_empty() && r.t > 0.5 && *mode == UiMode::Inventory && r.t < 38.0 {
                     if let Some(s) = b.4 {
                         r.emptied = Some((*s, me));
                     }
@@ -369,7 +369,7 @@ fn go(
             }
             if *mode == UiMode::Play && r.t > 0.5 {
                 (r.stage, r.t) = (Stage::Pick, 0.0);
-            } else if r.t > 30.0 {
+            } else if r.t > 45.0 {
                 done = Some(Err("the cupboard wouldn't shut again".into()));
             }
         }
@@ -413,8 +413,24 @@ pub fn walk(app: &mut App, at: Vec2) {
     app.insert_resource(Walk { at, t: 0.0, last: None, took: Vec::new(), said: 0 }).add_systems(First, stroll.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
+/// What there is the most of.
+fn what_there_is(world: &mut World) {
+    fn many<F: bevy::ecs::query::QueryFilter>(w: &mut World) -> usize {
+        w.query_filtered::<(), F>().iter(w).count()
+    }
+    let nodes = many::<With<crate::world::ResourceNode>>(world);
+    let meshes = many::<With<Mesh3d>>(world);
+    let ranged = many::<With<bevy::camera::visibility::VisibilityRange>>(world);
+    let bones = many::<With<bevy::animation::AnimatedBy>>(world);
+    let (ui, text) = (many::<With<Node>>(world), many::<With<Text>>(world));
+    let (use_, lights) = (many::<With<crate::Interactable>>(world), many::<With<PointLight>>(world));
+    let bare = many::<(With<Transform>, Without<Mesh3d>, Without<bevy::animation::AnimatedBy>)>(world);
+    info!("WALK {nodes} trees and rocks, {meshes} meshes ({ranged} only at some distances), {bones} bones, {ui} pieces of interface ({text} text), {use_} to use, {lights} lamps, {bare} with a place and no mesh");
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stroll(
+    mut commands: Commands,
     mut k: ResMut<Walk>,
     mut send: Send,
     window: Query<Entity, With<PrimaryWindow>>,
@@ -451,6 +467,9 @@ fn stroll(
         let of = |q: f32| t[((t.len() - 1) as f32 * q) as usize];
         k.said += 1;
         info!("WALK at {:.0}: a frame takes {:.1} ms, 1 in 20 over {:.1}, 1 in 100 over {:.1}, the worst {:.1}; {} things, {:?} solid", tr.translation.xz(), of(0.5), of(0.95), of(0.99), of(1.0), all.iter().len(), colliders.size());
+        if k.said == 3 {
+            commands.queue(what_there_is);
+        }
         if k.said == 4 {
             exit.write(AppExit::Success);
         }

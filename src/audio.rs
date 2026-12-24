@@ -287,11 +287,13 @@ fn listen(time: Res<Time>, ear: Query<&GlobalTransform, With<SpatialListener>>, 
 /// Keep every placed sound where it is as you turn and move, a few of them re-measured each frame.
 fn place(time: Res<Time<Real>>, ears: Res<Ears>, terrain: Res<Terrain>, colliders: Res<Colliders>, ear: Query<&Transform, (With<SpatialListener>, Without<Placed>)>, mut q: Query<(&mut Placed, &mut Transform)>) {
     let Ok(ear) = ear.single().map(|t| t.translation) else { return };
-    let mut budget = 2;
+    // (Looking for walls between is by far the dearest part of hearing.)
+    let mut budget = 1;
     for (mut p, mut t) in &mut q {
         t.translation = towards(p.at, ear);
         p.due -= time.delta_secs();
-        if p.due <= 0.0 && budget > 0 {
+        // Nor is it worth asking about what couldn't be heard across an open field.
+        if p.due <= 0.0 && budget > 0 && p.vol * hearing::fade(p.at.distance(ear), p.near) > 0.004 {
             budget -= 1;
             // What's far off changes slowly.
             p.due = (p.at.distance(ear) / 120.0).clamp(0.2, 0.8);

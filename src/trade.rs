@@ -24,6 +24,16 @@ const GOLD: Color = Color::srgb(0.78, 0.66, 0.38);
 const GREEN: Color = Color::srgb(0.62, 0.78, 0.50);
 const RED: Color = Color::srgb(0.85, 0.45, 0.33);
 
+/// What they deal in, as you'd say it: "Medicine, food and cloth".
+fn line_of(who: usize) -> String {
+    use Category::*;
+    let words = [(Weapon, "guns"), (Ammo, "rounds"), (Magazine, "magazines"), (Part, "gun parts"), (Medical, "medicine"), (Food, "food"), (Helmet, "helmets"), (Rig, "vests"), (Backpack, "packs"), (Tool, "tools"), (Electronics, "electronics"), (Resource, "materials")];
+    let all: Vec<&str> = words.into_iter().filter(|(c, _)| deals_in(who, *c)).map(|(_, w)| w).collect();
+    let (last, rest) = all.split_last().expect("everyone deals in something");
+    let s = if rest.is_empty() { last.to_string() } else { format!("{} and {last}", rest.join(", ")) };
+    s[..1].to_uppercase() + &s[1..]
+}
+
 /// What each person mostly deals in: they carry these, and give a fair price for them.
 fn deals_in(who: usize, cat: Category) -> bool {
     use Category::*;
@@ -234,7 +244,7 @@ fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::P
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
 }
 
-fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, inv: Res<Inventory>, (story, ties): (Res<Story>, Res<Ties>), level: Res<crate::level::Level>, knack: Query<&crate::player::Player>, scrolls: Res<Scrolls>) {
+fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, inv: Res<Inventory>, (story, ties): (Res<Story>, Res<Ties>), level: Res<crate::level::Level>, binds: Res<crate::settings::Binds>, knack: Query<&crate::player::Player>, scrolls: Res<Scrolls>) {
     if *mode != UiMode::Trade || !(deal.dirty || inv.dirty) {
         return;
     }
@@ -260,7 +270,7 @@ fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, in
                 h.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                     c.spawn((Text::new("TRADING WITH"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
                     c.spawn((Text::new(person.name.to_uppercase()), fonts::title(54.0), LetterSpacing::Px(3.0), TextColor(INK), Node { margin: UiRect::vertical(px(-6)), ..default() }));
-                    let what = if person.id == "mara" { "Medicine, food, cloth and packs" } else { "Guns, magazines, rounds, parts and tools" };
+                    let what = line_of(who);
                     let how = if k > 0.0 { format!("{what}.  {:.1}% off, for what you've done and how you haggle.", k * 100.0) } else { format!("{what}.  Do some tasks and the prices get better.") };
                     c.spawn((Text::new(how), font(14.0), TextColor(DIM)));
                 });
@@ -317,14 +327,14 @@ fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, in
                             note += &format!("  +{} parts", it.mods.len());
                         }
                         if !deals_in(who, it.id.def().cat) {
-                            note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, if person.id == "mara" { "Mara's" } else { "Corwin's" });
+                            note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, format!("{}'s", person.name));
                         }
                         let paid = offer_for(who, it, k);
                         card(l, it.id, name, note, paid, paid > 0, Sell(it.uid)).observe(on_sell);
                     }
                 });
             });
-            p.spawn((Text::new("Click to buy or sell  |  Shift-click buys five  |  E or Esc to leave"), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
+            p.spawn((Text::new(format!("Click to buy or sell  |  Shift-click buys five  |  {} or Esc to leave", crate::settings::key_name(binds.key(crate::settings::Action::Interact)))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
         })
         .id();
     deal.root = Some(root);
@@ -354,7 +364,7 @@ fn card<'a>(l: &'a mut ChildSpawnerCommands, id: ItemId, name: String, note: Str
     let edge = Color::srgba(1.0, 1.0, 1.0, 0.035);
     let mut e = l.spawn((
         mark,
-        Node { width: px(300), flex_grow: 1.0, max_width: px(420), height: px(66), column_gap: px(12), align_items: AlignItems::Center, padding: UiRect::all(px(7)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+        Node { width: percent(49.2), height: px(66), column_gap: px(12), align_items: AlignItems::Center, padding: UiRect::all(px(7)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
         BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.012)),
         BorderColor::all(edge),
     ));

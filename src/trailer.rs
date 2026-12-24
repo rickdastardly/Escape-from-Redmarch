@@ -218,6 +218,9 @@ struct Foe {
     /// One of the Garrison's, in their kit.
     #[serde(default)]
     garrison: bool,
+    /// Whose he is. With `free` on both sides, two of them have it out.
+    #[serde(default)]
+    side: Option<crate::factions::Side>,
     /// What he carries, instead of whatever he'd have picked up.
     #[serde(default)]
     gun: Option<ItemId>,
@@ -250,6 +253,9 @@ struct Outing {
     inside: bool,
     #[serde(default)]
     look: f32,
+    /// Which of them (`LEFT` in drive.rs).
+    #[serde(default)]
+    which: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -300,6 +306,9 @@ struct Plan {
     /// The raid base stands in the clearing (for the whole run of shots).
     #[serde(default)]
     base: bool,
+    /// Your banner is up over the site nearest `camp`.
+    #[serde(default)]
+    own: bool,
     /// The pickup goes along the road by itself.
     #[serde(default)]
     drive: Option<Outing>,
@@ -486,7 +495,7 @@ fn direct(
     terrain: Res<Terrain>,
     mut player: Query<(&mut Player, &mut Transform), Without<Scav>>,
     mut scavs: Query<(Entity, &mut Transform, &mut Scav), Without<Player>>,
-    (people, mut rng): (Option<Res<crate::ai::ScavAssets>>, ResMut<crate::WorldRng>),
+    (people, mut rng, mut ties): (Option<Res<crate::ai::ScavAssets>>, ResMut<crate::WorldRng>, ResMut<crate::factions::Ties>),
     (mut inv, mut hands, mut mode, mut build): (ResMut<Inventory>, ResMut<Hands>, ResMut<UiMode>, ResMut<BuildState>),
     (mut mouse, mut keys): (ResMut<ButtonInput<MouseButton>>, ResMut<ButtonInput<KeyCode>>),
     (ba, wa, mut colliders, mut grid): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>, ResMut<Colliders>, ResMut<BaseGrid>),
@@ -537,7 +546,10 @@ fn direct(
                 let at = plan.camp + f.at;
                 let at = Vec3::new(at.x, terrain.height(at.x, at.y), at.y);
                 let role = if f.garrison { crate::ai::Role::Garrison } else { crate::ai::Role::Scav };
-                let e = crate::ai::spawn_armed(&mut commands, people, &terrain, at, at, f.raid, role, f.gun, &mut rng.0);
+                let e = match f.side {
+                    Some(side) => crate::ai::spawn_for(&mut commands, people, &terrain, at, at, f.raid, role, side, None, f.gun, &mut rng.0),
+                    None => crate::ai::spawn_armed(&mut commands, people, &terrain, at, at, f.raid, role, f.gun, &mut rng.0),
+                };
                 if f.target {
                     st.target = Some(e);
                 }
@@ -572,6 +584,10 @@ fn direct(
         info!("trailer: setting up {}", plan.name);
         clock.t = plan.time;
         exposure.snap = true;
+        if plan.own && let Some(c) = crate::factions::claims().min_by(|a, b| a.frame.at.distance(plan.camp).total_cmp(&b.frame.at.distance(plan.camp))) {
+            ties.sites.insert(c.name.into(), crate::factions::Held { by: crate::factions::Side::Yours, guards: 2, since: -5.0, attack: None });
+            ties.founded = true;
+        }
         if plan.name == "supply_drop" {
             // Far enough into its fall to touch down on frame 57.
             if let Ok(mut ask) = crate::airdrop::ASK.lock() {
@@ -837,10 +853,10 @@ fn drive_pickup(
     };
     // (`direct` has just set the shot up, and time stands still until the place is there.)
     if st.k == 1 && *going != Some(cur) {
-        let door = crate::drive::doors(&trucks.p0(), &things).first().map(|d| d.1);
-        let c = crate::drive::Chauffeur::new(d.from, d.to, d.speed);
+        let door = crate::drive::doors(&trucks.p0(), &things).get(d.which).map(|d| d.1);
+        let c = crate::drive::Chauffeur::new(d.which, d.from, d.to, d.speed);
         for (mut t, mut tr) in &mut trucks.p1() {
-            if t.is_first() {
+            if t.is(d.which) {
                 c.set_off(&mut t, &mut tr, &terrain);
             }
         }
@@ -849,7 +865,7 @@ fn drive_pickup(
         if let (true, Some(door)) = (d.inside, door) {
             uses.write(crate::drive::Use(door, Interact::Drive));
         }
-        if let (false, Some(a), Some((truck, ..))) = (d.inside, people, trucks.p0().iter().find(|t| t.1.is_first())) {
+        if let (false, Some(a), Some((truck, ..))) = (d.inside, people, trucks.p0().iter().find(|t| t.1.is(d.which))) {
             // Seen from outside, there's somebody in it.
             commands.entity(truck).with_children(|t| {
                 t.spawn((crate::limbs::AtTheWheel::default(), Transform::default(), Visibility::Hidden)).with_child((WorldAssetRoot(a.soldier()), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
@@ -858,7 +874,7 @@ fn drive_pickup(
         *going = Some(cur);
     }
     if d.inside && *going == Some(cur) {
-        let Some(m) = crate::drive::doors(&trucks.p0(), &things).first().map(|d| d.2) else { return };
+        let Some(m) = crate::drive::doors(&trucks.p0(), &things).get(d.which).map(|d| d.2) else { return };
         for mut p in &mut player {
             // A little into the bend, as you look where you're going.
             (p.yaw, p.pitch) = (m.yaw - m.steer * 0.35, d.look);

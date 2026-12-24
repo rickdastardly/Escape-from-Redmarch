@@ -31,7 +31,6 @@ const MOST: usize = 13;
 pub struct Home {
     pub at: Vec2,
     many: (u8, u8),
-    hard: bool,
     pub side: Side,
     /// How many are left of those who live here, if they've been met.
     left: Option<u8>,
@@ -85,7 +84,7 @@ fn settle(mut homes: ResMut<Homes>, camps: Res<Camps>, story: Res<crate::story::
 }
 
 fn move_in(homes: &mut Homes, camps: &[Vec3], tasks: &[crate::story::TaskDef]) {
-    let home = |at, many, hard| Home { at, many, hard, side: crate::factions::of_home(at, hard), left: None, back: 0.0, here: Vec::new() };
+    let home = |at, many, hard| Home { at, many, side: crate::factions::of_home(at, hard), left: None, back: 0.0, here: Vec::new() };
     homes.all = camps.iter().map(|c| home(c.xz(), (2, 3), false)).chain(REGION.homes.iter().filter(|h| crate::story::PEOPLE.iter().all(|p| p.at.distance(h.at) > 60.0) && (0..crate::folk::PEOPLE.len()).all(|i| crate::folk::home(i).distance(h.at) > 45.0)).map(|h| home(h.at, h.many, h.hard))).collect();
     // Where a task sends you to clear them out there are enough of them for it.
     for o in tasks.iter().flat_map(|d| &d.objectives) {

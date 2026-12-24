@@ -143,7 +143,6 @@ pub enum Claim {
 }
 
 impl Claim {
-    pub const ALL: [Claim; 8] = [Claim::Hilltop, Claim::Shore, Claim::Ruin, Claim::Yard, Claim::Quarry, Claim::Mast, Claim::Stockade, Claim::Garden];
 
     /// What you'd tell somebody about it.
     pub fn about(self) -> &'static str {
@@ -1034,6 +1033,10 @@ impl Region {
                 put(sites, Build::Shed { w: 12.0, d: 19.0, h: 4.6 }, 9.0 * flip, 1.0, 0.0);
                 put(sites, Build::Shed { w: 9.0, d: 13.0, h: 3.8 }, -14.0 * flip, 17.0, 0.12);
                 put(sites, Build::Logs { n: 3 }, 20.0 * flip, 8.0, 1.5);
+                // Out on the flats and the vale they pump and grind by wind.
+                if (328..=382).contains(&s.seed) || (426..=430).contains(&s.seed) {
+                    put(sites, Build::Tall(Tall::Turbine), -3.0 * flip, 25.0, 0.0);
+                }
                 put(sites, Build::Yard { kind: s.kind, w: 40.0, d: 18.0 }, 0.0, -8.0, 0.0);
                 Vec2::new(26.0, 28.0)
             }

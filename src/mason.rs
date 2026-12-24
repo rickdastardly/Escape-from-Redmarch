@@ -4,7 +4,8 @@
 //! so a whole house is a dozen things to draw instead of two hundred.
 
 use crate::{
-    FarCopy, Interact, Interactable,
+    Interact, Interactable,
+    dress::Dressed,
     ground::Ground,
     items::{Item, LootBox, LootTable, roll_loot},
     locks::{Lock, Locked},
@@ -13,7 +14,6 @@ use crate::{
 };
 use bevy::{
     asset::RenderAssetUsages,
-    camera::visibility::VisibilityRange,
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     platform::collections::HashMap,
@@ -164,11 +164,6 @@ fn reach(size: Vec3) -> (f32, f32) {
     (3.0 + s * 6.0, 32.0 + s * 48.0)
 }
 
-/// (No margins: Bevy fades within them with a dither pattern, which is grain by another name.)
-fn seen(from: f32, to: f32) -> VisibilityRange {
-    VisibilityRange { start_margin: from..from, end_margin: to..to, use_aabb: false }
-}
-
 impl Recipe {
     /// How many things in it can be searched.
     pub fn boxes(&self) -> usize {
@@ -197,11 +192,10 @@ impl Recipe {
         }
         let mut ids = Vec::with_capacity(self.things.len());
         for t in self.things {
-            let mut e = commands.spawn((t.at, Name::new(t.name), Visibility::default()));
+            let mut e = commands.spawn((t.at, Name::new(t.name)));
             if let Some(p) = &t.prop {
                 let (swap, end) = reach(p.size * t.at.scale);
-                e.insert((Mesh3d(p.close.clone()), MeshMaterial3d(p.mat.clone()), seen(0.0, swap)));
-                e.with_child((FarCopy, Mesh3d(p.far.clone()), MeshMaterial3d(p.mat.clone()), Transform::IDENTITY, seen(swap, end)));
+                e.insert(Dressed::new(p.close.clone(), p.far.clone(), p.mat.clone(), swap, end, true));
             }
             if let Some(l) = t.loot {
                 e.insert(Interactable { kind: Interact::Loot, label: format!("Search {}", l.label.to_lowercase()), radius: l.radius });

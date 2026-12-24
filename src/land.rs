@@ -251,6 +251,10 @@ impl Kit {
 
 /// How far a thing is drawn. (No margins: Bevy fades within them with a dither pattern, which is
 /// grain by another name.)
+fn dressed(p: &Pair, swap: f32, end: f32, shade: bool) -> crate::dress::Dressed {
+    crate::dress::Dressed::new(p.close.clone(), p.far.clone(), p.mat.clone(), swap, end, shade)
+}
+
 fn seen(from: f32, to: f32) -> VisibilityRange {
     VisibilityRange { start_margin: from..from, end_margin: to..to, use_aabb: false }
 }
@@ -565,7 +569,12 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
     };
     // Something to cut or break: gone for now if it's been had.
     let mut solid = |commands: &mut Commands, kind: NodeKind, hp: f32, pos: Vec3, shape: Shape, made: ColKind| {
-        let e = commands.spawn((at, show, id)).id();
+        let e = commands.spawn((at, id)).id();
+        // Nine thousand trunks have nothing to show until you're near, and asking each of them
+        // every frame whether it can be seen adds up.
+        if kind != NodeKind::Tree || wait.is_some() {
+            commands.entity(e).insert(show);
+        }
         let col = Collider { entity: e, pos, shape, kind: made, solid: true };
         commands.entity(e).insert(ResourceNode { kind, hp: if wait.is_some() { 0.0 } else { hp }, max: hp, respawn: wait.unwrap_or(0.0), collider: col });
         if wait.is_some() {
@@ -598,7 +607,7 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
         }
         (SOLID, Kind::Log) => {
             // The scanned trunk is 3 m long and 0.3 m thick.
-            let e = commands.spawn((at, Visibility::default())).with_children(|c| pair(c, &kit.log, 150.0)).id();
+            let e = commands.spawn((at, dressed(&kit.log, CLOSE, 150.0, true))).id();
             colliders.add(Collider { entity: e, pos: p.at, shape: Shape::Box { half: Vec3::new(3.05 * s * 0.5, 0.15 * s, 0.15 * s), yaw: p.yaw }, kind: ColKind::Prop, solid: true });
             e
         }
@@ -615,10 +624,10 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
                     ],
                 ))
                 .id();
-            commands.entity(node?).add_child(e);
+            commands.entity(node?).insert_if_new(Visibility::default()).add_child(e);
             e
         }
-        (NEAR, Kind::Stump) => commands.spawn((at, Visibility::default())).with_children(|c| pair(c, &kit.stump, 110.0)).id(),
+        (NEAR, Kind::Stump) => commands.spawn((at, dressed(&kit.stump, CLOSE, 110.0, true))).id(),
         (NEAR, Kind::Fibre(k)) => commands
             .spawn((
                 Mesh3d(kit.fibre[k as usize % kit.fibre.len()].clone()),
@@ -635,23 +644,11 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
         (FLOOR, Kind::Fern(k)) => {
             // (Two of the scans have three times the leaves of the others.)
             let look = &kit.ferns[k as usize % kit.ferns.len()];
-            commands
-                .spawn((at, Visibility::default()))
-                .with_children(|c| {
-                    c.spawn((Mesh3d(look.close.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(0.0, 18.0), NotShadowCaster));
-                    c.spawn((Mesh3d(look.far.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(18.0, 66.0), NotShadowCaster));
-                })
-                .id()
+            commands.spawn((at, dressed(look, 18.0, 66.0, false))).id()
         }
         (FLOOR, Kind::Branch(k)) => {
             let look = &kit.branches[k as usize % kit.branches.len()];
-            commands
-                .spawn((at, Visibility::default()))
-                .with_children(|c| {
-                    c.spawn((Mesh3d(look.close.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(0.0, 9.0), NotShadowCaster));
-                    c.spawn((Mesh3d(look.far.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(9.0, 45.0), NotShadowCaster));
-                })
-                .id()
+            commands.spawn((at, dressed(look, 9.0, 45.0, false))).id()
         }
         _ => return None,
     })

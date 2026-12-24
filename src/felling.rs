@@ -221,6 +221,7 @@ fn blows(
             }
         };
         if b.kind == NodeKind::Tree {
+            crate::trailer::log_shot(if done { "crack" } else { "chop" });
             spray(&mut commands, &splinter.0, &splinter.1, if done { 14 } else { 6 }, (0.6, 1.3), 2.6, 3.0, 0.03);
             // The first blow opens a cut, facing you; the rest make it bigger.
             let deep = 0.45 + 0.85 * (1.0 - b.left);
@@ -244,6 +245,7 @@ fn blows(
             }
             continue;
         }
+        crate::trailer::log_shot(if done { "rubble" } else { "mine" });
         // The same stone as the rock, in small.
         let look = children.into_iter().flat_map(|c| c.iter()).find_map(|c| looks.get(c).ok());
         if let Some((mesh, mat)) = look {
@@ -345,6 +347,7 @@ fn fall(
         let foot = t.translation;
         let along = t.rotation * Vec3::Y;
         if hit && f.bounces == 1 {
+            crate::trailer::log_shot("fall");
             sfx.write(Sfx { kind: SfxKind::TreeFall, at: Some(foot + along * f.tall * 0.5) });
             let day = daylight(&clock);
             for k in 0..9 {

@@ -303,3 +303,24 @@ mod tests {
         }
     }
 }
+
+/// Most of what runs each frame is hundreds of jobs of a few microseconds. Handing each one to
+/// another thread and back takes longer than the job does, so those schedules run straight through
+/// on one thread. (The big jobs share themselves out from within, as they always did.)
+/// `HOLDOUT_SHARED=<letters>` gives some back to compare: `u`pdate, `p`ost-update, `o`thers.
+pub fn fewer_handovers(app: &mut App) {
+    use bevy::ecs::schedule::{ScheduleLabel, SingleThreadedExecutor};
+    let shared = std::env::var("HOLDOUT_SHARED").unwrap_or_default();
+    let mut one = |label: bevy::ecs::schedule::InternedScheduleLabel, which: char| {
+        if !shared.contains(which) {
+            app.edit_schedule(label, |s| {
+                s.set_executor(SingleThreadedExecutor::new());
+            });
+        }
+    };
+    one(Update.intern(), 'u');
+    one(PostUpdate.intern(), 'p');
+    for l in [First.intern(), PreUpdate.intern(), RunFixedMainLoop.intern(), FixedFirst.intern(), FixedPreUpdate.intern(), FixedUpdate.intern(), FixedPostUpdate.intern(), FixedLast.intern(), SpawnScene.intern(), Last.intern()] {
+        one(l, 'o');
+    }
+}

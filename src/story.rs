@@ -572,7 +572,7 @@ impl Plugin for StoryPlugin {
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
             .add_systems(Update, (track, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
-            .add_systems(Update, rig_people);
+            .add_systems(Update, (in_sight, rig_people).chain());
     }
 }
 
@@ -615,10 +615,8 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         ));
         let body = server.load(GltfAssetLabel::Scene(0).from_asset(p.model));
         commands
-            .spawn((Name::new(p.name), NpcBody { rigged: false }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
+            .spawn((Name::new(p.name), NpcBody { rigged: false }, Looks { body, up: None }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
             .with_children(|c| {
-                // The models face +Z.
-                c.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
                 c.spawn((Npc(i), Transform::from_xyz(0.0, 1.25, 0.0), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Talk to {}", p.name), radius: 0.9 }));
             });
         let idle = match p.id {
@@ -638,6 +636,34 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         anims.push((graphs.add(graph), node));
     }
     commands.insert_resource(NpcAnims { graphs: anims });
+}
+
+/// What somebody looks like, and the model itself while you're near enough to see it.
+#[derive(Component)]
+struct Looks {
+    body: Handle<WorldAsset>,
+    up: Option<Entity>,
+}
+
+/// A face with nobody there to see it still has seventy bones to move every frame, and most of
+/// these people are kilometres off.
+fn in_sight(mut commands: Commands, player: Query<&Transform, With<Player>>, mut people: Query<(Entity, &mut Looks, &mut NpcBody, &Transform), Without<Player>>) {
+    let Ok(me) = player.single().map(|t| t.translation.xz()) else { return };
+    for (e, mut l, mut b, t) in &mut people {
+        let d = t.translation.xz().distance(me);
+        match l.up {
+            None if d < 230.0 => {
+                // The models face +Z.
+                let m = commands.spawn((WorldAssetRoot(l.body.clone()), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI)), ChildOf(e))).id();
+                l.up = Some(m);
+            }
+            Some(m) if d > 270.0 => {
+                commands.entity(m).despawn();
+                (l.up, b.rigged) = (None, false);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Loop each person's idle once their model has loaded.
@@ -690,7 +716,7 @@ fn track(
     mut story: ResMut<Story>,
     mut inv: ResMut<Inventory>,
     (clock, mode, level): (Res<DayClock>, Res<UiMode>, Res<crate::level::Level>),
-    player: Query<&Transform, With<Player>>,
+    (player, boxes): (Query<&Transform, With<Player>>, Query<(&Interactable, &GlobalTransform, Option<&crate::locks::Locked>)>),
     (mut fell, mut opened): (MessageReader<Fell>, MessageReader<Opened>),
     (mut built, mut crafted): (MessageReader<Built>, MessageReader<Crafted>),
     (mut last, mut tries, mut was_dead): (Local<HashMap<ItemId, u32>>, Local<HashMap<(usize, usize), u32>>, Local<bool>),
@@ -756,11 +782,12 @@ fn track(
                 }
                 Objective::Search { near: n, drop, .. } => searched.iter().filter(|o| near(n, o.at) && (o.drop || !drop)).count() as u32,
                 Objective::Find { near: n, what, .. } if story.progress[i][k] == 0 && story.earlier_done((i, k), &inv, day) => {
-                    // Likelier each time, and there by the fifth.
+                    // Likelier each time, and there by the fourth, or by the last if there are fewer.
+                    let there = boxes.iter().filter(|(b, t, l)| b.kind == Interact::Loot && l.is_none_or(|l| l.unlocked) && n.holds(t.translation().xz(), 0.0)).count();
                     let found = searched.iter().filter(|o| !o.body && n.holds(o.at.xz(), 0.0)).any(|_| {
                         let t = tries.entry((i, k)).or_insert(0);
                         *t += 1;
-                        rng.0.random::<f32>() < *t as f32 * 0.2
+                        rng.0.random::<f32>() < *t as f32 / there.clamp(1, 4) as f32
                     });
                     if found {
                         tries.remove(&(i, k));

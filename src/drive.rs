@@ -587,16 +587,18 @@ fn way_out(m: &Motion, terrain: &Terrain, colliders: &Colliders) -> Vec3 {
     ways.into_iter().find(|p| colliders.room_at(*p + Vec3::Y * 0.02, 0.32, 1.75) && terrain.water_at(p.x, p.z) - p.y < 1.2).unwrap_or(ways[0])
 }
 
-/// Somebody else at the pedals of the first one, for filming it: along these points, at this speed (m/s).
+/// Somebody else at the pedals of one of them, for filming it: along these points, at this speed (m/s).
 #[derive(Resource)]
 pub struct Chauffeur {
+    /// Which one.
+    n: usize,
     way: Vec<Vec2>,
     speed: f32,
 }
 
 impl Chauffeur {
     /// On the right of the road that goes by both of these places.
-    pub fn new(from: Vec2, to: Vec2, speed: f32) -> Self {
+    pub fn new(n: usize, from: Vec2, to: Vec2, speed: f32) -> Self {
         let near = |points: &[Vec2], p: Vec2| (0..points.len()).map(|i| (i, points[i].distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, f32::MAX));
         let road = REGION.roads.iter().filter(|r| r.points.len() > 2).min_by(|a, b| (near(&a.points, from).1 + near(&a.points, to).1).total_cmp(&(near(&b.points, from).1 + near(&b.points, to).1))).expect("there are roads");
         let (a, b) = (near(&road.points, from).0, near(&road.points, to).0);
@@ -612,7 +614,7 @@ impl Chauffeur {
                 (0..n as usize).map(move |i| w[0].lerp(w[1], i as f32 / n) + over)
             })
             .collect();
-        Self { way, speed }
+        Self { n, way, speed }
     }
 
     /// Puts it on the road at the start, already moving.
@@ -644,8 +646,8 @@ impl Truck {
         (self.crank > 0.0).then(|| (1.0 - self.crank / 1.5).clamp(0.0, 1.0))
     }
 
-    pub fn is_first(&self) -> bool {
-        self.n == 0
+    pub fn is(&self, n: usize) -> bool {
+        self.n == n
     }
 
     /// Where a driver's hands go on the wheel as it's turned, left then right, and the way out of
@@ -763,7 +765,7 @@ fn roll(
             t.door_wants = 0.0;
             sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!mine).then_some(tr.translation) });
         }
-        let driven = chauffeur.as_ref().filter(|_| t.n == 0);
+        let driven = chauffeur.as_ref().filter(|c| t.n == c.n);
         if !mine && driven.is_none() {
             t.engine = false;
         }
@@ -1387,7 +1389,7 @@ mod tests {
     /// The one that's filmed keeps to its side of the road, at the speed it's told.
     #[test]
     fn a_chauffeur_stays_on_the_road() {
-        let c = Chauffeur::new(Vec2::new(88.0, 126.0), Vec2::new(370.0, 330.0), 13.0);
+        let c = Chauffeur::new(0, Vec2::new(88.0, 126.0), Vec2::new(370.0, 330.0), 13.0);
         let along = (c.way[2] - c.way[0]).normalize();
         let mut m = Motion { at: c.way[0], yaw: (-along.x).atan2(-along.y), vel: along * 13.0, gear: 3, revs: 2000.0, ..default() };
         for i in 0..(15.0 / 0.0125) as usize {

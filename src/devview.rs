@@ -210,7 +210,7 @@ fn sides(
     }
     // (They take a moment to turn up.)
     if was.1 > 4 && was.1 % 6 == 0 && has("ask") && *mode == crate::UiMode::Play {
-        if let Some((e, ..)) = who.iter().filter(|(_, i, _)| i.kind == crate::Interact::Talk).min_by(|a, b| a.2.translation().distance(me.translation).total_cmp(&b.2.translation().distance(me.translation))) {
+        if let Some((e, ..)) = who.iter().filter(|(_, i, _)| i.kind == crate::Interact::Talk).filter(|a| a.2.translation().distance(me.translation) < 60.0).min_by(|a, b| a.2.translation().distance(me.translation).total_cmp(&b.2.translation().distance(me.translation))) {
             talk.write(crate::story::TalkTo(e));
         }
     }
