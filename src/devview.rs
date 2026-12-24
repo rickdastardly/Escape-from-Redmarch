@@ -561,7 +561,7 @@ fn look(
     for (word, kind, fuse) in [("boom", ItemId::FragGrenade, 0.05), ("fog", ItemId::SmokeGrenade, 0.05), ("pin", ItemId::FragGrenade, 60.0)] {
         if has(word) {
             let at = Vec3::new(x, 0.0, z) + Quat::from_rotation_y(yaw) * Vec3::NEG_Z * if word == "pin" { 2.0 } else { 8.0 };
-            throws.write(crate::grenade::Throw { kind, from: at.with_y(terrain.height(at.x, at.z) + 0.3), vel: Vec3::ZERO, by_player: true, fuse: Some(fuse) });
+            throws.write(crate::grenade::Throw { kind, from: at.with_y(terrain.height(at.x, at.z) + 0.3), vel: Vec3::ZERO, by_player: true, fuse: Some(fuse), show: false });
         }
     }
     // `burst=<s>` fires for that long, once the gun is up.

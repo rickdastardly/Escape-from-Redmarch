@@ -642,12 +642,12 @@ fn learn(
     for d in deeds.read() {
         lesson(d).into_iter().for_each(|(s, much)| add(s, much));
     }
-    for b in chopped.read() {
+    for b in chopped.read().filter(|b| !b.theirs) {
         add(Felling, if b.left <= 0.0 { 2.0 } else { 0.35 });
     }
     if *mode == UiMode::Play {
         // At the wheel, by the metre, and more of it where there's no road under you.
-        if let Some(t) = driving.and_then(|d| d.truck).and_then(|e| trucks.get(e).ok()) {
+        if let Some(t) = driving.filter(|d| !d.ride).and_then(|d| d.truck).and_then(|e| trucks.get(e).ok()) {
             let rough = 1.0 + (t.go.slip * 0.25).min(1.0);
             add(Skill::Driving, t.go.vel.length() * dt / 220.0 * rough);
         }

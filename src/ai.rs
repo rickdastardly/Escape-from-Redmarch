@@ -513,7 +513,7 @@ impl ScavAssets {
 
 /// On a scav until what they wear has been put on them.
 #[derive(Component)]
-struct Undressed;
+pub struct Undressed;
 
 /// A vest, helmet or pack on somebody.
 #[derive(Component)]
@@ -880,10 +880,14 @@ pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, s
 }
 
 /// Put a scav's vest, helmet and pack on them, once both the skeleton and the gear are in.
-fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>) {
+fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>, had: Query<(Entity, &Worn)>) {
     let Some(g) = gltfs.get(&a.worn) else { return };
     for (e, s, h) in &scavs {
         let (Some(chest), Some(head)) = (h.chest, h.head) else { continue };
+        // (A friend's changed what they've got on.)
+        for (old, _) in had.iter().filter(|w| w.1.scav == e) {
+            commands.entity(old).despawn();
+        }
         for (bone, id) in [(chest, s.vest.map(|v| v.0)), (head, s.helmet.map(|h| h.0)), (chest, s.pack)].into_iter().filter_map(|(b, id)| Some((b, id?))) {
             for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
                 commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
@@ -1436,7 +1440,7 @@ fn act(
                 let head = pos + Vec3::Y * 1.75;
                 let from = if s.hand.distance(head) < 1.2 { s.hand } else { head };
                 let vel = crate::grenade::lob(from, to);
-                throws.write(crate::grenade::Throw { kind: ItemId::FragGrenade, from: from + vel.normalize() * 0.25, vel, by_player: false, fuse: None });
+                throws.write(crate::grenade::Throw { kind: ItemId::FragGrenade, from: from + vel.normalize() * 0.25, vel, by_player: false, fuse: None, show: false });
                 left = None;
             }
             s.throw = (t < THROW_SECS).then_some((t, left));

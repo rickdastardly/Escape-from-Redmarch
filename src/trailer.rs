@@ -575,6 +575,16 @@ fn direct(
                 }
                 st.foes.push((e, *f));
             }
+            // And stand by the tree or rock it's about, which has only just grown there.
+            if let (Some((_, n, t, _)), Ok((mut p, mut ptr))) = (plan.node.and_then(|kind| nodes.iter().filter(|n| n.1.kind == kind).min_by(|a, b| a.2.translation.xz().distance(plan.camp).total_cmp(&b.2.translation.xz().distance(plan.camp)))), player.single_mut()) {
+                let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+                let to = t.translation.xz();
+                let from = to + (plan.camp - to).normalize_or(Vec2::Y) * off;
+                ptr.translation = Vec3::new(from.x, terrain.height(from.x, from.y) + 0.05, from.y);
+                let low = if n.kind == crate::world::NodeKind::Tree { 1.5 } else { 0.5 * t.scale.y };
+                (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);
+                st.base_yaw = p.yaw;
+            }
             st.cast = true;
         }
         return;
@@ -638,14 +648,6 @@ fn direct(
             let (yaw, pitch) = look_angles(eye, ground_at(&terrain, look));
             p.yaw = yaw;
             p.pitch = pitch;
-            if let Some((_, n, t, _)) = plan.node.and_then(|kind| nodes.iter().filter(|n| n.1.kind == kind).min_by(|a, b| a.2.translation.xz().distance(at).total_cmp(&b.2.translation.xz().distance(at)))) {
-                let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
-                let to = t.translation.xz();
-                let from = to + (at - to).normalize_or(Vec2::Y) * off;
-                ptr.translation = Vec3::new(from.x, terrain.height(from.x, from.y) + 0.05, from.y);
-                let low = if n.kind == crate::world::NodeKind::Tree { 1.5 } else { 0.5 * t.scale.y };
-                (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);
-            }
             st.base_yaw = p.yaw;
             inv.hands = gun.and_then(|g| inv.first_of(g));
             if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
@@ -677,7 +679,7 @@ fn direct(
     }
     for l in plan.lobs.iter().filter(|l| l.k == st.k) {
         let (from, to) = (ground_at(&terrain, l.from), ground_at(&terrain, l.to));
-        throws.write(crate::grenade::Throw { kind: l.what, from, vel: crate::grenade::lob(from, to), by_player: true, fuse: Some(l.fuse) });
+        throws.write(crate::grenade::Throw { kind: l.what, from, vel: crate::grenade::lob(from, to), by_player: true, fuse: Some(l.fuse), show: false });
     }
 
     // Keep the cast in character; anyone else stays calm and out of it.
@@ -740,7 +742,7 @@ fn direct(
         let at = t.translation + Vec3::Y * 1.1 - dir * 0.3 * t.scale.x;
         let force = n.hp / 20.0 / plan.blows.iter().filter(|b| Some(**b) >= saved).count() as f32;
         _ = crate::world::harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut n, t, look, Vec3::new(from.x, at.y, from.y), tool, wa, (1.0, force + 0.001), &mut rng.0);
-        blows.write(crate::felling::Blow { node: e, kind: n.kind, at, normal: -dir, dir, left: (n.hp / n.max).max(0.0) });
+        blows.write(crate::felling::Blow { node: e, kind: n.kind, at, normal: -dir, dir, left: (n.hp / n.max).max(0.0), theirs: false });
     }
     if let View::Fp { ads, .. } = plan.view {
         hands.force_ads = ads;

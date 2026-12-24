@@ -46,6 +46,7 @@ pub struct Live {
     spin: Vec3,
     fuse: f32,
     by_player: bool,
+    show: bool,
 }
 
 /// Smoke hanging about. Nobody sees through the middle of it.
@@ -82,6 +83,8 @@ pub struct Throw {
     pub by_player: bool,
     /// Seconds until it goes off, if not the usual.
     pub fuse: Option<f32>,
+    /// A friend's (coop.rs): to see and hear. What it does is for their game to say.
+    pub show: bool,
 }
 
 /// The speed and direction that lands a throw on `to`, lobbed at about 40 degrees.
@@ -176,7 +179,7 @@ fn throw_yours(
                 let power = if p.knack.top.throw { 1.0 } else { (t / READY).min(1.0) } / body.clumsy() * p.knack.throw;
                 let f = c.forward().as_vec3();
                 let from = c.translation() + f * 0.35 + c.right() * 0.18;
-                out.write(Throw { kind: id, from, vel: f * (7.5 + 9.5 * power) + Vec3::Y * (1.6 + 1.6 * power) + p.vel * 0.8, by_player: true, fuse: None });
+                out.write(Throw { kind: id, from, vel: f * (7.5 + 9.5 * power) + Vec3::Y * (1.6 + 1.6 * power) + p.vel * 0.8, by_player: true, fuse: None, show: false });
                 sfx.write(Sfx { kind: SfxKind::Swing, at: None });
                 deeds.write(crate::deeds::Deed::Threw);
             }
@@ -189,7 +192,7 @@ fn spawn_thrown(mut commands: Commands, mut thrown: MessageReader<Throw>, art: R
     for t in thrown.read() {
         let spin = Vec3::new(rng.0.random_range(-9.0..-4.0), rng.0.random_range(-3.0..3.0), rng.0.random_range(-6.0..6.0));
         commands
-            .spawn((Live { kind: t.kind, vel: t.vel, spin, fuse: t.fuse.unwrap_or(if t.kind == ItemId::SmokeGrenade { 2.2 } else { FUSE }), by_player: t.by_player }, Transform::from_translation(t.from), Visibility::default()))
+            .spawn((Live { kind: t.kind, vel: t.vel, spin, fuse: t.fuse.unwrap_or(if t.kind == ItemId::SmokeGrenade { 2.2 } else { FUSE }), by_player: t.by_player, show: t.show }, Transform::from_translation(t.from), Visibility::default()))
             .with_children(|g| {
                 for (mesh, mat) in art.pieces(&format!("{:?}", t.kind)) {
                     g.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone())));
@@ -277,7 +280,7 @@ fn fly(
         commands.entity(e).despawn();
         // Whoever the fragments can see gets them.
         for (st, mut s) in &mut scavs {
-            if s.dead || g.by_player && s.side == crate::factions::Side::Yours {
+            if s.dead || g.show || g.by_player && s.side == crate::factions::Side::Yours {
                 continue;
             }
             let harm = blast(at, st.translation, if s.crouch { 1.15 } else { 1.75 }, &colliders);
@@ -295,13 +298,14 @@ fn fly(
         }
         if let Ok((mut p, pt)) = players.single_mut() {
             let d = pt.translation.distance(at);
-            for (part, dmg) in fragments(blast(at, pt.translation, p.height(), &colliders), rng) {
+            let harm = if g.show { 0.0 } else { blast(at, pt.translation, p.height(), &colliders) };
+            for (part, dmg) in fragments(harm, rng) {
                 hurt.write(Damage { part, amount: dmg, pen: 16.0, from: at });
             }
             p.shake = p.shake.max((1.25 - d / 32.0).max(0.0));
         }
         for c in colliders.near(at.xz(), 4.0) {
-            if matches!(c.kind, ColKind::Structure | ColKind::Rampart) {
+            if !g.show && matches!(c.kind, ColKind::Structure | ColKind::Rampart) {
                 breaks.write(StructureDamage { entity: c.entity, amount: 320.0 * (1.0 - c.pos.distance(at) / 6.0).max(0.1) });
             }
         }

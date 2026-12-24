@@ -30,6 +30,10 @@ pub struct Sleep {
     /// How dark it is behind your eyelids, 0 to 1.
     pub dark: f32,
     t: f32,
+    /// Hours slept so far.
+    slept: f32,
+    /// Till the morning, and not just for a few hours.
+    night: bool,
     /// In a bed, with a mattress: worth half as much sleep again.
     bed: bool,
     /// The day of the last raid when you lay down, to notice a new one.
@@ -43,15 +47,21 @@ impl Sleep {
     }
 }
 
+impl Sleep {
+    /// Lying down for the monkey (coop.rs), wherever it is.
+    pub fn lie(&mut self, hour: f32, raid: u32) {
+        *self = Sleep { left: hours_from(hour), night: is_late(hour), raid, ..default() };
+    }
+}
+
 /// How long you'd sleep if you lay down at `hour`.
 pub fn hours_from(hour: f32) -> f32 {
-    if hour >= 18.0 {
-        24.0 - hour + MORNING
-    } else if hour < MORNING - 1.0 {
-        MORNING - hour
-    } else {
-        3.0
-    }
+    if is_late(hour) { (MORNING - hour).rem_euclid(24.0) } else { 3.0 }
+}
+
+/// Whether lying down now is for the night.
+fn is_late(hour: f32) -> bool {
+    !(MORNING - 1.0..18.0).contains(&hour)
 }
 
 /// What stops you from sleeping, if anything does.
@@ -125,7 +135,7 @@ pub fn lie_down(
         notify.write(Notify(why.into()));
         return;
     }
-    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, bed: bunk || built.is_some_and(|s| s.piece == crate::building::Piece::Bed), raid: dir.raided_day };
+    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, slept: 0.0, night: is_late(clock.t * 24.0), bed: bunk || built.is_some_and(|s| s.piece == crate::building::Piece::Bed), raid: dir.raided_day };
     *mode = UiMode::Asleep;
 }
 
@@ -162,8 +172,17 @@ fn asleep(
     if let (false, true, Some(who)) = (under, sleep.dark >= 1.0, up_yet) {
         notify.write(Notify(format!("The night goes by once {who} lies down too")));
     }
+    if sleep.night {
+        // Till the same morning as whoever else is asleep, however late you lay down, and whoever's
+        // clock it goes by.
+        let hours = (MORNING - clock.t * 24.0).rem_euclid(24.0);
+        sleep.left = if hours > 13.0 { 0.0 } else { hours };
+    } else if up_yet.is_some() && sleep.slept > 2.0 {
+        sleep.left = 0.0;
+    }
     let hours = if sleep.dark >= 1.0 && up_yet.is_none() { (HOURS_A_SECOND * dt).min(sleep.left) } else { 0.0 };
     sleep.left -= hours;
+    sleep.slept += hours;
     // In real seconds, an hour takes half as long at night.
     let hour = clock.day_length / 24.0 / if clock.is_night() { 2.0 } else { 1.0 };
     clock.speed = if hours > 0.0 { hours * hour / time.delta_secs().max(1e-4) } else { 1.0 };

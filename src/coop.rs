@@ -7,14 +7,16 @@
 //! body, the blow goes to theirs, and theirs decides what it did.
 
 use crate::{
+    felling::Blow,
+    grenade::Throw,
     monkey::Held,
     settings::{Action, Binds},
-    ai::{Afar, HeldGun, Looks, Pose, Role, Scav, ScavAssets, embody, hit_scav, lie},
+    ai::{Afar, HeldGun, Looks, Pose, Role, Scav, ScavAssets, Undressed, embody, hit_scav, lie},
     ballistics::Bullet,
     factions::Side,
     health::Part,
     homes::Homes,
-    items::{Inventory, Item, ItemId, LootBox},
+    items::{Inventory, Item, ItemId, LootBox, Slot},
     line::{Call, Heard, Line, Room, Say},
     player::{Damage, Player, PlayerCamera},
     sky::{DayClock, ExposureState},
@@ -75,6 +77,10 @@ pub enum Word {
     /// Something done towards a task, which counts for whoever's near and at the same one: which
     /// task, which part of it, and how much.
     Helped { id: String, k: u8, n: u32, at: [f32; 3] },
+    /// A grenade, on its way.
+    Throw { kind: ItemId, from: [f32; 3], vel: [f32; 3], fuse: Option<f32> },
+    /// A blow at a tree or a rock.
+    Blow { what: crate::land::Planted, at: [f32; 3], normal: [f32; 3], dir: [f32; 3], left: f32 },
     /// What I've open, and nobody else can have till I'm done.
     Using(Option<crate::share::Key>),
     /// The camps with people of mine in them, which nobody else need fill.
@@ -96,6 +102,10 @@ pub struct Me {
     /// The truck they're in, and whether somebody else is driving it.
     seat: Option<(u16, bool)>,
     asleep: bool,
+    /// On their head, over their chest and on their back.
+    worn: [Option<ItemId>; 3],
+    /// The light on their gun's on.
+    light: bool,
 }
 
 /// Everything there is to know of a scav to put one just like them in another game.
@@ -197,6 +207,8 @@ struct Friend {
     /// Whoever their game looks after that ours has been told of.
     souls: HashMap<u32, (Entity, Track)>,
     camps: Vec<u16>,
+    /// The light on their gun, while it's on.
+    lit: Option<Entity>,
 }
 
 impl Friend {
@@ -304,7 +316,7 @@ impl Plugin for CoopPlugin {
             .add_systems(Update, (show, names).chain().run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, (seat_them, take_lead).chain().before(crate::drive::roll).run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, show_folk.run_if(resource_exists::<ScavAssets>))
-            .add_systems(PostUpdate, (tell, tell_shots, pass_on, tell_folk, tell_tasks));
+            .add_systems(PostUpdate, (tell, tell_shots, pass_on, tell_folk, tell_tasks, tell_throws));
     }
 }
 
@@ -324,6 +336,7 @@ pub fn hear(
     (mut hurt, mut shots, mut notify): (MessageWriter<Damage>, MessageWriter<Gunshot>, MessageWriter<Notify>),
     (assets, mut homes, mut ours): (Res<ScavAssets>, ResMut<Homes>, ResMut<Ours>),
     (mut shared, mut kept): (ResMut<crate::share::Shared>, ResMut<crate::save::Kept>),
+    (land, nodes, mut throws, mut blows): (Option<Res<crate::land::Land>>, Query<&crate::world::ResourceNode>, MessageWriter<Throw>, MessageWriter<Blow>),
     (mut story, yours): (ResMut<crate::story::Story>, Query<&Transform, (With<Player>, Without<Scav>)>),
     mut scavs: Query<(&mut Scav, &mut Transform)>,
 ) {
@@ -374,6 +387,11 @@ pub fn hear(
                     if talk == TALK && !f.known && runs == you {
                         if let Ok(data) = postcard::to_allocvec(&Word::Afresh) {
                             line.say(Say::To(n, data));
+                        }
+                        for (i, back) in homes.save(clock.now()) {
+                            if let Ok(data) = postcard::to_allocvec(&Word::Empty(i, back)) {
+                                line.say(Say::To(n, data));
+                            }
                         }
                         shared.all = true;
                     }
@@ -503,6 +521,19 @@ pub fn hear(
                             story.helped(&id, k as usize, n, &mut notify);
                         }
                     }
+                    Word::Throw { kind, from, vel, fuse } => {
+                        let (from, vel) = (Vec3::from_array(from), Vec3::from_array(vel));
+                        if from.is_finite() && vel.length() < 60.0 && matches!(kind, ItemId::FragGrenade | ItemId::SmokeGrenade) {
+                            throws.write(Throw { kind, from, vel, by_player: false, fuse: fuse.map(|f| f.clamp(0.0, 20.0)), show: true });
+                        }
+                    }
+                    Word::Blow { what, at, normal, dir, left } => {
+                        let Some(e) = land.as_ref().and_then(|l| l.standing(what)) else { continue };
+                        let Ok(n) = nodes.get(e) else { continue };
+                        if [at, normal, dir].iter().flatten().all(|v| v.is_finite()) {
+                            blows.write(Blow { node: e, kind: n.kind, at: at.into(), normal: normal.into(), dir: dir.into(), left: left.clamp(0.0, 1.0), theirs: true });
+                        }
+                    }
                     Word::Using(what) => {
                         match what {
                             Some(k) => shared.using.insert(n, k),
@@ -561,6 +592,15 @@ pub fn hear(
     }
 }
 
+fn worn(s: &Scav) -> [Option<ItemId>; 3] {
+    [s.helmet.map(|h| h.0), s.vest.map(|v| v.0), s.pack]
+}
+
+/// (What it stops is for their own game to say.)
+fn wear(s: &mut Scav, [head, chest, back]: [Option<ItemId>; 3]) {
+    (s.helmet, s.vest, s.pack) = (head.map(|h| (h, 1.0)), chest.map(|v| (v, 1.0)), back);
+}
+
 /// Friends near enough to see are bodies, moved to where their games say.
 #[allow(clippy::too_many_arguments)]
 fn show(
@@ -589,10 +629,11 @@ fn show(
         let Some(e) = f.body else {
             if far < NEAR && !me.down {
                 let mut b = Scav::new(at, gun.unwrap_or(ItemId::Pistol), false);
-                (b.side, b.looks, b.afar) = (Side::Yours, Looks::Body(0), Some(Afar { friend: *n, id: 0 }));
-                (b.vest, b.helmet) = (Some((ItemId::TacticalVest, 1.0)), Some((ItemId::CompositeHelmet, 1.0)));
+                (b.side, b.looks, b.afar) = (Side::Yours, Looks::Body(2), Some(Afar { friend: *n, id: 0 }));
+                wear(&mut b, me.worn);
                 b.stand(&p);
-                f.body = Some(embody(&mut commands, &assets, b, at, true));
+                f.body = Some(embody(&mut commands, &assets, b, at, false));
+                f.lit = None;
             }
             continue;
         };
@@ -612,6 +653,18 @@ fn show(
         if gun != s.weapon || mods != s.mods {
             (s.weapon, s.mods) = (gun, mods.to_vec());
             commands.entity(held.gun).despawn_related::<Children>().with_children(|g| assets.arm(g, gun, mods));
+            f.lit = None;
+        }
+        if worn(&s) != me.worn {
+            wear(&mut s, me.worn);
+            commands.entity(e).insert(Undressed);
+        }
+        if me.light != f.lit.is_some() {
+            if let Some(l) = f.lit.take() {
+                commands.entity(l).try_despawn();
+            } else {
+                f.lit = Some(commands.spawn((crate::optics::their_lamp(), ChildOf(held.gun))).id());
+            }
         }
     }
 }
@@ -625,6 +678,19 @@ fn tell_tasks(line: Res<Line>, friends: Res<Friends>, mut story: ResMut<crate::s
     let (true, Ok(at)) = (friends.company(), you.single()) else { return };
     for (id, k, n) in done {
         say(&line, &Word::Helped { id, k, n, at: at.translation.to_array() }, false);
+    }
+}
+
+/// Grenades and axe blows, for friends to see and hear.
+fn tell_throws(line: Res<Line>, friends: Res<Friends>, mut throws: MessageReader<Throw>, mut blows: MessageReader<Blow>, planted: Query<&crate::land::Planted>) {
+    let company = friends.company();
+    for t in throws.read().filter(|t| company && !t.show) {
+        say(&line, &Word::Throw { kind: t.kind, from: t.from.to_array(), vel: t.vel.to_array(), fuse: t.fuse }, false);
+    }
+    for b in blows.read().filter(|b| company && !b.theirs) {
+        if let Ok(p) = planted.get(b.node) {
+            say(&line, &Word::Blow { what: *p, at: b.at.to_array(), normal: b.normal.to_array(), dir: b.dir.to_array(), left: b.left }, true);
+        }
     }
 }
 
@@ -720,6 +786,8 @@ fn tell(
         down: *mode == UiMode::Dead,
         seat,
         asleep: *mode == UiMode::Asleep,
+        worn: [inv.slot(Slot::Head).map(|i| i.id), inv.rig.as_ref().map(|r| r.0.id), inv.backpack.as_ref().map(|r| r.0.id)],
+        light: hands.light && held.is_some_and(|i| i.mods.contains(&ItemId::WeaponLight)),
     };
     say(&line, &Word::Me(me), true);
 }
@@ -951,6 +1019,10 @@ impl Trial {
 pub fn trial(app: &mut App, how: &str) {
     let how: Vec<&str> = how.split('/').collect();
     let at = Vec2::new(how[0].parse().unwrap(), how[1].parse().unwrap());
+    if how.get(3) == Some(&"more") {
+        app.insert_resource(More { at, guest: how[2] == "guest", began: None, beat: std::time::Instant::now(), done: 0, said: 0 }).add_systems(First, attend_more.after(bevy::ecs::message::MessageUpdateSystems));
+        return;
+    }
     app.insert_resource(Trial { at, guest: how.get(2) == Some(&"guest"), again: how.get(3) == Some(&"again"), began: None, beat: std::time::Instant::now(), said: 0, shot: false, rode: false, beats: 0 }).add_systems(First, attend.after(bevy::ecs::message::MessageUpdateSystems)).add_systems(Update, crate::share::trial);
 }
 
@@ -1049,6 +1121,87 @@ fn attend(
     }
 }
 
+/// `HOLDOUT_MONKEY=duo,x,z/host/more`: the rest of what two of you share. A supply drop, a grenade,
+/// how people take to you, a task, and a night's sleep.
+#[derive(Resource)]
+struct More {
+    at: Vec2,
+    guest: bool,
+    began: Option<std::time::Instant>,
+    beat: std::time::Instant,
+    done: usize,
+    said: u32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn attend_more(
+    mut k: ResMut<More>,
+    (friends, terrain): (Res<Friends>, Option<Res<crate::terrain::Terrain>>),
+    mut player: Query<(&mut Player, &mut Transform), Without<Scav>>,
+    (mut body, mut vitals): (ResMut<crate::health::Body>, ResMut<crate::player::Vitals>),
+    (mut clock, mut mode, mut sleep, dir): (ResMut<DayClock>, ResMut<UiMode>, ResMut<crate::rest::Sleep>, Res<crate::ai::Director>),
+    (mut ties, mut story): (ResMut<crate::factions::Ties>, ResMut<crate::story::Story>),
+    (mut throws, mut notify): (MessageWriter<Throw>, MessageWriter<Notify>),
+    (live, scavs): (Query<&Transform, (With<crate::grenade::Live>, Without<Player>, Without<Scav>)>, Query<&Scav>),
+    mut crates: Query<(&crate::airdrop::Drop, Option<&mut LootBox>)>,
+    mut kept: ResMut<crate::save::Kept>,
+    mut hurt: MessageReader<Damage>,
+) {
+    let step = std::time::Duration::from_secs_f32(crate::monkey::STEP);
+    std::thread::sleep(step.saturating_sub(k.beat.elapsed()));
+    k.beat = std::time::Instant::now();
+    let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
+    (*body, *vitals) = (default(), default());
+    if !friends.them.values().any(|f| f.known) && k.began.is_none() {
+        return;
+    }
+    let t = k.began.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f32();
+    let to = k.at + if k.guest { Vec2::ZERO } else { Vec2::new(4.0, 0.0) };
+    if tr.translation.xz().distance(to) > 12.0 {
+        (tr.translation, p.vel) = (Vec3::new(to.x, terrain.height(to.x, to.y) + 0.3, to.y), Vec3::ZERO);
+    }
+    for h in hurt.read() {
+        info!("DUO {t:.1} hurt for {:.0} from {:.1}", h.amount, h.from);
+    }
+    let when: &[f32] = if k.guest { &[12.0, 20.0, 40.0, 60.0] } else { &[5.0, 16.0, 50.0, 54.0] };
+    if when.get(k.done).is_some_and(|w| t > *w) {
+        k.done += 1;
+        match (k.guest, k.done) {
+            (false, 1) => (clock.day, clock.t) = (1, (crate::airdrop::hour(1).unwrap() - 0.01) / 24.0),
+            (false, 2) => _ = ties.shift(Side::Garrison, 15.0),
+            (false, 3) => clock.t = 22.5 / 24.0,
+            (true, 1) => _ = throws.write(Throw { kind: ItemId::FragGrenade, from: tr.translation + Vec3::Y * 1.5, vel: Vec3::new(4.0, 2.0, 0.0), by_player: true, fuse: None, show: false }),
+            (true, 2) => {
+                let i = (0..story.defs.len()).find(|i| story.status[*i] == crate::story::Status::Active && !story.progress[*i].is_empty()).unwrap();
+                info!("DUO {t:.0} at {}, {:?}", story.defs[i].id, story.defs[i].objectives);
+                (0..story.progress[i].len()).for_each(|j| story.advance((i, j), 1, &mut notify));
+            }
+            (true, 3) => {
+                if let Some(mut b) = crates.iter_mut().find_map(|c| c.1) {
+                    let it = b.grid.items.pop();
+                    info!("DUO {t:.0} took {:?}", it.map(|i| i.item.id));
+                }
+            }
+            _ => {
+                sleep.lie(clock.t * 24.0, dir.raided_day);
+                *mode = UiMode::Asleep;
+            }
+        }
+    }
+    if (t / 2.5) as u32 >= k.said {
+        k.said += 1;
+        let fell: Vec<_> = crates.iter().map(|(d, l)| (d.to.xz(), l.map(|l| l.grid.items.len()))).collect();
+        let busy: Vec<_> = story.progress.iter().enumerate().filter(|(i, p)| story.status[*i] == crate::story::Status::Active && p.iter().any(|n| *n > 0)).map(|(i, p)| (&story.defs[i].id, p)).collect();
+        info!(
+            "DUO {t:.0} day {} {:.2}h speed {:.1}, {:?} dark {:.1}; drops {fell:.1?}; grenades {:.1?}; garrison {:?}; tasks {busy:?}; friend up {}, scavs {}",
+            clock.day, clock.t * 24.0, clock.speed, *mode, sleep.dark, live.iter().map(|t| t.translation.xz()).collect::<Vec<_>>(), ties.of(Side::Garrison), friends.awake().is_some(), scavs.iter().count()
+        );
+    }
+    if t > if k.guest { 100.0 } else { 105.0 } && kept.leaving.is_none() {
+        kept.leaving = Some(0.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1092,7 +1245,7 @@ mod tests {
     /// What's said twenty times a second is small.
     #[test]
     fn words_are_short_and_rubbish_is_not_a_word() {
-        let me = Word::Me(Me { when: 1234.5, pose: pose(1.0), gun: Some(ItemId::Ak74m), mods: vec![ItemId::Suppressor545, ItemId::Mag545x45], down: false, seat: None, asleep: false });
+        let me = Word::Me(Me { when: 1234.5, pose: pose(1.0), gun: Some(ItemId::Ak74m), mods: vec![ItemId::Suppressor545, ItemId::Mag545x45], down: false, seat: None, asleep: false, worn: [None; 3], light: false });
         let data = postcard::to_allocvec(&me).unwrap();
         assert!(data.len() < 80, "{}", data.len());
         assert_eq!(postcard::from_bytes::<Word>(&data).unwrap(), me);
@@ -1100,6 +1253,7 @@ mod tests {
     }
 
     /// Somebody to look at: walks, runs and shoots round a spot until it's stopped.
+    /// In the nth truck instead, with `TRUCK=n`.
     /// `REDMARCH_LINE=.. REDMARCH_PASS=.. REDMARCH_WORLD=.. AT=x,z cargo test a_friend_to_look_at -- --ignored`
     #[test]
     #[ignore = "a friend to look at, not a check"]
@@ -1108,6 +1262,7 @@ mod tests {
         let at: Vec<f32> = std::env::var("AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
         let ground = crate::terrain::Terrain::generate(crate::terrain::SEED);
         let start = std::time::Instant::now();
+        let seat = std::env::var("TRUCK").ok().map(|n| (n.parse().unwrap(), false));
         let mut shots = 0;
         while start.elapsed().as_secs() < 900 {
             for h in line.hear() {
@@ -1131,12 +1286,12 @@ mod tests {
             let hold = if still { ((t / 12.0).floor() * 12.0 + 7.0) as f32 * 0.5 } else { a };
             let (x, z) = (at[0] + hold.cos() * 3.0, at[1] + hold.sin() * 3.0);
             let spot = [x, ground.height(x, z), z];
-            if shooting && (t * 20.0) as u32 % 4 == 0 {
+            if seat.is_none() && shooting && (t * 20.0) as u32 % 4 == 0 {
                 shots += 1;
                 say(&line, &Word::Shot(Shot { who: 0, from: [spot[0], spot[1] + 1.45, spot[2] - 0.8], ways: vec![[0.0, 5.0, -850.0]], round: ItemId::Ammo545, gun: ItemId::Ak74m, loud: 150.0 }), false);
             }
             let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots };
-            say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![], down: false, seat: None, asleep: false }), true);
+            say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![ItemId::WeaponLight], down: false, seat, asleep: false, worn: [Some(ItemId::AssaultHelmet), Some(ItemId::PlateCarrier), Some(ItemId::RaidPack)], light: true }), true);
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }

@@ -356,6 +356,11 @@ impl Land {
         }
     }
 
+    /// Whichever's standing there, if it's near enough to be.
+    pub fn standing(&self, p: Planted) -> Option<Entity> {
+        self.patches.get(&p.square)?.nodes.get(&p.nth).copied()
+    }
+
     /// A friend's had it. Gives back whatever's standing there, to be taken down.
     pub fn had(&mut self, p: Planted, left: f32, now: f32) -> Option<Entity> {
         self.taken.insert(p, now + left);

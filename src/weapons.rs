@@ -1455,7 +1455,7 @@ fn melee(
                                 let knack = players.single().map_or((1.0, 1.0), |p| (p.knack.haul, if p.knack.top.fell { 2.0 } else { 1.0 }));
                                 let got = harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut node, tr, look, o, tool, &world, knack, rng);
                                 if node.hp < was {
-                                    chopped.write(crate::felling::Blow { node: e, kind: node.kind, at: h.point, normal: h.normal, dir: d, left: (node.hp / node.max).max(0.0) });
+                                    chopped.write(crate::felling::Blow { node: e, kind: node.kind, at: h.point, normal: h.normal, dir: d, left: (node.hp / node.max).max(0.0), theirs: false });
                                 }
                                 match got {
                                     Ok(yields) => {

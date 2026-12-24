@@ -29,6 +29,8 @@ pub struct Blow {
     pub dir: Vec3,
     /// How much of it is left, 0 to 1.
     pub left: f32,
+    /// A friend's.
+    pub theirs: bool,
 }
 
 /// A trunk on its way down, or lying there.
