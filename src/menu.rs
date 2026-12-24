@@ -60,14 +60,14 @@ enum Side {
 /// The build people are playing, and the short list of what changed in it.
 pub const BUILD: &str = "29";
 const NEWS: [(&str, &str); 8] = [
-    ("Four kilometres of it", "A city, five towns, sixteen villages, and a thousand buildings you can walk into and search."),
-    ("Scavs that move", "They run, sidestep, lean, flinch and reload with their whole bodies."),
-    ("Magazines by hand", "In, out, and round by round. Check what's left, and check your chamber."),
-    ("Keys", "F uses things. Point at anything in your pack and press 4 to 8 to put it there."),
-    ("Quiet feet", "Caps Lock walks softly. Hold C and roll the wheel to choose how low you go."),
-    ("123 tasks", "Far more particular ones, and Varley, who trades for Garrison tags."),
-    ("Every place its own", "Red brick, moor stone, whitewash by the lake, and real grass in the wind."),
-    ("Smoother", "It watches its own frame rate and looks after the graphics card's memory."),
+    ("Eight kilometres of it", "Eight territories and eight cities, each built its own way. Pick your ground and hold it."),
+    ("Seven factions", "They fight each other whether you're there or not, and remember what you do."),
+    ("Your own colours", "Name a faction, plant a banner, hire guards and win people over."),
+    ("Over 300 tasks", "Spread over every territory, from people with voices of their own."),
+    ("Trucks", "Five kinds. Room in the glovebox, behind the seats, on the roof and in the back."),
+    ("Trees come down", "The cut opens with every blow, then get clear. Rocks chip, crack and burst."),
+    ("Check your magazine", "Nothing tells you what's in it until you've looked."),
+    ("Three more skills", "And every one says what it does for you now, and what comes next."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.

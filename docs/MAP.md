@@ -1,16 +1,27 @@
 # The big map
 
-Written 23 December 2026, for demo build 28. `HANDOFF.md` covers the rest of the game.
+Brought up to date 24 December 2026, for demo build 29. `HANDOFF.md` covers the rest of the game.
 
 ## Where it stands
 
-Hollow Pines is four kilometres across: the city of Pinewick, five towns (Kestrel Cross, Harrow End, Coldwater, Stagmere, Dunmoor), sixteen villages, twelve farms, four filling stations, three sawmills, four Garrison depots, three churches and sixteen scav camps. That's 1,061 buildings, all open to search. The machinery is finished, and new places are a line in a file.
+The map is eight kilometres across, in eight territories, one file each in `assets/map/`: Hollow Pines in the middle (`hollow_pines.ron`), and round it the Cinderlands, the Merrow coast, the Orrin vale, the Sallow fen, the Marches, the Wells and the Varn flats. It's all one place, with no loading between them.
 
-The aim is a map you can travel through for a long time: hundreds of towns and eight big cities over eight territories, one finished before the next starts. No film grain, noise, dithering or speckled textures, ever.
+| City | Middle of it | What it is |
+|---|---|---|
+| Pinewick | in Hollow Pines | The market city |
+| Cinderbrook | (-2900, 420) | Foundries |
+| Queenswell | (-2850, -2480) | Pale terraces and a grand avenue |
+| Saint Orrin | (-470, -2920) | On a hill behind walls |
+| Fort Aldous | (2780, -2720) | Round a star fort |
+| Port Merrow | (2880, 910) | Docks and cranes |
+| Varnholt | (190, 2900) | Under cooling towers |
+| Sallowmere | (-2780, 2720) | Sinking into the marsh |
+
+Each city has a plan of its own, and none is a copy of another. No film grain, noise, dithering or speckled textures, ever.
 
 ## Adding or moving a place
 
-Everything outside the middle 400 metres is one data file, `assets/map/hollow_pines.ron`. Metres: +x is east, +z is south, (0, 0) is the clearing by the shelter. Change a line and it's done: `src/region.rs` works out the streets, plots, tracks and fields from it, always the same way for the same `seed`.
+Everything outside the middle 400 metres is in those files. Metres: +x is east, +z is south, (0, 0) is the clearing by the shelter. Change a line and it's done: `src/region.rs` works out the streets, plots, tracks and fields from it, always the same way for the same `seed`.
 
 ```ron
 towns:    [ (name: "Dunmoor", at: (-790, 1200), heading: -0.25, streets: 3, blocks: 3, floors: 3, seed: 16) ],
@@ -52,12 +63,8 @@ Near and far versions swap outright, never faded or dithered.
 - **Graphics memory:** `HOLDOUT_MEMREPORT=1`. The middle of Pinewick with 4K textures is 3.6 GB. Keep it under 5 GB: the target card has 8.
 - **A look:** `HOLDOUT_LOOK=<file>`, with `x,z,yaw,pitch,hour` in the file, puts the camera there. Change the line and it goes somewhere else.
 
-## Next
-
-1. The second territory, Cinderbrook, as its own `.ron` file. `REGION` in `region.rs` is one fixed plan today: it needs to become whichever territory you're in, with a loading screen between them.
-2. New kinds of building: a school, a police station, a hospital, a railway halt, a warehouse you can get lost in. Each is a `Build` in `region.rs` and a function in `town.rs`.
-3. Something to drive. Four kilometres is a long walk.
-4. About 480 more tasks across the eight territories.
+- **Trucks:** `HOLDOUT_MONKEY=drive,40` drives every truck for 40 seconds. `drops` tries dropping things and dying.
+- All of these want `HOLDOUT_SKIP_MENU=1` too, or they sit on the title menu.
 
 ## Rules that save time
 
