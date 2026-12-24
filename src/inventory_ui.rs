@@ -217,6 +217,7 @@ fn toggle(
     mut loot: Query<&mut LootBox>,
     mut commands: Commands,
     player: Query<&Transform, With<Player>>,
+    driving: Res<crate::drive::Driving>,
 ) {
     let open = binds.just_pressed(&keys, crate::settings::Action::Inventory);
     // Esc closes an open menu or examine window before the inventory itself.
@@ -231,6 +232,8 @@ fn toggle(
     match *mode {
         UiMode::Play if open => {
             *mode = UiMode::Inventory;
+            // From the driver's seat you can reach the glovebox.
+            looting.0 = driving.truck.and(driving.glovebox);
             ui.dirty = true;
         }
         UiMode::Inventory if close => {

@@ -75,7 +75,7 @@ fn truck(
     file: Res<LookFile>,
     trucks: Query<(Entity, &crate::drive::Truck, &Children)>,
     things: Query<&crate::Interactable>,
-    driving: Res<crate::drive::Driving>,
+    mut driving: ResMut<crate::drive::Driving>,
     binds: Res<crate::settings::Binds>,
     terrain: Option<Res<Terrain>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -103,23 +103,14 @@ fn truck(
     }
     let all = crate::drive::doors(&trucks, &things);
     let of = |k: &str| val(k).and_then(|v| v.parse::<usize>().ok()).and_then(|i| all.get(i).copied());
-    if of("bytruck=").is_some() {
-        // Out of it first, if you were at the wheel.
-        let k = binds.key(Action::Interact);
-        if *n == 1 && driving.truck.is_some() {
-            keys.press(k);
-        } else if *n == 2 {
-            keys.release(k);
-        }
-    }
-    if let Some((_, _, m)) = of("bytruck=").filter(|_| (3..7).contains(&*n)) {
+    if let Some((_, _, m)) = of("bytruck=") {
+        *driving = default();
         let at = m.at + (Quat::from_rotation_y(m.yaw) * Vec3::new(x, 0.0, z)).xz();
-        info!("by the pickup at {:.1}, {:.1}: standing at {at:.1}, driving {}", m.at.x, m.at.y, driving.truck.is_some());
-        tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.1, at.y);
+        tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
         (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
     }
     if let Some((e, door, m)) = of("truck=") {
-        if *n == 2 && driving.truck != Some(e) {
+        if *n % 20 == 2 && driving.truck != Some(e) {
             tr.translation = Vec3::new(m.at.x, m.y, m.at.y);
             uses.write(crate::drive::Use(door, crate::Interact::Drive));
         }
