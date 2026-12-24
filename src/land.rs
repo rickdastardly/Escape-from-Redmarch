@@ -337,6 +337,8 @@ pub struct Land {
     camps: Arc<Vec<Vec3>>,
     swap: f32,
     thin: bool,
+    /// Taken just now, and by whom isn't said: for telling friends (share.rs).
+    pub news: Vec<(Planted, f32)>,
     /// Every square in sight has its trees, as far as it goes.
     pub resting: bool,
 }
@@ -352,6 +354,14 @@ impl Land {
         for q in self.patches.values_mut() {
             q.stale = true;
         }
+    }
+
+    /// A friend's had it. Gives back whatever's standing there, to be taken down.
+    pub fn had(&mut self, p: Planted, left: f32, now: f32) -> Option<Entity> {
+        self.taken.insert(p, now + left);
+        let q = self.patches.get_mut(&p.square)?;
+        q.stale = true;
+        q.nodes.get(&p.nth).copied()
     }
 
     /// What's still to come near `p`, for the log.
@@ -412,13 +422,14 @@ pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<
     // (Filming on a slow machine can have the simpler trees begin nearer.)
     let swap = std::env::var("HOLDOUT_SWAP").ok().and_then(|v| v.parse().ok()).unwrap_or(swap);
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
-    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, resting: false });
+    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false });
 }
 
 /// Keep note of what's been taken, so it's still gone if you walk off and come back.
 fn remember(time: Res<Time>, mut land: ResMut<Land>, cut: Query<(&Planted, &ResourceNode), Added<Depleted>>, picked: Query<(&Planted, &FiberPlant), Changed<FiberPlant>>, mut back: RemovedComponents<Depleted>, nodes: Query<&Planted>, stumps: Query<(Entity, &Stump)>, mut commands: Commands, mut due: Local<f32>) {
     let now = time.elapsed_secs();
     let note = |land: &mut Land, p: Planted, left: f32| {
+        land.news.push((p, left));
         if land.taken.insert(p, now + left).is_none()
             && let Some(q) = land.patches.get_mut(&p.square)
         {
@@ -461,7 +472,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     let p = cam.translation().xz();
     let now = time.elapsed_secs();
     let hurry = !land.ready(p);
-    let Land { kit, patches, taken, camps, swap, thin, resting } = &mut *land;
+    let Land { kit, patches, taken, camps, swap, thin, resting, .. } = &mut *land;
     let reach = |r: usize| [SOLID, *swap + 8.0, FLOOR][r];
 
     patches.retain(|s, q| {

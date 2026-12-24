@@ -438,7 +438,9 @@ fn contacts(
     }
     known.shots.retain(|s| s.1 < 2.2);
     for g in gunshots.read().filter(|g| !g.by_player && g.gun.is_some() && g.loud > 0.0) {
-        if settings.map_scavs > 0 && g.pos.distance(me) < g.loud {
+        // (A friend's shots aren't trouble.)
+        let friend = scavs.iter().any(|(_, t, s)| s.afar.is_some_and(|a| a.id == 0) && t.translation.distance(g.pos) < 3.0);
+        if settings.map_scavs > 0 && !friend && g.pos.distance(me) < g.loud {
             // Far off, you only know roughly where.
             let off = (g.pos.distance(me) - 40.0).max(0.0) * 0.08;
             let a = g.pos.x * 12.9 + g.pos.z * 78.2;
@@ -472,7 +474,8 @@ fn contacts(
     let radar = player.knack.top.radar;
     let (eye, ahead) = (cam.translation(), cam.forward().as_vec3());
     for (e, t, s) in &scavs {
-        if s.dead {
+        // (Friends have marks of their own.)
+        if s.dead || s.afar.is_some_and(|a| a.id == 0) {
             known.known.remove(&e);
             continue;
         }
@@ -494,6 +497,7 @@ fn gather(
     flags: Res<Flags>,
     base: Res<BaseInfo>,
     (ties, drops, errands, trucks, driving): (Res<crate::factions::Ties>, Res<crate::airdrop::Drops>, Res<crate::errands::Errands>, Query<&crate::drive::Truck>, Res<crate::drive::Driving>),
+    friends: Res<crate::coop::Friends>,
     (story, inv, clock): (Res<Story>, Res<crate::items::Inventory>, Res<crate::sky::DayClock>),
     mut wait: Local<u32>,
     mut spots: Local<Vec<Vec3>>,
@@ -523,6 +527,9 @@ fn gather(
     }
     for f in &flags.0 {
         marks.all.push(still(Icon::Flag, *f, GREEN, 18.0, true, ""));
+    }
+    for (at, name) in friends.places() {
+        marks.all.push(still(Icon::Person, at, BLUE, 20.0, true, name));
     }
     if let Some(d) = drops.known {
         marks.all.push(still(Icon::Drop, d.xz(), ORANGE, 21.0, true, "Supply drop"));

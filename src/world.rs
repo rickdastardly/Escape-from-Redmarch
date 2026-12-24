@@ -315,26 +315,32 @@ pub fn harvest_hit(
     node.hp -= dmg * force;
     if node.hp <= 0.0 {
         node.respawn = 300.0;
-        colliders.remove_entity(e);
-        commands.entity(e).insert((Depleted, Visibility::Hidden));
-        if node.kind == NodeKind::Tree {
-            let away = (tr.translation - from).with_y(0.0).normalize_or(Vec3::X);
-            let axis = Vec3::Y.cross(away).normalize_or(Vec3::Z);
-            if let Some(look) = look {
-                commands.spawn((*tr, Visibility::default(), Falling::new(axis, tr.rotation, 13.0 * tr.scale.y, tr.translation, |p| terrain.height(p.x, p.y)))).with_children(|c| {
-                    c.spawn((Mesh3d(look.bark.clone()), MeshMaterial3d(assets.bark_mat.clone()), Transform::IDENTITY));
-                    c.spawn((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
-                });
-            }
-            commands.spawn((
-                Mesh3d(assets.stump.clone()),
-                MeshMaterial3d(assets.stump_mat.clone()),
-                Transform::from_translation(tr.translation + Vec3::Y * 0.08).with_rotation(tr.rotation).with_scale(Vec3::splat(0.5 * tr.scale.x)),
-                Stump(e),
-            ));
-        }
+        go_down(commands, colliders, terrain, e, node, tr, look, from, assets);
     }
     Ok(yields)
+}
+
+/// Down it comes, away from whoever's at `from`.
+#[allow(clippy::too_many_arguments)]
+pub fn go_down(commands: &mut Commands, colliders: &mut Colliders, terrain: &Terrain, e: Entity, node: &ResourceNode, tr: &Transform, look: Option<&TreeLook>, from: Vec3, assets: &WorldAssets) {
+    colliders.remove_entity(e);
+    commands.entity(e).insert((Depleted, Visibility::Hidden));
+    if node.kind == NodeKind::Tree {
+        let away = (tr.translation - from).with_y(0.0).normalize_or(Vec3::X);
+        let axis = Vec3::Y.cross(away).normalize_or(Vec3::Z);
+        if let Some(look) = look {
+            commands.spawn((*tr, Visibility::default(), Falling::new(axis, tr.rotation, 13.0 * tr.scale.y, tr.translation, |p| terrain.height(p.x, p.y)))).with_children(|c| {
+                c.spawn((Mesh3d(look.bark.clone()), MeshMaterial3d(assets.bark_mat.clone()), Transform::IDENTITY));
+                c.spawn((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
+            });
+        }
+        commands.spawn((
+            Mesh3d(assets.stump.clone()),
+            MeshMaterial3d(assets.stump_mat.clone()),
+            Transform::from_translation(tr.translation + Vec3::Y * 0.08).with_rotation(tr.rotation).with_scale(Vec3::splat(0.5 * tr.scale.x)),
+            Stump(e),
+        ));
+    }
 }
 
 /// Pick a fibre plant: returns the amount gathered.

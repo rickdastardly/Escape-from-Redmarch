@@ -429,7 +429,7 @@ impl Plugin for FactionsPlugin {
             .init_resource::<Crests>()
             .init_resource::<Naming>()
             .add_systems(Startup, make_bands)
-            .add_systems(Update, (reckon, poles, wave, watch, mind_sites, dye).run_if(resource_exists::<ScavAssets>))
+            .add_systems(Update, (reckon, poles, wave, watch, mind_sites.run_if(crate::coop::yours), dye).run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, (approach, answer, panel).chain())
             .add_systems(Update, (faction_clicks, type_name).chain());
     }
@@ -882,6 +882,7 @@ fn watch(
     mode: Res<UiMode>,
     players: Query<&Transform, With<Player>>,
     minding: Query<(Entity, &Minding, &Scav, &Transform)>,
+    (scavs, friends): (Query<(&Scav, &Transform)>, Res<crate::coop::Friends>),
     mut rng: ResMut<WorldRng>,
     mut out: Local<HashMap<&'static str, u8>>,
 ) {
@@ -915,6 +916,8 @@ fn watch(
             }
             ties.rev += 1;
             out.insert(c.name, alive);
+        } else if was == 0 && (!friends.falls_to_you(c.frame.at.extend(0.0).xzy(), me.extend(0.0).xzy()) || scavs.iter().any(|(s, t)| s.afar.is_some() && !s.dead && s.side == h.by && t.translation.xz().distance(c.frame.at) < 40.0)) {
+            // A friend's game sees to this one.
         } else if alive < h.guards && far < 200.0 && place.ready(c.frame.at) {
             let reach = c.half.min_element().clamp(5.0, 14.0);
             if let Some(at) = crate::homes::room(c.frame.at, reach, me, &terrain, &colliders, &mut rng.0) {

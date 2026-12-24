@@ -93,7 +93,7 @@ fn labels(clock: Res<DayClock>, spawn: Res<SpawnPoint>, mut q: Query<(&GlobalTra
 }
 
 fn nearest_scav(scavs: &Query<(&Transform, &crate::ai::Scav), Without<Player>>, me: Vec3) -> f32 {
-    scavs.iter().filter(|(_, s)| !s.dead).map(|(t, _)| t.translation.distance(me)).fold(f32::MAX, f32::min)
+    scavs.iter().filter(|(_, s)| !s.dead && s.side != crate::factions::Side::Yours).map(|(t, _)| t.translation.distance(me)).fold(f32::MAX, f32::min)
 }
 
 /// Lying down: E on your own bag.
@@ -133,7 +133,7 @@ fn asleep(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     binds: Res<Binds>,
-    dir: Res<crate::ai::Director>,
+    (dir, friends): (Res<crate::ai::Director>, Res<crate::coop::Friends>),
     me: Query<&Transform, With<Player>>,
     scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
     mut mode: ResMut<UiMode>,
@@ -155,8 +155,14 @@ fn asleep(
     }
     *was = true;
     sleep.t += dt;
+    let under = sleep.dark >= 1.0;
     sleep.dark = (sleep.dark + dt / FADE).min(1.0);
-    let hours = if sleep.dark >= 1.0 { (HOURS_A_SECOND * dt).min(sleep.left) } else { 0.0 };
+    // The night only goes by when everybody's asleep.
+    let up_yet = friends.awake();
+    if let (false, true, Some(who)) = (under, sleep.dark >= 1.0, up_yet) {
+        notify.write(Notify(format!("The night goes by once {who} lies down too")));
+    }
+    let hours = if sleep.dark >= 1.0 && up_yet.is_none() { (HOURS_A_SECOND * dt).min(sleep.left) } else { 0.0 };
     sleep.left -= hours;
     // In real seconds, an hour takes half as long at night.
     let hour = clock.day_length / 24.0 / if clock.is_night() { 2.0 } else { 1.0 };

@@ -1029,7 +1029,7 @@ pub struct Looted(pub HashMap<Stocked, Rummaged>);
 /// Containers in the world that aren't as they were put out, and the day you last had a hand in
 /// them.
 #[derive(Component)]
-pub struct Touched(f32);
+pub struct Touched(pub f32);
 
 fn notice(mut commands: Commands, clock: Res<DayClock>, boxes: Query<(Entity, Ref<LootBox>), (With<Stocked>, Changed<LootBox>)>, locks: Query<(Entity, Ref<Locked>), (With<Stocked>, Changed<Locked>)>) {
     for e in boxes.iter().filter(|(_, b)| !b.is_added()).map(|(e, _)| e).chain(locks.iter().filter(|(_, l)| !l.is_added()).map(|(e, _)| e)) {
@@ -1056,7 +1056,7 @@ fn refill(clock: Res<DayClock>, time: Res<Time>, mut commands: Commands, mut rng
 
 type Boxes<'w, 's> = Query<'w, 's, (&'static Stocked, &'static LootBox, Option<&'static Locked>, &'static Touched)>;
 
-fn note(b: &LootBox, lock: Option<&Locked>, t: &Touched) -> Rummaged {
+pub fn note(b: &LootBox, lock: Option<&Locked>, t: &Touched) -> Rummaged {
     let items: Vec<Item> = b.grid.items.iter().map(|p| p.item.clone()).collect();
     let hidden = items.iter().enumerate().filter(|(_, i)| b.hidden.contains(&i.uid)).map(|(n, _)| n as u16).collect();
     Rummaged { day: t.0, unlocked: lock.is_some_and(|l| l.unlocked), items, hidden }
@@ -1064,7 +1064,7 @@ fn note(b: &LootBox, lock: Option<&Locked>, t: &Touched) -> Rummaged {
 
 impl Rummaged {
     /// The container as you left it.
-    fn again(&self, name: &str, w: u8, h: u8) -> LootBox {
+    pub fn again(&self, name: &str, w: u8, h: u8) -> LootBox {
         let mut b = LootBox::open(name, w, h, self.items.clone());
         b.hidden = self.hidden.iter().filter_map(|n| self.items.get(*n as usize)).map(|i| i.uid).collect();
         b

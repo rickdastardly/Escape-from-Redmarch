@@ -347,7 +347,7 @@ fn buttons(
     mut settings: ResMut<Settings>,
     mut binds: ResMut<Binds>,
     mut exit: MessageWriter<AppExit>,
-    mut save: MessageWriter<crate::save::SaveRequest>,
+    (mut save, mut kept): (MessageWriter<crate::save::SaveRequest>, ResMut<crate::save::Kept>),
     mut sfx: MessageWriter<crate::audio::Sfx>,
     mut said: MessageWriter<crate::voice::Say>,
     rtx: Res<crate::rtx::RtxState>,
@@ -376,6 +376,10 @@ fn buttons(
             Btn::Settings => {
                 menu.back_to = menu.screen;
                 menu.go(Screen::Settings);
+            }
+            Btn::Quit if kept.shared() && kept.begun => {
+                save.write(crate::save::SaveRequest::Save { auto: true });
+                kept.leaving.get_or_insert(0.0);
             }
             Btn::Quit => {
                 exit.write(AppExit::Success);
@@ -570,12 +574,13 @@ fn tick(
     (surfaces, shaders): (Res<crate::surface::Surfaces>, Res<crate::surface::ShadersLeft>),
     server: Res<AssetServer>,
     place: Place,
-    mut save: MessageWriter<crate::save::SaveRequest>,
+    (mut save, kept): (MessageWriter<crate::save::SaveRequest>, Res<crate::save::Kept>),
     mut notify: MessageWriter<crate::Notify>,
 ) {
     let dt = real.delta_secs().min(0.1);
     menu.t += dt;
-    let in_menu = menu.screen != Screen::None;
+    // (Nobody stops the world that others are in.)
+    let in_menu = menu.screen != Screen::None && !(kept.shared() && kept.begun && menu.started && matches!(menu.screen, Screen::Paused | Screen::Settings));
     if in_menu && !virt.is_paused() {
         virt.pause();
     } else if !in_menu && virt.is_paused() {
@@ -609,6 +614,10 @@ fn tick(
     // the end until it has, or the street would show up half drawn.
     if shaders.count() > 0 && menu.t < SHADERS_MAX {
         k = k.min(0.95);
+    }
+    // A shared world has to be fetched first. If it never comes there's the copy on this PC.
+    if kept.waiting() && menu.t < FETCH_MAX {
+        k = k.min(0.97);
     }
     for mut n in &mut bar {
         n.width = percent(k * 85.0);
@@ -675,6 +684,8 @@ fn moved(mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>, place: Place, players
 
 /// Shortest time on the loading screen, so there's time to read a tip.
 const LOAD_MIN: f32 = 5.0;
+/// Longest wait for a shared world to come down from the server.
+const FETCH_MAX: f32 = 25.0;
 /// Longest wait for the place you're going to.
 const ARRIVE_MAX: f32 = 25.0;
 /// Longest time on it, whatever is still loading.
@@ -805,7 +816,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>) {
     if !menu.dirty {
         return;
     }
@@ -819,7 +830,8 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
         // The intro is drawn by cinema.rs.
         Screen::Intro => {}
         Screen::Main => {
-            let last = crate::save::peek();
+            // (With friends there's one world, and it isn't kept here.)
+            let last = if kept.shared() { None } else { crate::save::peek() };
             let side = menu.side;
             commands.spawn((MenuRoot, GlobalZIndex(50), Node { ..full.clone() })).with_children(|root| {
                 root.spawn((
@@ -839,7 +851,12 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                         let place = place_name(l.at);
                         p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
-                    big_button(p, "NEW GAME", Btn::NewGame);
+                    if kept.shared() {
+                        big_button(p, "PLAY TOGETHER", Btn::Continue);
+                        p.spawn((Text::new("Your world with friends, as you all left it"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                    } else {
+                        big_button(p, "NEW GAME", Btn::NewGame);
+                    }
                     big_button(p, "SETTINGS", Btn::Settings);
                     if last.is_some() {
                         big_button(p, "WHAT'S NEW", Btn::Side(Side::News));
@@ -906,7 +923,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                 ))
                 .with_children(|root| {
                     root.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|p| {
-                        p.spawn((Text::new("PAUSED"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
+                        p.spawn((Text::new(if kept.shared() { "MENU" } else { "PAUSED" }), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
                         big_button(p, "RESUME", Btn::Resume);
                         big_button(p, "SAVE GAME", Btn::SaveGame);
                         big_button(p, "SETTINGS", Btn::Settings);

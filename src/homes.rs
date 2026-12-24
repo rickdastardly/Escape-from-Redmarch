@@ -47,6 +47,10 @@ pub struct Homes {
     was: Option<Vec2>,
     /// You've just turned up somewhere, and the place is still going up round you.
     fresh: bool,
+    /// The ones a friend's game is looking after (coop.rs).
+    pub theirs: std::collections::HashSet<u16>,
+    /// Emptied since anybody asked, for telling friends.
+    pub emptied: Vec<(u16, f32)>,
 }
 
 pub struct HomesPlugin;
@@ -61,6 +65,27 @@ impl Homes {
     /// The ones with nobody left, and when somebody's back.
     pub fn save(&self, day: f32) -> Vec<(u16, f32)> {
         self.all.iter().enumerate().filter(|(_, h)| h.back > day).map(|(i, h)| (i as u16, h.back)).collect()
+    }
+
+    /// The ones with people of ours in them.
+    pub fn ours(&self) -> Vec<u16> {
+        self.all.iter().enumerate().filter(|(_, h)| !h.here.is_empty()).map(|(i, _)| i as u16).collect()
+    }
+
+    /// Somebody a friend's game was looking after is ours to look after now.
+    pub fn take_in(&mut self, i: u16, e: Entity) {
+        if let Some(h) = self.all.get_mut(i as usize) {
+            h.here.push(e);
+        }
+    }
+
+    /// A friend's game had somebody there first: ours are never mind.
+    pub fn give_up(&mut self, commands: &mut Commands, i: u16) {
+        for e in self.all.get_mut(i as usize).into_iter().flat_map(|h| h.here.drain(..)) {
+            if let Ok(mut c) = commands.get_entity(e) {
+                c.despawn();
+            }
+        }
     }
 
     pub fn load(&mut self, empty: &[(u16, f32)]) {
@@ -150,7 +175,7 @@ fn rouse(
     mut homes: ResMut<Homes>,
     mut rng: ResMut<WorldRng>,
     mode: Res<crate::UiMode>,
-    (place, story, ties): (crate::menu::Place, Res<crate::story::Story>, Res<Ties>),
+    (place, story, ties, friends): (crate::menu::Place, Res<crate::story::Story>, Res<Ties>, Res<crate::coop::Friends>),
     players: Query<&Transform, With<Player>>,
     scavs: Query<(Entity, &Scav, &Transform)>,
 ) {
@@ -174,27 +199,28 @@ fn rouse(
     let mut alive = scavs.iter().filter(|(_, s, _)| !s.dead && !s.raid && s.side != Side::Yours && matches!(s.role, Role::Scav | Role::Garrison)).count();
     let far = |e: &Entity| scavs.get(*e).map_or(f32::MAX, |(_, _, t)| t.translation.xz().distance(p));
     let live = |e: &Entity| scavs.get(*e).is_ok_and(|(_, s, _)| !s.dead);
-    let away = |commands: &mut Commands, h: &mut Home| {
+    let away = |commands: &mut Commands, i: usize, h: &mut Home| {
         let left = h.here.iter().filter(|e| live(e)).count();
         // (The dead are cleared away by the director, a few at a time.)
         for e in h.here.drain(..).filter(|e| live(e)) {
-            commands.entity(e).despawn();
+            friends.part(commands, e, scavs.get(e).map_or(h.at, |s| s.2.translation.xz()), Some(i as u16));
         }
         h.left = Some(left as u8);
         left
     };
-    for h in homes.all.iter_mut().filter(|h| !h.here.is_empty()) {
+    for (i, h) in homes.all.iter_mut().enumerate().filter(|(_, h)| !h.here.is_empty()) {
         if !h.here.iter().any(live) {
             h.here.clear();
             (h.left, h.back) = (None, day + rng.random_range(0.8..1.6));
+            homes.emptied.push((i as u16, h.back));
         } else if h.here.iter().map(far).fold(h.at.distance(p), f32::min) > GONE {
-            alive -= away(&mut commands, h).min(alive);
+            alive -= away(&mut commands, i, h).min(alive);
         }
     }
 
     // Nearest first.
     let from = if fresh { 0.0 } else { FROM };
-    let mut near: Vec<(f32, usize)> = homes.all.iter().enumerate().filter(|(_, h)| h.here.is_empty() && day >= h.back && (h.at.distance(p) > TO || !ties.keeps_out(h.at))).map(|(i, h)| (h.at.distance(p), i)).filter(|(d, _)| (from..TO).contains(d)).collect();
+    let mut near: Vec<(f32, usize)> = homes.all.iter().enumerate().filter(|(i, h)| h.here.is_empty() && day >= h.back && !homes.theirs.contains(&(*i as u16)) && (h.at.distance(p) > TO || !ties.keeps_out(h.at))).map(|(i, h)| (h.at.distance(p), i)).filter(|(d, _)| (from..TO).contains(d)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     // One a time, or it shows as a hitch.
     for (_, i) in near.into_iter().take(if fresh { 5 } else { 1 }) {
@@ -202,9 +228,9 @@ fn rouse(
         // (There's always room for the ones you've been sent after.)
         let most = if story.after(homes.all[i].at) { MOST + 5 } else { MOST };
         while alive + n > most {
-            let spare = homes.all.iter_mut().filter(|h| h.here.iter().any(live)).map(|h| (h.here.iter().map(far).fold(f32::MAX, f32::min), h)).max_by(|a, b| a.0.total_cmp(&b.0));
+            let spare = homes.all.iter_mut().enumerate().filter(|(_, h)| h.here.iter().any(live)).map(|(i, h)| (h.here.iter().map(far).fold(f32::MAX, f32::min), i, h)).max_by(|a, b| a.0.total_cmp(&b.0));
             match spare {
-                Some((d, h)) if d > SPARE => alive -= away(&mut commands, h).min(alive),
+                Some((d, i, h)) if d > SPARE => alive -= away(&mut commands, i, h).min(alive),
                 _ => break,
             }
         }
@@ -224,7 +250,7 @@ fn rouse(
 
     // Somebody on their way somewhere, once in a while.
     homes.walkers -= 0.4;
-    if homes.walkers <= 0.0 && alive + 2 <= MOST && !crate::market::holds(p, 140.0) {
+    if homes.walkers <= 0.0 && friends.first_about(p) && alive + 2 <= MOST && !crate::market::holds(p, 140.0) {
         homes.walkers = rng.random_range(80.0..200.0);
         let at = p + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * rng.random_range(130.0..160.0);
         if let Some(at) = room(at, 12.0, p, &terrain, &colliders, rng) {
@@ -256,11 +282,11 @@ fn rouse(
 pub struct Walker;
 
 /// They walk off for good once they're far enough behind.
-fn walk_off(mut commands: Commands, walkers: Query<(Entity, &Scav, &Transform), With<Walker>>, players: Query<&Transform, With<Player>>) {
+fn walk_off(mut commands: Commands, friends: Res<crate::coop::Friends>, walkers: Query<(Entity, &Scav, &Transform), With<Walker>>, players: Query<&Transform, With<Player>>) {
     let Ok(me) = players.single() else { return };
     for (e, s, t) in &walkers {
         if !s.dead && s.mode != Mode::Engage && t.translation.distance(me.translation) > GONE {
-            commands.entity(e).despawn();
+            friends.part(&mut commands, e, t.translation.xz(), None);
         }
     }
 }

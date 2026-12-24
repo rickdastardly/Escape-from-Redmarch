@@ -50,6 +50,8 @@ const STEER_AXIS: Vec3 = Vec3::new(0.0, 0.617, 0.787);
 const HINGE: Vec3 = Vec3::new(1.002, 0.51, -0.951);
 /// The driver's eyes.
 pub const EYE: Vec3 = Vec3::new(-0.49, 1.65, -0.2);
+/// Where your hands are when you've nothing to do with them: on your knees.
+pub const LAP: [Vec3; 2] = [Vec3::new(0.35, 0.86, -0.62), Vec3::new(0.63, 0.86, -0.62)];
 /// Half its width and length, for running into things.
 const HALF: Vec2 = Vec2::new(1.0, 2.65);
 /// How much of the daylight outside goes round in the cab, as lumens from the middle of it for each lux.
@@ -317,7 +319,7 @@ const WHEELS: [(f32, f32); 4] = [(-1.0, FRONT), (1.0, FRONT), (-1.0, REAR), (1.0
 #[derive(Component)]
 pub struct Truck {
     /// Which of them it is (`LEFT`).
-    n: usize,
+    pub n: usize,
     pub go: Motion,
     pub fuel: f32,
     /// 0 to 100. At nothing the engine's done for.
@@ -334,6 +336,35 @@ pub struct Truck {
     door_wants: f32,
     /// Standing still, with something to bump into.
     parked: bool,
+    /// Put somewhere else, so it's to be parked afresh.
+    shifted: bool,
+    /// A friend was the last to have anything to do with it, so it's theirs to say how it is.
+    pub theirs: bool,
+    /// A friend's at the wheel (coop.rs).
+    pub lead: Option<Lead>,
+}
+
+/// How a friend's driving: their feet and hands, and where that had got them.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Lead {
+    pub n: u16,
+    pub at: Vec2,
+    pub yaw: f32,
+    vel: Vec2,
+    gas: f32,
+    turn: f32,
+    hand: bool,
+    engine: bool,
+    lights: bool,
+    /// Seconds since that was so.
+    #[serde(skip)]
+    age: f32,
+}
+
+impl Lead {
+    pub fn sound(&self) -> bool {
+        self.at.is_finite() && self.vel.is_finite() && self.vel.length() < 90.0 && (self.yaw + self.gas + self.turn).is_finite()
+    }
 }
 
 #[derive(Component)]
@@ -362,7 +393,7 @@ struct CabLight;
 pub struct Bed(pub usize);
 /// The other places to keep things: which truck's, and which of `Make::holds`.
 #[derive(Component)]
-pub struct Stow(usize, usize);
+pub struct Stow(pub usize, pub usize);
 
 /// What you're driving, if anything.
 #[derive(Resource, Default)]
@@ -376,6 +407,10 @@ pub struct Driving {
     held: Option<u32>,
     /// The glovebox, which is what you can reach from the seat.
     pub glovebox: Option<Entity>,
+    /// A friend's driving, and you're beside them.
+    pub ride: bool,
+    /// What you're doing with the pedals and the wheel, for telling whoever's about.
+    pedals: (f32, f32, bool),
 }
 
 /// Not driving, and not only just out of the door.
@@ -521,7 +556,7 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
         commands
             .spawn((
                 Name::new("Pickup"),
-                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: 0.0, door_wants: 0.0, parked: false },
+                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: 0.0, door_wants: 0.0, parked: false, shifted: false, theirs: false, lead: None },
                 Mesh3d(body.clone()),
                 MeshMaterial3d(paint.clone()),
                 place,
@@ -689,6 +724,7 @@ fn get_in(
     for Use(what, kind) in uses.read().copied() {
         let Ok(e) = parents.get(what).map(|c| c.parent()) else { continue };
         let Ok((mut t, at)) = trucks.get_mut(e) else { continue };
+        t.theirs = false;
         match kind {
             Interact::Refuel => {
                 let tank = t.make().tank;
@@ -719,7 +755,8 @@ fn get_in(
                 let Ok((mut p, pt)) = players.single_mut() else { continue };
                 let from = pt.translation + Vec3::Y * p.eye();
                 let glovebox = kids.get(e).ok().and_then(|all| all.iter().find(|k| stowed.get(*k).is_ok_and(|s| s.1 == GLOVEBOX)));
-                *driving = Driving { truck: Some(e), since: 0.0, from, held: inv.hands, glovebox };
+                let ride = t.lead.is_some();
+                *driving = Driving { truck: Some(e), since: 0.0, from, held: inv.hands, glovebox, ride, ..default() };
                 hands.leave_off();
                 build.active = false;
                 inv.hands = None;
@@ -729,7 +766,9 @@ fn get_in(
                 t.known = true;
                 t.door_wants = 1.0;
                 sfx.write(Sfx { kind: SfxKind::DoorOpen, at: None });
-                if t.hp <= 0.0 {
+                if ride {
+                    // (Their engine, and their worry.)
+                } else if t.hp <= 0.0 {
                     notify.write(Notify("The engine's done for. Patch it up under the bonnet.".into()));
                 } else if t.fuel <= 0.0 {
                     notify.write(Notify("The tank's dry".into()));
@@ -744,7 +783,7 @@ fn get_in(
 
 /// Drives the one you're in, and lets the others roll to a stop.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn roll(
+pub fn roll(
     (time, mode): (Res<Time>, Res<UiMode>),
     (keys, binds): (Res<ButtonInput<KeyCode>>, Res<Binds>),
     terrain: Res<Terrain>,
@@ -774,18 +813,33 @@ fn roll(
     }
     let at_wheel = *mode == UiMode::Play;
     for (e, mut t, mut tr) in &mut trucks {
-        let mine = driving.truck == Some(e);
+        let aboard = driving.truck == Some(e);
+        // Nothing heard for a while: they've got out, or gone.
+        t.lead = t.lead.map(|l| Lead { age: l.age + dt, ..l }).filter(|l| l.age < 1.2);
+        if aboard && driving.ride && t.lead.is_none() {
+            // They've left you the wheel.
+            driving.ride = false;
+        } else if aboard && !driving.ride && t.lead.is_some() && t.go.vel.length() < 1.0 && driving.since < 1.0 {
+            // You both went for it.
+            driving.ride = true;
+        }
+        let mine = aboard && !driving.ride;
+        let lead = t.lead.filter(|_| !mine);
         t.door += (t.door_wants - t.door) * (dt * 7.0).min(1.0);
-        if t.door_wants > 0.0 && (!mine || driving.since > 0.65) && driving.since > 0.45 {
+        if t.door_wants > 0.0 && (!aboard || driving.since > 0.65) && driving.since > 0.45 {
             t.door_wants = 0.0;
-            sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!mine).then_some(tr.translation) });
+            sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!aboard).then_some(tr.translation) });
         }
         let driven = chauffeur.as_ref().filter(|c| t.n == c.n);
         if !mine && driven.is_none() {
-            t.engine = false;
+            t.engine = lead.is_some_and(|l| l.engine);
+        }
+        if std::mem::take(&mut t.shifted) && t.parked {
+            colliders.remove_entity(e);
+            t.parked = false;
         }
         // Nobody in it and going nowhere: leave it be.
-        if !mine && t.parked && driven.is_none() {
+        if !mine && t.parked && driven.is_none() && lead.is_none() {
             continue;
         }
         let was = tr.translation;
@@ -822,6 +876,17 @@ fn roll(
                 }
             }
         }
+        if mine {
+            driving.pedals = (c.gas, c.turn, c.hand);
+        }
+        if let Some(l) = lead {
+            if t.parked {
+                colliders.remove_entity(e);
+                t.parked = false;
+            }
+            (t.crank, t.lights, t.known) = (0.0, l.lights, true);
+            (c.gas, c.turn, c.hand) = (l.gas.clamp(-1.0, 1.0), l.turn.clamp(-1.0, 1.0), l.hand);
+        }
         if let Some(d) = driven {
             if t.parked {
                 colliders.remove_entity(e);
@@ -831,7 +896,7 @@ fn roll(
             c = d.pedals(&t.go);
         }
         // (Against the way it's going, that's the brakes.)
-        t.braking = (mine || driven.is_some()) && (c.hand || c.gas * t.go.speed() < -0.05);
+        t.braking = (mine || driven.is_some() || lead.is_some()) && (c.hand || c.gas * t.go.speed() < -0.05);
         // Small steps, so that a slow frame doesn't put it through a wall.
         let before = t.go.vel;
         let turned = t.go.yaw;
@@ -852,11 +917,19 @@ fn roll(
                 t.go.vel *= -0.15;
             }
         }
+        // Driven the same way it ends up in much the same place; the rest is made up bit by bit.
+        if let Some(l) = lead {
+            let off = l.at + l.vel * l.age - t.go.at;
+            let k = if off.length() > 8.0 { 1.0 } else { 1.0 - (-dt * 7.0).exp() };
+            t.go.at += off * k;
+            t.go.yaw += ((l.yaw - t.go.yaw + PI).rem_euclid(TAU) - PI) * k;
+            t.go.vel = t.go.vel.lerp(l.vel, k);
+        }
         let gone = (t.go.vel - before) / dt;
         let floor = under(&t.go, &terrain, Some(&colliders));
         t.go.sit(floor, gone, dt);
         *tr = t.go.place();
-        if worst > 2.5 {
+        if worst > 2.5 && lead.is_none() {
             sfx.write(Sfx { kind: SfxKind::Crash, at: Some(tr.translation + Vec3::Y * 0.8) });
             t.hp = (t.hp - (worst - 2.5).powi(2) * 0.55 * t.make().soft * if mine { p.knack.knocks } else { 1.0 }).max(0.0);
             if mine {
@@ -870,8 +943,11 @@ fn roll(
                 }
             }
         }
-        run_over(&mut t.go, tr.translation.y, mine, &mut scavs, &mut struck, &mut rng, &mut sfx);
-        if mine {
+        // (Whoever a friend runs down, their own game says so.)
+        if lead.is_none() {
+            run_over(&mut t.go, tr.translation.y, mine, &mut scavs, &mut struck, &mut rng, &mut sfx);
+        }
+        if aboard {
             p.yaw += t.go.yaw - turned;
             // You can look over your shoulder, but not turn right round.
             let looks = (p.yaw - t.go.yaw + PI).rem_euclid(TAU) - PI;
@@ -881,7 +957,7 @@ fn roll(
             // Climbing in, your head goes from where it was to where it belongs.
             let k = (driving.since / 0.7).min(1.0);
             let k = k * k * (3.0 - 2.0 * k);
-            let eye = driving.from.lerp(*tr * EYE, k);
+            let eye = driving.from.lerp(*tr * if driving.ride { EYE * Vec3::new(-1.0, 1.0, 1.0) } else { EYE }, k);
             pt.translation = eye - pt.rotation * Vec3::Y * STAND_EYE;
             p.vel = Vec3::new(t.go.vel.x, 0.0, t.go.vel.y);
             (p.moving, p.grounded, p.jolt, p.step, p.sprinting) = (0.0, true, Vec3::ZERO, 0.0, false);
@@ -893,7 +969,7 @@ fn roll(
                 inv.dirty = true;
             }
             if at_wheel && driving.since > 0.9 && binds.just_pressed(&keys, Action::Interact) {
-                if t.go.vel.length() > 4.0 {
+                if t.go.vel.length() > 4.0 && !driving.ride {
                     notify.write(Notify("Slow down first".into()));
                 } else {
                     let out = way_out(&t.go, &terrain, &colliders);
@@ -901,7 +977,7 @@ fn roll(
                     (pt.translation, pt.rotation) = (out, Quat::from_rotation_y(p.yaw));
                     (p.vel, p.grounded, p.step) = (Vec3::ZERO, true, low.clamp(-0.5, 0.5));
                     t.door_wants = 1.0;
-                    t.engine = false;
+                    t.engine &= driving.ride;
                     sfx.write(Sfx { kind: SfxKind::DoorOpen, at: None });
                     let held = driving.held.filter(|u| inv.find(*u).is_some());
                     if held.is_some() {
@@ -914,12 +990,56 @@ fn roll(
         }
         // Stopped, with nobody at the wheel: something to walk round and hide behind.
         let still = driven.is_none() && was.distance(tr.translation) < 0.002 && t.go.vel.length() < 0.05 && t.go.lift.off.v.abs() < 0.01;
-        if !mine && still && driving.truck != Some(e) {
+        if !mine && still && lead.is_none() && driving.truck != Some(e) {
             t.go.vel = Vec2::ZERO;
             t.parked = true;
             park(e, &t.go, &mut colliders);
         }
     }
+}
+
+/// How one of them stands, apart from what's in it: for friends to have the same (share.rs).
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Stood {
+    pub at: Vec2,
+    yaw: f32,
+    fuel: f32,
+    hp: f32,
+    known: bool,
+}
+
+impl Stood {
+    /// To the nearest bit that's worth a word.
+    pub fn print(&self) -> [i32; 6] {
+        [self.at.x * 5.0, self.at.y * 5.0, self.yaw * 20.0, self.fuel, self.hp * 0.25, self.known as u8 as f32].map(|v| v.round() as i32)
+    }
+}
+
+impl Truck {
+    /// `None` while it's going anywhere.
+    pub fn stood(&self) -> Option<Stood> {
+        (self.parked && self.lead.is_none()).then_some(Stood { at: self.go.at, yaw: self.go.yaw, fuel: self.fuel, hp: self.hp, known: self.known })
+    }
+
+    pub fn stand(&mut self, s: &Stood, terrain: &Terrain) {
+        if !(s.at.is_finite() && s.yaw.is_finite()) {
+            return;
+        }
+        (self.fuel, self.hp, self.known) = (s.fuel.clamp(0.0, 500.0), s.hp.clamp(0.0, 100.0), s.known);
+        if self.go.at.distance(s.at) > 0.05 || (self.go.yaw - s.yaw).abs() > 0.02 {
+            // (It finds its own feet, and then it's parked again.)
+            self.go = Motion { at: s.at, yaw: s.yaw, gear: 1, y: terrain.height(s.at.x, s.at.y), ..default() };
+            self.shifted = true;
+        }
+        (self.lead, self.theirs) = (None, true);
+    }
+}
+
+/// What to tell friends about the one you're driving.
+pub fn leading(d: &Driving, trucks: &Query<&Truck>) -> Option<Lead> {
+    let t = trucks.get(d.truck.filter(|_| !d.ride)?).ok()?;
+    let (gas, turn, hand) = d.pedals;
+    Some(Lead { n: t.n as u16, at: t.go.at, yaw: t.go.yaw, vel: t.go.vel, gas, turn, hand, engine: t.engine, lights: t.lights, age: 0.0 })
 }
 
 /// Push it out of whatever it's run into. Three rounds along its length stand in for the body.
@@ -1005,7 +1125,7 @@ fn turn_parts(
         for kid in kids {
             if let Ok((mut tr, mut vis)) = hands.get_mut(*kid) {
                 // They come up from your lap once you're in the seat.
-                let up = if driving.truck == Some(e) { ((driving.since - 0.55) / 0.4).clamp(0.0, 1.0) } else { 0.0 };
+                let up = if driving.truck == Some(e) && !driving.ride { ((driving.since - 0.55) / 0.4).clamp(0.0, 1.0) } else { 0.0 };
                 vis.set_if_neq(if up > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
                 let left = 1.0 - up * up * (3.0 - 2.0 * up);
                 tr.translation = STEER_AT + Vec3::new(0.0, -0.32, 0.12) * left;

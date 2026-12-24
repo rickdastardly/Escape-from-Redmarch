@@ -43,7 +43,7 @@ pub struct Scav {
     pub walk: f32,
     pub death_t: f32,
     /// Which way they fell.
-    fall: u8,
+    pub fall: u8,
     pub yaw: f32,
     pub think: f32,
     pub sees: bool,
@@ -136,6 +136,18 @@ pub struct Scav {
     pub afar: Option<Afar>,
     /// What's landed on somebody of a friend's, to be passed on.
     pub wounds: Vec<crate::coop::Wound>,
+    /// The friend whose blow was the last to land on them, if it was a friend's.
+    pub by_friend: Option<u8>,
+    /// A friend in a truck, whose body sits in the cab instead (coop.rs).
+    pub sat: bool,
+    pub looks: Looks,
+}
+
+/// Which body somebody has: one of the eight, or a face of their own by its file.
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Looks {
+    Body(u8),
+    Face(String),
 }
 
 /// Whose they are, when they're run by a friend's game: which friend, and what that game calls
@@ -189,6 +201,21 @@ pub enum Role {
     Sexton,
     /// Keeps close to someone.
     Guard(Entity),
+}
+
+impl Role {
+    /// Enough of it for another game to go by.
+    pub fn told(self) -> u8 {
+        match self {
+            Role::Scav => 0,
+            Role::Garrison | Role::Guard(_) => 1,
+            Role::Sexton => 2,
+        }
+    }
+
+    pub fn heard(n: u8) -> Self {
+        [Role::Scav, Role::Garrison, Role::Sexton][n.min(2) as usize]
+    }
 }
 
 /// The middle of Market Row, where the Sexton walks.
@@ -268,6 +295,9 @@ impl Scav {
             skull: Vec3::Y * 1.66,
             afar: None,
             wounds: Vec::new(),
+            by_friend: None,
+            sat: false,
+            looks: Looks::Body(0),
             hand: Vec3::ZERO,
         }
     }
@@ -370,6 +400,7 @@ pub fn hit_scav(s: &mut Scav, part: Part, dmg: f32, pen: f32, from: Vec3, rng: &
         s.knock = (from, (dmg / 38.0).clamp(0.0, 1.0), part);
         return;
     }
+    s.by_friend = None;
     let mut dmg = dmg;
     (s.head, s.blast) = (part == Part::Head, false);
     if let Some((id, cond)) = s.vest.as_mut() {
@@ -458,6 +489,7 @@ pub struct ScavAssets {
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
     pub worn: Handle<Gltf>,
+    server: AssetServer,
 }
 
 impl ScavAssets {
@@ -641,6 +673,7 @@ fn setup_assets(
         others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
         worn: server.load(WORN),
+        server: server.clone(),
     });
 }
 
@@ -723,7 +756,7 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
         Role::Sexton => 4,
     };
     let known = face.is_some();
-    let body = face.unwrap_or_else(|| a.bodies[which].clone());
+    s.looks = face.and_then(|f| f.path().map(|p| Looks::Face(p.to_string()))).unwrap_or(Looks::Body(which as u8));
     // What they wear shows, so you know where to aim. The first two soldiers have their vest and
     // helmet as part of the model.
     // (Nothing's put on over the clothes of somebody with a name.)
@@ -751,14 +784,24 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
         s.mods = vec![ItemId::Suppressor545, ItemId::Mag545x45];
         (s.frags, s.pack) = (2, None);
     }
+    embody(commands, a, s, Vec3::new(at.x, y, at.z), kitted)
+}
+
+/// Somebody with their mind made up already: a body, a gun in its hands and, unless it's part of
+/// the model, what they wear.
+pub fn embody(commands: &mut Commands, a: &ScavAssets, s: Scav, at: Vec3, kitted: bool) -> Entity {
+    let body = match &s.looks {
+        Looks::Body(n) => a.bodies[*n as usize % a.bodies.len()].clone(),
+        Looks::Face(f) => a.server.load(f.clone()),
+    };
     let gun = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .with_children(|g| {
-            a.arm(g, weapon, &s.mods);
+            a.arm(g, s.weapon, &s.mods);
         })
         .id();
     let e = commands
-        .spawn((Name::new("Scav"), s, Transform::from_xyz(at.x, y, at.z), Visibility::Hidden, HeldGun { gun, chest: None, head: None, since: 0.0, was: (Quat::IDENTITY, Vec3::Y) }))
+        .spawn((Name::new("Scav"), s, Transform::from_translation(at), Visibility::Hidden, HeldGun { gun, chest: None, head: None, since: 0.0, was: (Quat::IDENTITY, Vec3::Y) }))
         .with_children(|p| {
             // The models face +Z; scavs walk towards -Z.
             p.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
@@ -963,7 +1006,7 @@ fn think(
             let reach = if clock.is_night() { 34.0 } else { 75.0 };
             let mut near: Vec<(f32, &Mark)> = folk
                 .iter()
-                .filter(|m| m.who != Some(e) && ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)))
+                .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
                 .map(|m| (m.at.distance(tr.translation), m))
                 .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
                 // (Whoever's with you doesn't start it.)
@@ -1518,7 +1561,6 @@ fn barrel(s: &Scav, pos: Vec3, colliders: &Colliders) -> Vec3 {
 }
 
 impl Scav {
-    #[allow(dead_code)] // Until friends share who they fight.
     pub fn pose(&self, at: Vec3) -> Pose {
         Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots }
     }
@@ -1696,10 +1738,12 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
     for _ in 0..s.frags {
         items.push(Item::new(ItemId::FragGrenade, 1));
     }
-    commands.entity(e).insert((
-        LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, if boss || s.pack.is_some() { 9 } else { 7 }, items),
-        Interactable { kind: Interact::Loot, label: if boss { "Search the Sexton" } else { "Search body" }.into(), radius: 0.9 },
-    ));
+    lie(commands, e, boss, LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, if boss || s.pack.is_some() { 9 } else { 7 }, items));
+}
+
+/// A body to search.
+pub fn lie(commands: &mut Commands, e: Entity, boss: bool, left: LootBox) {
+    commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: if boss { "Search the Sexton" } else { "Search body" }.into(), radius: 0.9 }));
 }
 
 fn animate(
@@ -1756,7 +1800,7 @@ fn animate(
             rig.clip = clip;
         } else {
             // Not seen until they're moving: the model stands with its arms out before that.
-            vis.set_if_neq(Visibility::Inherited);
+            vis.set_if_neq(if s.sat { Visibility::Hidden } else { Visibility::Inherited });
         }
         if let Some(active) = player.animation_mut(node) {
             active.set_speed(rate.clamp(0.5, 1.6));
@@ -1780,7 +1824,7 @@ fn director(
     players: Query<&Transform, With<Player>>,
     mut rng: ResMut<WorldRng>,
     mut notify: MessageWriter<Notify>,
-    power: Res<crate::power::Power>,
+    (power, friends): (Res<crate::power::Power>, Res<crate::coop::Friends>),
 ) {
     let ppos = players.single().map(|t| t.translation).unwrap_or_default();
     let rng = &mut rng.0;
@@ -1805,16 +1849,20 @@ fn director(
     // (They're put away while you're across the map, and there again when you're not.)
     let off = ppos.distance(ROW);
     if boss && off > 330.0 && scavs.iter().filter(|(_, s, _)| gang(s)).all(|(_, _, t)| t.translation.distance(ppos) > 230.0) {
-        for (e, ..) in scavs.iter().filter(|(_, s, _)| gang(s)) {
-            commands.entity(e).despawn();
+        for (e, _, t) in scavs.iter().filter(|(_, s, _)| gang(s) && s.afar.is_none()) {
+            friends.part(&mut commands, e, t.translation.xz(), None);
         }
         dir.gang = (false, clock.day);
         return;
     }
     let early = std::env::var("HOLDOUT_GANG").is_ok();
+    // (A friend's game may have been the one to put him there.)
+    if boss {
+        dir.gang = (true, u32::MAX);
+    }
     if dir.gang.0 && !boss {
         dir.gang = (false, clock.day + 2);
-    } else if !boss && (clock.day >= dir.gang.1 && (80.0..280.0).contains(&off) || early && dir.gang.1 == 1) {
+    } else if !boss && friends.falls_to_you(ROW, ppos) && (clock.day >= dir.gang.1 && (80.0..280.0).contains(&off) || early && dir.gang.1 == 1) {
         spawn_gang(&mut commands, &assets, &terrain, rng);
         dir.gang = (true, u32::MAX);
     }
@@ -1839,7 +1887,8 @@ fn director(
             dir.raided_day = clock.day;
             notify.write(Notify("You hear voices in the treeline. Raiders are coming.".into()));
             let (_, a, n, _) = dir.omen.unwrap_or((0, 0.0, 3, false));
-            for k in 0..n {
+            // (One lot of them, however many of you live there.)
+            for k in 0..if friends.falls_to_you(center, ppos) { n } else { 0 } {
                 let p = center + Vec3::new((a + k as f32 * 0.15).cos(), 0.0, (a + k as f32 * 0.15).sin()) * 95.0;
                 if terrain.in_play_area(p.x, p.z) {
                     let e = spawn_scav(&mut commands, &assets, &terrain, p, center, true, rng);

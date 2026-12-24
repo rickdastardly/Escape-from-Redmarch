@@ -1031,7 +1031,7 @@ pub(crate) fn interact(
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
     (mut structures, mut locks, mut rooms): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>, Query<&mut crate::locks::RoomDoor>),
     (mut truck, mut train, mut doors): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>),
-    (mut commands, fed): (Commands, crate::homestead::IsFed),
+    (mut commands, fed, held): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>),
 ) {
     if *mode != UiMode::Play {
         return;
@@ -1065,6 +1065,10 @@ pub(crate) fn interact(
     // The hand's got there.
     let Some(touched) = reach.touch.take() else { return };
     if let Some((e, kind)) = &touched {
+        if let Some(who) = crate::share::taken(*kind, *e, &held) {
+            notify.write(Notify(format!("{who} is going through that")));
+            return;
+        }
         match kind {
             Interact::Loot => {
                 let room = rooms.get_mut(*e).ok();

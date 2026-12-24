@@ -451,6 +451,12 @@ fn work(
     sfx.write(Sfx { kind: SfxKind::Build, at: Some(at) });
 }
 
+/// One set of hands to a hammer: whoever of you is nearest the base has them.
+fn yours_to_build(ties: Res<Ties>, friends: Res<crate::coop::Friends>, me: Query<&Transform, With<Player>>) -> bool {
+    let (Some((base, _)), Ok(me)) = (ties.base, me.single()) else { return true };
+    friends.falls_to_you(base, me.translation)
+}
+
 /// Once a day: food out of the plots into a box, seed back in, and perhaps somebody new.
 #[allow(clippy::too_many_arguments)]
 fn morning(clock: Res<DayClock>, mode: Res<UiMode>, mut ties: ResMut<Ties>, mut structures: Query<(&mut Structure, Option<&mut LootBox>)>, mut rng: ResMut<WorldRng>, mut notify: MessageWriter<Notify>) {
@@ -581,7 +587,7 @@ pub struct SettlePlugin;
 
 impl Plugin for SettlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (whereabouts, work, morning, about).chain().run_if(resource_exists::<ScavAssets>));
+        app.add_systems(Update, (whereabouts, work.run_if(yours_to_build), morning.run_if(crate::coop::yours), about).chain().run_if(resource_exists::<ScavAssets>));
     }
 }
 

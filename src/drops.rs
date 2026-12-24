@@ -378,6 +378,28 @@ pub struct BagSave {
 }
 
 impl BagSave {
+    /// Put it back where it was.
+    pub fn lay(self, commands: &mut Commands) -> Entity {
+        let name = if self.yours { GEAR } else if self.pack.is_some() { PACK } else { LOOSE };
+        let mut e = commands.spawn(bag(name, self.at, self.grid));
+        if self.yours {
+            e.insert(Yours);
+        }
+        if let Some(p) = self.pack {
+            e.insert(Pack(p));
+        }
+        e.id()
+    }
+
+    /// A friend's put it down: nobody's own things but theirs.
+    pub fn theirs(self) -> Self {
+        Self { grid: self.grid.again(), pack: self.pack.map(Item::again), yours: false, ..self }
+    }
+
+    pub fn into_grid(self) -> Grid {
+        self.grid
+    }
+
     pub fn items(&self) -> impl Iterator<Item = &Item> {
         self.grid.items.iter().map(|p| &p.item).chain(&self.pack)
     }
@@ -391,7 +413,7 @@ pub struct Bags<'w, 's> {
 
 impl Bags<'_, '_> {
     pub fn save(&self) -> Vec<BagSave> {
-        self.all.iter().map(|(_, t, b, p, yours)| BagSave { at: t.translation, grid: b.grid.clone(), pack: p.map(|p| p.0.clone()), yours }).filter(|b| b.pack.is_some() || !b.grid.items.is_empty()).collect()
+        self.each().map(|b| b.1).collect()
     }
 
     /// What's lying about now was in the other game.
@@ -400,15 +422,13 @@ impl Bags<'_, '_> {
             commands.entity(e).despawn();
         }
         for s in saved {
-            let name = if s.yours { GEAR } else if s.pack.is_some() { PACK } else { LOOSE };
-            let mut e = commands.spawn(bag(name, s.at, s.grid));
-            if s.yours {
-                e.insert(Yours);
-            }
-            if let Some(p) = s.pack {
-                e.insert(Pack(p));
-            }
+            s.lay(commands);
         }
+    }
+
+    /// Each of them that has anything in it, and which it is.
+    pub fn each(&self) -> impl Iterator<Item = (Entity, BagSave)> + '_ {
+        self.all.iter().map(|(e, t, b, p, yours)| (e, BagSave { at: t.translation, grid: b.grid.clone(), pack: p.map(|p| p.0.clone()), yours })).filter(|(_, b)| b.pack.is_some() || !b.grid.items.is_empty())
     }
 }
 

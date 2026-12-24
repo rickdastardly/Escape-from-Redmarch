@@ -368,6 +368,8 @@ pub struct Story {
     pub offer: Option<usize>,
     /// One you said "later" to: the next they've got comes first when you ask again.
     passed: Option<usize>,
+    /// What you've just done towards any of them, for friends at the same one (coop.rs).
+    pub done: Vec<(String, u8, u32)>,
     /// What tasks just done do for how sides think of you.
     thanks: Vec<(Side, f32)>,
     /// Seconds until the next self-starting task may start (so briefings don't talk over each other).
@@ -387,7 +389,7 @@ impl Story {
         }
         let n = defs.len();
         let progress = defs.iter().map(|d| vec![0; d.objectives.len()]).collect();
-        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, thanks: Vec::new(), wait: 4.0, rev: 0 }
+        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, done: Vec::new(), thanks: Vec::new(), wait: 4.0, rev: 0 }
     }
 
     pub fn index(&self, id: &str) -> Option<usize> {
@@ -470,12 +472,23 @@ impl Story {
         let target = self.defs[i].objectives[k].target();
         let p = &mut self.progress[i][k];
         if *p < target {
+            // (What you make, pick up or see through yourself is yours alone.)
+            if self.done.len() < 64 && !matches!(self.defs[i].objectives[k], Objective::Hold { .. } | Objective::Craft { .. } | Objective::Gather { .. }) {
+                self.done.push((self.defs[i].id.clone(), k as u8, n));
+            }
             *p = p.saturating_add(n).min(target);
             if *p == target {
                 notify.write(Notify(format!("Done: {}", self.defs[i].objectives[k].text(self.defs[i].contact()))));
             }
             self.rev += 1;
         }
+    }
+
+    /// A friend's done that much of something you're both at.
+    pub fn helped(&mut self, id: &str, k: usize, n: u32, notify: &mut MessageWriter<Notify>) {
+        let Some(i) = self.index(id).filter(|i| self.status[*i] == Status::Active && k < self.progress[*i].len()) else { return };
+        self.advance((i, k), n, notify);
+        self.done.pop_if(|d| d.0 == id && d.1 as usize == k);
     }
 
     /// Back to nothing done of it.

@@ -267,6 +267,8 @@ fn fly(
                 let at = a + dir * t;
                 let dmg = b.round.damage * b.punch();
                 match who {
+                    // (A friend's, shown for the look of it. Their game says what it did.)
+                    _ if dmg <= 0.0 => {}
                     Some(se) => {
                         if let Ok((_, _, mut s)) = scavs.get_mut(se) {
                             if b.by_player && !s.dead {

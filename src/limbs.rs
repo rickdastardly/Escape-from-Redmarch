@@ -818,6 +818,10 @@ pub fn bones_of(e: Entity, children: &Query<&Children>, names: &Query<&Name>, pl
 #[derive(Component, Default)]
 pub struct AtTheWheel(Option<([Entity; N], Skeleton)>);
 
+/// On the other side of the cab, with nothing to hold on to.
+#[derive(Component)]
+pub struct Beside;
+
 impl Skeleton {
     /// Bend and shift the back so that the neck comes to `to`.
     pub fn crane(&mut self, to: Vec3) {
@@ -855,12 +859,12 @@ impl Skeleton {
 
 fn sit_at_wheels(
     mut commands: Commands,
-    mut drivers: Query<(Entity, &mut AtTheWheel, &ChildOf)>,
+    mut drivers: Query<(Entity, &mut AtTheWheel, &ChildOf, Has<Beside>)>,
     trucks: Query<&crate::drive::Truck>,
     (children, names): (Query<&Children>, Query<&Name>),
     mut places: Query<(Option<&ChildOf>, &mut Transform)>,
 ) {
-    for (e, mut d, up) in &mut drivers {
+    for (e, mut d, up, beside) in &mut drivers {
         let Ok(t) = trucks.get(up.parent()) else { continue };
         if d.0.is_none() {
             d.0 = bones_of(e, &children, &names, |b| places.get(b).ok().map(|(p, t)| (p.map(|p| p.parent()), *t)));
@@ -870,7 +874,11 @@ fn sit_at_wheels(
         let Some((bones, rest)) = &d.0 else { continue };
         let mut sk = rest.clone();
         let (rim, out) = t.rim();
-        sk.sit(crate::drive::EYE, rim, out);
+        if beside {
+            sk.sit(crate::drive::EYE * Vec3::new(-1.0, 1.0, 1.0), crate::drive::LAP, Vec3::Y);
+        } else {
+            sk.sit(crate::drive::EYE, rim, out);
+        }
         for (b, (r, p)) in bones.iter().zip(sk.local) {
             if let Ok((_, mut t)) = places.get_mut(*b) {
                 (t.rotation, t.translation) = (r, p);
@@ -954,7 +962,7 @@ fn move_bodies(
         if let Ok((mut t, v)) = others.get_mut(held.gun) {
             *t = at;
             if let Some(mut v) = v {
-                v.set_if_neq(Visibility::Inherited);
+                v.set_if_neq(if s.sat { Visibility::Hidden } else { Visibility::Inherited });
             }
         }
         // The bolt flies back with each shot, and the magazine goes with the hand that has it.

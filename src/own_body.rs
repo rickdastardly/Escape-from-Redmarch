@@ -196,7 +196,11 @@ fn step(
             *tr = *truck;
             let mut sk = rest.clone();
             let (rim, out) = t.rim();
-            sk.sit(crate::drive::EYE + Vec3::Z * 0.10, rim, out);
+            if driving.ride {
+                sk.sit(crate::drive::EYE * Vec3::new(-1.0, 1.0, 1.0) + Vec3::Z * 0.10, crate::drive::LAP, Vec3::Y);
+            } else {
+                sk.sit(crate::drive::EYE + Vec3::Z * 0.10, rim, out);
+            }
             write(&sk, bones, &mut places);
         }
         show(&mut gun_vis, false);

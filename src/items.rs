@@ -871,6 +871,13 @@ impl Item {
     pub fn new(id: ItemId, count: u16) -> Self {
         Self { uid: NEXT_UID.fetch_add(1, Ordering::Relaxed), id, count, rot: false, loaded: 0, round: None, known: None, charge: id.charges().unwrap_or(0), condition: 1.0, mods: Vec::new(), inside: crate::goods::inside(id) }
     }
+    /// One of somebody else's, from their game to this one, with a number of our own on it and on
+    /// everything in it.
+    pub fn again(mut self) -> Self {
+        self.uid = NEXT_UID.fetch_add(1, Ordering::Relaxed);
+        self.inside = self.inside.map(|g| Box::new(g.again()));
+        self
+    }
     pub fn loaded(id: ItemId, rounds: u16) -> Self {
         let mut it = Self::new(id, 1);
         it.loaded = rounds;
@@ -942,6 +949,13 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// See `Item::again`.
+    pub fn again(mut self) -> Self {
+        for p in &mut self.items {
+            p.item = p.item.clone().again();
+        }
+        self
+    }
     pub fn new(w: u8, h: u8) -> Self {
         Self { w, h, items: Vec::new(), only: None }
     }
