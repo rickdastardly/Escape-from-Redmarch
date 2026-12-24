@@ -34,6 +34,8 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var tar_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var tar_normal: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var tar_surface: texture_2d<f32>;
+// Which page of `road_tex` each 128 metres of the map is in, counting from 1.
+@group(constants::MATERIAL_BIND_GROUP) @binding(110) var road_pages: texture_2d<u32>;
 
 const GRASS: i32 = 0;
 const LITTER: i32 = 1;
@@ -124,7 +126,7 @@ struct Path {
     across: f32,
     along: f32,
     dir: vec2<f32>,
-    // 0 dirt track, 1 stony lane, 2 tarmac, 3 street, 4 street with no line.
+    // 0 dirt track, 1 stony lane, 2 tarmac, 3 street (3.5 where people cross it), 4 street with no line.
     stony: f32,
     // Metres off the middle of the nearest tarmac, whichever road that is, as if it were an open
     // road: a street is this much wider.
@@ -142,7 +144,14 @@ fn path_at(p: vec2<f32>) -> Path {
 
 /// What the road map says at a pixel, unpacked (see `pack` in terrain_mat.rs).
 fn road_at(i: vec2<i32>) -> vec4<f32> {
-    let t = textureLoad(road_tex, i, 0).xy;
+    // Only the parts of the map with a road in them are there at all.
+    let page = textureLoad(road_pages, i / 64, 0).x;
+    if (page == 0u) {
+        return vec4<f32>(99.0, 0.0, 1.0, 0.0);
+    }
+    let wide = i32(textureDimensions(road_tex).x) / 64;
+    let n = i32(page) - 1;
+    let t = textureLoad(road_tex, vec2<i32>(n % wide, n / wide) * 64 + i % 64, 0).xy;
     let side = t.y & 2047u;
     let turn = (f32((t.y >> 11u) & 4095u) / 4096.0 - 0.5) * 6.2831853;
     let v = vec2<f32>(cos(turn), sin(turn)) * (f32(t.y >> 23u) / 100.0);
@@ -157,7 +166,7 @@ fn texel_at(whole: bool, i: vec2<i32>) -> vec4<f32> {
 }
 
 fn path_in(whole: bool, half: f32, p: vec2<f32>) -> Path {
-    let size = select(vec2<f32>(textureDimensions(path_tex)), vec2<f32>(textureDimensions(road_tex)), whole);
+    let size = select(vec2<f32>(textureDimensions(path_tex)), vec2<f32>(textureDimensions(road_pages)) * 64.0, whole);
     let metres = half * 2.0 / size.x;
     let g = clamp((p + half) / metres - 0.5, vec2<f32>(0.0), size - 1.001);
     let i = floor(g);
@@ -217,6 +226,91 @@ fn stripe(off: f32, half: f32, wide: f32) -> f32 {
 fn rut(across: f32) -> f32 {
     let r = (abs(across) - 0.8) / 0.24;
     return exp(-r * r);
+}
+
+/// Inside a box of half size `b` round the origin (negative inside).
+fn box_edge(p: vec2<f32>, b: vec2<f32>) -> f32 {
+    let q = abs(p) - b;
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+/// What's been done to a town's streets, which have been dug up, patched, sealed, painted and
+/// never swept.
+struct Street {
+    // Multiplies the tarmac's colour.
+    shade: f32,
+    // Tar poured along cracks and round repairs: black and smooth.
+    tar: f32,
+    // Newer tarmac, evener than the old.
+    patched: f32,
+    dirt: f32,
+    paint: f32,
+}
+
+/// Half the width of a street between its kerbs (street.rs).
+const KERB: f32 = 4.0;
+
+/// `u` runs along it and `v` across from the middle; `kind` as in `Path`, and `px` how many metres
+/// a pixel covers.
+fn street_at(u: f32, v: f32, kind: f32, px: f32) -> Street {
+    var t: Street;
+    let at = vec2<f32>(u, v);
+    let ragged = (lumps(at * 3.1) - 0.5) * 0.05 + (lumps(at * 11.0) - 0.5) * 0.015;
+
+    // A trench down one side, dug for a pipe and filled in by the length, and square repairs.
+    let run = floor(u / 14.0);
+    let side = select(-1.45, 1.45, hash2(vec2<f32>(floor(u / 84.0), 13.0)) > 0.5);
+    let dug = step(0.42, hash2(vec2<f32>(run, 3.0)));
+    let trench = box_edge(vec2<f32>(u - (run + 0.5) * 14.0, v - side), vec2<f32>(6.4 - hash2(vec2<f32>(run, 8.0)) * 3.0, 0.38)) + ragged;
+    var edge = select(9.0, trench, dug > 0.5);
+    var tone = hash2(vec2<f32>(run, 21.0));
+    let cell = floor(u / 5.3);
+    let r = vec3<f32>(hash2(vec2<f32>(cell, 41.0)), hash2(vec2<f32>(cell, 57.0)), hash2(vec2<f32>(cell, 73.0)));
+    if (r.x > 0.4) {
+        let c = vec2<f32>((cell + 0.3 + r.y * 0.4) * 5.3, mix(-0.75, 0.75, r.z) * KERB);
+        let square = box_edge(at - c, vec2<f32>(0.45 + r.z * 0.75, 0.4 + r.y * 0.55)) + ragged;
+        if (square < edge) {
+            edge = square;
+            tone = r.x;
+        }
+    }
+    t.patched = 1.0 - smoothstep(-0.02, 0.02 + px, edge);
+    t.shade = mix(1.0, mix(0.60, 0.86, tone), t.patched);
+    t.tar = stripe(edge, 0.03, px) * step(0.35, tone);
+
+    // Cracks sealed with tar, wandering down the lanes and now and then across.
+    let old = 1.0 - t.patched;
+    let wander = (lumps(vec2<f32>(u * 0.21, 5.0)) - 0.5) * 1.5 + (lumps(vec2<f32>(u * 1.1, 9.0)) - 0.5) * 0.35 + (lumps(vec2<f32>(u * 4.7, 2.0)) - 0.5) * 0.08;
+    let along = stripe(v - 0.85 - wander, 0.022, px) * smoothstep(0.42, 0.5, lumps(vec2<f32>(u * 0.12, 33.0)));
+    let k = floor(u / 7.9);
+    let sway = (lumps(vec2<f32>(v * 0.7, k * 3.3)) - 0.5) * 1.3 + (lumps(vec2<f32>(v * 3.9, k * 7.1)) - 0.5) * 0.2;
+    let across = stripe(u - (k + 0.5 + (hash2(vec2<f32>(k, 5.0)) - 0.5) * 0.5) * 7.9 - sway, 0.02, px) * step(0.3, hash2(vec2<f32>(k, 77.0)));
+    t.tar = max(t.tar, max(along, across) * old);
+
+    // Tyres have polished two paler bands down each lane, with a drip of oil between them.
+    let lane = abs(abs(v) - KERB * 0.5);
+    let band = (lane - 0.72) / 0.32;
+    let drip = lane / 0.28;
+    t.shade *= 1.0 + 0.13 * exp(-band * band) - 0.18 * exp(-drip * drip) * lumps(vec2<f32>(u * 0.35, 90.0));
+
+    // Mud and leaf mould wash into the gutters.
+    let gutter = KERB - abs(v);
+    t.dirt = smoothstep(0.70, 0.05, gutter + (lumps(at * 0.8) - 0.5) * 0.7 + (lumps(at * 4.0) - 0.5) * 0.18);
+
+    // Paint, last done years before the war: a broken line down the middle and one along each
+    // side, and on the main streets a crossing where they end.
+    let crossing = smoothstep(3.22, 3.28, kind) * (1.0 - smoothstep(3.7, 3.8, kind));
+    let main = 1.0 - smoothstep(3.7, 3.8, kind);
+    let dash = (fract(u / 6.0) - 0.5) * 6.0;
+    var paint = stripe(v, 0.055, px) * (1.0 - smoothstep(1.48, 1.5 + px, abs(dash)));
+    paint = max(paint, stripe(abs(v) - KERB + 0.45, 0.05, px)) * (1.0 - crossing);
+    let bar = abs(fract(v) - 0.5);
+    paint = max(paint, (1.0 - smoothstep(0.24, 0.26 + px, bar)) * crossing * step(abs(v), KERB - 0.45)) * main;
+    // It goes first where the wheels run, and a repair takes it with it.
+    let thin = lumps(at * 1.7) * 0.45 + lumps(at * 6.3) * 0.3 + lumps(at * 19.0) * 0.25;
+    let worn = 0.30 + 0.16 * exp(-band * band);
+    t.paint = paint * smoothstep(worn, worn + 0.16, thin) * old * (1.0 - t.tar);
+    return t;
 }
 
 @fragment
@@ -444,7 +538,19 @@ fn fragment(
         let dash = path.along / 9.0;
         let on = smoothstep(0.0, 0.02 + fwidth(dash), 0.34 - abs(fract(dash) - 0.5) * 1.0 - 0.17);
         let left = 0.35 + 0.65 * smoothstep(0.35, 0.6, lumps(p * 0.7 + vec2<f32>(4.0, 66.0)) * 0.6 + lumps(p * 4.3) * 0.4);
-        colour = mix(colour, vec3<f32>(0.50, 0.49, 0.45), stripe(path.across, 0.06, px) * on * left * 0.75 * step(1.5, path.stony) * step(path.stony, 3.5) * (1.0 - silt));
+        colour = mix(colour, vec3<f32>(0.50, 0.49, 0.45), stripe(path.across, 0.06, px) * on * left * 0.75 * step(1.5, path.stony) * step(path.stony, 2.5) * (1.0 - silt));
+        // In a town, everything that has happened to the street.
+        var smooth_ = 0.0;
+        if (path.stony > 2.5) {
+            let across = max(px, 0.002);
+            let s = street_at(path.along, path.across, path.stony, across);
+            let grey = vec3<f32>(dot(colour, vec3<f32>(0.33)));
+            colour = mix(colour, grey, s.patched * 0.7) * s.shade * 1.22;
+            colour = mix(colour, colour * vec3<f32>(0.32, 0.32, 0.34), s.tar);
+            colour = mix(colour, vec3<f32>(0.42, 0.41, 0.37) * (0.75 + 0.4 * broad), s.paint * 0.88);
+            colour = mix(colour, vec3<f32>(0.095, 0.075, 0.052) * (0.7 + 0.6 * clumps), s.dirt * 0.8);
+            smooth_ = max(s.patched * 0.5, max(s.tar, s.paint * 0.6));
+        }
         // Rain lies in the dips.
         let low = lumps(p * 0.24 + vec2<f32>(5.0, 90.0)) * 0.62 + lumps(p * 0.9 + vec2<f32>(3.0, 14.0)) * 0.38 + silt * 0.05;
         let moist = smoothstep(0.42, 0.66, low);
@@ -455,7 +561,7 @@ fn fragment(
         let n2 = textureSampleGrad(tar_normal, ground_sampler, p * m, dx * m, dy * m).rg * 2.0 - 1.0;
         albedo = mix(albedo, colour, tar);
         rough = mix(rough, mix(mix(clamp(s.y, 0.75, 1.0), 0.55, moist), 0.07, pond), tar);
-        lean = mix(lean, vec2<f32>(n2.x, -n2.y) * mix(0.55, 0.0, smoothstep(4.0, 26.0, away)) * (1.0 - pond), tar);
+        lean = mix(lean, vec2<f32>(n2.x, -n2.y) * mix(0.55, 0.0, smoothstep(4.0, 26.0, away)) * (1.0 - pond) * (1.0 - smooth_), tar);
         shade = mix(shade, mix(1.0, s.x, 0.7), tar);
         wet = mix(wet, max(pond, moist * 0.5), tar);
         water = mix(water, pond, tar);

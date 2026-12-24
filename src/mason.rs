@@ -30,6 +30,11 @@ pub struct Geo {
     nrm: Vec<[f32; 3]>,
     tan: Vec<[f32; 4]>,
     uv: Vec<[f32; 2]>,
+    /// Metres above the ground the building stands on, and below its eaves: walls are dirtiest
+    /// at both ends (`surface.wesl`).
+    ends: Vec<[f32; 2]>,
+    /// How high the eaves of what's being added are, from the same ground.
+    top: f32,
     idx: Vec<u32>,
 }
 
@@ -40,6 +45,18 @@ const FACES: [(Vec3, Vec3, Vec3); 6] =
 impl Geo {
     /// A box, `tex` metres to a repeat of its picture. (The same one `building::box_mesh` makes.)
     fn slab(&mut self, at: Vec3, rot: Quat, size: Vec3, tex: f32) {
+        self.build(at, rot, size, tex);
+        self.weather();
+    }
+
+    /// Work out how near the ends of its wall everything added since the last time is.
+    fn weather(&mut self) {
+        let top = self.top;
+        let new = &self.pos[self.ends.len()..];
+        self.ends.extend(new.iter().map(|p| [p[1], top - p[1]]));
+    }
+
+    fn build(&mut self, at: Vec3, rot: Quat, size: Vec3, tex: f32) {
         for (n, u, v) in FACES {
             let (w, h) = ((u * size).abs().max_element(), (v * size).abs().max_element());
             let (c, hu, hv) = (n * size * 0.5, u * w * 0.5, v * h * 0.5);
@@ -74,6 +91,7 @@ impl Geo {
             Some(i) => self.idx.extend(i.iter().map(|i| first + i as u32)),
             None => self.idx.extend(first..first + pos.len() as u32),
         }
+        self.weather();
     }
 
     /// Everything in `other` too, moved by `by`.
@@ -83,6 +101,7 @@ impl Geo {
         self.nrm.extend(&other.nrm);
         self.tan.extend(&other.tan);
         self.uv.extend(&other.uv);
+        self.ends.extend(&other.ends);
         self.idx.extend(other.idx.iter().map(|i| first + i));
     }
 
@@ -94,6 +113,7 @@ impl Geo {
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
             .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tan)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.ends)
             .with_inserted_indices(Indices::U32(self.idx))
     }
 }
@@ -240,16 +260,20 @@ pub struct Builder<'a> {
     pub inside: bool,
     /// Paint for the window frames.
     pub trim: Mat,
+    /// How high its eaves are above the ground, if that's to show on its walls.
+    pub top: Option<f32>,
     boxes: u16,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(kit: &'a Kit, centre: Vec3, shell: bool) -> Self {
-        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), boxes: 0 }
+        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0 }
     }
 
     fn part(&mut self, mat: &Mat, shadow: bool) -> &mut Geo {
-        &mut self.out.parts.entry((mat.id(), shadow)).or_insert_with(|| (mat.clone(), Geo::default())).1
+        let geo = &mut self.out.parts.entry((mat.id(), shadow)).or_insert_with(|| (mat.clone(), Geo::default())).1;
+        geo.top = self.top.unwrap_or(99.0);
+        geo
     }
 
     /// Whether something this size is left out.
@@ -322,10 +346,29 @@ impl<'a> Builder<'a> {
     /// A see-through pane: no shadow (sunlight comes through), kept out of the ray tracer.
     pub fn pane(&mut self, c: Vec3, size: Vec3, yaw: f32, solid: bool) {
         if self.shell {
+            // From across town it's the sky you see in a window, not the room.
+            if !self.inside {
+                let (mat, at) = (self.kit.glazed.clone(), c - self.out.centre);
+                self.part(&mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+            }
             return;
         }
-        let (mat, at) = (self.kit.glass.clone(), c - self.out.centre);
-        self.part(&mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+        // Which pane of `tools/make_glass.py` it is goes by where it is: mostly only dirty, one in
+        // six cracked and one in seven with a hole in it.
+        let nth = (c.dot(Vec3::new(7.3, 11.9, 5.1)).abs() * 97.0) as u32;
+        let (i, j) = match nth % 42 {
+            0..=6 => (0, 1),
+            7..=12 => (1, 1),
+            n => (n % 2, 0),
+        };
+        let from = Vec2::new(i as f32, j as f32) * 0.5 + 0.002;
+        let mut uv = Rect::from_corners(from, from + 0.496);
+        if nth / 42 % 2 == 1 {
+            (uv.min.x, uv.max.x) = (uv.max.x, uv.min.x);
+        }
+        let (across, turn) = if size.x < size.z { (size.z, std::f32::consts::FRAC_PI_2) } else { (size.x, 0.0) };
+        let mat = self.kit.glass.clone();
+        self.film(&mat, c, Quat::from_rotation_y(yaw + turn), Vec2::new(across, size.y), uv);
         if solid {
             self.solid(c, size * 0.5, yaw);
         }
@@ -338,17 +381,41 @@ impl<'a> Builder<'a> {
         if self.shell && (w < 2.0 || h < 0.5) {
             return;
         }
-        let (u1, hw, hh) = (u0 + w / tile, w * 0.5, h * 0.5);
-        let at = c - self.out.centre;
         let mat = if grime { self.kit.grime.clone() } else { self.kit.streaks.clone() };
-        let g = self.part(&mat, false);
+        self.film(&mat, c, rot, Vec2::new(w, h), Rect::new(u0, 0.0, u0 + w / tile, 1.0));
+    }
+
+    /// Something pasted or sprayed on a wall: the `nth` thing in `tools/make_notices.py`, posters
+    /// first (16 of them, twice as many tall as wide) and then the scrawls. It faces `rot * +Z`.
+    pub fn notice(&mut self, c: Vec3, rot: Quat, size: Vec2, nth: usize) {
+        if self.shell {
+            return;
+        }
+        let uv = if nth < 16 {
+            let at = Vec2::new((nth % 8) as f32 * 256.0, (nth / 8) as f32 * 384.0);
+            Rect::from_corners(at, at + Vec2::new(256.0, 384.0))
+        } else {
+            let n = (nth - 16) % 16;
+            let at = Vec2::new((n % 4) as f32 * 512.0, 768.0 + (n / 4) as f32 * 320.0);
+            Rect::from_corners(at, at + Vec2::new(512.0, 320.0))
+        };
+        let mat = self.kit.notices.clone();
+        self.film(&mat, c, rot, size, Rect::from_corners(uv.min / 2048.0, uv.max / 2048.0));
+    }
+
+    /// A flat picture lying on a wall, `size` across, showing `uv` of its texture.
+    fn film(&mut self, mat: &Mat, c: Vec3, rot: Quat, size: Vec2, uv: Rect) {
+        let half = size * 0.5;
+        let at = c - self.out.centre;
+        let g = self.part(mat, false);
         let first = g.pos.len() as u32;
-        for (p, uv) in [([-hw, -hh], [u0, 1.0]), ([hw, -hh], [u1, 1.0]), ([hw, hh], [u1, 0.0]), ([-hw, hh], [u0, 0.0])] {
+        for (p, uv) in [([-half.x, -half.y], [uv.min.x, uv.max.y]), ([half.x, -half.y], [uv.max.x, uv.max.y]), ([half.x, half.y], [uv.max.x, uv.min.y]), ([-half.x, half.y], [uv.min.x, uv.min.y])] {
             g.pos.push((at + rot * Vec3::new(p[0], p[1], 0.0)).to_array());
             g.nrm.push((rot * Vec3::Z).to_array());
             g.tan.push((rot * Vec3::X).extend(1.0).to_array());
             g.uv.push(uv);
         }
+        g.weather();
         g.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
 

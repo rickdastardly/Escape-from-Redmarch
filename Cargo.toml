@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 # Decodes the embedded Poly Haven JPEG textures (same version Bevy already uses).
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 # How much memory the graphics card has left (safety.rs). Both are what Bevy already uses.
 wgpu = { version = "30", default-features = false }

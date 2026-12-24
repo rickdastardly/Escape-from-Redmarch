@@ -51,7 +51,8 @@ pub struct Grunge {
     #[uniform(102)]
     pub shifts: Vec4,
     /// Tarmac: the road's middle line (z), half its width and its zebra crossing (x), for the
-    /// markings, repairs and gutters the shader draws on. Zero for everything else.
+    /// markings, repairs and gutters the shader draws on. Zero for everything else. The last is 1
+    /// for roofs, which grow moss.
     #[uniform(102)]
     pub road: Vec4,
 }
@@ -83,6 +84,8 @@ impl Wear {
     pub const RENDER: Finish = (Wear { grime: Vec4::new(0.52, 0.47, 0.4, 0.7), size: Vec4::new(19.0, 6.1, 0.14, 0.6), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, AS_IS);
     /// Render whose stains are so strong that from across the road they look like spots.
     pub const RENDER_CALM: Finish = (Self::RENDER.0, Vec3::new(0.55, 0.85, 0.3));
+    /// Slates, tiles and felt: soot, moss, and the odd slate that's been replaced.
+    pub const ROOF: Finish = (Wear { grime: Vec4::new(0.5, 0.47, 0.42, 0.55), size: Vec4::new(13.0, 4.3, 0.24, 0.0), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, Vec3::new(0.0, 0.95, 0.6));
     /// Bare concrete walls: as `RENDER`, and the texture itself is broken up.
     pub const CONCRETE_WALL: Finish = (Wear { grime: Vec4::new(0.45, 0.42, 0.38, 0.65), size: Vec4::new(21.0, 6.7, 0.2, 0.6), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, AS_IS);
     /// Sheet metal and weatherboard: dirt that has run down it, and little else.
@@ -286,6 +289,14 @@ impl SurfaceKit<'_> {
         let Some(mut m) = self.materials.get_mut(&worn.material) else { return false };
         m.extension.road = Vec4::new(z, half, zebra, 0.0);
         true
+    }
+
+    /// Let moss grow on a worn material, and its relief only show from near by.
+    pub fn roofing(&mut self, plain: &Handle<StandardMaterial>, metres: f32, mats: &mut Assets<StandardMaterial>) {
+        self.wear(plain, metres, Wear::ROOF, mats);
+        if let Some(mut m) = self.surfaces.worn.get(&plain.id()).and_then(|w| self.materials.get_mut(&w.material)) {
+            m.extension.road.w = 1.0;
+        }
     }
 
     /// The material of a scanned model whose own textures are in `assets/<dir>` as KTX2.

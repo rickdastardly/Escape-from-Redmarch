@@ -39,7 +39,7 @@ struct Surface {
     // Brickwork: two shifts that put its courses back on themselves. Zero for the rest.
     shifts: vec4<f32>,
     // Tarmac: the road's middle line (z), half its width, and where the zebra crossing is (x).
-    // Zero width for everything that isn't a road.
+    // Zero width for everything that isn't a road. w: 1 for roofs.
     road: vec4<f32>,
 }
 
@@ -280,9 +280,40 @@ fn fragment(
     // Broad fading and dirt.
     let tone = big.r * 0.6 + small.r * 0.4;
     albedo *= 1.0 + (tone - 0.5) * 2.0 * wear.size.z;
-    let dirt = smoothstep(0.45, 0.85, 1.0 - tone) * wear.grime.a;
+    var dirt = smoothstep(0.45, 0.85, 1.0 - tone) * wear.grime.a;
     // Rain streaks: walls only.
-    let streak = select(smoothstep(0.25, 0.9, big.g) * wear.size.w, 0.0, level);
+    var streak = select(smoothstep(0.25, 0.9, big.g) * wear.size.w, 0.0, level);
+@if(VERTEX_UVS_B) {
+    // A wall gets dirty from its ends: soot and rain down from the eaves in runs as wide as the
+    // drips that made them, and mud splashed up from the ground, green where it never dries.
+    // Everywhere between, only a little of the cloudy dirt that looks like nothing in particular.
+    let high = in.uv_b.x;
+    let below = abs(in.uv_b.y);
+    if (!level && below < 60.0) {
+        let run = lumps(vec2<f32>(p.x * 1.7, p.y * 0.09)) * 0.45 + lumps(vec2<f32>(p.x * 5.3 + 7.0, p.y * 0.2)) * 0.3 + lumps(vec2<f32>(p.x * 0.31, 3.0)) * 0.25;
+        let fall = exp(-below / 1.9);
+        streak = smoothstep(0.42, 0.80, run + fall * 0.34) * mix(0.30, 1.0, fall) * wear.grime.a * 1.25;
+        dirt *= 0.35;
+        let ragged = lumps(p * 1.3) * 0.6 + lumps(p * 4.9) * 0.4;
+        let splash = 1.0 - smoothstep(0.0, 0.95, high + (ragged - 0.5) * 0.7);
+        let mud = mix(vec3<f32>(0.50, 0.44, 0.36), vec3<f32>(0.40, 0.45, 0.30), smoothstep(0.45, 0.7, lumps(vec2<f32>(p.x * 0.4, 11.0))));
+        albedo *= mix(vec3<f32>(1.0), mud, splash * 0.85);
+        rough = saturate(rough + splash * 0.08);
+    }
+}
+    if (surface.road.w > 0.5) {
+        // Roofs. Each slate has weathered its own way, and the odd one is new; moss creeps along
+        // the courses out of the damp. From further off the relief would only sparkle.
+        let slate = floor(vec2<f32>(in.uv.x * surface.base.x / 0.30, in.uv.y * surface.base.x / 0.34));
+        let one = hash2(slate);
+        let away = distance(wp, view.world_position.xyz);
+        albedo *= mix(1.0, 0.80 + 0.42 * one, 1.0 - smoothstep(18.0, 60.0, away));
+        n = normalize(mix(n, ng, smoothstep(5.0, 22.0, away)));
+        let damp = lumps(wp.xz * 0.35) * 0.55 + lumps(wp.xz * 1.6 + vec2<f32>(4.0, 9.0)) * 0.3 + lumps(vec2<f32>(wp.x * 5.0, wp.z * 5.0)) * 0.15;
+        let moss = smoothstep(0.52, 0.70, damp);
+        albedo = mix(albedo, vec3<f32>(0.050, 0.066, 0.026) * (0.7 + 0.7 * small.r), moss * 0.75);
+        rough = mix(rough, 1.0, moss);
+    }
     let grimy = saturate(dirt + streak * (1.0 - dirt));
     albedo *= mix(vec3<f32>(1.0), wear.grime.rgb, grimy);
     rough = saturate(rough + grimy * wear.ground.z);

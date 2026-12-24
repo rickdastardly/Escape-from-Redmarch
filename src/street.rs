@@ -156,6 +156,8 @@ pub struct Kit {
     /// Dark aluminium for shop window and door frames, and see-through glass.
     pub frame: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
+    /// The same from across town: the sky in it, and no seeing through.
+    pub glazed: Handle<StandardMaterial>,
     /// Church windows, in six colours.
     pub stained: Vec<Handle<StandardMaterial>>,
     pub skirting: Handle<StandardMaterial>,
@@ -175,6 +177,8 @@ pub struct Kit {
     /// dirt rising from the ground. Soft alpha-blended stains laid just off the wall.
     pub streaks: Handle<StandardMaterial>,
     pub grime: Handle<StandardMaterial>,
+    /// Posters and graffiti (`tools/make_notices.py`).
+    pub notices: Handle<StandardMaterial>,
     /// A dark painted plinth (the concrete photo read as speckled up close).
     pub plinth: Handle<StandardMaterial>,
     /// Indoor ambient light: a soft, warm cube map for the light probe in each room.
@@ -351,13 +355,17 @@ pub fn spawn_street(
     let (paving, paving_m) = worn.set(&sf::FLAGS, sf::Wear::FLAGS, &mut mats).unwrap_or((concrete.clone(), 3.5));
     let (kerb, _) = worn.set(&sf::CONCRETE_CAST, sf::Wear::KERB, &mut mats).unwrap_or((concrete.clone(), 2.0));
     let (yard, yard_m) = worn.set(&sf::CONCRETE_YARD, sf::Wear::PAVING, &mut mats).unwrap_or((concrete.clone(), 2.0));
-    // Roofs face the sky too, so they're matte for the same reason (with normal maps, slate
-    // sparkled like grain from the air).
-    let roofs = vec![
-        (matte(&tx::SLATE_GREY, 1.0, &mut mats, &mut images), 3.0),
-        (matte(&tx::CLAY_TILES, 0.9, &mut mats, &mut images), 2.5),
-        (matte(&tx::MOSSY_TILES, 1.0, &mut mats, &mut images), 3.0),
-    ];
+    worn.wear(&concrete, 3.0, sf::Wear::CONCRETE_WALL, &mut mats);
+    // Roofs face the sky too, so they're matte for the same reason, and their relief is only there
+    // from close by (from the air, slate sparkled like grain).
+    let roofs: Vec<_> = [(&tx::SLATE_GREY, 1.0, 3.0), (&tx::CLAY_TILES, 0.9, 2.5), (&tx::MOSSY_TILES, 1.0, 3.0)]
+        .into_iter()
+        .map(|(set, b, metres)| {
+            let slates = mats.add(StandardMaterial { metallic_roughness_texture: None, perceptual_roughness: 0.95, reflectance: 0.2, ..tx::material(set, &mut images, b) });
+            worn.roofing(&slates, metres, &mut mats);
+            (slates, metres)
+        })
+        .collect();
     let mut mat = |set: &tx::TexSet, b: f32| mats.add(tx::material(set, &mut images, b));
     let (brick, roof, planks, sheet) =
         (mat(&tx::BRICK, 1.0), mat(&tx::BITUMEN, 1.0), mat(&tx::PLANKS, 0.8), mat(&tx::METAL_SHEET, 0.8));
@@ -383,6 +391,7 @@ pub fn spawn_street(
     }
     let (painted, painted_m) = bricks[6].clone();
     worn.wear(&painted, painted_m, sf::Wear::RENDER, &mut mats);
+    worn.wear(&roof, 4.0, sf::Wear::CONCRETE_WALL, &mut mats);
     let mut mat = |set: &tx::TexSet, b: f32| mats.add(tx::material(set, &mut images, b));
     let rollers = vec![(mat(&tx::SHUTTER_RUSTY, 0.9), 1.9), (mat(&tx::SHUTTER_PAINTED, 0.9), 2.0)];
     let stucco_base = tx::material(&tx::STUCCO, &mut images, 1.0);
@@ -452,6 +461,7 @@ pub fn spawn_street(
         m.normal_map_texture = None;
         mats.add(m)
     };
+    worn.wear(&plinth, RENDER_TEX, sf::Wear::RENDER, &mut mats);
     let flat = |c: Color, rough: f32, mats: &mut Assets<StandardMaterial>| mats.add(StandardMaterial { base_color: c, perceptual_roughness: rough, reflectance: 0.3, ..default() });
     let upvc = flat(Color::srgb(0.80, 0.80, 0.77), 0.55, &mut mats);
     // Painted timber: slate, bottle green, oxblood, navy, cream and teal fascias; frames in
@@ -593,8 +603,12 @@ pub fn spawn_street(
     let trim = flat(Color::srgb(0.74, 0.74, 0.71), 0.6, &mut mats);
     let skirting = mats.add(StandardMaterial { base_color: Color::srgb(0.16, 0.14, 0.12), perceptual_roughness: 0.55, ..default() });
     let indoor = indoor_cubemap(&mut images);
+    let mut sheet_of = |png: &[u8]| {
+        let png = image::load_from_memory(png).expect("a picture").into_rgba8();
+        images.add(crate::procgen::image_with_mips(png.width(), png.pixels().map(|p| p.0).collect(), true))
+    };
     let glass = mats.add(StandardMaterial {
-        base_color: Color::srgba(0.42, 0.50, 0.50, 0.16),
+        base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/weather/glass.png"))),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.06,
         reflectance: 0.6,
@@ -602,6 +616,11 @@ pub fn spawn_street(
         cull_mode: None,
         ..default()
     });
+    let glazed = mats.add(StandardMaterial { base_color: Color::srgb(0.09, 0.11, 0.13), perceptual_roughness: 0.12, reflectance: 0.7, ..default() });
+    let notices = {
+        let sheet = sheet_of(include_bytes!("../assets/textures/weather/notices.png"));
+        mats.add(StandardMaterial { base_color: Color::srgb(0.86, 0.86, 0.86), base_color_texture: Some(sheet), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.92, reflectance: 0.2, ..default() })
+    };
     let scans = Scans::load(&mut worn, &mut mats, &mut meshes, &mut images);
     let ironwork: HashMap<&str, _> = [("manhole", 0.8), ("inspection", 0.7), ("gully", 0.56)]
         .into_iter()
@@ -659,7 +678,7 @@ pub fn spawn_street(
         Prop { close: world.mil_crate.clone(), far, mat: world.mil_crate_mat.clone(), size: Vec3::new(1.2, 0.55, 0.62) }
     };
     props.insert("weapon_crate", mil);
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
@@ -959,6 +978,9 @@ pub(crate) fn garden_wall(b: &mut Builder, (front, yaw): (Vec2, f32), w: f32, y:
     }
 }
 
+/// How far out from the front of a shop its closed shutter's slats are (see `building`).
+const SHUTTER_FACE: f32 = -0.43;
+
 /// Shop signs, made by `tools/make_signs.py` (1536 x 128, 12:1).
 const SIGN_PNGS: &[(&str, &[u8])] = &[
     ("market", include_bytes!("../assets/signs/market.png")),
@@ -1097,6 +1119,7 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
     let tex = look.tex;
     // This building's window frames.
     b.trim = look.frame.clone();
+    b.top = Some(height + 0.18);
     let c = b.kit.concrete.clone();
     let k = pl.kind as usize;
 
@@ -1234,6 +1257,13 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
         if let Some(&(sx, _, _, _)) = ground.iter().find(|o| o.2 > 0.0) {
             b.decor_as("shutter", Transform::from_translation(at(Vec3::new(sx, 0.0, -0.32))).with_rotation(rot * Quat::from_rotation_y(PI)).with_scale(Vec3::new(1.6, 1.05, 1.0)));
             b.solid(at(Vec3::new(sx, 1.25, WALL * 0.5)), Vec3::new(0.85, 1.25, 0.2), yaw);
+            // Nobody's cleaned it since, and somebody's written on it.
+            let face = rot * Quat::from_rotation_y(PI);
+            b.stain(at(Vec3::new(sx, 1.25, SHUTTER_FACE)), face, 1.5, 2.2, 1.7, rng.random(), true);
+            b.stain(at(Vec3::new(sx, 1.35, SHUTTER_FACE - 0.004)), face, 1.5, 2.0, 1.1, rng.random(), false);
+            if rng.random_bool(0.6) {
+                b.notice(at(Vec3::new(sx, 1.2, SHUTTER_FACE - 0.008)), face, Vec2::new(1.44, 0.9), 16 + rng.random_range(0..16));
+            }
         }
     }
     // Roller shutters pulled down over the shop windows, some all the way, some stuck half way
@@ -1329,6 +1359,7 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
         }
     }
 
+    finery(b, pl, &at, yaw, nth, look, height, door_x, &ground);
     if b.shell {
         // From across town a window is only dark.
         let dark = b.kit.dark_room.clone();
@@ -1384,6 +1415,157 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
     furnish(b, pl, &at, yaw, door_x, -back_door, rng, loot_rng);
 }
 
+/// What sets one front apart from the next: timber round the shop windows, cornerstones, blocks
+/// under the cornice, what people have put on a flat roof, and what's been pasted and sprayed on
+/// the walls since. None of it is solid or worth searching, and it has dice of its own, so the
+/// rest of the building comes out the same with it or without.
+#[allow(clippy::too_many_arguments)]
+fn finery(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, nth: usize, look: &Look, height: f32, door_x: f32, ground: &[(f32, f32, f32, f32)]) {
+    let w = pl.w;
+    let spot = at(Vec3::ZERO);
+    let rng = &mut StdRng::seed_from_u64((spot.x.to_bits() as u64) << 32 ^ spot.z.to_bits() as u64 ^ nth as u64);
+    let rot = Quat::from_rotation_y(yaw);
+    let stone = b.kit.concrete.clone();
+    if look.roof.is_none() {
+        rooftop(b, at, yaw, w, height, look, rng);
+    }
+    if b.shell {
+        return;
+    }
+
+    let shop = matches!(pl.kind, Kind::Shop | Kind::Pharmacy | Kind::Cafe);
+    if shop {
+        // A painted timber front: a panelled riser under each window, and a surround.
+        let wood = look.fascia.clone();
+        for &(cx, ow, bot, top) in ground.iter().filter(|o| o.2 > 0.0) {
+            b.slab(at(Vec3::new(cx, bot * 0.5, -0.025)), Vec3::new(ow + 0.28, bot, 0.05), yaw, wood.clone(), 1.0, false);
+            for s in [-1.0, 1.0] {
+                b.slab(at(Vec3::new(cx + s * ow * 0.26, bot * 0.5, -0.058)), Vec3::new(ow * 0.44, bot - 0.3, 0.018), yaw, wood.clone(), 1.0, false);
+                b.slab(at(Vec3::new(cx + s * (ow * 0.5 + 0.075), (bot + top) * 0.5 + 0.04, -0.04)), Vec3::new(0.15, top - bot + 0.08, 0.08), yaw, wood.clone(), 1.0, false);
+            }
+            b.slab(at(Vec3::new(cx, top + 0.06, -0.045)), Vec3::new(ow + 0.3, 0.12, 0.09), yaw, wood.clone(), 1.0, false);
+        }
+    }
+    match nth % 5 {
+        0 | 3 if pl.floors > 1 => {
+            // Cornerstones, long and short by turns.
+            let from = STOREY + 0.12;
+            let n = ((height - 0.15 - from) / 0.40) as usize;
+            for i in 0..n {
+                let (long, y) = (if i % 2 == 0 { 0.46 } else { 0.28 }, from + 0.40 * (i as f32 + 0.5));
+                for s in [-1.0, 1.0] {
+                    b.slab(at(Vec3::new(s * (w * 0.5 - long * 0.5 + 0.02), y, -0.012)), Vec3::new(long, 0.37, 0.05), yaw, stone.clone(), 3.0, false);
+                }
+            }
+        }
+        1 | 4 => {
+            // Blocks under the cornice.
+            let n = (w / 0.42) as usize;
+            for i in 0..n {
+                let x = ((i as f32 + 0.5) / n as f32 - 0.5) * (w - 0.1);
+                b.slab(at(Vec3::new(x, height - 0.19, -0.065)), Vec3::new(0.14, 0.14, 0.13), yaw, stone.clone(), 3.0, false);
+            }
+        }
+        _ => {}
+    }
+
+    // Posters on what wall there is between the doors and windows, at the height of your eyes.
+    let out = rot * Quat::from_rotation_y(PI);
+    let mut taken: Vec<(f32, f32)> = ground.iter().map(|o| (o.0 - o.1 * 0.5 - 0.22, o.0 + o.1 * 0.5 + 0.22)).collect();
+    // (And the lamp by the door.)
+    taken.extend([(-w * 0.5, -w * 0.5 + 0.36), (w * 0.5 - 0.36, w * 0.5), (door_x + 0.65, door_x + 1.05)]);
+    taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut free = Vec::new();
+    let mut from = -w * 0.5;
+    for (a, z) in taken {
+        if a - from > 0.56 {
+            free.push((from, a));
+        }
+        from = from.max(z);
+    }
+    for (a, z) in free {
+        if !rng.random_bool(0.42) {
+            continue;
+        }
+        let n = (((z - a) / 0.58) as usize).min(rng.random_range(1..4));
+        let mid = rng.random_range(a + n as f32 * 0.28..=(z - n as f32 * 0.28).max(a + n as f32 * 0.28 + 0.001));
+        let what = rng.random_range(0..16);
+        for i in 0..n {
+            // Often the same one over and over, as bill stickers do.
+            let which = if rng.random_bool(0.45) { what } else { rng.random_range(0..16) };
+            let c = Vec3::new(mid + (i as f32 - (n - 1) as f32 * 0.5) * 0.56, 1.52 + rng.random_range(-0.09..0.09), -0.012);
+            b.notice(at(c), out * Quat::from_rotation_z(rng.random_range(-0.05..0.05)), Vec2::new(0.52, 0.78), which);
+        }
+    }
+    // Paint: on shutters that are right down, and on the back and the ends.
+    let mut spray = |b: &mut Builder, c: Vec3, face: Quat, wide: f32| {
+        b.notice(at(c), face, Vec2::new(wide, wide * 0.625), rng.random_range(16..32));
+    };
+    let dice = nth.wrapping_mul(2_654_435_761) >> 7;
+    if dice % 4 == 0 {
+        spray(b, Vec3::new(-w * 0.12, 1.75, DEPTH + 0.012), rot, 2.6);
+    }
+    for (i, s) in [-1.0f32, 1.0].into_iter().enumerate() {
+        if (dice >> (3 + i * 2)) % 3 == 0 {
+            spray(b, Vec3::new(s * (w * 0.5 + 0.045), 1.75, DEPTH * 0.42), Quat::from_rotation_y(yaw + s * PI * 0.5), 2.9);
+        }
+    }
+}
+
+/// A flat roof is where the tank, the vents and the way up go, and everybody's aerials.
+fn rooftop(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, w: f32, height: f32, look: &Look, rng: &mut StdRng) {
+    let (y, rot) = (height + 0.22, Quat::from_rotation_y(yaw));
+    let (stone, iron) = (b.kit.concrete.clone(), b.kit.frame.clone());
+    let side = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
+    let hut = w > 7.0 && height > STOREY * 1.5 && rng.random_bool(0.75);
+    if hut {
+        // The head of the stairs.
+        let c = Vec3::new(side * (w * 0.5 - 1.9), y + 1.1, DEPTH * 0.62);
+        b.slab(at(c), Vec3::new(2.3, 2.2, 2.8), yaw, look.wall.clone(), look.tex, false);
+        b.slab(at(c + Vec3::Y * 1.15), Vec3::new(2.6, 0.12, 3.1), yaw, stone.clone(), 3.0, false);
+        let door = b.kit.steel[rng.random_range(0..b.kit.steel.len())].clone();
+        b.slab(at(c + Vec3::new(-side * 1.16, -0.12, 0.3)), Vec3::new(0.06, 1.95, 0.9), yaw, door, 1.0, false);
+    }
+    if rng.random_bool(0.45) {
+        // A water tank on a stand.
+        let c = Vec3::new(-side * w * 0.24, y, DEPTH * 0.6);
+        let tank: Mesh = Cylinder::new(0.72, 1.25).mesh().resolution(18).into();
+        for (dx, dz) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
+            b.slab(at(c + Vec3::new(dx, 0.3, dz)), Vec3::new(0.09, 0.6, 0.09), yaw, iron.clone(), 1.0, false);
+        }
+        b.slab(at(c + Vec3::Y * 0.62), Vec3::new(1.4, 0.08, 1.4), yaw, iron.clone(), 1.0, false);
+        b.piece(&tank, Transform::from_translation(at(c + Vec3::Y * 1.29)), b.kit.sheet.clone(), true);
+        let lid: Mesh = Cylinder::new(0.76, 0.07).mesh().resolution(18).into();
+        b.piece(&lid, Transform::from_translation(at(c + Vec3::Y * 1.94)), iron.clone(), true);
+    }
+    // Vents, each with its cap.
+    for _ in 0..rng.random_range(1..4) {
+        let c = Vec3::new(rng.random_range(-0.38..0.38) * w, y, rng.random_range(1.4..DEPTH * 0.42));
+        let (s, h) = (rng.random_range(0.35..0.7f32), rng.random_range(0.4..0.8f32));
+        b.slab(at(c + Vec3::Y * h * 0.5), Vec3::new(s, h, s), yaw, iron.clone(), 1.0, false);
+        b.slab(at(c + Vec3::Y * (h + 0.05)), Vec3::new(s + 0.16, 0.05, s + 0.16), yaw, stone.clone(), 3.0, false);
+    }
+    if !b.shell {
+        for _ in 0..rng.random_range(1..4) {
+            let foot = Vec3::new(rng.random_range(-0.42..0.42) * w, y, rng.random_range(1.0..DEPTH - 1.0));
+            aerial(b, at(foot), rot * Quat::from_rotation_y(rng.random_range(-0.5..0.5)), rng.random_range(1.5..2.6), rng.random_range(-0.06..0.06));
+        }
+    }
+}
+
+/// A television aerial on a pole `tall` metres high, a little out of true.
+fn aerial(b: &mut Builder, foot: Vec3, rot: Quat, tall: f32, lean: f32) {
+    let rot = rot * Quat::from_rotation_z(lean);
+    let iron = b.kit.pipe.clone();
+    let mut bar = |c: Vec3, size: Vec3| b.board(Transform::from_translation(foot + rot * c).with_rotation(rot), size, iron.clone(), 1.0);
+    bar(Vec3::Y * tall * 0.5, Vec3::new(0.035, tall, 0.035));
+    bar(Vec3::new(0.0, tall - 0.12, 0.25), Vec3::new(0.022, 0.022, 1.1));
+    for i in 0..6 {
+        let long = 0.62 - i as f32 * 0.055;
+        bar(Vec3::new(0.0, tall - 0.10, -0.24 + i as f32 * 0.19), Vec3::new(long, 0.012, 0.012));
+    }
+}
+
 /// A pitched roof over a building `w` wide whose walls stop at `height` (local frame as in
 /// `building`): two slopes meeting at a ridge along the street, overhanging the front and back,
 /// gable ends in the wall finish, ridge tiles and a chimney stack with pots on one gable.
@@ -1422,6 +1604,26 @@ fn pitched_roof(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, rot: Quat, w: f32, h
     for i in 0..pots {
         let pz = half + (i as f32 - (pots - 1) as f32 * 0.5) * (cd / pots as f32);
         b.piece(&pot, Transform::from_translation(at(Vec3::new(cx, base + ch + 0.89, pz))), b.kit.terracotta.clone(), true);
+    }
+    // An aerial strapped to the stack, and lead where the roof meets it.
+    let mark = at(Vec3::ZERO);
+    let own = &mut StdRng::seed_from_u64((mark.x.to_bits() as u64) << 32 ^ mark.z.to_bits() as u64);
+    if !b.shell && own.random_bool(0.6) {
+        aerial(b, at(Vec3::new(cx - s * (cw * 0.5 + 0.04), base + ch * 0.4, half)), rot * Quat::from_rotation_y(own.random_range(-0.6..0.6)), ch + own.random_range(0.9..1.6), own.random_range(-0.08..0.08));
+    }
+    b.board(Transform::from_translation(at(Vec3::new(cx, eave + rise + 0.03, half))).with_rotation(rot), Vec3::new(cw + 0.16, 0.06, cd + 0.34), b.kit.pipe.clone(), 1.0);
+    // Windows let into the slates.
+    for (z_dir, tilt) in [(-1.0, Quat::from_rotation_x(-pitch) * Quat::from_rotation_y(PI)), (1.0, Quat::from_rotation_x(pitch))] {
+        for x in [-w * 0.2, w * 0.2] {
+            if (x - cx).abs() < 1.4 || !own.random_bool(0.3) {
+                continue;
+            }
+            let out = half * 0.5;
+            let c = at(Vec3::new(x, eave + rise - out * pitch.tan(), half + z_dir * out));
+            let lie = rot * tilt;
+            b.board(Transform::from_translation(c + lie * Vec3::Y * (t + 0.02)).with_rotation(lie), Vec3::new(0.86, 0.09, 1.16), b.kit.frame.clone(), 1.0);
+            b.board(Transform::from_translation(c + lie * Vec3::Y * (t + 0.06)).with_rotation(lie), Vec3::new(0.70, 0.03, 1.0), b.kit.glazed.clone(), 1.0);
+        }
     }
 }
 
