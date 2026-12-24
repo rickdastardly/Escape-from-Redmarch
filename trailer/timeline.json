@@ -23,7 +23,7 @@
     { "at": "3:2",   "shot": "day_pass",       "from": 20, "zoom": [1.0, 1.02] },
 
     { "at": "4:0",   "shot": "day_drive" },
-    { "at": "5:0",   "shot": "fp_felling",     "from": 90 },
+    { "at": "5:0",   "shot": "fp_felling",     "from": 90, "zoom": [1.1, 1.12], "centre": [0.3, 0.5] },
     { "at": "6:0",   "shot": "your_banner",    "zoom": [1.0, 1.03] },
     { "at": "7:0",   "shot": "mara_camp",      "zoom": [1.0, 1.03] },
 
