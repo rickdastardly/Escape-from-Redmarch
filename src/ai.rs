@@ -252,6 +252,8 @@ impl Scav {
             shaken: (0.7 * self.suppress + 0.25 * self.shaky).min(1.0),
             lame: self.lame,
             lean,
+            beat: None,
+            hips: None,
         }
     }
 }
@@ -462,6 +464,16 @@ impl Plugin for AiPlugin {
 }
 
 impl ScavAssets {
+    /// The vests, packs and helmets they wear.
+    pub fn worn(&self) -> &Handle<Gltf> {
+        &self.worn
+    }
+
+    /// A soldier, with the helmet and the vest as part of the model.
+    pub fn soldier(&self) -> Handle<WorldAsset> {
+        self.bodies[0].clone()
+    }
+
     /// Fraction of the soldier and rifle models loaded, for the loading screen.
     pub fn load_progress(&self, server: &AssetServer) -> f32 {
         let ids: Vec<bevy::asset::UntypedAssetId> = self.bodies.iter().map(|h| h.id().untyped()).chain([self.rifle.id().untyped()]).collect();

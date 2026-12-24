@@ -30,13 +30,10 @@ macro_rules! tex_set {
 }
 
 pub const FOREST_GROUND: TexSet = tex_set!("forest_ground_04");
-pub const ROCK: TexSet = tex_set!("rock_boulder_dry");
-/// How bright those two are on average (linear), for `detail_material`.
+/// How bright that is on average (linear), for `detail_material`.
 pub const FOREST_GROUND_AVERAGE: f32 = 0.1147;
-pub const ROCK_AVERAGE: f32 = 0.3471;
 pub const PLANKS: TexSet = tex_set!("weathered_planks");
 pub const STONE_WALL: TexSet = tex_set!("rustic_stone_wall_02");
-pub const GUN_WOOD: TexSet = tex_set!("gun_wood");
 pub const ASPHALT: TexSet = tex_set!("clean_asphalt");
 pub const CONCRETE: TexSet = tex_set!("brushed_concrete_2");
 pub const BRICK: TexSet = tex_set!("brick_wall_02");

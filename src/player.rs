@@ -712,7 +712,8 @@ fn movement(
     let moved = (pos - before).with_y(0.0).length() / dt.max(1e-4);
     p.moving = moved;
     if p.grounded {
-        p.bob += moved * dt * if p.sprinting { 1.6 } else { 1.9 };
+        // Longer strides the faster you go: two and a half steps a second at a jog.
+        p.bob += moved * dt * std::f32::consts::PI / (0.5 + 0.25 * moved);
     }
     // How far off you'd be heard.
     p.noise = if moved < 0.4 || !p.grounded {

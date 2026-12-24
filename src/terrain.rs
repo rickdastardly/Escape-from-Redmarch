@@ -17,7 +17,6 @@ use std::sync::{Arc, LazyLock};
 pub const HALF: f32 = 2048.0;
 const STEP: f32 = 2.0;
 pub const LAKE: Vec2 = Vec2::new(62.0, -48.0);
-const LAKE_R: f32 = 30.0;
 /// How far a lake's surface reaches from its centre, for each metre of its size.
 const WATER: f32 = 1.4;
 

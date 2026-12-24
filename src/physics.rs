@@ -113,6 +113,7 @@ impl Colliders {
     }
 
     /// Everything solid there is.
+    #[cfg(test)]
     pub fn all(&self) -> Vec<Collider> {
         self.items.iter().flatten().filter(|c| c.solid).copied().collect()
     }

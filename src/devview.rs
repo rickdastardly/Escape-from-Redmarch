@@ -24,7 +24,7 @@
 //!   over a second later, the cases are caught in the air)
 //! - `truck=<n>` puts you at the wheel of the nth pickup (yaw and pitch from straight ahead), with
 //!   `do=<forward|back|left|right|jump|light>+...` held down (light is a tap); `bytruck=<n>` stands you where x,z,yaw
-//!   say, measured from it
+//!   say, measured from it. Without either, `do=<forward|back|left|right|jump|sprint>+...` walks you off
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
 //!
@@ -112,7 +112,9 @@ fn truck(
         if *n > 1 {
             (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
         }
-        for (name, a) in [("forward", Action::Forward), ("back", Action::Back), ("left", Action::Left), ("right", Action::Right), ("jump", Action::Jump), ("light", Action::Light)] {
+    }
+    if val("bytruck=").is_none() {
+        for (name, a) in [("forward", Action::Forward), ("back", Action::Back), ("left", Action::Left), ("right", Action::Right), ("jump", Action::Jump), ("sprint", Action::Sprint), ("light", Action::Light)] {
             let down = val("do=").is_some_and(|d| d.split('+').any(|w| w == name)) && (name != "light" || (8..10).contains(&*n));
             let k = binds.key(a);
             if down && !keys.pressed(k) {

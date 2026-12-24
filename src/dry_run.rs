@@ -654,7 +654,7 @@ fn handle(
     mut send: Send,
     window: Query<Entity, With<PrimaryWindow>>,
     mut player: Query<(&mut Player, &mut Transform), Without<crate::drops::Dropped>>,
-    (binds, mut mode, focus): (Res<Binds>, ResMut<UiMode>, Res<Focus>),
+    (binds, mode, focus): (Res<Binds>, Res<UiMode>, Res<Focus>),
     (mut inv, mut body, terrain): (ResMut<Inventory>, ResMut<crate::health::Body>, Option<Res<Terrain>>),
     mut bags: Query<(&Transform, &mut LootBox, &Interactable), With<crate::drops::Dropped>>,
     (mut commands, mut exit): (Commands, MessageWriter<AppExit>),

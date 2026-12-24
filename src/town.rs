@@ -14,7 +14,7 @@ use crate::{
     locks::{Lock, Locked},
     mason::{Builder, Geo, Recipe, Refills, Stocked},
     physics::Colliders,
-    region::{Build, REGION, Region, Site, SpotKind},
+    region::{Build, REGION, Site, SpotKind},
     scans::Scans,
     sky::DayClock,
     street::{DEPTH, Kind, Kit, Look, Masonry, Plot, ROAD_HALF, WALK, building, garden_wall, kerb_mesh, wall_pieces},
@@ -1163,11 +1163,5 @@ fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<M
         }
     }
     all
-}
-
-/// The homes of scavs near `p`, for ai.rs.
-pub fn homes_near(p: Vec2, from: f32, to: f32) -> impl Iterator<Item = (usize, &'static crate::region::Home)> {
-    let region: &'static Region = &REGION;
-    region.homes.iter().enumerate().filter(move |(_, h)| (from..to).contains(&h.at.distance(p)))
 }
 

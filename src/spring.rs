@@ -15,6 +15,7 @@ pub struct Spring<T> {
 }
 
 impl<T: Copy + Add<Output = T> + Sub<Output = T> + Mul<f32, Output = T>> Spring<T> {
+    #[cfg(test)]
     pub fn at(x: T) -> Self {
         Self { x, v: x - x }
     }

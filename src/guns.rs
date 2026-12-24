@@ -379,9 +379,8 @@ pub struct PlayerGun;
 #[derive(Component)]
 pub struct Fitted(pub ItemId);
 
-/// Where a weapon light shines from and a laser starts, in the part's own space.
+/// Where a weapon light shines from, in the part's own space.
 pub const LAMP: Vec3 = Vec3::new(-0.0235, -0.0095, -0.044);
-pub const LASER: Vec3 = Vec3::new(-0.0235, -0.0025, -0.034);
 
 /// attachments.glb once it's loaded: the pieces of each part, by node name.
 #[derive(Resource)]

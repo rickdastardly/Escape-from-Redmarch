@@ -47,7 +47,7 @@ const STEER_AT: Vec3 = Vec3::new(-0.494, 1.306, -0.753);
 const STEER_AXIS: Vec3 = Vec3::new(0.0, 0.617, 0.787);
 const HINGE: Vec3 = Vec3::new(1.002, 0.51, -0.951);
 /// The driver's eyes.
-const EYE: Vec3 = Vec3::new(-0.49, 1.65, -0.2);
+pub const EYE: Vec3 = Vec3::new(-0.49, 1.65, -0.2);
 /// Half its width and length, for running into things.
 const HALF: Vec2 = Vec2::new(1.0, 2.65);
 /// How much of the daylight outside goes round in the cab, as lumens from the middle of it for each lux.
@@ -56,6 +56,8 @@ const CAB_DAYLIGHT: f32 = 0.5;
 const LOOK_ROUND: f32 = 2.3;
 /// The middles of the lamps.
 const LAMPS: Vec3 = Vec3::new(0.76, 0.97, -2.56);
+/// And of the red ones at the back, just off the glass that's on the model, with their size.
+const TAIL: (Vec3, Vec2) = (Vec3::new(0.889, 1.089, 2.5625), Vec2::new(0.212, 0.138));
 
 const G: f32 = 9.8;
 
@@ -305,6 +307,7 @@ pub struct Truck {
     /// Seconds until the starter has it going.
     crank: f32,
     pub lights: bool,
+    braking: bool,
     /// You've driven it, so you know where it is.
     pub known: bool,
     /// The driver's door: how far open, and whether it's meant to be.
@@ -327,6 +330,11 @@ struct DriversDoor;
 struct Lamp;
 #[derive(Component)]
 struct LampGlass;
+#[derive(Component)]
+struct TailGlass;
+/// What they throw on the road behind.
+#[derive(Component)]
+struct TailGlow;
 /// The daylight that gets into the cab and goes round it, and the glow of the dials at night.
 #[derive(Component)]
 struct CabLight;
@@ -432,6 +440,7 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
     // (There's a roof over your arms.)
     let sleeve = mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::gray(0.62)), reflectance: 0.35, ..kit.scan(ARMS) });
     let glass = meshes.add(Circle::new(0.085));
+    let tail = meshes.add(Rectangle::from_size(TAIL.1));
     for (n, (x, z, fuel)) in LEFT.into_iter().enumerate() {
         let (at, yaw) = berth(Vec2::new(x, z));
         let mut go = Motion { at, yaw, gear: 1, ..default() };
@@ -439,10 +448,11 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
         go.settle();
         let place = go.place();
         let lit = mats.add(StandardMaterial { base_color: Color::srgb(0.5, 0.5, 0.47), perceptual_roughness: 0.25, ..default() });
+        let red = mats.add(StandardMaterial { base_color: Color::srgb(0.32, 0.02, 0.015), perceptual_roughness: 0.3, ..default() });
         commands
             .spawn((
                 Name::new("Pickup"),
-                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, known: false, door: 0.0, door_wants: 0.0, parked: false },
+                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: 0.0, door_wants: 0.0, parked: false },
                 Mesh3d(body.clone()),
                 MeshMaterial3d(paint.clone()),
                 place,
@@ -469,6 +479,10 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
                         Visibility::Hidden,
                     ));
                 }
+                for side in [-1.0, 1.0] {
+                    t.spawn((TailGlass, Mesh3d(tail.clone()), MeshMaterial3d(red.clone()), Transform::from_translation(TAIL.0 * Vec3::new(side, 1.0, 1.0)), Visibility::Hidden, NotShadowCaster));
+                }
+                t.spawn((TailGlow, PointLight { color: Color::srgb(1.0, 0.06, 0.03), intensity: 0.0, range: 5.0, radius: 0.3, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, 0.95, 3.0), Visibility::Hidden));
                 let spot = |x: f32, y: f32, z: f32| (Transform::from_xyz(x, y, z), Visibility::default());
                 t.spawn((spot(-1.02, 0.85, -0.45), Interactable { kind: Interact::Drive, label: "Get in".into(), radius: 0.55 }));
                 t.spawn((spot(-1.02, 0.85, 1.75), Interactable { kind: Interact::Refuel, label: "Fuel cap".into(), radius: 0.42 }));
@@ -568,6 +582,15 @@ impl Chauffeur {
 impl Truck {
     pub fn is_first(&self) -> bool {
         self.n == 0
+    }
+
+    /// Where a driver's hands go on the wheel as it's turned, left then right, and the way out of
+    /// the wheel towards them.
+    pub fn rim(&self) -> ([Vec3; 2], Vec3) {
+        let out = STEER_AXIS.normalize();
+        let up = out.cross(Vec3::X);
+        let by = Quat::from_axis_angle(out, -grip(self.go.steer * GEARING));
+        ([-1.0, 1.0].map(|side| STEER_AT + by * (Vec3::X * side * 0.17 + up * 0.08)), out)
     }
 }
 
@@ -724,6 +747,8 @@ fn roll(
             (t.engine, t.crank) = (true, 0.0);
             c = d.pedals(&t.go);
         }
+        // (Against the way it's going, that's the brakes.)
+        t.braking = (mine || driven.is_some()) && (c.hand || c.gas * t.go.speed() < -0.05);
         // Small steps, so that a slow frame doesn't put it through a wall.
         let before = t.go.vel;
         let turned = t.go.yaw;
@@ -916,24 +941,46 @@ fn turn_parts(
     }
 }
 
-/// Headlights: as bright to look at whatever the eye is set to, like everything else that glows.
-fn lamps(eye: Res<crate::sky::ExposureState>, trucks: Query<(&Truck, &Children)>, mut beams: Query<(&mut SpotLight, &mut Visibility), With<Lamp>>, glass: Query<&MeshMaterial3d<StandardMaterial>, With<LampGlass>>, mut mats: ResMut<Assets<StandardMaterial>>, mut was: Local<Vec<bool>>) {
-    was.resize(LEFT.len(), false);
+/// The lights front and back: as bright to look at whatever the eye is set to, like everything else that glows.
+#[allow(clippy::type_complexity)]
+fn lamps(
+    eye: Res<crate::sky::ExposureState>,
+    trucks: Query<(&Truck, &Children)>,
+    mut beams: Query<(&mut SpotLight, &mut Visibility), With<Lamp>>,
+    mut glow: Query<(&mut PointLight, &mut Visibility), (With<TailGlow>, Without<Lamp>)>,
+    glass: Query<&MeshMaterial3d<StandardMaterial>, With<LampGlass>>,
+    mut tails: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), (With<TailGlass>, Without<Lamp>, Without<TailGlow>)>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut was: Local<Vec<(bool, bool)>>,
+) {
+    was.resize(LEFT.len(), (false, false));
     // They show at dusk as they do at night, but you hardly see them on the road by day.
     let by_day = 1.0 - 0.88 * ((eye.ev100 - 10.2) / 1.6).clamp(0.0, 1.0);
+    let seen = 2f32.powf(eye.ev100);
+    let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     for (t, kids) in &trucks {
-        let lit = t.lights && t.fuel > 0.0;
-        let changed = std::mem::replace(&mut was[t.n], lit) != lit;
-        if !lit && !changed {
+        let (lit, brakes) = (t.lights && t.fuel > 0.0, t.braking);
+        let changed = std::mem::replace(&mut was[t.n], (lit, brakes)) != (lit, brakes);
+        if !lit && !brakes && !changed {
             continue;
         }
+        let red = if brakes { 5.0 } else { 1.3 };
         for kid in kids {
             if let Ok((mut l, mut vis)) = beams.get_mut(*kid) {
                 l.intensity = if lit { 5_500_000.0 * 2f32.powf(eye.ev100 - 7.0).clamp(0.02, 3.0) * by_day } else { 0.0 };
-                vis.set_if_neq(if lit { Visibility::Inherited } else { Visibility::Hidden });
-            }
-            if let Some(mut m) = glass.get(*kid).ok().and_then(|g| mats.get_mut(&g.0)) {
-                m.emissive = if lit { LinearRgba::rgb(1.0, 0.92, 0.78) * 2f32.powf(eye.ev100) * 9.0 } else { LinearRgba::BLACK };
+                vis.set_if_neq(show(lit));
+            } else if let Ok((mut l, mut vis)) = glow.get_mut(*kid) {
+                l.intensity = red * 7.0 * seen * by_day * by_day;
+                vis.set_if_neq(show(lit || brakes));
+            } else if let Ok((m, mut vis)) = tails.get_mut(*kid) {
+                vis.set_if_neq(show(lit || brakes));
+                if let Some(mut m) = mats.get_mut(&m.0) {
+                    // (What glows is drawn as bright as it says, whatever the exposure. Much over 2 and
+                    // the red burns out to white.)
+                    m.emissive = LinearRgba::rgb(1.0, 0.02, 0.01) * if brakes { 2.4 } else { 0.9 };
+                }
+            } else if let Some(mut m) = glass.get(*kid).ok().and_then(|g| mats.get_mut(&g.0)) {
+                m.emissive = if lit { LinearRgba::rgb(1.0, 0.92, 0.78) * seen * 9.0 } else { LinearRgba::BLACK };
             }
         }
     }

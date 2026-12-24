@@ -794,11 +794,13 @@ fn drive_pickup(
     things: Query<&Interactable>,
     mut uses: MessageWriter<crate::drive::Use>,
     mut player: Query<&mut Player>,
+    (people, drivers): (Option<Res<crate::ai::ScavAssets>>, Query<Entity, With<crate::limbs::AtTheWheel>>),
     mut going: Local<Option<usize>>,
 ) {
     let Some((cur, d)) = st.shots.get(st.cur).and_then(|&i| Some((st.cur, plans()[i].drive?))) else {
         if going.take().is_some() {
             commands.remove_resource::<crate::drive::Chauffeur>();
+            drivers.iter().for_each(|e| commands.entity(e).despawn());
         }
         return;
     };
@@ -812,8 +814,15 @@ fn drive_pickup(
             }
         }
         commands.insert_resource(c);
+        drivers.iter().for_each(|e| commands.entity(e).despawn());
         if let (true, Some(door)) = (d.inside, door) {
             uses.write(crate::drive::Use(door, Interact::Drive));
+        }
+        if let (false, Some(a), Some((truck, ..))) = (d.inside, people, trucks.p0().iter().find(|t| t.1.is_first())) {
+            // Seen from outside, there's somebody in it.
+            commands.entity(truck).with_children(|t| {
+                t.spawn((crate::limbs::AtTheWheel::default(), Transform::default(), Visibility::Hidden)).with_child((WorldAssetRoot(a.soldier()), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
+            });
         }
         *going = Some(cur);
     }

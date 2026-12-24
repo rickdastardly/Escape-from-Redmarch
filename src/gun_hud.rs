@@ -55,9 +55,10 @@ enum Say {
 #[derive(Component)]
 struct Pip(u8);
 
-/// A magazine's picture: the faint whole of it, or the part that's full (None is the gun's own).
+/// A magazine's picture: the faint whole of it, or the part that's full.
 #[derive(Component)]
-struct MagPicture(Option<usize>);
+struct MagPicture;
+/// The part that's full (None is the gun's own).
 #[derive(Component)]
 struct Full(Option<usize>);
 
@@ -79,9 +80,9 @@ fn mag(p: &mut ChildSpawnerCommands, which: Option<usize>, high: f32) {
     let wide = high * 0.5;
     p.spawn((Row::Spare(which.unwrap_or(99)), Node { width: px(wide), height: px(high), ..default() }, Pickable::IGNORE)).with_children(|m| {
         let whole = || Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), width: px(wide), height: px(high), ..default() };
-        m.spawn((MagPicture(which), ImageNode { color: Color::srgba(1.0, 1.0, 1.0, 0.26), ..default() }, whole(), Pickable::IGNORE));
+        m.spawn((MagPicture, ImageNode { color: Color::srgba(1.0, 1.0, 1.0, 0.26), ..default() }, whole(), Pickable::IGNORE));
         m.spawn((Full(which), Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), width: px(wide), height: percent(100), overflow: Overflow::clip(), ..default() }, Pickable::IGNORE))
-            .with_child((MagPicture(which), ImageNode::default(), whole(), Pickable::IGNORE));
+            .with_child((MagPicture, ImageNode::default(), whole(), Pickable::IGNORE));
     });
 }
 
@@ -194,7 +195,7 @@ fn show(
     mut rows: Query<(&Row, &mut Node), (Without<Full>, Without<Along>)>,
     mut says: Query<(&Say, &mut Text, &mut TextColor)>,
     mut pips: Query<(&Pip, &mut BackgroundColor)>,
-    mut pictures: Query<(&MagPicture, &mut ImageNode)>,
+    mut pictures: Query<&mut ImageNode, With<MagPicture>>,
     mut fulls: Query<(&Full, &mut Node), (Without<Row>, Without<Along>)>,
     mut along: Query<&mut Node, (With<Along>, Without<Row>, Without<Full>)>,
 ) {
@@ -269,11 +270,10 @@ fn show(
         None => full(n, cap.unwrap_or(1), true),
         Some(i) => spares.get(i).map_or(0.0, |s| full(s.0, s.1, count_all)),
     };
-    for (m, mut img) in &mut pictures {
+    for mut img in &mut pictures {
         let Some(pic) = fitted.and_then(crate::icons::icon) else { continue };
         if img.image != pic {
             img.image = pic;
-            let _ = m;
         }
     }
     for (f, mut node) in &mut fulls {

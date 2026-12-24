@@ -116,7 +116,6 @@ pub struct Summary {
     pub inventory: Inventory,
     pub built: usize,
     pub tasks_done: usize,
-    pub tracked: Option<String>,
 }
 
 /// Look at the saved game without loading it.
@@ -133,7 +132,6 @@ pub fn peek() -> Option<Summary> {
         hydration: f.player.hydration / 100.0,
         built: f.structures.len(),
         tasks_done: f.tasks.iter().filter(|t| t.status == crate::story::Status::Done).count(),
-        tracked: f.tracked,
         inventory: f.inventory,
     })
 }

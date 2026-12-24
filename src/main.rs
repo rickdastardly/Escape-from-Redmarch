@@ -50,6 +50,7 @@ mod menu;
 mod minimap;
 mod nav;
 mod optics;
+mod own_body;
 mod physics;
 mod player;
 mod power;
@@ -292,7 +293,7 @@ fn main() {
             weapons::WeaponsPlugin,
             guns::GunsPlugin,
             building::BuildingPlugin,
-            (ai::AiPlugin, limbs::LimbsPlugin),
+            (ai::AiPlugin, limbs::LimbsPlugin, own_body::OwnBodyPlugin),
             hud::HudPlugin,
             inventory_ui::InventoryUiPlugin,
             showcase::ShowcasePlugin,

@@ -14,6 +14,9 @@ impl Plugin for MemReportPlugin {
         if std::env::var("HOLDOUT_TIMES").is_ok() {
             app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin).add_systems(Last, times);
         }
+        if std::env::var("HOLDOUT_FPS").is_ok() {
+            app.add_systems(Last, pace);
+        }
         if std::env::var("HOLDOUT_MEMREPORT").is_err() {
             return;
         }
@@ -36,6 +39,20 @@ fn times(store: Res<bevy::diagnostic::DiagnosticsStore>, time: Res<Time<Real>>, 
     }
     let (seen, all) = counts.iter().filter(|c| c.1).fold((0, 0), |n, c| (n.0 + c.0.get() as u32, n.1 + 1));
     info!("frame {:.0} ms, {seen} of {all} meshes in sight", time.delta_secs() * 1000.0);
+}
+
+/// `HOLDOUT_FPS=1` logs the frame rate every two seconds: the average, and what the slowest frame in
+/// a hundred would come to. Turn vertical sync off in the settings first, or it says what the screen does.
+fn pace(time: Res<Time<Real>>, rate: Res<crate::smooth::Rate>, rtx: Res<crate::rtx::RtxState>, mut frames: Local<Vec<f32>>) {
+    frames.push(time.delta_secs());
+    let sum: f32 = frames.iter().sum();
+    if sum < 2.0 {
+        return;
+    }
+    frames.sort_by(|a, b| b.total_cmp(a));
+    let slow = frames[frames.len() / 100];
+    info!("FPS {:.0} a second, slowest hundredth {:.0}, longest frame {:.0} ms, step {}, ray tracing {}", frames.len() as f32 / sum, 1.0 / slow, frames[0] * 1000.0, rate.0, if rtx.enabled { "on" } else { "off" });
+    frames.clear();
 }
 
 fn arrivals(

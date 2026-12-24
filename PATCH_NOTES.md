@@ -4,6 +4,14 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 24 Dec: your own body, demo build 28.3 (being worked on, not out yet)
+
+- **Look down and you're there.** Your legs, your boots and your jacket, on foot, crouched, leaning and at the wheel, in the same cloth as your sleeves.
+
+**Smaller things**
+
+- Old code the game had stopped using is gone.
+
 ### 24 Dec: a pickup of your own, demo build 28.2
 
 **Driving**

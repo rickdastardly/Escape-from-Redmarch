@@ -67,7 +67,6 @@ pub struct Camps(pub Vec<Vec3>);
 
 #[derive(Resource)]
 pub struct WorldAssets {
-    pub veg: Handle<StandardMaterial>,
     /// Scanned tree stump, left behind when a tree is felled.
     pub stump: Handle<Mesh>,
     pub stump_mat: Handle<StandardMaterial>,
@@ -83,20 +82,14 @@ pub struct WorldAssets {
     pub radio: Handle<Mesh>,
     pub radio_mat: Handle<StandardMaterial>,
     pub wood_crate_top: f32,
-    pub stone_mat: Handle<StandardMaterial>,
-    /// Boulders and ore: a scanned rock surface under the meshes' vertex colours.
-    pub rock_mat: Handle<StandardMaterial>,
     pub log_mat: Handle<StandardMaterial>,
     pub fire: crate::fire::FireParts,
     pub rope_mat: Handle<crate::scans::WireMaterial>,
     pub bedroll_mat: Handle<StandardMaterial>,
-    pub pebble: Handle<Mesh>,
     pub log: Handle<Mesh>,
     /// A fallen trunk to sit on, 3 m long.
     pub trunk: Handle<Mesh>,
     pub trunk_mat: Handle<StandardMaterial>,
-    pub crate_mat: Handle<StandardMaterial>,
-    pub metal_mat: Handle<StandardMaterial>,
     pub cloth_mat: Handle<StandardMaterial>,
 }
 
@@ -120,7 +113,6 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         fire: crate::fire::FireParts::new(&mut meshes, &mut fires),
         rope_mat: wires.add(crate::scans::rope_material(0.004)),
         bedroll_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.17, 0.12), perceptual_roughness: 0.95, reflectance: 0.15, ..default() }),
-        veg: mats.add(StandardMaterial { perceptual_roughness: 0.85, reflectance: 0.2, double_sided: true, cull_mode: None, ..default() }),
         stump: meshes.add(whole(&m::STUMP, |_| true)),
         stump_mat: mats.add(m::material(&m::STUMP.tex, &mut images, Color::WHITE)),
         bark_mat: mats.add(m::material(&m::FIR_BARK, &mut images, Color::WHITE)),
@@ -134,15 +126,10 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         wood_crate_mat: mats.add(m::material(&m::WOOD_CRATE.tex, &mut images, Color::WHITE)),
         mil_crate: meshes.add(whole(&m::MILITARY_CRATE, |n| n.ends_with("_a"))),
         mil_crate_mat: mats.add(m::material(&m::MILITARY_CRATE.tex, &mut images, Color::WHITE)),
-        stone_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, crate::textures::ROCK_AVERAGE, &mut images, 0.14)),
-        rock_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, crate::textures::ROCK_AVERAGE, &mut images, 1.0)),
         log_mat: mats.add(StandardMaterial { perceptual_roughness: 0.9, ..default() }),
-        pebble: meshes.add(Sphere::new(0.13).mesh().ico(1).unwrap()),
         log: meshes.add(log.build_smooth(0.0)),
         trunk: meshes.add(m::whole_as(&m::DEAD_TRUNK, m::Detail::Far, |_| true)),
         trunk_mat: mats.add(m::material(&m::DEAD_TRUNK.tex, &mut images, Color::WHITE)),
-        crate_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.19, 0.22, 0.13), perceptual_roughness: 0.75, ..default() }),
-        metal_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.08, 0.08, 0.085), metallic: 0.85, perceptual_roughness: 0.45, ..default() }),
         cloth_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.24, 0.25, 0.18), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
     });
 }

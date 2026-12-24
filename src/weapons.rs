@@ -105,15 +105,13 @@ pub struct GunStats {
     pub loud: f32,
     /// Distances the sights can be set to.
     pub zeros: &'static [f32],
-    /// How much the sight fitted magnifies.
-    pub zoom: f32,
 }
 
 const RIFLE_ZEROS: &[f32] = &[50.0, 100.0, 200.0, 300.0, 400.0];
 
 const BASE: GunStats = GunStats {
     interval: 0.14, barrel: 1.0, spread_hip: 1.9, spread: 0.14, rise: 1.35, drift: 0.1, wander: 0.35, reload: 1.8, ads_fov: 60.0, ergo: 86.0, ads_time: 0.17, shove: 0.016, flip: 3.6, auto: false,
-    pellet_spread: 0.0, per_shell: 0.0, length: 0.55, heft: 0.525, loud: 95.0, zeros: &[25.0], zoom: 1.0,
+    pellet_spread: 0.0, per_shell: 0.0, length: 0.55, heft: 0.525, loud: 95.0, zeros: &[25.0],
 };
 
 pub fn gun(kind: HandKind) -> GunStats {
@@ -177,7 +175,6 @@ pub fn stats_of(it: &Item) -> Option<GunStats> {
         length: g.length + f.length,
         loud: g.loud * f.loud,
         pellet_spread: g.pellet_spread * f.pattern,
-        zoom: f.zoom,
         ..g
     }))
 }
@@ -204,7 +201,6 @@ pub struct Hands {
     pub rig: Rig,
     pub raise: f32,
     pub flash: f32,
-    pub empty_click: bool,
     /// Lets the showcase camera hold aim without a mouse.
     pub force_ads: bool,
     /// Sights up by a single press, for those who'd rather not hold the button.
@@ -317,7 +313,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, empty_click: false, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, sure: false, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, sure: false, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 

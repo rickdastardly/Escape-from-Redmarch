@@ -33,9 +33,14 @@ fn dry() -> Option<(String, String)> {
     matches!(a, "tasks" | "walk" | "drive" | "drops").then(|| (a.to_string(), only.to_string()))
 }
 
+/// Whether the game is playing itself, with nothing drawn.
+pub fn blind() -> bool {
+    asked().is_some() || dry().is_some()
+}
+
 /// The plugins, without a window or a graphics card if this is a monkey's run.
 pub fn quiet(p: PluginGroupBuilder) -> PluginGroupBuilder {
-    if asked().is_none() && dry().is_none() {
+    if !blind() {
         return p;
     }
     p.disable::<WinitPlugin>().set(RenderPlugin { render_creation: WgpuSettings { backends: None, ..default() }.into(), ..default() })
