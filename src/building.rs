@@ -23,6 +23,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 pub const CELL: f32 = 3.0;
 pub const WALL_H: f32 = 2.8;
+/// The top of a flat roof, over the floor under it.
+pub const ROOF_TOP: f32 = WALL_H + 0.2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Piece {
@@ -62,11 +64,12 @@ pub enum Piece {
     PunchBag,
     WeightBench,
     PullUpBar,
+    Pitch,
 }
 
 /// In the order of the build menu, `ROW` to a row: the house, what goes in it, what to keep things
 /// in, what's round it, and what keeps watch.
-pub const PIECES: [Piece; 33] = [
+pub const PIECES: [Piece; 34] = [
     Piece::Foundation,
     Piece::Wall,
     Piece::Doorway,
@@ -75,7 +78,7 @@ pub const PIECES: [Piece; 33] = [
     Piece::Loophole,
     Piece::Floor,
     Piece::Stairs,
-    Piece::Fence,
+    Piece::Pitch,
     Piece::Bed,
     Piece::SleepingBag,
     Piece::Campfire,
@@ -84,7 +87,7 @@ pub const PIECES: [Piece; 33] = [
     Piece::PunchBag,
     Piece::WeightBench,
     Piece::PullUpBar,
-    Piece::Gate,
+    Piece::RainBarrel,
     Piece::Storage,
     Piece::GunRack,
     Piece::WeaponCrate,
@@ -92,8 +95,9 @@ pub const PIECES: [Piece; 33] = [
     Piece::MedCabinet,
     Piece::Strongroom,
     Piece::KeyBoard,
-    Piece::RainBarrel,
     Piece::FarmPlot,
+    Piece::Fence,
+    Piece::Gate,
     Piece::Sandbags,
     Piece::Stakes,
     Piece::Cans,
@@ -158,6 +162,7 @@ impl Piece {
             Piece::PunchBag => "Punch bag",
             Piece::WeightBench => "Weights",
             Piece::PullUpBar => "Pull-up bar",
+            Piece::Pitch => "Pitched roof",
         }
     }
     /// What it's for, in the build menu.
@@ -192,6 +197,7 @@ impl Piece {
             Piece::PunchBag => "Train melee and endurance. Time your punches.",
             Piece::WeightBench => "Train strength: carry more, hit harder.",
             Piece::PullUpBar => "Train strength and vitality.",
+            Piece::Pitch => "Shingles over a flat roof. Two back to back make a ridge.",
             Piece::Generator => "Powers what's within 26 metres. A jerrycan lasts a night. Raiders hear it.",
             Piece::Floodlight => "Lights the ground in front of it. Needs a generator running nearby.",
             Piece::GunRack => "Holds four long guns where you can see them, with whatever is fitted to them.",
@@ -233,6 +239,7 @@ impl Piece {
             Piece::PunchBag => &[(Wood, 14), (Cloth, 6), (Rope, 1)],
             Piece::WeightBench => &[(Wood, 12), (MetalParts, 8), (Stone, 15)],
             Piece::PullUpBar => &[(Wood, 12), (MetalParts, 3)],
+            Piece::Pitch => &[(Wood, 14)],
         }
     }
     /// What it can be made of, worst first.
@@ -281,7 +288,7 @@ impl Piece {
         let base = match self {
             Piece::Foundation => 1500.0,
             Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => 600.0,
-            Piece::Floor | Piece::Stairs => 500.0,
+            Piece::Floor | Piece::Stairs | Piece::Pitch => 500.0,
             Piece::Door | Piece::Strongroom => 350.0,
             Piece::Fence | Piece::Gate => 500.0,
             Piece::Sandbags => 900.0,
@@ -308,6 +315,8 @@ pub enum Slot {
     Door(i32, i32, u8),
     /// On the edge of a cell, as a wall is, but on the ground.
     Fence(i32, i32, u8),
+    /// On top of the flat roof of a cell.
+    Pitch(i32, i32),
     Free,
 }
 
@@ -959,6 +968,20 @@ fn plan_placement(
             let y = top.unwrap_or(p.y) + if stairs { 0.0 } else { WALL_H };
             Plan { piece, pos: Vec3::new(i as f32 * CELL + CELL * 0.5, y, j as f32 * CELL + CELL * 0.5), yaw: if stairs { yaw_q } else { 0.0 }, depth: 0.2, slot: Slot::Roof(i, j) }
         }
+        Piece::Pitch => {
+            let (i, j) = ((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32);
+            let pos = Vec3::new((i as f32 + 0.5) * CELL, grid.tops.get(&(i, j)).map_or(p.y, |t| t + ROOF_TOP), (j as f32 + 0.5) * CELL);
+            let me = ptr.translation - pos;
+            if grid.slots.get(&Slot::Roof(i, j)).and_then(|e| structures.get(*e).ok()).map(|s| s.piece) != Some(Piece::Floor) {
+                st.reason = Some("Goes on top of a flat roof");
+            } else if grid.slots.contains_key(&Slot::Pitch(i, j)) {
+                st.reason = Some(BUILT);
+            } else if me.y > -0.5 && me.xz().abs().max_element() < CELL * 0.5 + 0.35 {
+                st.reason = Some("You're standing there");
+            }
+            // It comes down towards you.
+            Plan { piece, pos, yaw: yaw_q, depth: 0.0, slot: Slot::Pitch(i, j) }
+        }
         _ => {
             let y = colliders.floor_under(p + Vec3::Y * 0.3, 0.2, 0.5).unwrap_or(terrain.height(p.x, p.z)).max(terrain.height(p.x, p.z));
             let pos = Vec3::new(p.x, y, p.z);
@@ -1178,6 +1201,7 @@ fn hold_up(grid: Res<BaseGrid>, q: Query<(Entity, &Structure)>, mut breaks: Mess
             Slot::Edge(i, j, d) => edge_cells(i, j, d).iter().any(|c| grid.tops.contains_key(c)),
             Slot::Roof(i, j) => grid.tops.contains_key(&(i, j)),
             Slot::Door(i, j, d) => grid.slots.contains_key(&Slot::Edge(i, j, d)),
+            Slot::Pitch(i, j) => grid.slots.contains_key(&Slot::Roof(i, j)),
             Slot::Cell(..) | Slot::Fence(..) | Slot::Free => true,
         };
         if !held {

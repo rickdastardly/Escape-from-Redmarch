@@ -52,7 +52,7 @@ enum Page {
 #[derive(Default)]
 struct Known {
     /// None until it's been looked for.
-    site: Option<Option<String>>,
+    site: Option<Option<net::Site>>,
     notes: Vec<net::Build>,
     news: Vec<net::News>,
     newest: Option<String>,
@@ -247,7 +247,7 @@ impl Launcher {
         let password = self.password.clone();
         self.ask(ctx, move |known| {
             let site = look(known).site.clone().flatten().ok_or(Trouble::Said("Accounts aren't open yet.".into()))?;
-            let pass = net::log_in(&site, &name, &password, &code)?;
+            let pass = net::log_in(&site.door, &name, &password, &code)?;
             pass.write(&kept());
             let friends = pass.here(false).unwrap_or_default();
             let mut k = look(known);
@@ -289,11 +289,12 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
     std::thread::spawn(move || {
         let mut round = 0u32;
         loop {
-            // The news every half hour, friends every minute.
-            if round.is_multiple_of(30) {
+            // The news every half hour, or every few minutes until the site answers. Friends every minute.
+            let shut = !matches!(look(&known).site, Some(Some(_)));
+            if round.is_multiple_of(if shut { 3 } else { 30 }) {
                 let site = net::site(&address);
                 // A pass is only any good at the place that gave it out.
-                let pass = Pass::read(&kept()).filter(|p| Some(&p.site) == site.as_ref());
+                let pass = Pass::read(&kept()).filter(|p| site.as_ref().is_some_and(|s| s.door == p.site));
                 {
                     let mut k = look(&known);
                     if round == 0 || site.is_some() {
@@ -304,10 +305,10 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
                     }
                 }
                 ctx.request_repaint();
-                if let Some(n) = site.as_deref().and_then(net::notes) {
+                if let Some(n) = site.as_ref().and_then(|s| net::notes(&s.door)) {
                     look(&known).notes = n;
                 }
-                if let Some(n) = site.as_deref().and_then(net::news) {
+                if let Some(n) = site.as_ref().and_then(|s| net::news(&s.door)) {
                     look(&known).news = n;
                 }
                 ctx.request_repaint();
@@ -491,7 +492,7 @@ impl Launcher {
         if let Some(s) = &site
             && link(ui, pos2(x + 16.0, TOP / 2.0), Align2::LEFT_CENTER, "Forum", semi(16.0))
         {
-            pc::open(&format!("{s}/forum.html"));
+            pc::open(&format!("{}/forum.html", s.web));
         }
         let who = pass.clone().unwrap_or("Log in".into());
         if link(ui, pos2(SIZE.x - 116.0, TOP / 2.0), Align2::RIGHT_CENTER, &who, semi(17.0)) {
@@ -582,7 +583,7 @@ impl Launcher {
         });
         match go {
             Some(Go::Notes(i)) => (self.page, self.build) = (Page::Notes, i),
-            Some(Go::Thread(i)) => site.iter().for_each(|s| pc::open(&format!("{s}/forum.html#thread-{i}"))),
+            Some(Go::Thread(i)) => site.iter().for_each(|s| pc::open(&format!("{}/forum.html#thread-{i}", s.web))),
             None => {}
         }
     }
@@ -840,7 +841,7 @@ impl Launcher {
             p.text(at + vec2(0.0, 18.0), Align2::LEFT_TOP, &pass.name, cond(40.0), PALE);
             p.galley(at + vec2(0.0, 78.0), p.layout("Your friends can see when you're about and when you're playing. You can turn that off, change your password or log out everywhere on the website.".into(), body(16.0), DIM, wide), DIM);
             if button(ui, Rect::from_min_size(at + vec2(0.0, 176.0), vec2(wide, 46.0)), "Account on the website", false, true) {
-                pc::open(&format!("{site}/account.html"));
+                pc::open(&format!("{}/account.html", site.web));
             }
             if button(ui, Rect::from_min_size(at + vec2(0.0, 234.0), vec2(wide, 46.0)), "Log out", false, true) {
                 _ = std::fs::remove_file(kept());
@@ -868,10 +869,10 @@ impl Launcher {
         p.galley(at + vec2(0.0, y + 58.0), p.layout(trouble, body(15.0), GOLD, wide), GOLD);
         let low = r.max.y - 30.0;
         if link(ui, pos2(at.x, low), Align2::LEFT_CENTER, "Make an account", semi(16.0)) {
-            pc::open(&format!("{site}/account.html"));
+            pc::open(&format!("{}/account.html", site.web));
         }
         if link(ui, pos2(at.x + wide, low), Align2::RIGHT_CENTER, "Forgotten your password?", semi(16.0)) {
-            pc::open(&format!("{site}/account.html#reset"));
+            pc::open(&format!("{}/account.html#reset", site.web));
         }
     }
 
@@ -930,7 +931,7 @@ impl Launcher {
                 if let Some(s) = &site
                     && link(ui, x, Align2::LEFT_CENTER, "Report it", semi(15.0))
                 {
-                    pc::open(&format!("{s}/bugs.html"));
+                    pc::open(&format!("{}/bugs.html", s.web));
                 } else if site.is_none() {
                     p.text(x, Align2::LEFT_CENTER, "If it was a crash, what happened is written in logs\\crash.txt in the game's folder.", body(15.0), DIM);
                 }

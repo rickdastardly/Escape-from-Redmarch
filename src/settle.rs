@@ -10,7 +10,7 @@ use crate::{
     Notify, UiMode, WorldRng,
     ai::{Role, Scav, ScavAssets, spawn_for},
     audio::{Sfx, SfxKind},
-    building::{BaseGrid, BuildAssets, CELL, Make, Piece, Plan, Slot, Structure, WALL_H, destroy, edge_pose, fence_foot, spawn_made},
+    building::{BaseGrid, BuildAssets, CELL, Make, Piece, Plan, ROOF_TOP, Slot, Structure, WALL_H, destroy, edge_pose, fence_foot, spawn_made},
     factions::{Side, Ties},
     items::{Item, ItemId, LootBox},
     physics::{ColKind, Collider, Colliders, Shape},
@@ -216,6 +216,11 @@ pub fn house((i0, j0, door): (i32, i32, u8), terrain: &Terrain) -> Vec<Plan> {
     for (i, j) in cells {
         out.push(Plan { piece: Piece::Floor, pos: up(i, j, top + WALL_H), yaw: 0.0, depth: 0.2, slot: Slot::Roof(i, j) });
     }
+    // The ridge runs in from over the door.
+    for (n, (i, j)) in cells.into_iter().enumerate() {
+        let yaw = if door % 2 == 0 { [-FRAC_PI_2, FRAC_PI_2][n % 2] } else { [PI, 0.0][n / 2] };
+        out.push(Plan { piece: Piece::Pitch, pos: up(i, j, top + ROOF_TOP), yaw, depth: 0.0, slot: Slot::Pitch(i, j) });
+    }
     // Two beds against the wall across from the door, a box between them and a light by the door.
     let c = Vec3::new((i0 + 1) as f32 * CELL, top, (j0 + 1) as f32 * CELL);
     let turn = Quat::from_rotation_y([0.0, -FRAC_PI_2, PI, FRAC_PI_2][door as usize]);
@@ -253,7 +258,7 @@ fn choose_ground(camp: &mut Camp, people: usize, terrain: &Terrain, colliders: &
             for j in z0 + 1..z1 - 2 {
                 let p = Vec2::new(i as f32 + 1.0, j as f32 + 1.0) * CELL;
                 let drop = fall(p, 3.0, terrain);
-                if drop < 3.0 && !taken(camp, p, 3.4) && clear(p, 4.0, terrain, colliders) {
+                if drop < 3.0 && !taken(camp, p, 3.4) && clear(p, 5.0, terrain, colliders) {
                     // Towards the edges, on the level, leaving the middle to you.
                     let score = drop * 4.0 - p.distance(middle) * 0.12;
                     if best.is_none_or(|b| score < b.0) {
@@ -400,6 +405,7 @@ fn work(
         return;
     };
     *told = false;
+    let standing = there.all.len();
     let at = match job {
         Job::Put(p, _) => p.pos,
         Job::Better(e, _) | Job::Mend(e) => structures.get(e).map_or(base, |s| s.1.plan.pos),
@@ -423,6 +429,9 @@ fn work(
         return;
     }
     ties.camp.work -= job.takes();
+    if ties.camp.rush {
+        info!("{standing} pieces up, the next at {at}");
+    }
     match job {
         Job::Put(plan, make) => {
             spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);

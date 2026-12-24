@@ -180,6 +180,8 @@ pub struct Recipe {
     rooms: Vec<Transform>,
     /// Beds you could sleep in.
     pub beds: Vec<Vec3>,
+    /// The wicks of lit candles.
+    pub candles: Vec<Vec3>,
     /// Overhead cables.
     wires: Geo,
 }
@@ -281,6 +283,11 @@ impl Recipe {
                 colliders.paint(id, Ground::Metal);
             }
             ids.push(id);
+        }
+        if !self.candles.is_empty() {
+            let mid = self.candles.iter().sum::<Vec3>() / self.candles.len() as f32 + Vec3::Y * 0.22;
+            let light = PointLight { color: Color::srgb(1.0, 0.66, 0.34), intensity: 0.0, range: 8.0, radius: 0.05, shadow_maps_enabled: false, ..default() };
+            all.push(commands.spawn((Name::new("Candles"), crate::building::Lamplight { lit: true, walls: true }, light, Transform::from_translation(mid))).id());
         }
         for at in self.beds {
             let sleep = crate::Interactable { kind: crate::Interact::Bunk, label: "Sleep here".into(), radius: 0.8 };
@@ -450,6 +457,22 @@ impl<'a> Builder<'a> {
         };
         let mat = self.kit.notices.clone();
         self.film(&mat, c, rot, size, Rect::from_corners(uv.min / 2048.0, uv.max / 2048.0));
+    }
+
+    /// A lit candle standing on `at`. They give their light together, from the middle of them.
+    pub fn candle(&mut self, at: Vec3, r: f32, h: f32) {
+        if self.shell {
+            return;
+        }
+        let (wax, flame, foot) = (self.kit.trim.clone(), self.kit.flame.clone(), at - self.out.centre);
+        let round = |r: f32, h: f32| Mesh::from(Cylinder::new(r, h).mesh().resolution(12).build());
+        // What's run down it has set in a pool round its foot.
+        for (r, h, y) in [(r, h, h * 0.5), (r * 1.9, 0.006, 0.003), (r * 1.25, 0.02, 0.01)] {
+            self.part(&wax, false).add(&round(r, h), &Transform::from_translation(foot + Vec3::Y * y));
+        }
+        let drop = Sphere::new(0.0085).mesh().uv(8, 8);
+        self.part(&flame, false).add(&drop, &Transform::from_translation(foot + Vec3::Y * (h + 0.026)).with_scale(Vec3::new(1.0, 2.5, 1.0)));
+        self.out.candles.push(at + Vec3::Y * h);
     }
 
     /// The red stag, `size` across, on something that faces `rot * +Z`.

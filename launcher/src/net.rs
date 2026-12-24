@@ -87,13 +87,26 @@ fn get(url: &str) -> Option<String> {
     (r.status() == 200).then(|| text(r))?
 }
 
-/// The site's address, if it has one yet: it's in a file that comes with the game.
-pub fn site(at: &Path) -> Option<String> {
+/// The website, which opens in the browser, and the door beside it that the launcher itself uses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Site {
+    pub web: String,
+    pub door: String,
+}
+
+const SITE: [&str; 2] = ["https://efr.gurista.co.uk", "https://gameserver.gurista.co.uk"];
+
+/// Where it all is, if it's open. A file beside the launcher can say otherwise, a line for each.
+pub fn site(at: &Path) -> Option<Site> {
+    let told = std::fs::read_to_string(at).unwrap_or_default();
+    let mut told = told.lines().filter_map(proper);
+    let (web, door) = (told.next(), told.next());
+    let web = web.unwrap_or(SITE[0].into());
+    let door = door.unwrap_or(SITE[1].into());
     #[cfg(feature = "elsewhere")]
-    if let Ok(s) = std::env::var("REDMARCH_SITE") {
-        return Some(s);
-    }
-    proper(&std::fs::read_to_string(at).ok()?)
+    let (web, door) = std::env::var("REDMARCH_SITE").map_or((web, door), |s| (s.clone(), s));
+    get(&format!("{door}/api/me")).filter(|t| t.contains("\"name\""))?;
+    Some(Site { web, door })
 }
 
 /// Only a plain secure address will do: `https://name`, and nothing after it.

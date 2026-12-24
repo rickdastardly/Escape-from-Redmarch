@@ -35,3 +35,9 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# Playing films takes a fast decoder, in a test build too.
+[profile.dev]
+opt-level = 1
+[profile.dev.package.rav1d]
+opt-level = 3

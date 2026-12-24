@@ -119,7 +119,7 @@ fn widen(f: &mut SaveFile, ground: impl Fn(Vec2) -> f32) {
         let Some(base) = bases.iter().find(|b| b.0 == cells) else { continue };
         s.pos = [s.pos[0] + cells.x as f32 * CELL, s.pos[1] + base.1, s.pos[2] + cells.y as f32 * CELL];
         match &mut s.slot {
-            Slot::Cell(i, j) | Slot::Edge(i, j, _) | Slot::Roof(i, j) | Slot::Door(i, j, _) | Slot::Fence(i, j, _) => {
+            Slot::Cell(i, j) | Slot::Edge(i, j, _) | Slot::Roof(i, j) | Slot::Pitch(i, j) | Slot::Door(i, j, _) | Slot::Fence(i, j, _) => {
                 *i += cells.x;
                 *j += cells.y;
             }
@@ -463,7 +463,7 @@ fn load_game(
         Slot::Cell(..) => 0,
         Slot::Edge(..) | Slot::Door(..) | Slot::Fence(..) => 1,
         Slot::Roof(..) => 2,
-        Slot::Free => 3,
+        Slot::Pitch(..) | Slot::Free => 3,
     });
     let count = list.len();
     info!("Loading {SAVE_FILE}: day {}, {count} built pieces", clock.day);

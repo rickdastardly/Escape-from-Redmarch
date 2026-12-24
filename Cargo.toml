@@ -18,6 +18,13 @@ ron = "0.12"
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
+# The line to the server for a shared world (line.rs, coop.rs).
+tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+flate2 = "1"
+
 # How much memory the graphics card has left (safety.rs). Both are what Bevy already uses.
 wgpu = { version = "30", default-features = false }
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]

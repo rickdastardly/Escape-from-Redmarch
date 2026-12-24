@@ -544,6 +544,7 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
             }
         }
         Piece::Door => door(&mut w, make),
+        Piece::Pitch => pitch(&mut w),
         Piece::Stairs => stairs(&mut w),
         Piece::Campfire => {
             for i in 0..9 {
@@ -779,6 +780,54 @@ fn deck(w: &mut Work, y: f32) {
 }
 
 /// The leaf of a door, its middle at the origin.
+/// How high the ridge of a pitched roof is, and how far its eaves hang out past the wall.
+pub const RIDGE: f32 = 1.55;
+const EAVES: f32 = 0.42;
+
+/// One side of a pitched roof: highest along -z, its eaves at +z, on a flat roof.
+fn pitch(w: &mut Work) {
+    let (h, id) = (CELL * 0.5, Quat::IDENTITY);
+    let fall = (RIDGE / CELL).atan();
+    let tilt = Quat::from_rotation_x(fall);
+    // The middle of the slope at z, `up` off it.
+    let on = |x: f32, z: f32, up: f32| Vec3::new(x, RIDGE * (h - z) / CELL, z) + tilt * Vec3::Y * up;
+    // Shingles in courses, each lapping the one below it, no two quite the same.
+    let long = (CELL + EAVES) / fall.cos();
+    let courses = 11;
+    for r in 0..courses {
+        let f = w.of(Stuff::Planks);
+        let mut x = -h;
+        while x < h - 0.01 {
+            let wide = (0.2 + 0.16 * chance(f.n + 1, 41)).min(h - x);
+            let wide = if h - x - wide < 0.12 { h - x } else { wide };
+            let (slip, lift) = ((chance(f.n, 42) - 0.5) * 0.05, chance(f.n, 43) * 0.012);
+            let z = -h + (r as f32 + 0.5) / courses as f32 * long * fall.cos() + slip;
+            f.board(on(x + wide * 0.5, z, 0.075 + lift), Vec3::new(wide - 0.006, 0.026, long / courses as f32 + 0.1), tilt * Quat::from_rotation_x(0.07));
+            x += wide;
+        }
+    }
+    // What they're nailed to, and the ends of the rafters under the eaves.
+    w.of(Stuff::Planks).board(on(0.0, EAVES * 0.5, 0.03), Vec3::new(CELL, 0.024, long), tilt);
+    for i in 0..6 {
+        w.of(Stuff::Planks).board(on(-h + 0.25 + i as f32 * 0.5, h + EAVES * 0.5 - 0.09, -0.04), Vec3::new(0.07, 0.1, EAVES + 0.2), tilt);
+    }
+    // The gables: boards under the slope, and one along the edge of it.
+    for s in [-1.0f32, 1.0] {
+        let n = 14;
+        for i in 0..n {
+            let z = -h + (i as f32 + 0.5) / n as f32 * CELL;
+            let tall = RIDGE * (h - z) / CELL + 0.02;
+            if tall > 0.09 {
+                w.of(Stuff::Planks).board(Vec3::new(s * (h - 0.045), tall * 0.5, z), Vec3::new(0.03, tall, CELL / n as f32), id);
+            }
+        }
+        w.of(Stuff::Planks).board(on(s * (h - 0.014), EAVES * 0.5, -0.04), Vec3::new(0.034, 0.17, long), tilt);
+    }
+    // The tall side, for when there's nothing behind it, and half of the ridge.
+    w.boarding([-h, h, 0.0, RIDGE], -h + 0.02, 0.03, true);
+    w.of(Stuff::Planks).board(on(0.0, -h + 0.07, 0.112), Vec3::new(CELL, 0.03, 0.2), tilt);
+}
+
 fn door(w: &mut Work, make: Make) {
     let id = Quat::IDENTITY;
     if make == Make::Wood {
@@ -936,6 +985,12 @@ pub fn boxes(piece: Piece, depth: f32) -> Vec<(Vec3, Vec3)> {
                 })
                 .collect()
         }
+        Piece::Pitch => (0..5)
+            .map(|k| {
+                let top = RIDGE * (k as f32 + 0.5) / 5.0;
+                (Vec3::new(0.0, top * 0.5, cell - (k as f32 + 0.5) * CELL / 5.0), Vec3::new(cell, top * 0.5, CELL / 10.0))
+            })
+            .collect(),
         Piece::Storage => vec![(Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.52, 0.3, 0.32))],
         Piece::Workbench => vec![(Vec3::new(0.0, 0.47, 0.0), Vec3::new(0.85, 0.47, 0.4))],
         Piece::Sandbags => vec![(Vec3::new(0.0, 0.47, 0.0), Vec3::new(0.95, 0.47, 0.25))],

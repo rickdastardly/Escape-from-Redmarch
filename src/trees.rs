@@ -111,7 +111,7 @@ impl Geo {
                 let n = side * ang.cos() + up * ang.sin();
                 self.v(c + n * r, n, [s as f32 / sides as f32 * reps, v_off + t * len / BARK]);
                 // (Limbs are in the shade of their own needles.)
-                let k = if r0 < 0.06 { 0.4 } else { 1.0 };
+                let k = if r0 < 0.06 { 0.75 } else { 1.0 };
                 self.col.push([0.5 * k, 0.48 * k, 0.45 * k, 1.0]);
             }
         }
@@ -119,7 +119,7 @@ impl Geo {
         for ring in 0..rings {
             for s in 0..sides {
                 let i = start + ring * row + s;
-                self.idx.extend([i, i + row, i + 1, i + 1, i + row, i + row + 1]);
+                self.idx.extend([i, i + 1, i + row, i + 1, i + row + 1, i + row]);
             }
         }
     }
@@ -266,6 +266,22 @@ fn fir_of(rng: &mut StdRng, height: f32, coarse: f32) -> TreeMeshes {
 
 #[cfg(test)]
 mod tests {
+    /// Every face of the wood looks the way its normals say: the limbs were once inside out, and
+    /// shone white.
+    #[test]
+    fn no_wood_is_inside_out() {
+        let mut g = Geo::default();
+        for to in [Vec3::Y, Vec3::X, Vec3::new(-0.6, -0.3, 0.7)] {
+            g.tube(Vec3::ZERO, to, 0.05, 0.02, 5, 2, 0.0);
+        }
+        g.trunk(&|y| Vec3::Y * y, 0.3, 9.0, 10, [0.3, 0.7, 0.2]);
+        for t in g.idx.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(g.pos[i as usize]));
+            let n = Vec3::from(g.nrm[t[0] as usize]) + Vec3::from(g.nrm[t[1] as usize]) + Vec3::from(g.nrm[t[2] as usize]);
+            assert!((b - a).cross(c - a).dot(n) > 0.0, "{a} {b} {c}");
+        }
+    }
+
     use super::*;
 
     /// A picture read from the assets, to look up as the graphics card would.

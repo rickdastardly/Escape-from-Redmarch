@@ -854,11 +854,10 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                 b.place("cupboard", o.at(xc - 0.36, y, z(deep - 1.9)), nx, Some(("Medicine cupboard", 4, 4, LootTable::MedCabinet, 0.8)), loot);
             }
             // Candles, round the chest.
-            let wax = plain(&b.kit.trim);
             for i in 0..9 {
                 let a = PI * (0.08 + 0.84 * i as f32 / 8.0);
                 let (cx, cz, h) = (xm + a.cos() * 1.05, 0.62 + a.sin() * 0.95, 0.08 + 0.1 * ((i * 5) % 4) as f32 / 3.0);
-                bx(b, o, [cx, y + h * 0.5, z(cz)], [0.05, h, 0.05], &wax, false);
+                b.candle(o.at(cx, y, z(cz)), 0.022 + 0.004 * (i % 3) as f32, h);
             }
         }
         Fit::Hall => {

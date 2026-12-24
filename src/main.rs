@@ -88,6 +88,8 @@ mod shelter;
 mod showcase;
 mod level;
 mod limbs;
+#[allow(dead_code)] // Not used until coop.rs is.
+mod line;
 mod loading;
 mod locks;
 mod mags;

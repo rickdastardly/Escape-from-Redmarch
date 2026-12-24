@@ -181,6 +181,8 @@ pub struct Kit {
     pub notices: Handle<StandardMaterial>,
     /// What's painted on the doors of marked rooms (`tools/make_stag.py`).
     pub stag: Handle<StandardMaterial>,
+    /// A candle's flame: the same by day and by night.
+    pub flame: Handle<StandardMaterial>,
     /// A dark painted plinth (the concrete photo read as speckled up close).
     pub plinth: Handle<StandardMaterial>,
     /// Indoor ambient light: a soft, warm cube map for the light probe in each room.
@@ -630,6 +632,7 @@ pub fn spawn_street(
         let sheet = sheet_of(include_bytes!("../assets/textures/weather/stag.png"));
         mats.add(StandardMaterial { base_color_texture: Some(sheet), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.55, reflectance: 0.35, ..default() })
     };
+    let flame = mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(5.0, 2.9, 1.0)), unlit: true, ..default() });
     let scans = Scans::load(&mut worn, &mut mats, &mut meshes, &mut images);
     let ironwork: HashMap<&str, _> = [("manhole", 0.8), ("inspection", 0.7), ("gully", 0.56)]
         .into_iter()
@@ -695,7 +698,7 @@ pub fn spawn_street(
     wares.push(mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.2), metallic: 0.85, perceptual_roughness: 0.38, ..default() }));
     wares.push(flat(Color::srgb(0.17, 0.09, 0.05), 0.55, &mut mats));
     wares.push(flat(Color::srgb(0.07, 0.075, 0.08), 0.7, &mut mats));
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, stag, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone(), wares };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone(), wares };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
@@ -2066,11 +2069,10 @@ fn back_room(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, (s, inner, ba
         b.place("weapon_crate", at(Vec3::new(mid, 0.0, back - 0.5)), to_street, Some(("Marked chest", 8, 6, LootTable::Marked, 0.95)), loot);
         b.place("safe", far(0.32, 1.35), wall_x, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
         b.place("stash", at(Vec3::new(s * (x0 + 0.5), 0.0, back - 1.5)), wall_x + PI, Some(("Gun crate", 6, 4, LootTable::Military, 0.9)), loot);
-        let wax = b.kit.trim.clone();
         for i in 0..9 {
             let a = PI * (0.08 + 0.84 * i as f32 / 8.0);
             let tall = 0.08 + 0.1 * ((i * 5) % 4) as f32 / 3.0;
-            b.slab(at(Vec3::new(mid + a.cos() * 0.95, tall * 0.5, back - 0.55 - a.sin() * 0.55)), Vec3::new(0.05, tall, 0.05), yaw, wax.clone(), 1.0, false);
+            b.candle(at(Vec3::new(mid + a.cos() * 0.95, 0.0, back - 0.55 - a.sin() * 0.55)), 0.022 + 0.004 * (i % 3) as f32, tall);
         }
     } else {
         b.place("cupboard", at(Vec3::new(mid - s * 0.55, 0.0, back - 0.34)), to_street, Some(("Locked wardrobe", 5, 4, LootTable::Locked, 0.9)), loot);

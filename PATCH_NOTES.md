@@ -23,6 +23,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 **Markets**
 
 - **Twenty-four market places,** two to a territory, by the main roads. Each has five traders under striped awnings, a covered hall, a fire and a yard to park in, and they're marked on your map.
+- **Every stall is its own.** An armourer's with rifles racked and barrels on the bench, a grocer's crates of apples and turnips, a doctor's cabinet, a scrap dealer's heap, a tailor's rails. They light up at dusk.
 - **Haul it there in a truck.** Park in the yard and sell straight out of the back, one thing at a time or the whole load at once.
 - **Prices move.** Every day each market cries out for something and has too much of something else, so it's worth knowing where to take what.
 - **Access storage:** walk up to the back of any truck.
@@ -36,10 +37,10 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Your base**
 
-- **Twelve more things to build:** fences and gates, a bed, a weapon crate, ammo crates, a medicine cabinet, a strongroom, a key board, vegetable plots, and a gym.
+- **Thirteen more things to build:** fences and gates, a pitched shingle roof, a bed, a weapon crate, ammo crates, a medicine cabinet, a strongroom, a key board, vegetable plots, and a gym.
 - **Work out.** A punch bag, a weight bench and a pull-up bar, each good for different skills. Get the rhythm right and it's worth more.
 - **Sleep the night away** in your own bed or any bed you come across. A real mattress mends you half as fast again as a bag on the floor.
-- **They'll build round you.** People you've won over put up a fence and gates round your place, build cabins of their own beside it, dig vegetable plots, and others come to live there.
+- **They'll build round you.** People you've won over put up a fence and gates round your place, build cabins of their own beside it with proper roofs on, dig vegetable plots, and others come to live there.
 - Camps and depots out in the country have proper walls now: logs or sheet, gateways with a walk over them, watchtowers and huts.
 
 **Tasks**
@@ -58,6 +59,16 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 - **The character screen shows you**, wearing what you're wearing, with your gun in your hands and the other across your back. Drag to turn round.
 - **Healing** is done with your hands where you can see it: bandages wind on, a tourniquet twists tight, a needle goes in.
+
+**The launcher**
+
+- **A launcher for the game.** News, patch notes and the trailer in one place, and it keeps the game up to date for you.
+- The setup program is tiny now. It fetches the launcher, and the launcher fetches the game. If it's interrupted it carries on from where it stopped.
+- Log in with your account from the website, see which friends are about, and report a bug.
+
+**The woods**
+
+- Firs have proper dark branches under their needles, all the way out.
 
 **People**
 

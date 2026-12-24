@@ -705,7 +705,7 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
         })
         .id();
     let e = commands
-        .spawn((Name::new("Scav"), s, Transform::from_xyz(at.x, y, at.z), Visibility::default(), HeldGun { gun, chest: None, head: None, since: 0.0, was: (Quat::IDENTITY, Vec3::Y) }))
+        .spawn((Name::new("Scav"), s, Transform::from_xyz(at.x, y, at.z), Visibility::Hidden, HeldGun { gun, chest: None, head: None, since: 0.0, was: (Quat::IDENTITY, Vec3::Y) }))
         .with_children(|p| {
             // The models face +Z; scavs walk towards -Z.
             p.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
@@ -1642,10 +1642,10 @@ fn animate(
     time: Res<Time>,
     terrain: Res<Terrain>,
     a: Res<ScavAssets>,
-    mut scavs: Query<(&mut Scav, &mut Transform, Option<&mut ScavRig>)>,
+    mut scavs: Query<(&mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    for (mut s, mut tr, rig) in &mut scavs {
+    for (mut s, mut tr, mut vis, rig) in &mut scavs {
         if s.dead {
             // Go down, then stay down, lying with the slope.
             if s.death_t < 1.0 {
@@ -1690,6 +1690,9 @@ fn animate(
         if rig.clip != clip {
             transitions.play(&mut player, node, std::time::Duration::from_secs_f32(BLEND_SECS)).repeat();
             rig.clip = clip;
+        } else {
+            // Not seen until they're moving: the model stands with its arms out before that.
+            vis.set_if_neq(Visibility::Inherited);
         }
         if let Some(active) = player.animation_mut(node) {
             active.set_speed(rate.clamp(0.5, 1.6));

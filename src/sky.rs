@@ -373,6 +373,11 @@ fn update_lighting(
         let bright = 0.115 + 0.10 * last * (1.0 - smooth(-0.1, 0.02, h)) + 0.365 * smooth(-0.16, 0.02, h) + 0.52 * smooth(0.02, 0.3, h);
         (12.0 + (glow / bright).log2()).clamp(2.3, 12.0)
     } else {
+        if h <= -0.02 {
+            // The first moonlight stands in for the last of the sun's, falling as the eye opens
+            // up, so there's no black gap between them.
+            dl.illuminance = 1.1 * 2f32.powf(target);
+        }
         target
     };
     let adapt = if std::mem::take(&mut exposure_state.snap) { 1.0 } else { 1.0 - (-time.delta_secs() * 1.5).exp() };
