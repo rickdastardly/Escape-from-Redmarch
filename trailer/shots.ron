@@ -382,11 +382,11 @@
     ),
     // Two sides having it out in Pinewick, with nobody else to blame.
     (
-        name: "faction_fight", time: 0.41, clear: Some(0.8), warm: 60, frames: 110,
+        name: "faction_fight", time: 0.47, clear: Some(0.8), warm: 60, frames: 110,
         from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (4.0, 13.6, 2.3), look: (22.0, 21.4, 1.2), lens: Some(50.0)),
-            (at: (6.5, 13.6, 2.1), look: (22.0, 21.0, 1.2), lens: Some(50.0)),
+            (at: (10.0, 15.4, 2.0), look: (22.0, 21.4, 1.2), lens: Some(50.0)),
+            (at: (12.0, 15.8, 1.8), look: (22.0, 21.0, 1.2), lens: Some(50.0)),
         ]),
         camp: (20.0, 20.0),
         foes: [
