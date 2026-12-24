@@ -396,7 +396,7 @@ fn look(
     if val("inspect").is_none() {
         hands.inspect = None;
     }
-    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else { crate::UiMode::Play };
+    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else { crate::UiMode::Play };
     inv_ui.dirty = true;
     for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
         inv.stow(Item::new(id, (id.def().stack / 2).max(1)));

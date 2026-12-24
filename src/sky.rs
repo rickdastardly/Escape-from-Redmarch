@@ -128,7 +128,9 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
         FogVolume { density_factor: 0.0, absorption: 0.2, scattering: 0.8, scattering_asymmetry: 0.55, ..default() },
         Transform::from_scale(FOG_BOX),
     ));
-    commands.spawn((Name::new("Atmosphere"), Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256)))));
+    // (The planet's own ground shows between the last of the land and the horizon, so it has the
+    // colour of far-off fields rather than of plaster.)
+    commands.spawn((Name::new("Atmosphere"), Atmosphere { ground_albedo: Vec3::new(0.1, 0.112, 0.07), ..Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256))) }));
     commands.spawn((
         Name::new("Sun"),
         Celestial,

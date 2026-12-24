@@ -1267,7 +1267,7 @@ fn answer(
 #[derive(Component)]
 struct ParleyRoot;
 
-fn panel(mut commands: Commands, parley: Res<Parley>, ties: Res<Ties>, (mut images, mut crests): (ResMut<Assets<Image>>, ResMut<Crests>), roots: Query<Entity, With<ParleyRoot>>, mut last: Local<(u32, Vec<(Pick, String, bool)>)>) {
+fn panel(mut commands: Commands, binds: Res<crate::settings::Binds>, parley: Res<Parley>, ties: Res<Ties>, (mut images, mut crests): (ResMut<Assets<Image>>, ResMut<Crests>), roots: Query<Entity, With<ParleyRoot>>, mut last: Local<(u32, Vec<(Pick, String, bool)>)>) {
     if last.0 == parley.rev && last.1 == parley.picks {
         return;
     }
@@ -1313,7 +1313,7 @@ fn panel(mut commands: Commands, parley: Res<Parley>, ties: Res<Ties>, (mut imag
                     for (i, (_, label, ok)) in parley.picks.iter().enumerate() {
                         line(p, PickBtn(i), &format!("{}", i + 1), label, *ok);
                     }
-                    line(p, PickBtn(9), "E", "Leave it there", true);
+                    line(p, PickBtn(9), &crate::settings::key_name(binds.key(crate::settings::Action::Interact)), "Leave it there", true);
                 });
             });
         });
@@ -1322,7 +1322,7 @@ fn panel(mut commands: Commands, parley: Res<Parley>, ties: Res<Ties>, (mut imag
 /// A row you can click, with its key.
 fn line(p: &mut ChildSpawnerCommands, b: impl Bundle, key: &str, label: &str, ok: bool) {
     p.spawn((b, Interaction::default(), bevy::ui::FocusPolicy::Block, Node { column_gap: px(12), align_items: AlignItems::Center, padding: UiRect::axes(px(10), px(6)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if ok { 0.055 } else { 0.02 })))).with_children(|r| {
-        r.spawn((Node { width: px(24), height: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1)), ..default() }, BorderColor::all(if ok { GOLD } else { DIM.with_alpha(0.3) }))).with_child((Text::new(key), fonts::regular(14.0), TextColor(if ok { GOLD } else { DIM.with_alpha(0.4) })));
+        r.spawn((Node { min_width: px(24), height: px(24), padding: UiRect::horizontal(px(4)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1)), ..default() }, BorderColor::all(if ok { GOLD } else { DIM.with_alpha(0.3) }))).with_child((Text::new(key), fonts::regular(14.0), TextColor(if ok { GOLD } else { DIM.with_alpha(0.4) })));
         r.spawn((Text::new(label), fonts::regular(17.0), TextColor(if ok { INK } else { DIM.with_alpha(0.45) })));
     });
 }
