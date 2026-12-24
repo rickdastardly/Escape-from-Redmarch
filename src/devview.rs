@@ -36,6 +36,7 @@
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
 //! - `train=<bag|bench|bar>` works out on the nearest of those, `pin=<0 to 1>` holding one moment
+//! - `settle=<n>` builds you a cabin on the most level ground near there (the log says where) and moves that many friends in, who build round it at once
 //!
 //! `HOLDOUT_WALLS=<file>` writes down everything solid within 70 m of the view, for the tests.
 
@@ -58,9 +59,44 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
         }
     }
+}
+
+/// `settle=<n>`: a cabin of yours on level ground near the view, and that many friends come to live there, who
+/// get through the work as fast as it can be shown. `settle=<n>/<s>` stops them after
+/// that long.
+#[allow(clippy::too_many_arguments)]
+fn settle(
+    mut commands: Commands,
+    file: Res<LookFile>,
+    (a, world, terrain): (Option<Res<crate::building::BuildAssets>>, Option<Res<crate::world::WorldAssets>>, Option<Res<Terrain>>),
+    (mut colliders, mut grid, mut ties): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, ResMut<crate::factions::Ties>),
+    time: Res<Time>,
+    mut since: Local<Option<f32>>,
+) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Some(want) = line.split_whitespace().find_map(|w| w.strip_prefix("settle=")) else { return };
+    let (Some(a), Some(world), Some(terrain)) = (a, world, terrain) else { return };
+    let (n, long) = want.split_once('/').unwrap_or((want, "100000"));
+    let (Ok(n), Ok(long)) = (n.parse::<usize>(), long.parse::<f32>()) else { return };
+    let began = *since.get_or_insert_with(|| {
+        let at: Vec<f32> = line.split([',', ' ']).map_while(|v| v.parse().ok()).collect();
+        let cell = |v: f32| (v / crate::building::CELL).floor() as i32;
+        let at = crate::settle::level(Vec2::new(at[0], at[1]), &terrain, &colliders);
+        info!("settling at {at}");
+        for plan in crate::settle::house((cell(at.x), cell(at.y), 0), &terrain) {
+            crate::building::spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, crate::building::Make::Wood, true, None);
+        }
+        for p in crate::folk::PEOPLE.iter().step_by(3).take(n) {
+            ties.folk.insert(p.id.into(), crate::folk::Bond { friend: true, post: Some(crate::settle::HERE.into()), ..default() });
+        }
+        ties.rev += 1;
+        time.elapsed_secs()
+    });
+    ties.camp.rush = true;
+    ties.camp.work = if time.elapsed_secs() - began < long { 900.0 } else { 0.0 };
 }
 
 /// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.

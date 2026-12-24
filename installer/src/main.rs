@@ -166,7 +166,7 @@ impl Setup {
 
     fn play(&self) {
         let dir = PathBuf::from(self.dir.trim());
-        _ = std::process::Command::new(dir.join(work::EXE)).current_dir(&dir).spawn();
+        _ = std::process::Command::new(work::front(&dir)).current_dir(&dir).spawn();
     }
 }
 

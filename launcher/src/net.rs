@@ -1,0 +1,249 @@
+//! Talks to the game's website: the news, and your account and friends once you've logged in.
+//! The patch notes are kept with the launcher too, so they're there with no connection at all.
+//!
+//! The password goes straight to the site and is never written down. What's kept is a pass the
+//! site gives out for it, which can be called in from the account page, and it's only ever shown
+//! to the site that gave it out.
+
+use serde::{Deserialize, Serialize};
+use std::{io::Read, path::Path, time::Duration};
+
+const KEPT: &str = include_str!("../notes.json");
+/// Nothing it asks for is anywhere near this big.
+const MOST: u64 = 2 << 20;
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Build {
+    pub build: String,
+    pub date: String,
+    pub title: String,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Section {
+    pub name: String,
+    pub items: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct News {
+    pub id: i64,
+    pub title: String,
+    pub made: u64,
+    #[serde(skip)]
+    pub body: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Friends {
+    pub friends: Vec<Friend>,
+    pub asks: Vec<String>,
+    pub asked: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Friend {
+    pub name: String,
+    pub is: String,
+}
+
+/// The pass, who it's for, and which site gave it out.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Pass {
+    pub site: String,
+    pub name: String,
+    token: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Trouble {
+    /// The six figures from an authenticator app are wanted as well.
+    Two(String),
+    /// The pass isn't good any more.
+    Out,
+    /// What to tell them.
+    Said(String),
+}
+
+fn agent() -> ureq::Agent {
+    // (It follows nobody: a pass is for the address it was given to, and nowhere else.)
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).user_agent("game-launcher/1.0").max_redirects(0).http_status_as_error(false).build().into()
+}
+
+fn text(r: ureq::http::Response<ureq::Body>) -> Option<String> {
+    let mut s = String::new();
+    r.into_body().into_reader().take(MOST).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+fn get(url: &str) -> Option<String> {
+    let r = agent().get(url).call().ok()?;
+    (r.status() == 200).then(|| text(r))?
+}
+
+/// The site's address, if it has one yet: it's in a file that comes with the game.
+pub fn site(at: &Path) -> Option<String> {
+    #[cfg(feature = "elsewhere")]
+    if let Ok(s) = std::env::var("REDMARCH_SITE") {
+        return Some(s);
+    }
+    proper(&std::fs::read_to_string(at).ok()?)
+}
+
+/// Only a plain secure address will do: `https://name`, and nothing after it.
+fn proper(s: &str) -> Option<String> {
+    let s = s.trim().trim_end_matches('/');
+    let host = s.strip_prefix("https://")?;
+    (host.contains('.') && host.len() < 200 && !host.starts_with(['.', '-']) && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).then(|| s.to_string())
+}
+
+/// The patch notes, as long as there are some. A small build may have no name of its own.
+fn read_notes(t: &str) -> Option<Vec<Build>> {
+    let mut n: Vec<Build> = serde_json::from_str(t).ok()?;
+    for b in n.iter_mut().filter(|b| b.title.is_empty()) {
+        b.title = "Fixes and touches".into();
+    }
+    (!n.is_empty()).then_some(n)
+}
+
+pub fn notes_kept() -> Vec<Build> {
+    read_notes(KEPT).unwrap_or_default()
+}
+
+/// The newest patch notes there are, from the site.
+pub fn notes(site: &str) -> Option<Vec<Build>> {
+    read_notes(&get(&format!("{site}/notes.json"))?)
+}
+
+/// The announcements on the forum, newest first, with the words of the first few.
+pub fn news(site: &str) -> Option<Vec<News>> {
+    #[derive(Deserialize)]
+    struct All {
+        threads: Vec<News>,
+    }
+    #[derive(Deserialize)]
+    struct Thread {
+        posts: Vec<Post>,
+    }
+    #[derive(Deserialize)]
+    struct Post {
+        body: String,
+    }
+    let mut n = serde_json::from_str::<All>(&get(&format!("{site}/api/threads?board=0"))?).ok()?.threads;
+    n.sort_by_key(|n| std::cmp::Reverse(n.made));
+    n.truncate(6);
+    for n in n.iter_mut().take(3) {
+        let t = get(&format!("{site}/api/thread?id={}", n.id)).and_then(|t| serde_json::from_str::<Thread>(&t).ok());
+        n.body = t.and_then(|t| t.posts.into_iter().next()).map_or(String::new(), |p| p.body);
+    }
+    Some(n)
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Answer {
+    error: String,
+    two: bool,
+    token: String,
+    name: String,
+}
+
+const NOBODY: &str = "Couldn't get through to the website. Check your connection and try again.";
+
+pub fn log_in(site: &str, name: &str, password: &str, code: &str) -> Result<Pass, Trouble> {
+    let body = serde_json::json!({ "name": name.trim(), "password": password, "code": code.trim(), "launcher": true });
+    let r = agent().post(format!("{site}/api/login")).content_type("application/json").send(body.to_string()).map_err(|_| Trouble::Said(NOBODY.into()))?;
+    let ok = r.status() == 200;
+    let a: Answer = text(r).and_then(|t| serde_json::from_str(&t).ok()).ok_or(Trouble::Said(NOBODY.into()))?;
+    match a {
+        a if ok && !a.token.is_empty() => Ok(Pass { site: site.into(), name: a.name, token: a.token }),
+        a if a.two => Err(Trouble::Two(a.error)),
+        a if a.error.is_empty() => Err(Trouble::Said(NOBODY.into())),
+        a => Err(Trouble::Said(a.error)),
+    }
+}
+
+impl Pass {
+    fn ask(&self, what: &str, say: Option<serde_json::Value>) -> Result<String, Trouble> {
+        let (url, pass) = (format!("{}/api/{what}", self.site), format!("Bearer {}", self.token));
+        let r = match say {
+            Some(s) => agent().post(url).header("authorization", pass).content_type("application/json").send(s.to_string()),
+            None => agent().get(url).header("authorization", pass).call(),
+        };
+        let r = r.map_err(|_| Trouble::Said(NOBODY.into()))?;
+        let code = r.status().as_u16();
+        let t = text(r).ok_or(Trouble::Said(NOBODY.into()))?;
+        match code {
+            200 => Ok(t),
+            401 => Err(Trouble::Out),
+            _ => Err(Trouble::Said(serde_json::from_str::<Answer>(&t).ok().map(|a| a.error).filter(|e| !e.is_empty()).unwrap_or(NOBODY.into()))),
+        }
+    }
+
+    /// "Still here", and how everybody else is.
+    pub fn here(&self, playing: bool) -> Result<Friends, Trouble> {
+        self.ask("here", Some(serde_json::json!({ "playing": playing })))?;
+        serde_json::from_str(&self.ask("friends", None)?).map_err(|_| Trouble::Said(NOBODY.into()))
+    }
+
+    /// Ask to be friends, say yes, say no, or part: "friend" or "unfriend".
+    pub fn friend(&self, what: &str, name: &str) -> Result<(), Trouble> {
+        self.ask(what, Some(serde_json::json!({ "name": name.trim() }))).map(drop)
+    }
+
+    /// Hand the pass back, so that it's no use to anybody.
+    pub fn leave(&self) {
+        _ = self.ask("logout", Some(serde_json::json!({})));
+    }
+
+    pub fn read(at: &Path) -> Option<Self> {
+        let kept = std::fs::read(at).ok()?;
+        serde_json::from_slice(&crate::pc::unseal(&kept)?).ok()
+    }
+
+    /// Kept so that only this person on this computer can read it.
+    pub fn write(&self, at: &Path) {
+        if let Some(d) = at.parent() {
+            _ = std::fs::create_dir_all(d);
+        }
+        if let Some(b) = serde_json::to_vec(self).ok().and_then(|b| crate::pc::seal(&b)) {
+            _ = std::fs::write(at, b);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_secure_address_will_do() {
+        assert_eq!(proper("https://redmarch.example.net/\n").as_deref(), Some("https://redmarch.example.net"));
+        for no in ["", "http://redmarch.example.net", "https://", "https://localhost", "https://a.b@c.d", "https://a.b/path", "https://a.b:99", "https://a.b?x", "<html>https://a.b", "https://.a.b", "404: Not Found"] {
+            assert_eq!(proper(no), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn the_notes_that_come_with_it_can_be_read() {
+        let n = notes_kept();
+        assert!(n.len() > 20 && n.iter().all(|b| !b.title.is_empty() && !b.sections.is_empty()));
+    }
+
+    #[test]
+    fn a_pass_is_kept_and_read_back() {
+        let at = std::env::temp_dir().join(format!("redmarch-pass-{}", std::process::id()));
+        let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
+        p.write(&at);
+        assert!(Pass::read(&at) == Some(p));
+        std::fs::write(&at, b"rubbish").unwrap();
+        assert!(Pass::read(&at).is_none());
+        std::fs::remove_file(at).unwrap();
+    }
+}

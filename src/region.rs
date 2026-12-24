@@ -1496,6 +1496,74 @@ mod tests {
         assert_eq!(whole().sites, r.sites);
     }
 
+    /// Going by road at forty miles an hour, which is good going round the bends, it's five minutes and more from any of the
+    /// eight cities to the next.
+    #[test]
+    fn it_is_a_long_way_between_cities() {
+        use std::{cmp::Reverse, collections::BinaryHeap};
+        let r = &*REGION;
+        // Where roads come within a few metres of each other, you can turn off one onto another.
+        let at: Vec<Vec2> = r.roads.iter().flat_map(|w| w.points.iter().copied()).collect();
+        let mut next: Vec<Vec<(usize, f32)>> = vec![Vec::new(); at.len()];
+        let mut join = |a: usize, b: usize| {
+            let d = at[a].distance(at[b]);
+            next[a].push((b, d));
+            next[b].push((a, d));
+        };
+        let mut first = 0;
+        for w in &r.roads {
+            (first + 1..first + w.points.len()).for_each(|i| join(i - 1, i));
+            first += w.points.len();
+        }
+        let cell = |p: Vec2| (p / 40.0).floor().as_ivec2();
+        let mut near: std::collections::HashMap<IVec2, Vec<usize>> = default();
+        for (i, p) in at.iter().enumerate() {
+            near.entry(cell(*p)).or_default().push(i);
+        }
+        for (i, p) in at.iter().enumerate() {
+            for (x, y) in (-1..=1).flat_map(|x| (-1..=1).map(move |y| (x, y))) {
+                for &j in near.get(&(cell(*p) + IVec2::new(x, y))).into_iter().flatten().filter(|j| **j > i && at[**j].distance(*p) < 30.0) {
+                    join(i, j);
+                }
+            }
+        }
+        // And in a town you can get from any street to any other.
+        for p in &r.places {
+            let inside: Vec<usize> = (0..at.len()).filter(|i| p.holds(at[*i], 25.0)).collect();
+            inside.windows(2).for_each(|w| join(w[0], w[1]));
+            if let (Some(a), Some(b)) = (inside.first(), inside.last()) {
+                join(*a, *b);
+            }
+        }
+        let names = ["Pinewick", "Cinderbrook", "Saint Orrin", "Port Merrow", "Varnholt", "Fort Aldous", "Sallowmere", "Queenswell"];
+        let cities: Vec<_> = names.iter().map(|n| r.places.iter().find(|p| p.name == *n).unwrap()).collect();
+        for (i, from) in cities.iter().enumerate() {
+            let mut best = vec![f32::MAX; at.len()];
+            let mut todo = BinaryHeap::new();
+            for (k, _) in at.iter().enumerate().filter(|(_, p)| from.holds(**p, 0.0)) {
+                best[k] = 0.0;
+                todo.push(Reverse((0u32, k)));
+            }
+            while let Some(Reverse((d, k))) = todo.pop() {
+                if d as f32 > best[k] * 10.0 + 1.0 {
+                    continue;
+                }
+                for &(j, step) in &next[k] {
+                    if best[k] + step < best[j] {
+                        best[j] = best[k] + step;
+                        todo.push(Reverse(((best[j] * 10.0) as u32, j)));
+                    }
+                }
+            }
+            let mins = |to: &Place| at.iter().zip(&best).filter(|(p, _)| to.holds(**p, 0.0)).map(|(_, d)| *d).fold(f32::MAX, f32::min) / 18.0 / 60.0;
+            let mut all: Vec<_> = cities.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, c)| (mins(c), c.name)).collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!("{}: {}", from.name, all.iter().map(|(m, n)| format!("{n} {m:.1}")).collect::<Vec<_>>().join(", "));
+            assert!(all[0].0 > 5.0, "{} is only {:.1} minutes from {}", from.name, all[0].0, all[0].1);
+            assert!(all[6].0 < 60.0, "there's no road from {} to {}", from.name, all[6].1);
+        }
+    }
+
     /// `cargo test region_picture -- --ignored`: the plan as a picture, in /tmp/region.ppm.
     #[test]
     #[ignore]

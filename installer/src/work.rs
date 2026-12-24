@@ -16,6 +16,8 @@ use std::{
 
 pub const GAME: &str = "Escape from Redmarch";
 pub const EXE: &str = "EscapeFromRedmarch.exe";
+/// Starts the game, and is what the shortcuts open.
+pub const LAUNCHER: &str = "Launcher.exe";
 const SOURCE: &str = "https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download/EscapeFromRedmarch-Windows.zip";
 /// Where the list of what was put in the folder is kept, for taking it out again.
 const LIST: &str = "installed.txt";
@@ -379,6 +381,12 @@ pub fn installed(dir: &Path) -> bool {
     dir.join(EXE).is_file()
 }
 
+/// What to open to play: the launcher, or the game itself in a build from before there was one.
+pub fn front(dir: &Path) -> PathBuf {
+    let l = dir.join(LAUNCHER);
+    if l.is_file() { l } else { dir.join(EXE) }
+}
+
 /// How much a folder holds, in bytes.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn weight(dir: &Path) -> u64 {
@@ -493,6 +501,9 @@ mod tests {
             assert!(!d.join(left).exists(), "{left} was left behind");
         }
         assert_eq!(build_here(&d).as_deref(), Some("29"));
+        assert_eq!(front(&d), d.join(EXE));
+        fs::write(d.join(LAUNCHER), "").unwrap();
+        assert_eq!(front(&d), d.join(LAUNCHER));
         // Playing it, then updating it.
         fs::create_dir_all(d.join("saves")).unwrap();
         fs::write(d.join("saves/holdout.ron"), "day 9").unwrap();

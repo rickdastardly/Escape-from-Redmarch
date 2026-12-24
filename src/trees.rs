@@ -110,7 +110,9 @@ impl Geo {
                 let ang = s as f32 / sides as f32 * TAU;
                 let n = side * ang.cos() + up * ang.sin();
                 self.v(c + n * r, n, [s as f32 / sides as f32 * reps, v_off + t * len / BARK]);
-                self.col.push([0.5, 0.48, 0.45, 1.0]);
+                // (Limbs are in the shade of their own needles.)
+                let k = if r0 < 0.06 { 0.4 } else { 1.0 };
+                self.col.push([0.5 * k, 0.48 * k, 0.45 * k, 1.0]);
             }
         }
         let row = sides + 1;

@@ -43,6 +43,9 @@ pub struct Camp {
     pub others: Vec<u8>,
     /// Work done and not yet used, in seconds of one person's time.
     pub work: f32,
+    /// No waiting between jobs, for looking at what they make.
+    #[serde(skip)]
+    pub rush: bool,
     /// The last day somebody could have turned up, and food was brought in.
     pub day: u32,
 }
@@ -167,6 +170,13 @@ fn clear(p: Vec2, r: f32, terrain: &Terrain, colliders: &Colliders) -> bool {
         })
 }
 
+/// The most level open ground there is within 160 m of `p`.
+pub fn level(p: Vec2, terrain: &Terrain, colliders: &Colliders) -> Vec2 {
+    let at = (-20..=20).flat_map(|i| (-20..=20).map(move |j| p + Vec2::new(i as f32, j as f32) * 8.0));
+    let score = |q: Vec2| fall(q, 16.0, terrain) + fall(q, 8.0, terrain) + if clear(q, 14.0, terrain, colliders) { 0.0 } else { 8.0 };
+    at.map(|q| (score(q), q)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |b| b.1)
+}
+
 /// How much the ground falls across a square of `r` either way.
 fn fall(p: Vec2, r: f32, terrain: &Terrain) -> f32 {
     let h = [(-r, -r), (r, -r), (-r, r), (r, r), (0.0, 0.0)].map(|(x, z)| terrain.height(p.x + x, p.y + z));
@@ -175,7 +185,7 @@ fn fall(p: Vec2, r: f32, terrain: &Terrain) -> f32 {
 
 /// Every piece of a house two cells by two, in the order it goes up. `door` is which way it faces:
 /// 0 to -z, 1 to +x, 2 to +z, 3 to -x.
-fn house((i0, j0, door): (i32, i32, u8), terrain: &Terrain) -> Vec<Plan> {
+pub fn house((i0, j0, door): (i32, i32, u8), terrain: &Terrain) -> Vec<Plan> {
     let corners = || (0..=2).flat_map(|i| (0..=2).map(move |j| terrain.height((i0 + i) as f32 * CELL, (j0 + j) as f32 * CELL)));
     let (top, low) = (corners().fold(f32::MIN, f32::max) + 0.25, corners().fold(f32::MAX, f32::min));
     let mut out = Vec::new();
@@ -243,7 +253,7 @@ fn choose_ground(camp: &mut Camp, people: usize, terrain: &Terrain, colliders: &
             for j in z0 + 1..z1 - 2 {
                 let p = Vec2::new(i as f32 + 1.0, j as f32 + 1.0) * CELL;
                 let drop = fall(p, 3.0, terrain);
-                if drop < 1.7 && !taken(camp, p, 3.4) && clear(p, 4.0, terrain, colliders) {
+                if drop < 3.0 && !taken(camp, p, 3.4) && clear(p, 4.0, terrain, colliders) {
                     // Towards the edges, on the level, leaving the middle to you.
                     let score = drop * 4.0 - p.distance(middle) * 0.12;
                     if best.is_none_or(|b| score < b.0) {
@@ -265,10 +275,10 @@ fn choose_ground(camp: &mut Camp, people: usize, terrain: &Terrain, colliders: &
             let mut x = x0 as f32 * CELL + 2.6;
             while x < x1 as f32 * CELL - 2.2 {
                 let p = Vec2::new(x, z);
-                if fall(p, 1.2, terrain) < 0.55 && !taken(camp, p, 2.0) && clear(p, 1.6, terrain, colliders) {
+                if fall(p, 1.2, terrain) < 1.0 && !taken(camp, p, 2.0) && clear(p, 1.6, terrain, colliders) {
                     // Together, in rows.
                     let near = camp.plots.iter().map(|q| q.distance(p)).fold(f32::MAX, f32::min);
-                    let score = if camp.plots.is_empty() { -p.distance(middle) * 0.3 + camp.houses.iter().map(|h| 12.0 / (mid(h.0, h.1).distance(p) + 1.0)).sum::<f32>() } else { near };
+                    let score = fall(p, 1.2, terrain) * 6.0 + if camp.plots.is_empty() { -p.distance(middle) * 0.3 + camp.houses.iter().map(|h| 12.0 / (mid(h.0, h.1).distance(p) + 1.0)).sum::<f32>() } else { near };
                     if best.is_none_or(|b| score < b.0) {
                         best = Some((score, p));
                     }
@@ -375,7 +385,7 @@ fn work(
     if *wait > 0.0 || me.translation.distance(base) > CLOSE {
         return;
     }
-    *wait = 0.8;
+    *wait = if ties.camp.rush { 0.0 } else { 0.8 };
     if ties.camp.ring.is_none() {
         let cells: Vec<_> = structures.iter().filter(|(_, s)| s.player_built).filter_map(|(_, s)| if let Slot::Cell(i, j) = s.slot { Some((i, j)) } else { None }).collect();
         ties.camp.ring = lay_out(&cells).or_else(|| lay_out(&[((base.x / CELL).floor() as i32, (base.z / CELL).floor() as i32)]));

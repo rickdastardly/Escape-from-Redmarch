@@ -205,6 +205,9 @@ pub struct Kit {
     pub chalk: Handle<StandardMaterial>,
     pub trim: Handle<StandardMaterial>,
     pub wire: Handle<crate::scans::WireMaterial>,
+    /// What's sold in markets: red, orange, green, earth, pale, sacking, brown glass, a lit bulb,
+    /// brass, leather and slate.
+    pub wares: Vec<Handle<StandardMaterial>>,
 }
 
 /// The kit, for whatever goes up after the start.
@@ -491,7 +494,7 @@ pub fn spawn_street(
         .map(|c| mats.add(StandardMaterial { base_color: c, perceptual_roughness: 0.62, reflectance: 0.3, ..default() }))
         .collect();
     // Striped canvas, faded by years of sun: one stripe pair per texture repeat (0.6 m).
-    let awnings = [([46, 78, 58], [214, 206, 182]), ([118, 38, 36], [222, 212, 190]), ([38, 52, 82], [220, 218, 208])]
+    let awnings = [([46, 78, 58], [214, 206, 182]), ([118, 38, 36], [222, 212, 190]), ([38, 52, 82], [220, 218, 208]), ([92, 30, 58], [206, 160, 78]), ([62, 116, 122], [226, 224, 214])]
         .into_iter()
         .map(|(a, c)| {
             use bevy::{
@@ -684,7 +687,15 @@ pub fn spawn_street(
         Prop { close: world.mil_crate.clone(), far, mat: world.mil_crate_mat.clone(), size: Vec3::new(1.2, 0.55, 0.62) }
     };
     props.insert("weapon_crate", mil);
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, stag, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
+    let mut wares: Vec<_> = [([0.42, 0.045, 0.03], 0.42), ([0.66, 0.26, 0.05], 0.6), ([0.27, 0.36, 0.17], 0.75), ([0.36, 0.25, 0.14], 0.85), ([0.76, 0.71, 0.58], 0.65), ([0.46, 0.38, 0.25], 0.98), ([0.16, 0.075, 0.025], 0.12)]
+        .into_iter()
+        .map(|(c, rough)| flat(Color::srgb(c[0], c[1], c[2]), rough, &mut mats))
+        .collect();
+    wares.push(mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.86, 0.6), emissive: LinearRgba::rgb(9.0, 5.2, 2.0), ..default() }));
+    wares.push(mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.2), metallic: 0.85, perceptual_roughness: 0.38, ..default() }));
+    wares.push(flat(Color::srgb(0.17, 0.09, 0.05), 0.55, &mut mats));
+    wares.push(flat(Color::srgb(0.07, 0.075, 0.08), 0.7, &mut mats));
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, stag, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone(), wares };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;

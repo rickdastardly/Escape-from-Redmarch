@@ -16,7 +16,7 @@ pub use imp::*;
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use crate::work::{EXE, GAME};
+    use crate::work::{EXE, GAME, front};
     use windows::{
         Win32::{
             Storage::FileSystem::GetDiskFreeSpaceExW,
@@ -70,11 +70,11 @@ mod imp {
     pub fn settle_in(dir: &Path, on_desktop: bool) {
         let exe = dir.join(EXE);
         if let Some(l) = start_menu() {
-            _ = link(&l, &exe);
+            _ = link(&l, &front(dir));
         }
         if let Some(l) = desktop() {
             if on_desktop {
-                _ = link(&l, &exe);
+                _ = link(&l, &front(dir));
             }
         }
         let remover = dir.join("Uninstall.exe");
