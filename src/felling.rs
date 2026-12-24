@@ -136,9 +136,9 @@ struct Splinter(Handle<Mesh>, Handle<StandardMaterial>);
 #[derive(Component, Clone, Copy)]
 struct Notch(f32, f32);
 
-/// The bare wood of a notch, and one of these for each tree that's been hit.
+/// The bare wood of a notch, by how far off it is: under so many metres for each (`INTO_BARK`).
 #[derive(Resource)]
-struct BareWood(Handle<StandardMaterial>);
+struct BareWood([Handle<StandardMaterial>; 3]);
 
 /// A cut in a trunk with its bark `r` from the middle (by the angle from the cut's), the way an axe leaves it: straight across the back, nearly flat
 /// below and sloping above, bigger the `deep`er it is. It really does go in: `INTO_BARK` has it
@@ -203,20 +203,22 @@ fn notch(r: impl Fn(f32) -> f32, deep: f32) -> Mesh {
     flat.with_computed_smooth_normals()
 }
 
-/// How far ahead of where it is a cut is drawn, so that bark in front of it doesn't hide it: about
-/// a tenth of the way to your eye. (From behind the tree its faces are turned away.)
-const INTO_BARK: f32 = 2_000_000.0;
+/// How far ahead of where it is a cut is drawn, so that bark in front of it doesn't hide it. A deep
+/// one goes in a hand's length: a fifth of the way to your eye when you're at it with an axe, and
+/// very little from across a clearing, where more would bring it out in front of the next tree.
+/// Up to how many metres, and how much. (From behind the tree its faces are turned away.)
+const INTO_BARK: [(f32, f32); 3] = [(2.2, 3_600_000.0), (6.0, 1_600_000.0), (f32::MAX, 600_000.0)];
 
 pub struct FellingPlugin;
 
 impl Plugin for FellingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Blow>().add_systems(Startup, setup).add_systems(Update, (blows, shudder, wear, fall, chips, keep_the_cut).run_if(resource_exists::<WorldAssets>));
+        app.add_message::<Blow>().add_systems(Startup, setup).add_systems(Update, (blows, shudder, wear, fall, chips, keep_the_cut, near_or_far).run_if(resource_exists::<WorldAssets>));
     }
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
-    commands.insert_resource(BareWood(mats.add(StandardMaterial { base_color: Color::srgb(0.80, 0.62, 0.40), perceptual_roughness: 0.88, reflectance: 0.3, depth_bias: INTO_BARK, ..default() })));
+    commands.insert_resource(BareWood(INTO_BARK.map(|(_, depth_bias)| mats.add(StandardMaterial { base_color: Color::srgb(0.80, 0.62, 0.40), perceptual_roughness: 0.88, reflectance: 0.3, depth_bias, ..default() }))));
     commands.insert_resource(Splinter(meshes.add(Cuboid::new(0.026, 0.007, 0.05)), mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.26), perceptual_roughness: 0.9, ..default() })));
 }
 
@@ -268,7 +270,7 @@ fn blows(
                 let out = tr.rotation.inverse() * (b.at - tr.translation).with_y(0.0);
                 let cut = Notch((b.at.y - tr.translation.y) / tr.scale.y, out.x.atan2(out.z));
                 let at = Transform::from_xyz(0.0, cut.0, 0.0).with_rotation(Quat::from_rotation_y(cut.1));
-                let cut = commands.spawn((cut, Mesh3d(meshes.add(shape(cut))), MeshMaterial3d(wood.0.clone()), bevy::light::NotShadowCaster, at)).id();
+                let cut = commands.spawn((cut, Mesh3d(meshes.add(shape(cut))), MeshMaterial3d(wood.0[0].clone()), bevy::light::NotShadowCaster, at)).id();
                 commands.entity(b.node).add_child(cut);
             }
             if done {
@@ -312,6 +314,17 @@ fn blows(
             let dust = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (Vec3::new(0.42, 0.40, 0.37) * day).extend(if done { 0.5 } else { 0.4 }), time.elapsed_secs_wrapped(), 1.6).soften(0.2));
             let out = Vec3::new(rng.random_range(-1.0..1.0), rng.random_range(0.1..0.9), rng.random_range(-1.0..1.0)) * if done { 0.9 } else { 0.4 };
             card(&mut commands, &world, dust, b.at + out * 0.3 * (k > 0) as u8 as f32, Quat::IDENTITY, Puff { vel: out + b.normal * 0.5, slow: 2.4, size: (0.15, size), grow: 3.0, age: 0.0, life: 1.5 });
+        }
+    }
+}
+
+fn near_or_far(wood: Res<BareWood>, eye: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut cuts: Query<(&GlobalTransform, &mut MeshMaterial3d<StandardMaterial>), With<Notch>>) {
+    let Ok(eye) = eye.single() else { return };
+    for (at, mut mat) in &mut cuts {
+        let far = eye.translation().distance(at.translation());
+        let n = INTO_BARK.iter().position(|b| far < b.0).unwrap_or(2);
+        if mat.0 != wood.0[n] {
+            mat.0 = wood.0[n].clone();
         }
     }
 }

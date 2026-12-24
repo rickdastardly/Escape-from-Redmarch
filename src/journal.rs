@@ -295,11 +295,11 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
         // All of Redmarch.
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(10), ..default() }).with_children(|col| {
             col.spawn((Text::new("THE TWELVE TERRITORIES"), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
-            col.spawn((Node { width: px(520), height: px(470), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|o| {
+            col.spawn((Node { width: px(710), height: px(424), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|o| {
                 // The way west, out to the Respite.
-                o.spawn((Text::new("< THE RESPITE"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(DONE), Node { position_type: PositionType::Absolute, left: px(2), top: px(164), ..default() }));
+                o.spawn((Text::new("< THE RESPITE"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(DONE), Node { position_type: PositionType::Absolute, left: px(12), top: px(118), ..default() }));
                 for (n, land) in lands.iter().enumerate() {
-                    let (here, c, size) = (n == at, Vec2::new(260.0, 235.0) + land.at / HALF * Vec2::new(236.0, 208.0), Vec2::new(150.0, 80.0));
+                    let (here, c, size) = (n == at, Vec2::new(355.0, 212.0) + land.at / HALF * Vec2::new(312.0, 206.0), Vec2::new(150.0, 62.0));
                     o.spawn((
                         Node {
                             position_type: PositionType::Absolute,
@@ -309,7 +309,7 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
                             height: px(size.y),
                             flex_direction: FlexDirection::Column,
                             justify_content: JustifyContent::End,
-                            padding: UiRect::all(px(7)),
+                            padding: UiRect::axes(px(8), px(5)),
                             border: UiRect::all(px(if here { 2.0 } else { 1.0 })),
                             ..default()
                         },
@@ -317,17 +317,16 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
                         BackgroundColor(if here { Color::srgba(0.93, 0.76, 0.36, 0.12) } else { Color::srgba(0.0, 0.0, 0.0, 0.35) }),
                     ))
                     .with_children(|t| {
-                        t.spawn((Text::new(format!("{}", n + 1)), fonts::title(14.0), TextColor(if here { GOLD } else { DIM })));
+                        t.spawn((Text::new(format!("{}{}", n + 1, if here { "   YOU ARE HERE" } else { "" })), fonts::title(13.0), LetterSpacing::Px(1.0), TextColor(if here { GOLD } else { DIM })));
                         t.spawn((Text::new(land.name.to_uppercase()), fonts::title(17.0), LetterSpacing::Px(1.0), TextColor(if here { INK } else { DIM })));
-                        if here {
-                            t.spawn((Text::new("YOU ARE HERE"), font(10.0), TextColor(GOLD)));
-                        }
                     });
                 }
             });
-            for (n, land) in lands.iter().enumerate() {
-                col.spawn((Text::new(format!("{}  {}: {}", n + 1, land.name, land.about)), font(13.0), TextColor(if n == at { INK } else { DIM })));
-            }
+            col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|list| {
+                for (n, land) in lands.iter().enumerate() {
+                    list.spawn((Text::new(format!("{}  {}: {}", n + 1, land.name, land.about)), font(13.0), TextColor(if n == at { INK } else { DIM })));
+                }
+            });
         });
     });
 }

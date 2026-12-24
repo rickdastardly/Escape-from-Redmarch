@@ -47,7 +47,7 @@ enum Look {
 }
 
 /// The bags as they stand on the ground (tools/build_dropped.py), and first aid and food.
-const BAGS: &str = "items/ground.glb";
+pub const BAGS: &str = "items/ground.glb";
 const AID: &str = "items/aid.glb";
 
 #[derive(Resource)]
@@ -491,7 +491,6 @@ mod tests {
             let b = LootBox { name: String::new(), grid: hold_all(vec![Item::new(id, 1)]), hidden: Vec::new(), search_t: 0.0 };
             match look(&b, None) {
                 Look::Aid(name) => has(&aid, name),
-                Look::Worn(ItemId::DuffelBag | ItemId::RaidPack | ItemId::FieldRucksack | ItemId::ChestRig) => {}
                 Look::Worn(id) => has(&worn, crate::icons::worn_layer(id).unwrap()),
                 _ => {}
             }

@@ -197,6 +197,8 @@ pub enum Interact {
     /// One thing lying there, and a pack put down (drops.rs).
     Take,
     Wear,
+    /// A friend who's down, for as long as you hold the key (coop.rs).
+    Help,
 }
 
 /// Anything you can press E on.

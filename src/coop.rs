@@ -21,14 +21,17 @@ use crate::{
     player::{Damage, Player, PlayerCamera},
     sky::{DayClock, ExposureState},
     weapons::{FxAssets, Gunshot, HandKind, Hands},
-    Notify, UiMode, WorldRng,
+    Interact, Interactable, Notify, UiMode, WorldRng,
 };
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
 /// Goes up whenever the words below change: two games that don't speak the same don't play together.
-const TALK: u16 = 2;
+const TALK: u16 = 3;
+/// How long a friend has to get you up, and how long it takes them.
+const HELD_ON: f32 = 120.0;
+const GETTING_UP: f32 = 4.0;
 /// Times a second the others hear where you are.
 const RATE: f32 = 20.0;
 /// How far behind a friend is shown, seconds: enough for a couple of words to go missing.
@@ -81,6 +84,8 @@ pub enum Word {
     Throw { kind: ItemId, from: [f32; 3], vel: [f32; 3], fuse: Option<f32> },
     /// A blow at a tree or a rock.
     Blow { what: crate::land::Planted, at: [f32; 3], normal: [f32; 3], dir: [f32; 3], left: f32 },
+    /// I've got you up.
+    Up,
     /// What I've open, and nobody else can have till I'm done.
     Using(Option<crate::share::Key>),
     /// The camps with people of mine in them, which nobody else need fill.
@@ -209,6 +214,8 @@ struct Friend {
     camps: Vec<u16>,
     /// The light on their gun, while it's on.
     lit: Option<Entity>,
+    /// Seconds since they went down.
+    down: f32,
 }
 
 impl Friend {
@@ -231,6 +238,8 @@ impl Friend {
 pub struct Friends {
     room: Room,
     them: HashMap<u8, Friend>,
+    /// Somebody's got you up, just now.
+    up: Option<String>,
 }
 
 impl Friends {
@@ -265,13 +274,19 @@ impl Friends {
         self.them.values().any(|f| f.known)
     }
 
+    /// Who might still get you up that long after you went down, and how long they've got.
+    pub fn can_help(&self, down: f32) -> Option<(&str, f32)> {
+        let f = self.them.values().find(|f| f.known && f.last.as_ref().is_some_and(|m| !m.down))?;
+        (down < HELD_ON).then(|| (f.name.as_str(), HELD_ON - down))
+    }
+
     pub fn name(&self, n: u8) -> Option<&str> {
         Some(&self.them.get(&n)?.name)
     }
 
     /// Where they all are, for the maps.
     pub fn places(&self) -> impl Iterator<Item = (Vec2, &'static str)> + '_ {
-        self.them.values().filter(|f| f.known).filter_map(|f| Some((Vec3::from_array(f.last.as_ref().filter(|m| !m.down)?.pose.at).xz(), f.label)))
+        self.them.values().filter(|f| f.known).filter_map(|f| Some((Vec3::from_array(f.last.as_ref()?.pose.at).xz(), f.label)))
     }
 
     /// Somebody who isn't asleep, if anybody isn't.
@@ -315,6 +330,7 @@ impl Plugin for CoopPlugin {
             .add_systems(PreUpdate, hear.run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, (show, names).chain().run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, (seat_them, take_lead).chain().before(crate::drive::roll).run_if(resource_exists::<ScavAssets>))
+            .add_systems(Update, (help, got_up).run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, show_folk.run_if(resource_exists::<ScavAssets>))
             .add_systems(PostUpdate, (tell, tell_shots, pass_on, tell_folk, tell_tasks, tell_throws));
     }
@@ -412,6 +428,9 @@ pub fn hear(
                     Word::Shot(s) => {
                         let Some(owner) = f.who(s.who) else { continue };
                         let from = Vec3::from_array(s.from);
+                        if !from.is_finite() {
+                            continue;
+                        }
                         // To see, not to feel: their own game says what these hit.
                         let round = crate::ballistics::Round { damage: 0.0, ..crate::ballistics::round(s.round) };
                         for (i, w) in s.ways.iter().take(12).enumerate() {
@@ -472,7 +491,12 @@ pub fn hear(
                     Word::Fell { who, at, yaw, fall, by, head, blast, left } => {
                         let Some((e, _)) = f.souls.remove(&who) else { continue };
                         let Ok((mut s, mut tr)) = scavs.get_mut(e) else { continue };
-                        (tr.translation, tr.rotation) = (at.into(), Quat::from_rotation_y(yaw));
+                        let at = Vec3::from_array(at);
+                        if !at.is_finite() || !yaw.is_finite() {
+                            commands.entity(e).despawn();
+                            continue;
+                        }
+                        (tr.translation, tr.rotation) = (at, Quat::from_rotation_y(yaw));
                         (s.dead, s.death_t, s.fall, s.yaw, s.head, s.blast, s.hp) = (true, 0.0, fall, yaw, head, blast, 0.0);
                         s.by_player = by == Some(you);
                         s.afar = None;
@@ -533,6 +557,10 @@ pub fn hear(
                         if [at, normal, dir].iter().flatten().all(|v| v.is_finite()) {
                             blows.write(Blow { node: e, kind: n.kind, at: at.into(), normal: normal.into(), dir: dir.into(), left: left.clamp(0.0, 1.0), theirs: true });
                         }
+                    }
+                    Word::Up => {
+                        let who = f.name.clone();
+                        friends.up = Some(who);
                     }
                     Word::Using(what) => {
                         match what {
@@ -639,10 +667,11 @@ fn show(
         };
         let Ok((mut tr, mut s, held)) = bodies.get_mut(e) else { continue };
         if s.dead {
+            f.down += time.delta_secs();
             continue;
         }
         if me.down {
-            (s.dead, s.death_t) = (true, 0.0);
+            (s.dead, s.death_t, f.down) = (true, 0.0, 0.0);
             continue;
         }
         (tr.translation, tr.rotation) = (at, Quat::from_rotation_y(p.yaw));
@@ -667,6 +696,72 @@ fn show(
             }
         }
     }
+}
+
+/// Getting a friend up off the ground: stand over them and hold the key.
+#[allow(clippy::too_many_arguments)]
+fn help(
+    mut commands: Commands,
+    (time, line, mode): (Res<Time>, Res<Line>, Res<UiMode>),
+    (keys, binds, focus): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<crate::player::Focus>),
+    friends: Res<Friends>,
+    mut reach: ResMut<crate::reach::Reach>,
+    mut down: Query<(&Scav, Option<&mut Interactable>)>,
+    mut held: Local<f32>,
+) {
+    let on = focus.target.as_ref().filter(|t| t.1 == Interact::Help && *mode == UiMode::Play && keys.pressed(binds.key(Action::Interact))).map(|t| t.0);
+    if on.is_none() {
+        *held = 0.0;
+    }
+    for (n, f) in &friends.them {
+        let Some((e, (s, thing))) = f.body.and_then(|e| Some((e, down.get_mut(e).ok()?))) else { continue };
+        let can = s.dead && f.down < HELD_ON && f.last.as_ref().is_some_and(|m| m.down);
+        let Some(mut thing) = thing else {
+            if can {
+                commands.entity(e).insert(Interactable { kind: Interact::Help, label: String::new(), radius: 0.9 });
+            }
+            continue;
+        };
+        if !can {
+            commands.entity(e).remove::<Interactable>();
+            continue;
+        }
+        if on == Some(e) {
+            let was = *held;
+            *held += time.delta_secs();
+            if !reach.on() {
+                reach.start(crate::reach::How::Open, None, focus.at.unwrap_or_default());
+            }
+            if was < GETTING_UP && *held >= GETTING_UP && let Ok(data) = postcard::to_allocvec(&Word::Up) {
+                line.say(Say::To(*n, data));
+            }
+        }
+        let label = if on == Some(e) { format!("Getting {} up: {:.0}%", f.name, (*held / GETTING_UP * 100.0).min(100.0)) } else { format!("Hold to get {} up", f.name) };
+        if thing.label != label {
+            thing.label = label;
+        }
+    }
+}
+
+/// And being got up: where you lay, with all you had, and not much blood in you.
+fn got_up(
+    mut friends: ResMut<Friends>,
+    (mut mode, o): (ResMut<UiMode>, Res<crate::player::Outing>),
+    (mut body, mut vitals): (ResMut<crate::health::Body>, ResMut<crate::player::Vitals>),
+    mut you: Query<&mut Player>,
+    mut notify: MessageWriter<Notify>,
+) {
+    if friends.up.is_none() {
+        return;
+    }
+    let Some(who) = friends.up.take().filter(|_| *mode == UiMode::Dead && o.over < HELD_ON + 5.0) else { return };
+    body.brought_round();
+    (vitals.health, vitals.stamina) = (body.overall(), 30.0);
+    if let Ok(mut p) = you.single_mut() {
+        *p = Player { yaw: p.yaw, pace: p.pace, knack: p.knack, ..default() };
+    }
+    *mode = UiMode::Play;
+    notify.write(Notify(format!("{who} got you up. See to yourself before you do anything else.")));
 }
 
 /// What you've done for your tasks, for whoever's at the same ones beside you.
@@ -980,13 +1075,15 @@ fn names(
             commands.entity(e).despawn();
             continue;
         }
-        let at = friends.body(tag.0).and_then(|b| bodies.get(b).ok()).filter(|(_, s)| !s.dead).map(|(t, s)| t.translation + s.skull + Vec3::Y * 0.32);
+        let body = friends.body(tag.0).and_then(|b| bodies.get(b).ok());
+        let down = body.is_some_and(|b| b.1.dead);
+        let at = body.map(|(t, s)| t.translation + if s.dead { Vec3::Y * 0.7 } else { s.skull + Vec3::Y * 0.32 });
         let on = at.filter(|_| *mode == UiMode::Play).and_then(|p| Some((camera.world_to_viewport(eye, p).ok()? / view.0, p.distance(eye.translation()))));
         vis.set_if_neq(if on.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((s, far)) = on {
             let wide = friends.them[&tag.0].name.chars().count() as f32 * 7.4;
             (node.left, node.top) = (px(s.x - wide * 0.5), px(s.y - 20.0));
-            color.0 = Color::srgba(0.78, 0.9, 0.72, (1.15 - far / 160.0).clamp(0.35, 0.95));
+            color.0 = if down { Color::srgb(0.95, 0.36, 0.28) } else { Color::srgba(0.78, 0.9, 0.72, (1.15 - far / 160.0).clamp(0.35, 0.95)) };
         }
     }
 }
@@ -1146,16 +1243,28 @@ fn attend_more(
     mut crates: Query<(&crate::airdrop::Drop, Option<&mut LootBox>)>,
     mut kept: ResMut<crate::save::Kept>,
     mut hurt: MessageReader<Damage>,
+    (window, mut send, binds, focus): (Query<Entity, With<bevy::window::PrimaryWindow>>, crate::monkey::Send, Res<Binds>, Res<crate::player::Focus>),
 ) {
     let step = std::time::Duration::from_secs_f32(crate::monkey::STEP);
     std::thread::sleep(step.saturating_sub(k.beat.elapsed()));
     k.beat = std::time::Instant::now();
     let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
-    (*body, *vitals) = (default(), default());
+    if *mode != UiMode::Dead {
+        (*body, *vitals) = (default(), default());
+    }
     if !friends.them.values().any(|f| f.known) && k.began.is_none() {
         return;
     }
     let t = k.began.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f32();
+    // The guest goes down at 27 seconds, and the other gets them up.
+    let helping = !k.guest && (29.0..36.0).contains(&t);
+    if helping && t < 30.0 {
+        tr.translation = Vec3::new(k.at.x + 1.3, terrain.height(k.at.x + 1.3, k.at.y) + 0.1, k.at.y);
+        (p.yaw, p.pitch) = (std::f32::consts::FRAC_PI_2, -0.8);
+    }
+    if let Ok(w) = window.single() {
+        send.set(Held::Key(binds.key(Action::Interact)), helping && t > 30.5, w);
+    }
     let to = k.at + if k.guest { Vec2::ZERO } else { Vec2::new(4.0, 0.0) };
     if tr.translation.xz().distance(to) > 12.0 {
         (tr.translation, p.vel) = (Vec3::new(to.x, terrain.height(to.x, to.y) + 0.3, to.y), Vec3::ZERO);
@@ -1164,6 +1273,10 @@ fn attend_more(
         info!("DUO {t:.1} hurt for {:.0} from {:.1}", h.amount, h.from);
     }
     let when: &[f32] = if k.guest { &[12.0, 20.0, 40.0, 60.0] } else { &[5.0, 16.0, 50.0, 54.0] };
+    if k.guest && (27.0..27.2).contains(&t) && *mode == UiMode::Play {
+        body.blood = 0.0;
+        *mode = UiMode::Dead;
+    }
     if when.get(k.done).is_some_and(|w| t > *w) {
         k.done += 1;
         match (k.guest, k.done) {
@@ -1193,8 +1306,8 @@ fn attend_more(
         let fell: Vec<_> = crates.iter().map(|(d, l)| (d.to.xz(), l.map(|l| l.grid.items.len()))).collect();
         let busy: Vec<_> = story.progress.iter().enumerate().filter(|(i, p)| story.status[*i] == crate::story::Status::Active && p.iter().any(|n| *n > 0)).map(|(i, p)| (&story.defs[i].id, p)).collect();
         info!(
-            "DUO {t:.0} day {} {:.2}h speed {:.1}, {:?} dark {:.1}; drops {fell:.1?}; grenades {:.1?}; garrison {:?}; tasks {busy:?}; friend up {}, scavs {}",
-            clock.day, clock.t * 24.0, clock.speed, *mode, sleep.dark, live.iter().map(|t| t.translation.xz()).collect::<Vec<_>>(), ties.of(Side::Garrison), friends.awake().is_some(), scavs.iter().count()
+            "DUO {t:.0} day {} {:.2}h speed {:.1}, {:?} dark {:.1}; drops {fell:.1?}; grenades {:.1?}; garrison {:?}; tasks {busy:?}; friend up {}, scavs {}, blood {:.0}, looking at {:?}",
+            clock.day, clock.t * 24.0, clock.speed, *mode, sleep.dark, live.iter().map(|t| t.translation.xz()).collect::<Vec<_>>(), ties.of(Side::Garrison), friends.awake().is_some(), scavs.iter().count(), body.blood, focus.target.as_ref().map(|t| &t.2)
         );
     }
     if t > if k.guest { 100.0 } else { 105.0 } && kept.leaving.is_none() {

@@ -58,16 +58,16 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "29";
+pub const BUILD: &str = "30";
 const NEWS: [(&str, &str); 8] = [
-    ("Sixteen kilometres of it", "Twelve territories and eight cities, each built its own way. Pick your ground and hold it."),
-    ("Seven factions", "They fight each other whether you're there or not, and remember what you do."),
-    ("Your own colours", "Name a faction, plant a banner, hire guards and win people over."),
-    ("Over 300 tasks", "Spread over every territory, from people with voices of their own."),
-    ("Trucks", "Five kinds. Room in the glovebox, behind the seats, on the roof and in the back."),
-    ("Trees come down", "The cut opens with every blow, then get clear. Rocks chip, crack and burst."),
-    ("Check your magazine", "Nothing tells you what's in it until you've looked."),
-    ("Three more skills", "And every one says what it does for you now, and what comes next."),
+    ("Sixteen kilometres of it", "Twelve territories and eight cities, with villages all the way between them."),
+    ("Markets", "Twenty-four, with prices that move. Fill a truck and sell straight out of the back."),
+    ("Ten more guns", "American, British and German among them, each with magazines of its own."),
+    ("Locked rooms", "The best of everything is behind a marked door, and somebody's got the key."),
+    ("They build round you", "People you've won over put up fences, cabins and vegetable plots beside your base."),
+    ("Sleep, and work out", "A bed takes you to morning. A bench, a bar and a bag make you stronger."),
+    ("Sixty-eight more tasks", "From four new people, each with a story to tell."),
+    ("See yourself", "The character screen shows you in all you're wearing."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.

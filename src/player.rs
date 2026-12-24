@@ -1101,7 +1101,7 @@ pub(crate) fn interact(
             Interact::Door => {
                 doors.write(DoorToggle(*e));
             }
-            Interact::Talk => {}
+            Interact::Talk | Interact::Help => {}
             Interact::Errand => {
                 errand.write(crate::errands::Begin(*e));
             }

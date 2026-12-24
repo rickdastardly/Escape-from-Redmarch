@@ -60,6 +60,8 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 - **The character screen shows you**, wearing what you're wearing, with your gun in your hands and the other across your back. Drag to turn round.
 - **Healing** is done with your hands where you can see it: bandages wind on, a tourniquet twists tight, a needle goes in.
+- The raid pack, the field rucksack, the duffel bag and the chest rig show when they're worn, on you and on everybody else.
+- The map page has room for all twelve territories.
 
 **The launcher**
 

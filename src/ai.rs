@@ -872,11 +872,21 @@ const WORN: &str = "characters/worn.glb";
 /// What a vest, a helmet or a pack is made of, in the space of the bone it rides on.
 pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
     let Some(m) = crate::icons::worn_layer(id).and_then(|n| g.named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
-    let part = |p: &bevy::gltf::GltfPrimitive| {
-        let label = p.material.as_ref()?.path()?.label()?.to_owned();
-        Some((p.mesh.clone(), server.load(format!("{WORN}#{label}/std"))))
+    // Three bags have the same pictures on your back as on the ground (tools/more_gear.py).
+    let ground: &[u8] = match id {
+        ItemId::DuffelBag => &[0],
+        ItemId::RaidPack => &[1],
+        ItemId::FieldRucksack => &[2, 3],
+        _ => &[],
     };
-    m.primitives.iter().filter_map(part).collect()
+    let part = |(i, p): (usize, &bevy::gltf::GltfPrimitive)| {
+        let mat = match ground.get(i) {
+            Some(n) => format!("{}#Material{n}/std", crate::drops::BAGS),
+            None => format!("{WORN}#{}/std", p.material.as_ref()?.path()?.label()?),
+        };
+        Some((p.mesh.clone(), server.load(mat)))
+    };
+    m.primitives.iter().enumerate().filter_map(part).collect()
 }
 
 /// Put a scav's vest, helmet and pack on them, once both the skeleton and the gear are in.
@@ -1914,7 +1924,7 @@ mod tests {
         let n = u32::from_le_bytes(d[12..16].try_into().unwrap()) as usize;
         let json = String::from_utf8_lossy(&d[20..20 + n]).into_owned();
         use ItemId::*;
-        for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, HikingPack, AssaultPack] {
+        for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, ChestRig, HikingPack, AssaultPack, RaidPack, FieldRucksack, DuffelBag] {
             let name = crate::icons::worn_layer(id).unwrap();
             assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {WORN}");
         }

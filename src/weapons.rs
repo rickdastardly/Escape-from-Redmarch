@@ -1541,12 +1541,11 @@ fn swing_pose(kind: HandKind, t: f32, bite: bool) -> (Vec3, Quat) {
             (Vec3::new(-0.18, -0.17, -0.12), Vec3::new(-0.95, 1.0, 0.35)),
         )
     } else {
-        // From over the right shoulder, down to the left. (Any further round and you'd see where
-        // the sleeve ends.)
+        // From over the right shoulder, down to the left, the edge landing where you're looking.
         (
             (Vec3::new(0.06, 0.15, 0.06), Vec3::new(0.75, -0.30, -0.40)),
-            (Vec3::new(-0.13, 0.03, -0.15), Vec3::new(-0.72, 0.60, 0.52)),
-            (Vec3::new(-0.25, -0.18, -0.10), Vec3::new(-1.0, 0.95, 0.66)),
+            (Vec3::new(-0.27, 0.03, -0.18), Vec3::new(-0.72, 0.60, 0.52)),
+            (Vec3::new(-0.37, -0.18, -0.11), Vec3::new(-1.0, 0.95, 0.66)),
         )
     };
     let mix = |a: (Vec3, Vec3), b: (Vec3, Vec3), k: f32| (a.0.lerp(b.0, k), a.1.lerp(b.1, k));

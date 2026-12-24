@@ -29,7 +29,7 @@ impl How {
     pub fn of(kind: Interact) -> Option<Self> {
         Some(match kind {
             Interact::Door | Interact::Drive => How::Handle,
-            Interact::Loot | Interact::Workbench | Interact::SleepingBag | Interact::Bunk => How::Open,
+            Interact::Loot | Interact::Workbench | Interact::SleepingBag | Interact::Bunk | Interact::Help => How::Open,
             Interact::Fiber | Interact::Take | Interact::Wear | Interact::Farm => How::Pick,
             Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand | Interact::Refuel | Interact::Mend | Interact::Train => How::Press,
             Interact::RainBarrel => How::Dip,

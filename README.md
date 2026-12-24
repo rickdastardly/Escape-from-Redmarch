@@ -4,7 +4,7 @@
 
 A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, take on tasks from the survivors, choose which of seven factions to cross, and build something of your own: a base, a following, and the ground to keep them on.
 
-**Status:** early development, demo build 29. The whole of Redmarch is there: eight territories, eight kilometres across, each with a city of its own.
+**Status:** early development, demo build 30. The whole of Redmarch is there: twelve territories, sixteen kilometres across, with eight cities five to ten minutes' drive apart.
 
 ![Trailer still](media/trailer_still.jpg)
 
@@ -16,7 +16,7 @@ A first-person survival game about scavenging, base building and combat, written
 
 ### [Download the installer](../../releases/latest/download/EscapeFromRedmarch-Setup.exe) (4 MB)
 
-That's the only file you need. Run it and it downloads the whole game (1.7 GB), checks it, and puts it on your Start menu. Run it again later to update (it keeps your saves), or to remove the game.
+That's the only file you need. Run it and it puts the launcher on your Start menu. The launcher downloads the game (1.9 GB), checks it, and keeps it up to date, with the news, the patch notes and the trailer in it. Your saves stay. Run the installer again to mend the launcher, or to remove the game.
 
 If you'd rather do it by hand, [the complete game is also there as one zip](../../releases/latest/download/EscapeFromRedmarch-Windows.zip). Unzip it anywhere and run `EscapeFromRedmarch.exe`. Keep the `assets` folder next to the exe.
 
@@ -26,16 +26,17 @@ You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan
 
 ## Features so far
 
-- **Explore:** eight cities, from Cinderbrook's foundries to Port Merrow's docks, Saint Orrin's walls and Queenswell's terraces, with towns, villages, farms, forts and ruins between them in eight kilometres of forest, fen, coast and hills. Every building is open to walk into and search, and every place is built in its own brick, stone and plaster.
+- **Explore:** eight cities, from Cinderbrook's foundries to Port Merrow's docks, Saint Orrin's walls and Queenswell's terraces, with towns, villages, farms, forts and ruins between them in sixteen kilometres of forest, fen, coast and hills. Every building is open to walk into and search, and every place is built in its own brick, stone and plaster.
 - **Scavenge:** search shops, houses, sheds, cars, safes and bodies. Locked cabinets and crates open with keys, or by breaking the lock if you don't mind the whole street hearing it. Supply drops come down under a parachute every other day.
-- **Fight:** eight guns, twenty-two parts to fit, and real magazines that go in and out by hand, round by round if you have to. Bullets drop and go through thin cover. Scavs fight from cover, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
+- **Fight:** eighteen guns from Russia, America, Britain and Germany, twenty-two parts to fit, and real magazines that go in and out by hand, round by round if you have to. Bullets drop and go through thin cover. Scavs fight from cover, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
 - **Move:** crouch to any height, walk as quietly as you like, lean, climb and lie down. What you carry changes all of it.
 - **Take sides:** seven factions fight over the country and remember what you do to them. Win people over, start a faction of your own with its name and banner, take ground and hold it.
-- **Drive:** thirty-two trucks of five kinds stand by the roads. They need fuel and repairs, carry what you can't in the back, on the roof and in the cab, and tell every scav for a hundred metres that you're coming.
+- **Drive:** forty-four trucks of five kinds stand by the roads. They need fuel and repairs, carry what you can't in the back, on the roof and in the cab, and tell every scav for a hundred metres that you're coming.
 - **Survive:** bandages, tourniquets, splints and medicine; food, water, cooking and sleep.
-- **Build:** twenty-one base pieces in timber, stone or steel, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
-- **Grow:** twenty-three skills, eight weapon masteries and fifty levels, all earned by doing.
-- **Take on work:** over three hundred voiced tasks from seventeen people across the map, and a trade with each of them.
+- **Build:** thirty-four base pieces in timber, stone or steel, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
+- **Grow:** thirty-one skills, eight weapon masteries and fifty levels, all earned by doing.
+- **Take on work:** three hundred and seventy-four tasks from people across the map, and a trade with each of them.
+- **Trade:** twenty-four markets with five traders in each, where prices change by the day and you sell straight out of your truck.
 - **Find your way:** a mini map and a full map, both drawn from the world, with scavs you've spotted and marks you place yourself.
 
 ## Controls

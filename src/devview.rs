@@ -337,7 +337,7 @@ fn look(
     if has("calm") {
         for (mut s, mut t) in &mut scavs {
             (s.awareness, s.last_seen) = (0.0, None);
-            if t.translation.with_y(0.0).distance(Vec3::new(x, 0.0, z)) < 14.0 && !s.dead {
+            if t.translation.with_y(0.0).distance(Vec3::new(x, 0.0, z)) < 14.0 && !s.dead && s.afar.is_none() {
                 t.translation.x += 60.0;
             }
         }

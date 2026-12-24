@@ -505,6 +505,7 @@ fn death_screen(
     you: Query<&Transform, With<crate::player::Player>>,
     mut q: Query<(&mut Visibility, &mut BackgroundColor), With<DeathScreen>>,
     mut texts: Query<(&DeathText, &mut Text, &mut TextColor)>,
+    friends: Res<crate::coop::Friends>,
 ) {
     let dead = *mode == UiMode::Dead;
     for (mut v, mut bg) in &mut q {
@@ -535,6 +536,10 @@ fn death_screen(
             },
             3 => o.downed.to_string(),
             4 => crate::menu::place_name(at),
+            9 => match friends.can_help(o.over) {
+                Some((who, left)) => format!("{who} can still get you up, for another {}:{:02}. Space to get up at the shelter instead", left as u32 / 60, left as u32 % 60),
+                None => "Space to get up at the shelter".into(),
+            },
             _ => continue,
         };
         if t.0 != line {

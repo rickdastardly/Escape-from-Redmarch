@@ -171,6 +171,16 @@ impl Body {
         self.part(p).hp <= 0.0
     }
 
+    /// Up off the ground with a friend's help, and only just.
+    pub fn brought_round(&mut self) {
+        for p in Part::ALL {
+            let w = &mut self.parts[p.idx()];
+            w.hp = w.hp.max(p.max() * if p.is_vital() { 0.35 } else { 0.1 });
+            w.bleed = default();
+        }
+        (self.blood, self.pain) = (self.blood.max(48.0), self.pain.max(55.0));
+    }
+
     pub fn dead(&self) -> bool {
         self.blood <= 0.0 || Part::ALL.into_iter().any(|p| p.is_vital() && self.ruined(p))
     }

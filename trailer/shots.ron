@@ -302,7 +302,8 @@
         view: Fp(at: (-2172.0, -240.0), look: (-2180.0, -246.0, 1.5), gun: Some(Hatchet)),
         camp: (-2172.0, -240.0),
         node: Some(Tree),
-        fire: [(1, 170)],
+        // (The fifth blow's the last. Then stand back.)
+        fire: [(1, 68)],
     ),
     // A pickaxe into a rock until there's nothing left of it.
     (
