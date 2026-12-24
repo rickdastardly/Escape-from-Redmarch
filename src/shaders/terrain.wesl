@@ -149,7 +149,7 @@ fn road_at(i: vec2<i32>) -> vec4<f32> {
     return vec4<f32>(select(f32(side) / 100.0 - 10.0, 99.0, side == 2047u), bitcast<f32>(t.x), v);
 }
 
-fn path_at(whole: bool, i: vec2<i32>) -> vec4<f32> {
+fn texel_at(whole: bool, i: vec2<i32>) -> vec4<f32> {
     if (whole) {
         return road_at(i);
     }
@@ -162,7 +162,7 @@ fn path_in(whole: bool, half: f32, p: vec2<f32>) -> Path {
     let g = clamp((p + half) / metres - 0.5, vec2<f32>(0.0), size - 1.001);
     let i = floor(g);
     let f = g - i;
-    let near = path_at(whole, vec2<i32>(round(g)));
+    let near = texel_at(whole, vec2<i32>(round(g)));
     var out: Path;
     out.across = near.x;
     out.along = near.y;
@@ -180,7 +180,7 @@ fn path_in(whole: bool, half: f32, p: vec2<f32>) -> Path {
     let reference = near.y + dot(off0, out.dir);
     for (var k = 0; k < 4; k++) {
         let c = vec2<f32>(f32(k & 1), f32(k >> 1));
-        let t = path_at(whole, vec2<i32>(i + c));
+        let t = texel_at(whole, vec2<i32>(i + c));
         let kind = length(t.zw) - 1.0;
         let d = normalize(t.zw + vec2<f32>(1e-5, 0.0));
         let off = p - ((i + c + 0.5) * metres - half);

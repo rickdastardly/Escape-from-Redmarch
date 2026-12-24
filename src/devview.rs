@@ -25,6 +25,7 @@
 //! - `truck=<n>` puts you at the wheel of the nth pickup (yaw and pitch from straight ahead), with
 //!   `do=<forward|back|left|right|jump|light>+...` held down (light is a tap); `bytruck=<n>` stands you where x,z,yaw
 //!   say, measured from it. Without either, `do=<forward|back|left|right|jump|sprint>+...` walks you off
+//! - `fly=<m>` holds you that far off the ground, with nothing in your hands
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
 //!
@@ -49,8 +50,21 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(PreUpdate, truck.after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(PreUpdate, truck.after(bevy::input::InputSystems));
         }
+    }
+}
+
+/// `fly=<m>`.
+fn fly(file: Res<LookFile>, terrain: Res<Terrain>, mut player: Query<(&mut Player, &mut Transform)>, mut view: Query<&mut Visibility, With<crate::weapons::ViewModel>>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Some(h) = line.split_whitespace().find_map(|w| w.strip_prefix("fly=")?.parse::<f32>().ok()) else { return };
+    let mut at = line.split([',', ' ']).map_while(|v| v.parse::<f32>().ok());
+    let (Some(x), Some(z), Ok((mut p, mut t))) = (at.next(), at.next(), player.single_mut()) else { return };
+    p.vel = Vec3::ZERO;
+    t.translation = Vec3::new(x, terrain.height(x, z) + h, z);
+    for mut v in &mut view {
+        v.set_if_neq(Visibility::Hidden);
     }
 }
 

@@ -691,6 +691,9 @@ pub fn reserve_uids_above(max: u32) {
     NEXT_UID.fetch_max(max + 1, Ordering::Relaxed);
 }
 
+/// You've got so good at it that you always know how many rounds are left (skills.rs).
+pub static COUNTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub uid: u32,
@@ -702,6 +705,9 @@ pub struct Item {
     /// Which round is in it (guns and magazines; none means the ordinary one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<ItemId>,
+    /// How many rounds you last saw in it, if you've looked and haven't fired since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<u16>,
     /// What's left of a medkit or a bottle of tablets (see `ItemId::charges`).
     #[serde(default)]
     pub charge: u16,
@@ -719,7 +725,7 @@ fn new_condition() -> f32 {
 
 impl Item {
     pub fn new(id: ItemId, count: u16) -> Self {
-        Self { uid: NEXT_UID.fetch_add(1, Ordering::Relaxed), id, count, rot: false, loaded: 0, round: None, charge: id.charges().unwrap_or(0), condition: 1.0, mods: Vec::new() }
+        Self { uid: NEXT_UID.fetch_add(1, Ordering::Relaxed), id, count, rot: false, loaded: 0, round: None, known: None, charge: id.charges().unwrap_or(0), condition: 1.0, mods: Vec::new() }
     }
     pub fn loaded(id: ItemId, rounds: u16) -> Self {
         let mut it = Self::new(id, 1);
@@ -731,6 +737,25 @@ impl Item {
         let mut it = Self::loaded(id, rounds);
         it.condition = rng.random_range(0.45..0.92);
         it
+    }
+    /// You've just looked: you know what's in it.
+    pub fn counted(mut self) -> Self {
+        self.known = Some(self.loaded);
+        self
+    }
+    /// Whether you know how many rounds are in it. (A loose magazine's top round shows, so an
+    /// empty one is plain to see.)
+    pub fn sure(&self) -> bool {
+        self.known == Some(self.loaded) || self.loaded == 0 && crate::mags::holds(self.id).is_some() || COUNTS.load(Ordering::Relaxed)
+    }
+    /// How many rounds are in it, as far as you know, out of `cap`.
+    pub fn rounds_known(&self, cap: u16) -> String {
+        if self.sure() { format!("{}/{cap}", self.loaded) } else { format!("?/{cap}") }
+    }
+    /// How full a magazine is, by its weight in the hand: to the nearest quarter, or exactly if you've counted.
+    pub fn heft(&self, cap: u16) -> f32 {
+        let f = self.loaded as f32 / cap.max(1) as f32;
+        if self.sure() || self.loaded == 0 { f.min(1.0) } else { ((f * 4.0).round() / 4.0).clamp(0.2, 1.0) }
     }
     /// The round in the gun, or the one it would load by default.
     pub fn round(&self) -> Option<ItemId> {
@@ -1181,14 +1206,14 @@ impl Inventory {
             dirty: true,
             back: 0.0,
         };
-        let pistol = Item::loaded(ItemId::Pistol, 8);
+        let pistol = Item::loaded(ItemId::Pistol, 8).counted();
         inv.hands = Some(pistol.uid);
         for it in [
             pistol,
             Item::new(ItemId::Hatchet, 1),
             Item::new(ItemId::Pickaxe, 1),
-            Item::loaded(ItemId::PistolMag, 8),
-            Item::loaded(ItemId::PistolMag, 8),
+            Item::loaded(ItemId::PistolMag, 8).counted(),
+            Item::loaded(ItemId::PistolMag, 8).counted(),
             Item::new(ItemId::Ammo9, 16),
             Item::new(ItemId::Bandage, 3),
             Item::new(ItemId::Tourniquet, 1),

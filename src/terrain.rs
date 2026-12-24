@@ -376,6 +376,11 @@ impl Terrain {
 #[derive(Component)]
 pub struct Water;
 
+/// Something that's always there, however far off, but drawn only where there's ground under it:
+/// how far out it goes.
+#[derive(Component)]
+pub struct Reach(pub f32);
+
 pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
@@ -421,10 +426,14 @@ impl Ground {
 }
 
 /// Keep the ground laid round the camera: as many squares in the works at once as there are hands.
-fn lay_ground(mut commands: Commands, terrain: Res<Terrain>, ground: Option<ResMut<Ground>>, mut meshes: ResMut<Assets<Mesh>>, cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>) {
+fn lay_ground(mut commands: Commands, terrain: Res<Terrain>, ground: Option<ResMut<Ground>>, mut meshes: ResMut<Assets<Mesh>>, cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut far_off: Query<(&Reach, &Transform, &mut Visibility)>) {
     let (Some(mut ground), Ok(cam)) = (ground, cam.single()) else { return };
     let ground = &mut *ground;
     let p = cam.translation().xz();
+    for (reach, t, mut seen) in &mut far_off {
+        let there = t.translation.xz().distance(p) + reach.0 < LEVELS[LEVELS.len() - 1].1 + SQUARE;
+        seen.set_if_neq(if there { Visibility::Inherited } else { Visibility::Hidden });
+    }
     let away = |s: Square| {
         let lo = Vec2::new(s.0 as f32, s.1 as f32) * SQUARE;
         (lo - p).max(p - lo - SQUARE).max(Vec2::ZERO).length()
@@ -597,6 +606,7 @@ fn setup(
         commands.spawn((
             Name::new(l.name),
             Water,
+            Reach(l.r),
             Mesh3d(meshes.add(surface(l, *y, &terrain))),
             MeshMaterial3d(water.clone()),
             Transform::from_xyz(l.at.x, *y, l.at.y),

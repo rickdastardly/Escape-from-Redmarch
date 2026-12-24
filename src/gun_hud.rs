@@ -1,7 +1,8 @@
-//! Bottom right: the gun in your hands and what's in it. The big number is what you know: exact
-//! once you've loaded or checked the magazine, and "about" once you've fired since. The magazine
-//! beside it drains as you shoot, the little ones under it are your spares, and a line at the
-//! bottom says what your hands are busy with, or how to clear a jam.
+//! Bottom right: the gun in your hands, and what you know of what's in it, which is nothing until
+//! you look. Check the magazine and for a few seconds there's the count, the magazine drawn as full
+//! as it is, and your spares; then it's gone, and it's up to you to remember. A line at the bottom
+//! says what your hands are busy with, or how to clear a jam. (The best at it keep count: they see
+//! the number all the time.)
 
 use crate::{
     UiMode, fonts,
@@ -44,7 +45,6 @@ enum Say {
     Calibre,
     Mode,
     Zero,
-    About,
     Count,
     Cap,
     Loose,
@@ -126,7 +126,6 @@ fn setup(mut commands: Commands) {
                 });
                 r.spawn((Row::Mag, Node::default(), Pickable::IGNORE)).with_children(|m| mag(m, None, MAG_HIGH));
                 r.spawn((Node { align_items: AlignItems::Baseline, ..default() }, Pickable::IGNORE)).with_children(|n| {
-                    n.spawn(say(Say::About, fonts::with(&fonts::TITLE_MEDIUM, 26.0), DIM));
                     n.spawn(say(Say::Count, fonts::title(50.0), PALE));
                     n.spawn(say(Say::Cap, fonts::with(&fonts::TITLE_MEDIUM, 21.0), DIM));
                 });
@@ -143,14 +142,9 @@ fn setup(mut commands: Commands) {
         });
 }
 
-/// The number shown for what's in the gun, and whether it's only about right.
-pub fn guess(loaded: u16, cap: u16, sure: bool) -> (u16, bool) {
-    if sure || loaded == 0 {
-        return (loaded, false);
-    }
-    // You keep count well enough, to the nearest few.
-    let step = if cap > 15 { 5 } else { 2 };
-    (((loaded + step / 2) / step * step).clamp(step, cap.max(step)), true)
+/// Guns whose bolt or slide stays back on an empty magazine: you can see they're done.
+fn stays_open(k: HandKind) -> bool {
+    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Slr)
 }
 
 /// What the line at the bottom says, if anything.
@@ -175,10 +169,10 @@ fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'
     if h.seen > 0.0 {
         return Some(if it.loaded > 0 { (format!("{round} in the chamber"), BRASS) } else { ("Chamber empty".into(), RED) });
     }
-    if it.loaded == 0 {
+    if it.loaded == 0 && (it.known == Some(0) || stays_open(h.kind)) {
         return Some((format!("Empty   {} to reload", key(Action::Reload)), RED));
     }
-    if h.known > 0.0 && !shells {
+    if h.known > 0.0 && !shells && it.sure() {
         let f = it.loaded as f32 / cap as f32;
         let words = if f >= 1.0 { "Magazine full" } else if f > 0.75 { "Nearly full" } else if f > 0.55 { "Over half left" } else if f > 0.4 { "About half left" } else if f > 0.15 { "Less than half left" } else { "Almost empty" };
         return Some((words.into(), BRASS));
@@ -199,6 +193,7 @@ fn show(
     mut fulls: Query<(&Full, &mut Node), (Without<Row>, Without<Along>)>,
     mut along: Query<&mut Node, (With<Along>, Without<Row>, Without<Full>)>,
 ) {
+    crate::items::COUNTS.store(players.single().is_ok_and(|p| p.knack.top.count), std::sync::atomic::Ordering::Relaxed);
     let held = inv.hand_item();
     let on = *mode == UiMode::Play && !build.active && !hands.scoped() && held.is_some();
     for mut v in &mut panel {
@@ -208,19 +203,20 @@ fn show(
     let you = players.single().ok();
     let cap = crate::guns::capacity(it);
     let count_all = you.is_some_and(|p| p.knack.top.count);
+    // What's in it shows while you're looking, or just have.
+    let look = !hands.jam && (hands.known > 0.0 && it.sure() || count_all);
     let fitted = crate::mags::fitted(it);
     let spares = if cap.is_some() && fitted.is_some() { crate::mags::spares(&inv, it) } else { Vec::new() };
     let loose: u32 = if cap.is_some() { it.id.rounds().iter().map(|r| inv.count(*r)).sum() } else { 0 };
     let (busy, u) = doing(&hands);
-    let (n, about) = guess(it.loaded, cap.unwrap_or(1), hands.sure || count_all || hands.kind == HandKind::Mr133);
     let left = it.loaded as f32 / cap.unwrap_or(1).max(1) as f32;
     let auto = crate::weapons::can_auto(it.id) && hands.auto;
     let line = cap.and_then(|c| note(&hands, it, c, you.is_some_and(|p| p.rest > 0.3), |a| key_name(binds.key(a))));
 
     let shown = |r: Row| match r {
         Row::Rounds => cap.is_some(),
-        Row::Mag => fitted.is_some(),
-        Row::Spares => cap.is_some() && (loose > 0 || !spares.is_empty()),
+        Row::Mag => fitted.is_some() && look,
+        Row::Spares => cap.is_some() && (hands.known > 0.0 || count_all) && (loose > 0 || !spares.is_empty()),
         Row::Spare(99) => true,
         Row::Spare(i) => i < spares.len(),
         Row::Bar => matches!(busy, Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat | Doing::Rack),
@@ -243,10 +239,10 @@ fn show(
             Say::Calibre => (cap.and_then(|_| it.round()).map_or(String::new(), |r| r.def().short.into()), DIM),
             Say::Mode => (if it.id == ItemId::Mr133 { "PUMP" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
             Say::Zero => (format!("{:.0} m", hands.zeroed()), DIM),
-            Say::About => (if about && !hands.jam { "~" } else { "" }.into(), DIM),
             Say::Count if hands.jam => ("JAM".into(), RED),
-            Say::Count => (n.to_string(), if it.loaded == 0 { RED } else if left <= 0.25 { AMBER } else { PALE }),
-            Say::Cap => (if hands.jam { String::new() } else { format!("/{}", cap.unwrap_or(0)) }, DIM),
+            Say::Count if !look => (String::new(), PALE),
+            Say::Count => (it.loaded.to_string(), if it.loaded == 0 { RED } else if left <= 0.25 { AMBER } else { PALE }),
+            Say::Cap => (if !look { String::new() } else { format!("/{}", cap.unwrap_or(0)) }, DIM),
             Say::Loose => (if loose > 0 { format!("{loose} loose") } else { String::new() }, DIM),
             Say::Note => line.clone().unwrap_or_default(),
         };
@@ -261,14 +257,9 @@ fn show(
         let lit = p.0 == 0 || auto;
         b.set_if_neq(BackgroundColor(if lit { BRASS } else { Color::srgba(1.0, 1.0, 1.0, 0.16) }));
     }
-    // You know roughly how full each is; with practice, exactly.
-    let full = |loaded: u16, holds: u16, sure: bool| {
-        let f = loaded as f32 / holds.max(1) as f32;
-        if sure || f == 0.0 { f } else { ((f * 4.0).round() / 4.0).max(0.2) }.min(1.0)
-    };
     let fill = |i: Option<usize>| match i {
-        None => full(n, cap.unwrap_or(1), true),
-        Some(i) => spares.get(i).map_or(0.0, |s| full(s.0, s.1, count_all)),
+        None => left.min(1.0),
+        Some(i) => spares.get(i).map_or(0.0, |s| s.1),
     };
     for mut img in &mut pictures {
         let Some(pic) = fitted.and_then(crate::icons::icon) else { continue };
@@ -289,18 +280,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_guess_is_near_and_never_says_empty() {
-        for cap in [8u16, 20, 30, 45] {
-            for n in 0..=cap {
-                let (g, about) = guess(n, cap, false);
-                assert_eq!(about, n > 0);
-                assert!(g.abs_diff(n) <= if cap > 15 { 4 } else { 2 } && (g > 0) == (n > 0), "{n} of {cap}: {g}");
-                assert_eq!(guess(n, cap, true), (n, false));
-            }
-        }
-    }
-
-    #[test]
     fn it_says_what_matters_most() {
         let key = |a: Action| if a == Action::Reload { "R" } else { "T" };
         let mut h = Hands { kind: HandKind::Rifle, ..default() };
@@ -311,6 +290,9 @@ mod tests {
         h.jam = true;
         assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "T to clear it");
         (h.jam, h.seen, ak.loaded) = (false, 0.0, 0);
+        // Nothing tells you an AK's empty until it clicks.
+        assert_eq!(note(&h, &ak, 30, false, key), None);
+        ak.known = Some(0);
         assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "Empty   R to reload");
         (h.reload, h.reload_total) = (Some(1.0), 2.0);
         assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "Reloading");

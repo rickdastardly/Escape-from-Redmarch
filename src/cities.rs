@@ -352,7 +352,7 @@ impl Draft {
         let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
         let whole = Frame { at: f.out(mid), turn: f.turn };
         let turned = |v: Vec2| Vec2::from_angle(f.turn).rotate(v);
-        let mut shelves = vec![Shelf { frame: whole, half: half + 16.0, fade, lift: 0.0, base, bay: (base == Base::Shore).then(|| (f.out(BAY), 299.0)) }];
+        let mut shelves = vec![Shelf { frame: whole, half: half + 16.0, fade, lift: 0.0, base, bay: (base == Base::Shore).then(|| (f.out(BAY), 295.0)) }];
         shelves.extend(self.hills.iter().map(|(at, half, fade, lift)| Shelf { frame: Frame { at: f.out(*at), turn: f.turn }, half: *half, fade: *fade, lift: *lift, base: Base::Before, bay: None }));
         City {
             frame: whole,

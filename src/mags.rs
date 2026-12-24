@@ -66,6 +66,8 @@ pub fn swap(gun: &mut Item, new: Item) -> Vec<Item> {
     let mut old = Item::new(old_id, 1);
     old.loaded = out.min(holds(old_id).unwrap_or(0));
     old.round = round;
+    old.known = (gun.known == Some(gun.loaded)).then_some(old.loaded);
+    let known = new.known == Some(new.loaded);
     let mut back = vec![];
     if let Some(r) = round.filter(|_| out > old.loaded) {
         back.push(Item::new(r, out - old.loaded));
@@ -79,6 +81,7 @@ pub fn swap(gun: &mut Item, new: Item) -> Vec<Item> {
         gun.round = new.round();
     }
     gun.loaded = new.loaded + chamber;
+    gun.known = known.then_some(gun.loaded);
     back
 }
 
@@ -101,14 +104,14 @@ pub fn spare(inv: &Inventory, gun: &Item, asked: Option<ItemId>) -> Option<(u32,
     near.filter(worth).map(|b| (b.0, false)).or_else(|| far.filter(worth).map(|b| (b.0, true)))
 }
 
-/// Loaded and part-loaded spares for a gun, fullest first: rounds in each and what it holds.
-pub fn spares(inv: &Inventory, gun: &Item) -> Vec<(u16, u16)> {
-    let mut v: Vec<(u16, u16)> = [GridRef::Rig, GridRef::Pockets, GridRef::Backpack]
+/// Loaded and part-loaded spares for a gun, fullest first: rounds in each, and how full it feels.
+pub fn spares(inv: &Inventory, gun: &Item) -> Vec<(u16, f32)> {
+    let mut v: Vec<(u16, f32)> = [GridRef::Rig, GridRef::Pockets, GridRef::Backpack]
         .into_iter()
         .filter_map(|r| inv.grid(r))
         .flat_map(|g| g.items.iter())
         .filter(|p| goes_in(gun.id, p.item.id))
-        .map(|p| (p.item.loaded, holds(p.item.id).unwrap_or(1)))
+        .map(|p| (p.item.loaded, p.item.heft(holds(p.item.id).unwrap_or(1))))
         .collect();
     v.sort_by_key(|m| std::cmp::Reverse(m.0));
     v
@@ -235,14 +238,21 @@ pub fn one_round(inv: &mut Inventory, job: Press) -> Option<bool> {
         if mag.loaded == 0 || inv.stow(Item::new(round, 1)).is_some() {
             return None;
         }
-        inv.find_mut(job.mag)?.loaded -= 1;
+        let m = inv.find_mut(job.mag)?;
+        m.known = m.known.filter(|k| *k == m.loaded).map(|k| k - 1);
+        m.loaded -= 1;
     } else {
         let r = loose(inv, &mag, job.with).filter(|_| mag.loaded < cap)?;
         if inv.take(r, 1) == 0 {
             return None;
         }
         let m = inv.find_mut(job.mag)?;
+        m.known = m.known.filter(|k| *k == m.loaded).or((m.loaded == 0).then_some(0)).map(|k| k + 1);
         m.loaded += 1;
+        // Full is full, however many you thought there were.
+        if m.loaded == cap {
+            m.known = Some(cap);
+        }
         m.round = Some(r);
     }
     Some(piles(inv) != before)

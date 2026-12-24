@@ -87,6 +87,13 @@ enum MenuAct {
     LoadAll,
     /// Put a magazine in the gun in your hands.
     Insert,
+    /// See how many rounds are in it.
+    Count,
+}
+
+/// How full a magazine feels.
+pub fn by_feel(f: f32) -> &'static str {
+    if f >= 0.95 { "Feels full" } else if f > 0.6 { "Feels over half full" } else if f > 0.4 { "Feels about half full" } else { "Feels light" }
 }
 
 /// The count on a magazine, and the bar that shows how full it is: they follow the rounds going in
@@ -940,7 +947,7 @@ fn gear_slot(c: &mut ChildSpawnerCommands, g: GearSlot, w: f32, h: f32, inv: &In
         let short = it.id.def().short;
         t.spawn((Text::new(if it.mods.is_empty() { short.to_string() } else { format!("{short}  +{}", it.mods.len()) }), font(10.0), TextColor(TEXT.with_alpha(0.85)), shadow, Node { position_type: PositionType::Absolute, left: px(5), bottom: px(4), ..default() }, Pickable::IGNORE));
         let right = match crate::guns::capacity(&it) {
-            Some(cap) => Some(format!("{}/{cap}", it.loaded)),
+            Some(cap) => Some(it.rounds_known(cap)),
             None => extra,
         };
         wear_bar(t, &it);
@@ -1007,9 +1014,9 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
     let (w, h) = it.size();
     let base = it.id.tile_color();
     let label = if let Some(c) = crate::guns::capacity(it) {
-        format!("{}/{c}", it.loaded)
+        it.rounds_known(c)
     } else if let Some(c) = crate::mags::holds(it.id) {
-        format!("{}/{c}", it.loaded)
+        it.rounds_known(c)
     } else if it.count > 1 {
         it.count.to_string()
     } else if let Some((left, max)) = it.charge_left().filter(|(_, m)| *m > 1) {
@@ -1055,7 +1062,7 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
         let mut count = t.spawn((Text::new(label), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(3), bottom: px(2), ..default() }, Pickable::IGNORE));
         if let Some(cap) = crate::mags::holds(it.id) {
             count.insert(RoundsLeft(it.uid));
-            let f = it.loaded as f32 / cap as f32;
+            let f = it.heft(cap);
             t.spawn((Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), top: px(0), width: px(4), flex_direction: FlexDirection::ColumnReverse, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)), Pickable::IGNORE))
                 .with_child((RoundsBar(it.uid), Node { width: percent(100), height: percent(f * 100.0), ..default() }, BackgroundColor(BRASS), Pickable::IGNORE));
         }
@@ -1217,9 +1224,9 @@ fn tooltip(
         let (w, h) = it.size();
         let mut extra = format!("{cat}  |  {w}x{h}");
         if let Some(cap) = crate::guns::capacity(&it) {
-            extra += &format!("  |  {}/{cap} {}", it.loaded, it.round().map_or("", |r| r.def().short));
+            extra += &format!("  |  {} {}", it.rounds_known(cap), it.round().map_or("", |r| r.def().short));
         } else if let Some(cap) = crate::mags::holds(it.id) {
-            extra += &if it.loaded > 0 { format!("  |  {}/{cap} {}", it.loaded, it.round().map_or("", |r| r.def().short)) } else { format!("  |  empty, holds {cap}") };
+            extra += &if it.loaded > 0 { format!("  |  {} {}", it.rounds_known(cap), it.round().map_or("", |r| r.def().short)) } else { format!("  |  empty, holds {cap}") };
         } else if d.stack > 1 {
             extra += &format!("  |  {} / {}", it.count, d.stack);
         } else if let Some((left, max)) = it.charge_left().filter(|(_, m)| *m > 1) {
@@ -1749,6 +1756,9 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     if !in_loot && it.loaded > 0 && (it.id.magazine().is_some() || crate::mags::holds(it.id).is_some()) {
         v.push((MenuAct::Unload, "Unload rounds"));
     }
+    if !in_loot && !it.sure() && (it.id.magazine().is_some() || crate::mags::holds(it.id).is_some()) {
+        v.insert(1, (MenuAct::Count, "Count the rounds"));
+    }
     v.push(if in_loot { (MenuAct::Take, "Take") } else { (MenuAct::Discard, "Discard") });
     v
 }
@@ -1764,6 +1774,9 @@ fn slot_actions(it: &Item, in_hands: bool) -> Vec<(MenuAct, &'static str)> {
     }
     if it.id.magazine().is_some() && it.loaded > 0 {
         v.push((MenuAct::Unload, "Unload rounds"));
+    }
+    if it.id.magazine().is_some() && !it.sure() {
+        v.insert(1, (MenuAct::Count, "Check the magazine"));
     }
     v.push((MenuAct::Unequip, "Unequip (to your bags)"));
     v.push((MenuAct::Discard, "Discard"));
@@ -1806,6 +1819,12 @@ fn slot_act(s: Slot, act: MenuAct, inv: &mut Inventory, ui: &mut InvUi, notify: 
     match act {
         MenuAct::Examine => ui.examine = Some((it, GridRef::Pockets)),
         MenuAct::Use => inv.hands = if inv.hands == Some(it.uid) { None } else { Some(it.uid) },
+        MenuAct::Count => {
+            if let Some(gun) = inv.find_mut(it.uid) {
+                gun.known = Some(gun.loaded);
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Press, at: None });
+        }
         MenuAct::Unload => {
             let Some(ammo) = it.round() else { return };
             let n = it.loaded;
@@ -2029,6 +2048,15 @@ fn on_menu(
             let Some(uid) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.uid)) else { return };
             ui.press.push(Press { mag: uid, with: None, out: true });
         }
+        MenuAct::Count => {
+            if let Some(g) = inv.grid_mut(r)
+                && let Some(i) = g.at(x, y)
+            {
+                let it = &mut g.items[i].item;
+                it.known = Some(it.loaded);
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Press, at: None });
+        }
         MenuAct::Unload => {
             let Some(g) = inv.grid_mut(r) else { return };
             let Some(i) = g.at(x, y) else { return };
@@ -2087,16 +2115,16 @@ fn rounds_left(inv: Res<Inventory>, pressing: Res<crate::mags::Pressing>, mut te
     if !inv.is_changed() && !pressing.is_changed() {
         return;
     }
-    let now = |uid: u32| inv.find(uid).and_then(|m| Some((m.loaded, crate::mags::holds(m.id)?)));
+    let now = |uid: u32| inv.find(uid).and_then(|m| crate::mags::holds(m.id).map(|cap| (m.rounds_known(cap), m.heft(cap))));
     for (l, mut t, mut c) in &mut texts {
-        if let Some((n, cap)) = now(l.0) {
-            t.set_if_neq(Text::new(format!("{n}/{cap}")));
+        if let Some((words, _)) = now(l.0) {
+            t.set_if_neq(Text::new(words));
             c.set_if_neq(TextColor(if pressing.jobs.front().is_some_and(|j| j.mag == l.0) { Color::srgb(0.98, 0.93, 0.78) } else { ACCENT }));
         }
     }
     for (b, mut n) in &mut bars {
-        if let Some((have, cap)) = now(b.0) {
-            let h = percent(have as f32 / cap as f32 * 100.0);
+        if let Some((_, full)) = now(b.0) {
+            let h = percent(full * 100.0);
             if n.height != h {
                 n.height = h;
             }
@@ -2190,7 +2218,7 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
         let ammo = it.round().unwrap_or(ItemId::Ammo9);
         let b = crate::ballistics::round(ammo);
         v.push(("LOADED WITH".into(), ammo.def().name.trim_end_matches(" rounds").to_string()));
-        v.push(("MAGAZINE".into(), format!("{} / {}", it.loaded, crate::guns::capacity(it).unwrap_or(0))));
+        v.push(("MAGAZINE".into(), it.rounds_known(crate::guns::capacity(it).unwrap_or(0))));
         v.push(("DAMAGE".into(), if b.pellets > 1 { format!("{} x {:.0}", b.pellets, b.damage) } else { format!("{:.0}", b.damage) }));
         v.push(("PENETRATION".into(), format!("{:.0}", b.pen)));
         v.push(("MUZZLE SPEED".into(), format!("{:.0} m/s", b.speed * g.barrel)));
@@ -2215,7 +2243,7 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
         v.push(("GOES THROUGH".into(), format!("{:.0} cm of wood", b.wood)));
     }
     if let Some(cap) = crate::mags::holds(it.id) {
-        v.push(("ROUNDS".into(), format!("{} / {cap}", it.loaded)));
+        v.push(("ROUNDS".into(), if it.sure() { it.rounds_known(cap) } else { format!("{}. Count them to be sure", by_feel(it.heft(cap))) }));
         v.push((if it.loaded > 0 { "LOADED WITH" } else { "TAKES" }.into(), it.round().map_or(String::new(), |r| r.def().name.trim_end_matches(" rounds").to_string())));
         v.push(("TO FILL IT".into(), format!("{:.0} s, before any skill at it", crate::mags::per_round(it.id) * cap as f32)));
     }

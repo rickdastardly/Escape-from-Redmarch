@@ -117,12 +117,12 @@ pub fn kit(level: u32) -> Inventory {
     }
     let mut more = Vec::new();
     if level >= 2 {
-        more.extend([Item::loaded(ItemId::PistolMag, 8), Item::loaded(ItemId::PistolMag, 8)]);
+        more.extend([Item::loaded(ItemId::PistolMag, 8).counted(), Item::loaded(ItemId::PistolMag, 8).counted()]);
     }
     if level >= 24 {
-        more.extend([Item::loaded(ItemId::Aks74u, 30), Item::loaded(ItemId::Mag545x30, 30), Item::loaded(ItemId::Mag545x30, 30)]);
+        more.extend([Item::loaded(ItemId::Aks74u, 30).counted(), Item::loaded(ItemId::Mag545x30, 30).counted(), Item::loaded(ItemId::Mag545x30, 30).counted()]);
     } else if level >= 16 {
-        more.extend([Item::loaded(ItemId::Mr133, 6), Item::new(ItemId::Ammo12g, 12)]);
+        more.extend([Item::loaded(ItemId::Mr133, 6).counted(), Item::new(ItemId::Ammo12g, 12)]);
     }
     for it in more {
         // (What doesn't fit, you go without.)

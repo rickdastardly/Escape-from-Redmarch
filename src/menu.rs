@@ -180,6 +180,28 @@ const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouc
 const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
 const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
 
+/// On the loading screen, where you're about to be: which territory, its name, and a line on it.
+#[derive(Component)]
+struct Bound(u8);
+
+fn bound_for(player: Query<&Transform, With<crate::player::Player>>, mut lines: Query<(&Bound, &mut Text)>) {
+    if lines.is_empty() {
+        return;
+    }
+    let r = &*crate::region::REGION;
+    let n = r.land_at(player.single().map_or(Vec2::ZERO, |t| t.translation.xz()));
+    for (b, mut text) in &mut lines {
+        let words = match b.0 {
+            0 => format!("TERRITORY {} OF {}   /   REDMARCH", n + 1, r.lands.len()),
+            1 => r.lands[n].name.to_uppercase(),
+            _ => r.lands[n].about.to_string(),
+        };
+        if text.0 != words {
+            text.0 = words;
+        }
+    }
+}
+
 pub(crate) const TIPS: [&str; 55] = [
     "N slips your pack off your shoulders. You're quicker without it, and it waits where you left it.",
     "The old pickups on the roads still run. A jerrycan is a third of a tank, and an engine is heard a long way off.",
@@ -267,7 +289,7 @@ impl Plugin for MenuPlugin {
                 *mode = UiMode::Menu;
             }
         })
-        .add_systems(Update, (pause_key, rebind_key, buttons, tick, moved, rebuild, hover, hide_hud).chain().in_set(MenuSet));
+        .add_systems(Update, (pause_key, rebind_key, buttons, tick, moved, rebuild, bound_for, hover, hide_hud).chain().in_set(MenuSet));
     }
 }
 
@@ -914,9 +936,9 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::new(px(96), px(96), px(0), px(70)), row_gap: px(8), ..full },
                 ))
                 .with_children(|p| {
-                    p.spawn((Text::new("TERRITORY 1 OF 8   /   REDMARCH"), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT)));
-                    p.spawn((Text::new("HOLLOW PINES"), fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }));
-                    p.spawn((Text::new("Pine forest round the old shelters. Scavs hold Market Row to the south."), fonts::regular(18.0), TextColor(DIM), Node { margin: UiRect::new(px(3), px(0), px(-6), px(34)), ..default() }));
+                    p.spawn((Bound(0), Text::new(""), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT)));
+                    p.spawn((Bound(1), Text::new(""), fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }));
+                    p.spawn((Bound(2), Text::new(""), fonts::regular(18.0), TextColor(DIM), Node { margin: UiRect::new(px(3), px(0), px(-6), px(34)), ..default() }));
                     p.spawn(Node { column_gap: px(14), align_items: AlignItems::Baseline, max_width: px(900), ..default() }).with_children(|r| {
                         r.spawn((Text::new("TIP"), fonts::bold(14.0), LetterSpacing::Px(3.0), TextColor(ACCENT)));
                         r.spawn((LoadTip, Text::new(TIPS[if menu.load_save { 7 } else { 1 }]), fonts::regular(19.0), TextColor(INK.with_alpha(0.9))));

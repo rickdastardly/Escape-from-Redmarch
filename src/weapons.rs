@@ -244,8 +244,6 @@ pub struct Hands {
     /// Seconds the HUD goes on showing what you've just looked at: the magazine, the chamber.
     pub known: f32,
     pub seen: f32,
-    /// You know how many rounds are in the gun, not having fired since you last saw them.
-    pub sure: bool,
     /// Which of the gun's `zeros` the sights are set to.
     pub zero: usize,
     /// The round to load next, chosen in the inventory.
@@ -313,7 +311,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, sure: false, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 
@@ -627,7 +625,7 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
         hands.kind = kind;
         hands.raise = 0.0;
         hands.leave_off();
-        (hands.sure, hands.known, hands.seen) = (false, 0.0, 0.0);
+        (hands.known, hands.seen) = (0.0, 0.0);
         hands.swing = None;
         hands.ads = 0.0;
         hands.clear = None;
@@ -635,7 +633,6 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
         hands.jam = false;
         hands.next_round = None;
         hands.zero = default_zero(kind);
-        hands.known = 4.0;
     }
     hands.zoom = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
     let seen = !hands.scoped();
@@ -799,8 +796,16 @@ fn load_tube(inv: &mut Inventory, uid: u32, round: ItemId) {
     let room = cap.saturating_sub(loaded);
     let got = inv.take(round, room as u32) as u16;
     if let Some(it) = inv.find_mut(uid) {
+        it.known = (it.known == Some(it.loaded) || loaded == 0 || loaded + got == cap).then_some(loaded + got);
         it.loaded = loaded + got;
         it.round = Some(round);
+    }
+}
+
+/// You know what's in it now.
+fn look_at(inv: &mut Inventory, uid: u32) {
+    if let Some(it) = inv.find_mut(uid) {
+        it.known = Some(it.loaded);
     }
 }
 
@@ -908,12 +913,13 @@ pub(crate) fn aim_and_fire(
         *t -= dt;
         if *t <= 0.0 {
             hands.check = None;
-            hands.known = 9.0;
-            hands.sure = true;
+            hands.known = 7.0;
+            look_at(&mut inv, uid);
             deeds.write(Deed::Checked);
         } else if *t < 0.55 * hands.reload_total {
             // You've seen it by now, before it's back in.
-            hands.known = 9.0;
+            hands.known = 7.0;
+            look_at(&mut inv, uid);
         }
         return;
     }
@@ -934,7 +940,7 @@ pub(crate) fn aim_and_fire(
         *t -= dt;
         if *t <= 0.0 {
             hands.seat = None;
-            (hands.known, hands.sure) = (5.0, true);
+            hands.known = 4.0;
         }
         return;
     }
@@ -963,8 +969,8 @@ pub(crate) fn aim_and_fire(
             }
         }
         if left <= 0.0 {
-            hands.known = 6.0;
-            hands.sure = true;
+            // (What you know of what's in it is what you knew of the magazine.)
+            hands.known = 3.0;
             hands.jam = false;
             if let (true, Some(r)) = (tube, round_to_load(&inv, &held, hands.next_round.take())) {
                 load_tube(&mut inv, uid, r);
@@ -1093,7 +1099,8 @@ pub(crate) fn aim_and_fire(
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
             notify.write(Notify(format!("Click. Empty ({} to reload)", crate::settings::key_name(binds.key(Action::Reload)))));
-            (hands.known, hands.sure) = (4.0, true);
+            look_at(&mut inv, uid);
+            hands.known = 4.0;
         }
         hands.cooldown = 0.25;
         return;
@@ -1107,7 +1114,7 @@ pub(crate) fn aim_and_fire(
     }
     if let Some(it) = inv.find_mut(uid) {
         it.loaded -= 1;
-        hands.sure = false;
+        it.known = None;
         it.condition = (it.condition - SHOT_WEAR * player.knack.wear).max(0.02);
     }
     hands.cooldown = stats.interval;
