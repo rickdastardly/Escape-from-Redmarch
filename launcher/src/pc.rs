@@ -69,9 +69,10 @@ mod imp {
     }
 
     /// Settings > Apps says which build it is.
-    pub fn updated(build: &str) {
+    pub fn updated(build: &str, size: u64) {
         if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\EscapeFromRedmarch", winreg::enums::KEY_SET_VALUE) {
             _ = k.set_value("DisplayVersion", &format!("Demo build {build}"));
+            _ = k.set_value("EstimatedSize", &((size >> 10) as u32));
         }
     }
 }
@@ -91,5 +92,5 @@ mod imp {
     pub fn free(_: &Path) -> Option<u64> {
         None
     }
-    pub fn updated(_: &str) {}
+    pub fn updated(_: &str, _: u64) {}
 }

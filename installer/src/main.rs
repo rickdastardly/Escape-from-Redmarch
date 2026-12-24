@@ -1,5 +1,5 @@
-//! The game's setup program: one small file that downloads all of the game, unpacks it, puts it
-//! on the Start menu and starts it. Run again, it updates the game and leaves your saves alone.
+//! The game's setup program: one small file that downloads the launcher, puts it on the Start menu
+//! and opens it. The launcher downloads the game and keeps it up to date.
 //! `--uninstall` takes it off.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -8,7 +8,7 @@ mod work;
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::{path::PathBuf, sync::Arc, time::Duration};
-use work::{GAME, Job, Stage};
+use work::{GAME, Job, Stage, THE_GAME, THE_LAUNCHER};
 
 const SIZE: Vec2 = vec2(1000.0, 640.0);
 /// The strip along the top that the window's dragged by.
@@ -26,7 +26,7 @@ const RED: Color32 = Color32::from_rgb(178, 62, 38);
 const INSIDE: [(&str, &str); 4] = [
     ("16 km across", "twelve territories, eight cities, and villages all the way between"),
     ("Seven factions", "to fight, to trade with, or to answer with one of your own"),
-    ("Twelve guns", "stripped, fitted and loaded by hand"),
+    ("Eighteen guns", "stripped, fitted and loaded by hand"),
     ("Your own ground", "build on it, hold it, and drive home to it"),
 ];
 
@@ -157,7 +157,7 @@ impl Setup {
         (self.job, self.page, self.changing) = (job.clone(), Page::Working, false);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            if job.install(&dir, pc::free) {
+            if job.install(&THE_LAUNCHER, &dir, pc::free) {
                 pc::settle_in(&dir, desktop);
             }
             ctx.request_repaint();
@@ -166,7 +166,7 @@ impl Setup {
 
     fn play(&self) {
         let dir = PathBuf::from(self.dir.trim());
-        _ = std::process::Command::new(work::front(&dir)).current_dir(&dir).spawn();
+        _ = std::process::Command::new(work::front(&dir)).arg("--get").current_dir(&dir).spawn();
     }
 }
 
@@ -316,18 +316,19 @@ impl Setup {
         match &self.page {
             Page::Start => {
                 let at = PathBuf::from(self.dir.trim());
-                let (there, here, newest) = (work::installed(&at), work::build_here(&at), self.newest.lock().unwrap().clone());
-                let latest = there && here.is_some() && here == newest;
-                let head = match (&here, &newest) {
-                    _ if latest => format!("You have the newest: demo build {}", here.as_deref().unwrap_or_default()),
-                    (Some(h), Some(n)) => format!("Demo build {n} is out. You have {h}"),
-                    (_, Some(n)) if there => format!("Update to demo build {n}"),
-                    (_, Some(n)) => format!("Ready to install demo build {n}"),
-                    _ if there => "Get the newest version".into(),
-                    _ => "Ready to install".into(),
+                let (there, newest) = (THE_LAUNCHER.here(&at), self.newest.lock().unwrap().clone());
+                let latest = there && newest.is_some() && THE_LAUNCHER.build_here(&at) == newest;
+                let head = if latest {
+                    "You have the launcher"
+                } else if there {
+                    "There's a newer launcher"
+                } else if THE_GAME.here(&at) {
+                    "The game has a launcher now"
+                } else {
+                    "Ready to install"
                 };
-                line(HEAD, &head, semi(22.0), PALE);
-                line(SAY, if latest { "There's nothing to update. If something's wrong with it, you can put it all in place again: your saves and settings stay as they are." } else if there { "Downloads the whole game again and swaps it for the version you have. Your saves and settings stay as they are." } else { "Downloads the whole game, about 2 GB, and puts it on your Start menu. You don't need anything else." }, body(), DIM);
+                line(HEAD, head, semi(22.0), PALE);
+                line(SAY, if latest { "It keeps the game up to date by itself. If something's wrong with it, you can put it in place again." } else { "This puts the launcher on your Start menu. The launcher downloads the game, about 2 GB, and keeps it up to date. Your saves stay as they are." }, body(), DIM);
                 for (i, (what, more)) in INSIDE.iter().enumerate() {
                     let y = 300.0 + 41.0 * i as f32;
                     p.rect_filled(Rect::from_min_size(pos2(LEFT, y + 3.0), vec2(3.0, 32.0)), CornerRadius::ZERO, GOLD);
@@ -359,7 +360,7 @@ impl Setup {
                 }
                 let mut go = false;
                 tick(ui, pos2(LEFT, 524.0), &mut self.desktop, "Put a shortcut on the desktop too");
-                if button(ui, pos2(LEFT, FOOT + 6.0), 220.0, if latest { "Play" } else if there { "Update" } else { "Install" }, true) {
+                if button(ui, pos2(LEFT, FOOT + 6.0), 220.0, if latest { "Open it" } else if there { "Update" } else { "Install" }, true) {
                     if latest {
                         self.play();
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -383,7 +384,7 @@ impl Setup {
                 match &now {
                     Stage::Asking => head = "Getting in touch with GitHub".into(),
                     Stage::Fetching { done, total, a_second } => {
-                        head = "Downloading the game".into();
+                        head = "Downloading the launcher".into();
                         let left = if *a_second > 1.0 { format!(", {} to go", work::wait((total - done) as f64 / a_second)) } else { String::new() };
                         say = format!("{} of {}  at {:.1} MB a second{left}", work::size(*done), work::size(*total), a_second / 1e6);
                         k = Some(*done as f32 / (*total).max(1) as f32);
@@ -400,8 +401,8 @@ impl Setup {
                         done_with = 3;
                     }
                     Stage::Done => {
-                        head = "It's ready. See you out there".into();
-                        say = "Escape from Redmarch is on your Start menu. The first start takes a few minutes while your graphics card gets ready; after that it's quick.".into();
+                        head = "The launcher's ready".into();
+                        say = "It's on your Start menu. Open it now and it starts downloading the game. You can read the news and watch the trailer while you wait.".into();
                         done_with = 4;
                     }
                     Stage::Failed(e) => {
@@ -435,7 +436,7 @@ impl Setup {
                 if !wrong {
                     // The road there, a stop at a time.
                     let pen = |on: bool| Stroke::new(2.0_f32, if on { GOLD } else { PALE.gamma_multiply(0.22) });
-                    for (i, name) in ["Find the newest build", "Download it", "Unpack it", "Put it in place"].into_iter().enumerate() {
+                    for (i, name) in ["Find the newest launcher", "Download it", "Unpack it", "Put it in place"].into_iter().enumerate() {
                         let c = pos2(LEFT + 9.0, 382.0 + 31.0 * i as f32);
                         if i < 3 {
                             p.line_segment([c + vec2(0.0, 9.0), c + vec2(0.0, 22.0)], pen(i < done_with));
@@ -465,7 +466,7 @@ impl Setup {
                 };
                 match now {
                     Stage::Done => {
-                        if button(ui, pos2(LEFT, FOOT + 6.0), 220.0, "Play", true) {
+                        if button(ui, pos2(LEFT, FOOT + 6.0), 220.0, "Open the launcher", true) {
                             self.play();
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }

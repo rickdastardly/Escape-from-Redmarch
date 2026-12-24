@@ -14,10 +14,10 @@ use net::{Friends, Pass, Trouble};
 use std::{
     path::PathBuf,
     process::Child,
-    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
+    sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, Ordering}},
     time::{Duration, Instant},
 };
-use work::{Job, Stage};
+use work::{Job, Stage, THE_GAME, THE_LAUNCHER};
 
 const SIZE: Vec2 = vec2(1200.0, 720.0);
 const TOP: f32 = 64.0;
@@ -83,6 +83,8 @@ struct Launcher {
     /// What to say about how the game ended, if it didn't end well.
     ended: Option<&'static str>,
     job: Option<Arc<Job>>,
+    /// A newer launcher has been put in this one's place.
+    fresh: Arc<AtomicBool>,
     /// Which build's notes are open.
     build: usize,
     name: String,
@@ -137,10 +139,12 @@ impl Launcher {
         look(&known).notes = net::notes_kept();
         begin(known.clone(), dir.join("launcher").join("address.txt"), cc.egui_ctx.clone());
         // What the last update couldn't clear away because it was still running: this.
-        if dir.join("old").is_dir() && work::installed(&dir) {
+        if dir.join("old").is_dir() && (THE_GAME.here(&dir) || THE_LAUNCHER.here(&dir)) {
             _ = std::fs::remove_dir_all(dir.join("old"));
         }
-        Self {
+        // The setup sends you here to fetch the game, so there's nothing more to press.
+        let get = std::env::args().any(|a| a == "--get") && !THE_GAME.here(&dir);
+        let mut me = Self {
             page: Page::Home,
             dir,
             known,
@@ -150,6 +154,7 @@ impl Launcher {
             game: None,
             ended: None,
             job: None,
+            fresh: Default::default(),
             build: 0,
             name: String::new(),
             password: String::new(),
@@ -157,7 +162,11 @@ impl Launcher {
             friend: String::new(),
             back: picture("back", include_bytes!("../../installer/art/banner.jpg")),
             badge: picture("badge", include_bytes!("../../installer/art/emblem.png")),
+        };
+        if get {
+            me.update_game(&cc.egui_ctx);
         }
+        me
     }
 
     fn trailer(&self) -> [PathBuf; 2] {
@@ -188,12 +197,23 @@ impl Launcher {
         self.ended = None;
         let job = Arc::new(Job::default());
         self.job = Some(job.clone());
-        let (dir, ctx) = (self.dir.clone(), ctx.clone());
+        let (dir, ctx, fresh) = (self.dir.clone(), ctx.clone(), self.fresh.clone());
         std::thread::spawn(move || {
-            if job.install(&dir, pc::free)
-                && let Some(b) = work::build_here(&dir)
+            // Itself first, if there's a newer one. (Windows lets a running program be moved aside, and
+            // the new one takes over when it's all done.)
+            let mine = THE_LAUNCHER.build_here(&dir);
+            let old = mine.is_some() && work::newest().is_some_and(|n| Some(n) != mine);
+            if old {
+                if !job.install(&THE_LAUNCHER, &dir, pc::free) {
+                    ctx.request_repaint();
+                    return;
+                }
+            }
+            if job.install(&THE_GAME, &dir, pc::free)
+                && let Some(b) = THE_GAME.build_here(&dir)
             {
-                pc::updated(&b);
+                pc::updated(&b, work::weight(&dir));
+                fresh.store(old, Ordering::Relaxed);
             }
             ctx.request_repaint();
         });
@@ -393,6 +413,12 @@ impl eframe::App for Launcher {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+            }
+        }
+        if self.fresh.load(Ordering::Relaxed) && self.game.is_none() && self.job.as_ref().is_some_and(|j| j.now() == Stage::Done) {
+            self.fresh.store(false, Ordering::Relaxed);
+            if std::process::Command::new(self.dir.join(work::LAUNCHER)).current_dir(&self.dir).spawn().is_ok() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         if self.job.as_ref().is_some_and(|j| !matches!(j.now(), Stage::Done | Stage::Failed(_) | Stage::Stopped)) {
@@ -859,7 +885,7 @@ impl Launcher {
             let k = look(&self.known);
             (k.newest.clone(), k.site.clone().flatten())
         };
-        let (there, here) = (work::installed(&self.dir), work::build_here(&self.dir));
+        let (there, here) = (THE_GAME.here(&self.dir), THE_GAME.build_here(&self.dir));
         // (A copy that doesn't say which it is, unpacked by hand say, is left to its owner.)
         let old = there && here.is_some() && newest.is_some() && here != newest;
         let big = Rect::from_min_size(pos2(SIZE.x - EDGE - 250.0, FOOT + 20.0), vec2(250.0, 60.0));
@@ -875,7 +901,7 @@ impl Launcher {
             let (a, b, k) = match n {
                 Stage::Fetching { done, total, a_second } => {
                     let left = if *a_second > 1.0 { format!(", {} to go", work::wait(total.saturating_sub(*done) as f64 / a_second)) } else { String::new() };
-                    ("Downloading the update", format!("{} of {}  at {:.1} MB a second{left}", work::size(*done), work::size(*total), a_second / 1e6), *done as f32 / (*total).max(1) as f32)
+                    (if there { "Downloading the update" } else { "Downloading the game" }, format!("{} of {}  at {:.1} MB a second{left}", work::size(*done), work::size(*total), a_second / 1e6), *done as f32 / (*total).max(1) as f32)
                 }
                 Stage::Unpacking { done, total } => ("Unpacking it", format!("{} of {}", work::size(*done), work::size(*total)), *done as f32 / (*total).max(1) as f32),
                 Stage::Placing => ("Putting it in place", "Your saves and settings stay as they are.".into(), 1.0),

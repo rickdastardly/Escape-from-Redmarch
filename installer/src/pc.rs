@@ -16,7 +16,7 @@ pub use imp::*;
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use crate::work::{EXE, GAME, front};
+    use crate::work::{GAME, THE_LAUNCHER, front};
     use windows::{
         Win32::{
             Storage::FileSystem::GetDiskFreeSpaceExW,
@@ -68,7 +68,6 @@ mod imp {
 
     /// Shortcuts, and a line in Settings > Apps.
     pub fn settle_in(dir: &Path, on_desktop: bool) {
-        let exe = dir.join(EXE);
         if let Some(l) = start_menu() {
             _ = link(&l, &front(dir));
         }
@@ -86,11 +85,11 @@ mod imp {
         if let Ok((k, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(ENTRY) {
             let text = |n: &str, v: String| _ = k.set_value(n, &v);
             text("DisplayName", GAME.into());
-            text("DisplayIcon", exe.display().to_string());
+            text("DisplayIcon", front(dir).display().to_string());
             text("InstallLocation", dir.display().to_string());
             text("UninstallString", format!("\"{}\" --uninstall", remover.display()));
             text("Publisher", GAME.into());
-            text("DisplayVersion", crate::work::build_here(dir).map_or("Demo".into(), |b| format!("Demo build {b}")));
+            text("DisplayVersion", THE_LAUNCHER.build_here(dir).map_or("Demo".into(), |b| format!("Demo build {b}")));
             _ = k.set_value("NoModify", &1u32);
             _ = k.set_value("NoRepair", &1u32);
             _ = k.set_value("EstimatedSize", &((crate::work::weight(dir) >> 10) as u32));
@@ -102,6 +101,10 @@ mod imp {
             _ = std::fs::remove_file(l);
         }
         _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey(ENTRY);
+        // What the launcher kept, so that nobody's still logged in on this computer.
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+            _ = std::fs::remove_dir_all(PathBuf::from(d).join("Redmarch Launcher"));
+        }
     }
 
     /// A program can't delete itself, or the folder it was started in: carry on from a copy in the
