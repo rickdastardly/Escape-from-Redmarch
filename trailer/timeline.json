@@ -9,7 +9,7 @@
 
   "music": { "file": "trailer/war-theme.flac", "at": 5.333, "gain": 0.85, "under_voice": 0.45 },
 
-  "grade": { "contrast": 1.05, "colour": 1.06, "lift": { "night_raid": 1.35, "mara_camp": 1.2, "last_stand": 1.15, "aerial_flyover": 0.93 }, "punch": { "aerial_flyover": 1.25, "rooftops_over": 1.2 } },
+  "grade": { "contrast": 1.05, "colour": 1.06, "lift": { "merrow_over": 1.25, "orrin_over": 1.25, "aldous_over": 1.25, "queenswell_over": 1.15, "faction_fight": 1.15, "night_raid": 1.35, "mara_camp": 1.2, "last_stand": 1.15, "aerial_flyover": 0.93 }, "punch": { "aerial_flyover": 1.25, "rooftops_over": 1.2 } },
 
   "skip": { "scavs_firing": [14, 42, 62] },
 
