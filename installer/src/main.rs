@@ -17,6 +17,18 @@ const GOLD: Color32 = Color32::from_rgb(203, 160, 76);
 const PALE: Color32 = Color32::from_rgb(234, 226, 205);
 const DIM: Color32 = Color32::from_rgb(152, 146, 132);
 
+/// How long each picture stays up, and how long one takes to turn into the next.
+const STAY: f64 = 9.0;
+const TURN: f64 = 1.2;
+const VIEWS: [(&str, &[u8]); 6] = [
+    ("", include_bytes!("../art/banner.jpg")),
+    ("Saint Orrin, on its hill", include_bytes!("../art/view-orrin.jpg")),
+    ("Every truck has room in the back", include_bytes!("../art/view-truck.jpg")),
+    ("Queenswell's grand avenue", include_bytes!("../art/view-queenswell.jpg")),
+    ("Raise your own colours", include_bytes!("../art/view-banner.jpg")),
+    ("Trees come down. Get clear", include_bytes!("../art/view-felling.jpg")),
+];
+
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let off = args.next().is_some_and(|a| a == "--uninstall");
@@ -55,7 +67,11 @@ struct Setup {
     desktop: bool,
     keep: bool,
     job: Arc<Job>,
-    banner: egui::TextureHandle,
+    /// The newest build there is, once GitHub has answered.
+    newest: Arc<std::sync::Mutex<Option<String>>>,
+    /// Places in the game, turning over while it downloads.
+    views: Vec<egui::TextureHandle>,
+    since: Option<f64>,
 }
 
 fn cond(size: f32) -> FontId {
@@ -77,8 +93,19 @@ impl Setup {
         f.families.insert(FontFamily::Monospace, vec!["body".into()]);
         cc.egui_ctx.set_fonts(f);
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let b = image::load_from_memory(include_bytes!("../art/banner.jpg")).unwrap().into_rgba8();
-        let b = egui::ColorImage::from_rgba_unmultiplied([b.width() as usize, b.height() as usize], &b);
+        let views = VIEWS.iter().map(|(name, jpg)| {
+            let b = image::load_from_memory(jpg).unwrap().into_rgba8();
+            let b = egui::ColorImage::from_rgba_unmultiplied([b.width() as usize, b.height() as usize], &b);
+            cc.egui_ctx.load_texture(*name, b, egui::TextureOptions::LINEAR)
+        });
+        let newest = Arc::new(std::sync::Mutex::new(None));
+        if !off {
+            let (n, ctx) = (newest.clone(), cc.egui_ctx.clone());
+            std::thread::spawn(move || {
+                *n.lock().unwrap() = work::newest();
+                ctx.request_repaint();
+            });
+        }
         Self {
             page: if off { Page::Remove } else { Page::Start },
             dir: dir.display().to_string(),
@@ -86,7 +113,9 @@ impl Setup {
             desktop: true,
             keep: true,
             job: Default::default(),
-            banner: cc.egui_ctx.load_texture("banner", b, egui::TextureOptions::LINEAR),
+            newest,
+            views: views.collect(),
+            since: None,
         }
     }
 
@@ -140,8 +169,10 @@ fn tick(ui: &mut egui::Ui, at: Pos2, on: &mut bool, label: &str) {
 impl eframe::App for Setup {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BACK)).show(ctx, |ui| self.draw(ui));
-        if self.page == Page::Working && !matches!(self.job.now(), Stage::Done | Stage::Failed(_) | Stage::Stopped) {
-            ctx.request_repaint_after(Duration::from_millis(100));
+        if self.page == Page::Working {
+            // (Smoothly while one picture turns into the next.)
+            let t = ctx.input(|i| i.time) - self.since.unwrap_or_default();
+            ctx.request_repaint_after(Duration::from_millis(if t % STAY > STAY - TURN - 0.1 { 16 } else { 100 }));
         }
     }
 
@@ -154,7 +185,16 @@ impl Setup {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let top = Rect::from_min_size(Pos2::ZERO, vec2(SIZE.x, BANNER));
         let p = ui.painter().clone();
-        p.image(self.banner.id(), top, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::from_gray(205));
+        // While it works the pictures turn over; the first one stays up otherwise.
+        let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        let time = ui.input(|i| i.time);
+        let at = if self.page == Page::Working { time - *self.since.get_or_insert(time) } else { 0.0 };
+        let (n, into) = ((at / STAY) as usize, ((at % STAY - (STAY - TURN)) / TURN).clamp(0.0, 1.0) as f32);
+        let (one, next) = (n % self.views.len(), (n + 1) % self.views.len());
+        p.image(self.views[one].id(), top, whole, Color32::from_gray(205));
+        if into > 0.0 {
+            p.image(self.views[next].id(), top, whole, Color32::from_rgba_unmultiplied(205, 205, 205, (into * 255.0) as u8));
+        }
         // Down into the dark.
         let mut shade = egui::Mesh::default();
         for (y, a) in [(BANNER * 0.35, 0), (BANNER * 0.75, 170), (BANNER, 255)] {
@@ -169,6 +209,7 @@ impl Setup {
         p.add(shade);
         p.text(pos2(40.0, BANNER - 94.0), Align2::LEFT_BOTTOM, "ESCAPE FROM", cond(26.0), GOLD);
         p.text(pos2(38.0, BANNER - 22.0), Align2::LEFT_BOTTOM, "REDMARCH", cond(74.0), PALE);
+        p.text(pos2(SIZE.x - 40.0, BANNER - 26.0), Align2::RIGHT_BOTTOM, VIEWS[one].0, semi(15.0), PALE.gamma_multiply(1.0 - into));
 
         let (left, right) = (40.0, SIZE.x - 40.0);
         let line = |y: f32, t: &str, f: FontId, c: Color32| {
@@ -191,9 +232,19 @@ impl Setup {
         };
         match &self.page {
             Page::Start => {
-                let there = work::installed(&PathBuf::from(self.dir.trim()));
-                line(BANNER + 12.0, if there { "Get the newest version" } else { "Ready to install" }, semi(22.0), PALE);
-                line(BANNER + 44.0, if there { "Downloads the whole game again and swaps it for the version you have. Your saves and settings stay as they are." } else { "Downloads the whole game, about 2 GB, and puts it on your Start menu. You don't need anything else." }, FontId::proportional(16.0), DIM);
+                let at = PathBuf::from(self.dir.trim());
+                let (there, here, newest) = (work::installed(&at), work::build_here(&at), self.newest.lock().unwrap().clone());
+                let latest = there && here.is_some() && here == newest;
+                let head = match (&here, &newest) {
+                    _ if latest => format!("You have the newest: demo build {}", here.as_deref().unwrap_or_default()),
+                    (Some(h), Some(n)) => format!("Demo build {n} is out. You have {h}"),
+                    (_, Some(n)) if there => format!("Update to demo build {n}"),
+                    (_, Some(n)) => format!("Ready to install demo build {n}"),
+                    _ if there => "Get the newest version".into(),
+                    _ => "Ready to install".into(),
+                };
+                line(BANNER + 12.0, &head, semi(22.0), PALE);
+                line(BANNER + 44.0, if latest { "There's nothing to update. If something's wrong with it, you can put it all in place again: your saves and settings stay as they are." } else if there { "Downloads the whole game again and swaps it for the version you have. Your saves and settings stay as they are." } else { "Downloads the whole game, about 2 GB, and puts it on your Start menu. You don't need anything else." }, FontId::proportional(16.0), DIM);
                 line(BANNER + 88.0, "Where to", semi(14.0), DIM);
                 if self.changing {
                     let r = Rect::from_min_size(pos2(left, BANNER + 106.0), vec2(right - left - 90.0, 30.0));
@@ -207,8 +258,20 @@ impl Setup {
                 if res.clicked() {
                     self.changing = !self.changing;
                 }
+                let mut go = false;
                 tick(ui, pos2(left, foot + 10.0), &mut self.desktop, "Put a shortcut on the desktop too");
-                if button(ui, pos2(right, foot), 190.0, if there { "Update" } else { "Install" }, true) && !self.dir.trim().is_empty() {
+                if button(ui, pos2(right, foot), 190.0, if latest { "Play" } else if there { "Update" } else { "Install" }, true) {
+                    if latest {
+                        self.play();
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    } else {
+                        go = true;
+                    }
+                }
+                if latest && button(ui, pos2(right - 206.0, foot), 170.0, "Install again", false) {
+                    go = true;
+                }
+                if go && !self.dir.trim().is_empty() {
                     let ctx = ui.ctx().clone();
                     self.begin(&ctx);
                 }

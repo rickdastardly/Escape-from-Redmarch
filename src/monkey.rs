@@ -260,7 +260,7 @@ fn tasks_can_be_done(story: Res<crate::story::Story>, kit: Res<crate::street::Ma
             if at.round().is_none_or(|r| r.xy().abs().max_element() < crate::region::MIDDLE) {
                 continue;
             }
-            let need = if let Objective::Search { count, .. } = o { *count as usize } else { 5 };
+            let need = if let Objective::Search { count, .. } = o { *count as usize } else { 1 };
             let there = *known.entry(format!("{at:?}")).or_insert_with(|| crate::region::REGION.sites.iter().filter(|s| at.holds(s.round().0, 0.0)).map(|s| crate::town::boxes_at(s, &kit.0, &terrain)).sum());
             info!("MONKEY task {}: {there} to search, {need} needed", d.id);
             if there < need {

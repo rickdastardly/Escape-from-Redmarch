@@ -45,6 +45,16 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 - The game now aims for 200 frames a second by itself, and doesn't wait for the monitor. Both are in the settings.
 - What the game tells you no longer lands on top of the task you're on.
+- "Find it" tasks could be impossible in places with only a few cupboards, and so could "Bath house linen". What you're after is always in one of them now.
+- The trading screen says what each trader really deals in, under their own name, and names the right key to leave. So does talking to people.
+- Names and counts on items stay readable over any picture.
+- Windmills turn over the farms out on the flats, and far-off fields run to the horizon where there used to be a pale band.
+- The setup program shows your build beside the newest one, and pictures of the game while it downloads.
+
+**Speed and crashes**
+
+- Far less work for the processor in the cities: about half the time it took for each frame.
+- Fixed errors on every frame with the clear sky switched on while the game was minimised.
 
 ### 24 Dec: a pickup of your own, demo build 28.2
 

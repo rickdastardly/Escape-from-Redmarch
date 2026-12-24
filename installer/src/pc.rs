@@ -90,6 +90,7 @@ mod imp {
             text("InstallLocation", dir.display().to_string());
             text("UninstallString", format!("\"{}\" --uninstall", remover.display()));
             text("Publisher", GAME.into());
+            text("DisplayVersion", crate::work::build_here(dir).map_or("Demo".into(), |b| format!("Demo build {b}")));
             _ = k.set_value("NoModify", &1u32);
             _ = k.set_value("NoRepair", &1u32);
             _ = k.set_value("EstimatedSize", &((crate::work::weight(dir) >> 10) as u32));

@@ -157,7 +157,7 @@
         requires: ["we_01"],
         brief: "There were a thousand towels in the old bath house. If the moths have left me a hundred I'll be satisfied.",
         objectives: [
-            Search(count: 4, near: In("Bath House Ruin"), label: "Search the Bath House Ruin"),
+            Search(count: 2, near: In("Bath House Ruin"), label: "Search the Bath House Ruin"),
         ],
         done: "Monogrammed. Q for Queenswell. We're going to have the best dressed wounds in the country.",
         rewards: [(Cloth, 10), (Cash, 90)],

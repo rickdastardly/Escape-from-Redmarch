@@ -19,6 +19,8 @@ pub const EXE: &str = "EscapeFromRedmarch.exe";
 const SOURCE: &str = "https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download/EscapeFromRedmarch-Windows.zip";
 /// Where the list of what was put in the folder is kept, for taking it out again.
 const LIST: &str = "installed.txt";
+/// Which build is in the folder: "29".
+const BUILD: &str = "build.txt";
 /// What the game itself writes next to its exe: kept through updates, and offered to be kept when
 /// it's removed.
 const YOURS: [&str; 3] = ["saves", "screenshots", "logs"];
@@ -77,6 +79,7 @@ impl Job {
 
     fn try_install(&self, url: &str, dir: &Path, free: impl Fn(&Path) -> Option<u64>) -> Res<()> {
         self.at(Stage::Asking);
+        let build = newest_at(url);
         fs::create_dir_all(dir).map_err(|e| format!("Couldn't make the folder {}: {e}", dir.display()))?;
         let zip = dir.join("download.part");
         self.fetch(url, &zip, |total, have| {
@@ -94,6 +97,11 @@ impl Job {
         place(&fresh, dir)?;
         _ = fs::remove_file(&zip);
         _ = fs::remove_file(tag_of(&zip));
+        // (Not knowing which it is spoils nothing: next time it just offers the newest.)
+        _ = match build {
+            Some(b) => fs::write(dir.join(BUILD), b),
+            None => fs::remove_file(dir.join(BUILD)),
+        };
         Ok(())
     }
 
@@ -278,6 +286,28 @@ fn source() -> String {
     SOURCE.into()
 }
 
+/// The newest build there is to download, if GitHub will say.
+pub fn newest() -> Option<String> {
+    newest_at(&source())
+}
+
+/// The front door sends you on to `.../download/demo-build-29/...`, which says which it is.
+fn newest_at(url: &str) -> Option<String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12))).user_agent("game-setup/1.0").max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into();
+    let answer = agent.head(url).call().ok()?;
+    build_in(answer.headers().get("location")?.to_str().ok()?)
+}
+
+fn build_in(address: &str) -> Option<String> {
+    let b = address.split('/').find_map(|p| p.strip_prefix("demo-build-"))?;
+    (!b.is_empty() && b.len() < 12 && b.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| b.to_string())
+}
+
+/// Which build is in this folder, if it was put there by a setup that wrote it down.
+pub fn build_here(dir: &Path) -> Option<String> {
+    installed(dir).then(|| fs::read_to_string(dir.join(BUILD)).ok()).flatten().map(|b| b.trim().to_string()).filter(|b| !b.is_empty())
+}
+
 fn tag_of(p: &Path) -> PathBuf {
     p.with_extension("tag")
 }
@@ -316,7 +346,7 @@ fn place(fresh: &Path, dir: &Path) -> Res<()> {
 /// if they don't want them. Says whether the folder's gone.
 pub fn remove(dir: &Path, keep_yours: bool) -> Res<bool> {
     let list = fs::read_to_string(dir.join(LIST)).map_err(|_| "This doesn't look like a folder the game was installed in.".to_string())?;
-    let extra = [LIST, "Uninstall.exe", "download.part", "download.tag", "new", "old"].map(String::from);
+    let extra = [LIST, BUILD, "Uninstall.exe", "download.part", "download.tag", "new", "old"].map(String::from);
     let yours = YOURS.iter().filter(|_| !keep_yours).map(|s| s.to_string());
     // (Names only: nothing in the list can point outside the folder.)
     for n in list.lines().map(String::from).chain(yours).chain(extra).filter(|n| !n.is_empty() && !n.contains(['/', '\\', ':']) && n != "..") {
@@ -416,7 +446,7 @@ mod tests {
                             _ = write!(w, "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                             return;
                         }
-                        _ = write!(w, "HTTP/1.1 302 Found\r\nLocation: {base}/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        _ = write!(w, "HTTP/1.1 302 Found\r\nLocation: {base}/download/demo-build-29/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         return;
                     }
                     let n = count.fetch_add(1, SeqCst) + 1;
@@ -462,6 +492,7 @@ mod tests {
         for left in ["download.part", "download.tag", "new", "old"] {
             assert!(!d.join(left).exists(), "{left} was left behind");
         }
+        assert_eq!(build_here(&d).as_deref(), Some("29"));
         // Playing it, then updating it.
         fs::create_dir_all(d.join("saves")).unwrap();
         fs::write(d.join("saves/holdout.ron"), "day 9").unwrap();
@@ -534,6 +565,15 @@ mod tests {
         assert!(work.install(&to, |_| Some(u64::MAX)), "{:?}", work.now());
         assert!(installed(&to));
         println!("{}", size(weight(&to)));
+    }
+
+    #[test]
+    fn it_reads_which_build_it_is() {
+        assert_eq!(build_in("https://github.com/x/y/releases/download/demo-build-28.2/a.zip").as_deref(), Some("28.2"));
+        for no in ["https://github.com/x/y/releases/download/other/a.zip", "https://a.b/demo-build-/a.zip", "https://a.b/demo-build-<b>/a.zip", ""] {
+            assert_eq!(build_in(no), None, "{no}");
+        }
+        assert_eq!(build_here(Path::new("/nowhere/at/all")), None);
     }
 
     #[test]
