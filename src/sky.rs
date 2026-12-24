@@ -326,7 +326,9 @@ fn update_lighting(
     exposure_state.daylight = if h > -0.02 { dl.illuminance * if overcast { OVERCAST_INDOORS } else { 1.0 } } else { 0.0 };
     // The cloud layer's light: full by mid morning, a deep blue-grey glow at dusk, and at night
     // just enough to tell the sky from the rooftops.
-    let glow = smooth(-0.12, 0.35, h) + 0.00015;
+    // (The last of it hangs on after the sun's gone, until the moon is up to take over.)
+    let last = smooth(-0.5, -0.1, h);
+    let glow = smooth(-0.12, 0.35, h) + 0.00015 + 0.0005 * last;
     if overcast {
         dl.illuminance *= if h > -0.02 { OVERCAST_SUN } else { 0.4 };
         // Through cloud the sun is a broad patch, not a disc: no hot highlights, softer shadows.
@@ -345,7 +347,7 @@ fn update_lighting(
     // Under cloud: how bright the picture should be next to midday, so the light really goes at
     // dusk instead of the eye making it all up (which left evenings a flat bright grey).
     let target = if overcast {
-        let bright = 0.115 + 0.365 * smooth(-0.16, 0.02, h) + 0.52 * smooth(0.02, 0.3, h);
+        let bright = 0.115 + 0.10 * last * (1.0 - smooth(-0.1, 0.02, h)) + 0.365 * smooth(-0.16, 0.02, h) + 0.52 * smooth(0.02, 0.3, h);
         (12.0 + (glow / bright).log2()).clamp(2.3, 12.0)
     } else {
         target
@@ -369,14 +371,16 @@ fn update_lighting(
         let k = if overcast { OVERCAST_NITS * 0.73 * glow * exposure_mult } else { dl.illuminance * exposure_mult * 0.03 }.clamp(0.004, 0.42);
         let haze = Vec3::new(0.62, 0.67, 0.72).lerp(Vec3::new(0.35, 0.42, 0.6), 1.0 - day);
         // Cloud light is close to neutral grey.
-        let haze = if overcast { haze.lerp(Vec3::new(0.68, 0.69, 0.7), 0.75 * day) } else { haze };
+        let haze = if overcast { haze.lerp(Vec3::new(0.67, 0.69, 0.71), 0.55 * day) } else { haze };
         fog.color = Color::LinearRgba(LinearRgba::new(haze.x * k, haze.y * k, haze.z * k, 1.0));
         if let Some(mut v) = volumetric {
             v.ambient_color = fog.color;
         }
-        // Thicker mist early and late, thinning by mid morning.
+        // Thicker mist early and late, thinning by mid morning, when you can see right across a town.
+        let thick = 1.0 - smooth(0.05, 0.5, h);
+        fog.falloff = FogFalloff::Exponential { density: 0.0027 + 0.0015 * thick };
         for mut f in &mut haze_box {
-            f.density_factor = 0.0024 + 0.0042 * (1.0 - smooth(0.05, 0.5, h));
+            f.density_factor = 0.0016 + 0.005 * thick;
             f.light_intensity = if overcast { 1.6 } else { 0.5 };
         }
         // In-scattering toward the sun is multiplied by the light's colour and the exposure in

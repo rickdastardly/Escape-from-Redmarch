@@ -2,9 +2,9 @@
 
 *2063. Thirty-two years after the war began in the borderland of Redmarch.*
 
-A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, build somewhere to hold, take on tasks from the survivors and fight the scavs who run the streets.
+A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, take on tasks from the survivors, choose which of seven factions to cross, and build something of your own: a base, a following, and the ground to keep them on.
 
-**Status:** early development, demo build 28.2. The first of eight territories, the Hollow Pines, is playable: four kilometres across, with a city, five towns and sixteen villages.
+**Status:** early development, demo build 29. The whole of Redmarch is there: eight territories, eight kilometres across, each with a city of its own.
 
 ![Trailer still](media/trailer_still.jpg)
 
@@ -26,15 +26,16 @@ You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan
 
 ## Features so far
 
-- **Explore:** the city of Pinewick, five towns, sixteen villages, farms, sawmills, filling stations, churches, a depot and a fort, in four kilometres of forest, meadow and lakes. Over a thousand buildings, all of them open to walk into and search, and every town built in its own brick, stone and plaster.
+- **Explore:** eight cities, from Cinderbrook's foundries to Port Merrow's docks, Saint Orrin's walls and Queenswell's terraces, with towns, villages, farms, forts and ruins between them in eight kilometres of forest, fen, coast and hills. Every building is open to walk into and search, and every place is built in its own brick, stone and plaster.
 - **Scavenge:** search shops, houses, sheds, cars, safes and bodies. Locked cabinets and crates open with keys, or by breaking the lock if you don't mind the whole street hearing it. Supply drops come down under a parachute every other day.
 - **Fight:** eight guns, twenty-two parts to fit, and real magazines that go in and out by hand, round by round if you have to. Bullets drop and go through thin cover. Scavs fight from cover, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
 - **Move:** crouch to any height, walk as quietly as you like, lean, climb and lie down. What you carry changes all of it.
-- **Drive:** ten old pickups stand by the roads. They need fuel and repairs, carry what you can't, and tell every scav for a hundred metres that you're coming.
+- **Take sides:** seven factions fight over the country and remember what you do to them. Win people over, start a faction of your own with its name and banner, take ground and hold it.
+- **Drive:** thirty-two trucks of five kinds stand by the roads. They need fuel and repairs, carry what you can't in the back, on the roof and in the cab, and tell every scav for a hundred metres that you're coming.
 - **Survive:** bandages, tourniquets, splints and medicine; food, water, cooking and sleep.
 - **Build:** twenty-one base pieces in timber, stone or steel, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
-- **Grow:** twenty skills, eight weapon masteries and fifty levels, all earned by doing.
-- **Take on work:** 126 voiced tasks from Mara, Corwin and Varley, a trade with each of them, and the Sexton to deal with on Market Row.
+- **Grow:** twenty-three skills, eight weapon masteries and fifty levels, all earned by doing.
+- **Take on work:** over three hundred voiced tasks from seventeen people across the map, and a trade with each of them.
 - **Find your way:** a mini map and a full map, both drawn from the world, with scavs you've spotted and marks you place yourself.
 
 ## Controls

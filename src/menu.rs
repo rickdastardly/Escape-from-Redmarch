@@ -58,7 +58,7 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "28.2";
+pub const BUILD: &str = "29";
 const NEWS: [(&str, &str); 8] = [
     ("Four kilometres of it", "A city, five towns, sixteen villages, and a thousand buildings you can walk into and search."),
     ("Scavs that move", "They run, sidestep, lean, flinch and reload with their whole bodies."),

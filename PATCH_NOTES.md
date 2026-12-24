@@ -4,13 +4,47 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
-### 24 Dec: your own body, demo build 28.3 (being worked on, not out yet)
+### 24 Dec: seven factions and a country to hold, demo build 29
 
+**The map**
+
+- **Four times the size: eight kilometres across, in eight territories.** Hollow Pines is now one of them. Round it lie the Cinderlands, the Merrow coast, the Orrin vale, the Sallow fen, the Marches, the Wells and the Varn flats, and you'll want a truck.
+- **Seven more cities, and no two alike.** Cinderbrook's foundries, Port Merrow's docks and cranes, Saint Orrin on its hill behind its walls, Fort Aldous round its star fort, Queenswell's pale terraces and grand avenue, Varnholt under its cooling towers, and Sallowmere sinking into the marsh.
+- **Pick your ground.** Dozens of sites across the map to hold as your own, on hilltops and shores, in quarries, yards and ruins.
+- You can see further. The mist thins by mid morning.
+
+**Factions**
+
+- **Seven of them, with their own ground, colours and grudges:** the Garrison, the Red Tide, the Chapter of Orrin, the Harbour Union, the Fenfolk, the Wellkeepers and the Varnholt Linemen. They fight each other whether you're there or not.
+- **What you do counts.** Shoot at one and they remember, and so do their enemies. Get on with one and their traders give you better prices.
+- **Start your own.** Give it a name, an emblem and a colour, then put your banner up over a site you've cleared. It sends you supplies, guards can be hired for it, and somebody will come to take it off you.
+- **People to win over.** Twenty-four of them, each with a story and something they need. Help one and they'll come with you, fight beside you, or hold a site for you. Some patch you up, some find things, some get you a better price.
+
+**Tasks**
+
+- **Over three hundred in all,** spread over every territory, from fourteen new people with voices of their own.
+
+**Trucks**
+
+- **Five kinds, thirty-two of them,** each with its own paint, dashboard, seats and bolt-on kit. The dials work.
+- **Room in the cab:** glovebox, behind the seats, on the roof and in the back.
+
+**Trees and stone**
+
+- **An axe leaves a mark.** The cut opens up with every blow and chips fly. Then the trunk cracks, leans, gathers speed and comes down along the ground, and it's no place to be standing.
+- **Rocks break.** They chip, shrink and burst into rubble. A pickaxe swung down at the top of one used to go straight through it, and so did bullets.
+- Trunks are solid out to the bark you see.
+
+**You**
+
+- **You don't know what's in a magazine until you check it.** The counter only shows what you've seen for yourself.
+- **Three new skills:** driving, leadership, and axe and pick. Every skill now says what it's about, what you get from it now, what the next rank adds and what waits at rank 10.
 - **Look down and you're there.** Your legs, your boots and your jacket, on foot, crouched, leaning and at the wheel, in the same cloth as your sleeves.
 
 **Smaller things**
 
-- Old code the game had stopped using is gone.
+- The game now aims for 200 frames a second by itself, and doesn't wait for the monitor. Both are in the settings.
+- What the game tells you no longer lands on top of the task you're on.
 
 ### 24 Dec: a pickup of your own, demo build 28.2
 

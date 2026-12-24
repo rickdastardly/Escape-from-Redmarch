@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escape from Redmarch</title>
+<meta name="description" content="A first-person survival game with eight cities, seven factions and a country to hold. Free Windows demo.">
+<meta name="claude:search" content="The website of Escape from Redmarch, a first-person survival and base-building game for Windows. Watch the trailer, look round the eight cities and seven factions in screenshots from the game, read what's new and download the free demo.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="#home">Redmarch</a>
+  <nav aria-label="Main">
+    <a href="#country">The country</a>
+    <a href="#factions">Factions</a>
+    <a href="#new">What's new</a>
+    <a href="#controls">Controls</a>
+  </nav>
+  <a class="get" href="#download">Download</a>
+</header>
+
+<main id="home">
+<section class="hero">
+  <img src="shots/hero.jpg" alt="Looking over a city in Redmarch from the hills">
+  <div class="say">
+    <h1>Escape from Redmarch</h1>
+    <p>2063. The war took the government, the lights and most of the people. What's left is eight cities, seven factions and you, coming up out of a shelter with a pistol, a hatchet and a pickaxe.</p>
+    <p class="act"><a class="button" href="https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download/EscapeFromRedmarch-Setup.exe">Download for Windows</a> <span data-build>Free demo</span></p>
+  </div>
+</section>
+
+<section class="film">
+  <video controls preload="none" poster="shots/poster.jpg" src="media/EscapeFromRedmarch-trailer.mp4"></video>
+  <p>Everything in it was filmed in the game.</p>
+</section>
+
+<section id="country" class="country">
+  <div class="head">
+    <h2>Eight kilometres, eight cities</h2>
+    <p>Every one was laid out by itself, on its own ground, in its own brick and stone. Every building opens. Pick where you'd live.</p>
+  </div>
+  <div class="places" role="tablist" aria-label="Cities"></div>
+  <figure class="place" role="tabpanel" aria-live="polite">
+    <img alt="">
+    <figcaption><h3></h3><p></p></figcaption>
+  </figure>
+</section>
+
+<section id="factions" class="factions">
+  <div class="head">
+    <h2>Seven flags, and one of yours</h2>
+    <p>They were fighting each other before you got here. Cross one and it remembers, and so do its enemies. Win people over, choose a name and an emblem, put your banner up over ground you've cleared, and hold it when they come to take it back.</p>
+  </div>
+  <ul class="flags"></ul>
+</section>
+
+<section class="do">
+  <figure><img src="shots/truck.jpg" alt="At the wheel of a truck"><figcaption><h3>Thirty-two trucks</h3><p>Five kinds, each with its own paint, dashboard and bolt-on kit, and storage in the glovebox, behind the seats, on the roof and in the back. They need fuel, and everybody hears them coming.</p></figcaption></figure>
+  <figure><img src="shots/felling.jpg" alt="An axe cut opening in the trunk of a fir"><figcaption><h3>Trees come down</h3><p>The cut opens with every blow, then the trunk cracks, leans and goes. Rocks chip away and burst. Stand somewhere else.</p></figcaption></figure>
+  <figure><img src="shots/fight.jpg" alt="A fight in the street"><figcaption><h3>Eight guns, real magazines</h3><p>Rounds go in one at a time, and you don't know what's left until you check. Bullets drop, and go through thin cover.</p></figcaption></figure>
+  <figure><img src="shots/skills.jpg" alt="The skills page"><figcaption><h3>Thirty-one skills</h3><p>You get better at what you do. No points to spend. Each skill tells you what it gives you now and what's still to come.</p></figcaption></figure>
+</section>
+
+<section id="new" class="news">
+  <div class="head"><h2>New in build 29</h2></div>
+  <ul>
+    <li>A map four times the size, with seven more cities.</li>
+    <li>Seven factions, and one you start, name and defend yourself.</li>
+    <li>Twenty-four people to win over, who'll fight beside you or hold a site for you.</li>
+    <li>Over three hundred tasks, with fourteen new people handing them out.</li>
+    <li>Five kinds of truck with working dials and room for your things.</li>
+    <li>Trees that are cut, crack and fall. Rocks that break.</li>
+    <li>Three new skills, and proper explanations for all of them.</li>
+    <li>Aims for 200 frames a second by itself.</li>
+  </ul>
+  <p><a href="https://github.com/rickdastardly/Escape-from-Redmarch/blob/main/PATCH_NOTES.md">Read all the patch notes</a></p>
+</section>
+
+<section id="controls" class="keys">
+  <div class="head"><h2>Controls</h2><p>All of them can be changed in the settings.</p></div>
+  <dl></dl>
+</section>
+
+<section id="download" class="download">
+  <div>
+    <h2>Play it</h2>
+    <p>One small setup program fetches the game, checks it and puts it on your Start menu. Run it again to update. Your saves stay.</p>
+    <p class="act"><a class="button" href="https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download/EscapeFromRedmarch-Setup.exe">Download the installer</a> <span data-build></span></p>
+    <p class="small">Windows isn't told who made it yet, so it may warn you. Choose <b>More info</b>, then <b>Run anyway</b>. You can also get <a href="https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest">the whole game as one zip, and earlier builds</a>.</p>
+  </div>
+  <table>
+    <tr><th>System</th><td>Windows 10 or 11, 64-bit</td></tr>
+    <tr><th>Graphics</th><td>DirectX 12 or Vulkan, 8 GB for everything at its best</td></tr>
+    <tr><th>Memory</th><td>16 GB</td></tr>
+    <tr><th>Checksum</th><td><code data-sum></code></td></tr>
+  </table>
+</section>
+</main>
+<footer>
+  <p>Escape from Redmarch is made with the Bevy engine. Credits for every model, texture and sound are <a href="https://github.com/rickdastardly/Escape-from-Redmarch/blob/main/CREDITS.md">listed on GitHub</a>.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
