@@ -6,7 +6,7 @@
     ['Saint Orrin', 'saint-orrin', 'The Orrin vale. Clay roofs climbing a hill inside the old walls, with the cathedral at the top. The Chapter rings the bells and keeps the gate.'],
     ['Fort Aldous', 'fort-aldous', 'The Marches. A garrison town in rings round a star-shaped fort. What stayed of the army is still in it.'],
     ['Queenswell', 'queenswell', 'The Wells. Pale stone terraces, a clock tower, and a grand avenue up to the old spa. The last clean water.'],
-    ['Varnholt', 'varnholt', 'The Varn flats. Concrete blocks under the cooling towers. The Linemen want the lights back on.'],
+    ['Varnholt', 'varnholt', 'The Varn flats. Concrete tower blocks standing up out of the firs, with mountains behind. The Linemen want the lights back on.'],
     ['Sallowmere', 'sallowmere', 'The Sallow fen. A town going down into the marsh a street at a time. The Fenfolk know which ground holds.'],
   ];
   const SIDES = [

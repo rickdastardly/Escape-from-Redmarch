@@ -9,7 +9,7 @@ The trailer is cut from real game footage, filmed frame by frame by the game its
 1. `trailer/shots.ron` says what every shot is. The game films them with `HOLDOUT_TRAILER=<shots>` and quits.
 2. `trailer/timeline.json` is the edit, and `python3 trailer/cut.py render trailer.mp4` renders picture and sound together. Gunfire is laid on the frames it was fired on.
 
-`media/EscapeFromRedmarch-trailer.mp4` is the first trailer (63 s), from an early build.
+`media/EscapeFromRedmarch-trailer.mp4` is the trailer for build 29 (68 s). Earlier ones are in the history.
 
 Style rules from the game's owner: no film grain, noise or dithering, and no old or grainy shots. Use only fresh, moving footage.
 
