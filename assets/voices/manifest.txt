@@ -1,707 +1,1072 @@
-intro_1|8.75|In twenty thirty-one, Russia crossed the line no one believed it would cross. The war that followed lasted eleven days.
-intro_2|8.65|The bombs fell on the cities, the ports, the places we thought were safe. What the blasts didn't take, the fallout did.
-intro_3|8.95|It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot.
-intro_4|6.85|It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly.
-intro_5|8.25|You wake in a shelter under the pines. The generator is dead, and the door is open for the first time in years.
-intro_6|5.65|People still live out here. Some will share their fire. Most will shoot first.
-intro_7|8.35|Far to the west, past eight territories of ruin, lies the Respite: the last place humanity still calls home.
-intro_8|5.35|Scavenge what you can. Find the ones worth trusting. Find a way out.
-title|2.11|Escape from Redmarch.
-mara_hello_1|1.84|Back in one piece. Good.
-mara_hello_2|2.73|Sit by the fire a minute. You look half dead.
-mara_hello_3|1.90|Anything I can do for you?
-mara_nothing|4.15|Nothing new for you yet. Rest, then go and see what the forest gives up.
-corwin_hello_1|3.07|Customer! Or a robber. Which is it today?
-corwin_hello_2|2.73|Back again? Business is slow, so talk.
+intro_1|9.35|In twenty thirty-one, Russia crossed the line no one believed it would cross. The war that followed lasted eleven days.
+intro_2|8.85|The bombs fell on the cities, the ports, the places we thought were safe. What the blasts didn't take, the fallout did.
+intro_3|9.05|It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot.
+intro_4|9.15|It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly.
+intro_5|8.65|You wake in a shelter under the pines. The generator is dead, and the door is open for the first time in years.
+intro_6|7.15|People still live out here. Some will share their fire. Most will shoot first.
+intro_7|8.25|Far to the west, past eight territories of ruin, lies the Respite: the last place humanity still calls home.
+intro_8|6.65|Scavenge what you can. Find the ones worth trusting. Find a way out.
+title|2.30|Escape from Redmarch.
+mara_hello_1|2.47|Back in one piece. Good.
+mara_hello_2|3.53|Sit by the fire a minute. You look half dead.
+mara_hello_3|1.84|Anything I can do for you?
+mara_nothing|4.75|Nothing new for you yet. Rest, then go and see what the forest gives up.
+corwin_hello_1|4.25|Customer! Or a robber. Which is it today?
+corwin_hello_2|3.55|Back again? Business is slow, so talk.
 corwin_nothing|4.15|Nothing for you right now. Come back when the world's changed a bit.
-varley_hello_1|2.84|Close enough. Hands. Good. What is it?
-varley_hello_2|3.10|You walk louder than you think. Sit down.
-varley_hello_3|3.68|Still in one piece. I'll put that on the inventory.
-varley_nothing|4.25|Nothing today. Clean your weapon. It's never the wrong time.
-trailer_1|4.02|They say there's still a way out. West, past the last gate.
-trailer_2|2.58|And between you and it, there's Redmarch.
-trailer_3|3.05|Take what you need. Count what you've got left.
-trailer_4|3.09|Nobody's walked out of here with rounds to spare.
-scav_spot_1|1.32|Contact! Over there!
-scav_spot_2|1.73|There! In the trees!
-scav_spot_3|1.32|Got movement!
-scav_reload_1|0.86|Reloading!
-scav_reload_2|1.37|Cover me, I'm out!
-scav_reload_3|1.52|Changing mags!
-scav_hit_1|1.11|Argh! I'm hit!
-scav_hit_2|1.20|They got me!
-scav_hit_3|1.65|I'm hit, I'm hit!
-scav_down_1|1.18|Man down!
-scav_down_2|1.30|We lost one!
-scav_search_1|0.95|Where'd they go?
-scav_search_2|1.56|Come out, little rabbit.
-scav_search_3|1.63|I know you're out there.
-scav_flank_1|1.58|Go round the side!
-scav_flank_2|1.32|Flank them, flank them!
-scav_rush_1|1.69|They're reloading! Go, go!
-scav_rush_2|1.77|They're empty! Move up!
-scav_rush_3|1.90|Now! Push them now!
-scav_heal_1|1.96|I'm bleeding, cover me!
-scav_heal_2|1.90|Patching up, keep them busy!
-scav_pin_1|1.27|Keep their head down!
-scav_pin_2|1.43|Covering fire!
-sexton_spot_1|4.15|This is my street. Nobody walks it for free.
-sexton_spot_2|3.91|Dig another hole, boys. We've got company.
-sexton_hit_1|2.16|Is that all you brought?
-sexton_hit_2|2.27|You'll be buried for that.
-sexton_search_1|2.94|Come out, and I'll make it quick.
-sexton_search_2|3.03|Everyone ends up in my yard.
-magda_hello_1|2.45|Boots off the bench. What have you got?
-magda_hello_2|3.12|Still breathing? Then sit, and tell me the rest of it.
-magda_nothing|3.30|Nothing doing today. Even rust takes a day off.
-tallow_hello_1|2.95|Ah. My favourite entry in the book.
-tallow_hello_2|2.97|In or out, you're letting the warm go.
-tallow_nothing|3.81|The books balance. It won't last. Try me tomorrow.
-hester_hello_1|2.45|Tide's turning. Talk while you walk.
-hester_hello_2|3.14|There you are. Tea's in the pot, it's older than you.
-hester_nothing|3.34|Slack water. Nothing moving today. Enjoy it.
-quill_hello_1|3.12|You weren't followed? You were. No. No, that's a goat.
-quill_hello_2|2.90|I was just leaving. I'm always just leaving.
-quill_nothing|3.60|Not today. Today I'm an honest man. It's horrible.
-lammas_hello_1|2.43|You may approach. Slowly.
-lammas_hello_2|3.65|You're late. I hadn't said a time. You are still late.
-lammas_nothing|4.15|I have no need of you today. It is not an insult.
-imre_hello_1|2.99|Hear them? Flat again. The fourth one's always flat.
-imre_hello_2|2.62|Come and sit. I've saved you the good stone.
-imre_nothing|2.94|Nothing now. Listen to the bells, they do it for nothing.
-sedge_hello_1|3.19|You're dripping on my floor. Good. It's used to it.
-sedge_hello_2|2.92|Hello, my love. Have you eaten? You haven't.
-sedge_nothing|4.25|Nothing today, love. Go and put your feet up on something dry.
-crispin_hello_1|2.28|Mind the anchor. And the other anchor.
-crispin_hello_2|2.54|If you've come about the boat, I never had it.
-crispin_nothing|2.54|Nothing on the bottom today but the bottom.
-strand_hello_1|2.98|Report. Oh. It's you. Report anyway.
-strand_hello_2|3.91|At ease. That's a joke. You were never at anything else.
-strand_nothing|3.35|No orders today. I find I don't mind.
-dessa_hello_1|3.10|Lower. You're on the skyline, you great lamp post.
-dessa_hello_2|2.68|Heard you a mile off. That's an improvement.
-dessa_nothing|3.92|Nobody's moving tonight. Sleep. I might even join you in that.
-isolde_hello_1|2.65|Wipe your feet. Now, where does it hurt?
-isolde_hello_2|2.19|Sit. Not there, that's sterile.
-isolde_nothing|4.55|The wards are quiet. Don't say that word out loud, it brings them in.
-barnaby_hello_1|3.91|Don't move! You're standing on a clue. No. It's a leaf.
-barnaby_hello_2|2.64|Any luck? No? That's the spirit.
-barnaby_nothing|4.45|Nothing left to dig today. I may just dig for the exercise.
-katya_hello_1|2.26|Don't touch that. Or that. Hello.
-katya_hello_2|3.34|Good, you've got hands. Hold this. Don't ask what it is.
-katya_nothing|4.25|Everything's either working or on fire. Come back if that changes.
-dez_hello_1|4.35|And we're joined in the studio by, what's your name? Never mind, we're live.
-dez_hello_2|2.86|Shh. Record's ending. And. There. Hello!
-dez_nothing|2.99|Nothing but music for a while. Stay tuned, friend.
-task_ci_00_brief|13.05|Kestrel on the Signal Hill band. West of you, past the pass, there's smoke that isn't woodsmoke. Cinderbrook. The furnaces are lit again and I'd like to know who's lighting them. Ask in Ashfold. Take a truck.
-task_ci_00_done|7.75|So it's Magda who's holding out. Good. You'll find the west is all rust and grudges, but there's room for somebody new. Kestrel out.
-task_ci_01_brief|11.15|I ran the night shift at Cinderbrook, four hundred of us. The Red Tide walked in and told us we worked for them. Some of us walked out. We've been living on porridge ever since. Bring food and we'll talk.
-task_ci_01_done|4.75|That'll do for the little ones and the night watch. All right. You've got a name here now.
-task_ci_02_brief|8.35|Every shift we worked is stamped on the cards in the gatehouse at Bellows Farm. The Tide say we never existed. I'd like four hundred names back.
-task_ci_02_done|5.05|Look at that. Hollis. Brandt. Little Penny Moss, six months in. They were here. We were here.
-task_ci_03_brief|9.25|The Tide run everything through the Gantry Post now that the Garrison have pulled half their men. Go and make some noise there. I want both of them looking the wrong way.
-task_ci_03_done|5.75|I could hear it from here. So could they. Two trucks went tearing off north with nobody minding the gate.
-task_ci_04_brief|10.85|There's a foreman called Harker still in the city who'll bring thirty people out, if he knows the road's clear. Leave him the sign: a red lamp at St Barbara's, where they can see it from the ladle shop.
-task_ci_04_done|4.25|It's lit. Now we wait. I hate waiting. I was always better with a hammer.
-task_ci_05_brief|8.45|They're coming out tonight by Colliers Row, on foot, with children. The Tide will be right behind them. Stand in the road until the last of them's through.
-task_ci_05_done|4.35|Thirty one. Somebody had a baby. She's called Barbara, before you ask.
-task_ci_06_brief|9.95|One furnace makes every plate the Tide bolt on their trucks. I built the lining. I know what kills it: water, straight in, while it's hot. You'd have to be mad to go in there.
-task_ci_06_done|6.25|Did you hear it go? Forty years that furnace ran. I've never been so sorry or so pleased about anything.
-task_ci_07_brief|9.95|With the furnace cold they've nobody to sell to and nobody to pay. Their best are holding the middle of the city, waiting to be told what to do. Don't let anybody tell them.
-task_ci_07_done|5.65|It's quiet. Hear that? No hammers. I've wanted to hear that for a year. Come and eat with us. You always can.
-task_ci_10_brief|5.45|The forge at Ashfold wants a new belt. Cloth will do if there's enough of it, and I can stitch.
-task_ci_10_done|2.62|She'll slip a bit in the wet, but she'll turn.
-task_ci_11_brief|6.95|There's good ore lying about in the Ironstone Cut that the Tide are too lazy to dig. Bring me a load before they think of it.
-task_ci_11_done|3.09|That's not slag, that's proper iron. You've an eye.
-task_ci_12_brief|6.35|Somebody's picking people off on the track by the camp west of Slag Pond. They go for water and they don't come back.
-task_ci_12_done|4.55|Three pails came back full this morning. Three. That's the best news in a week.
-task_ci_13_brief|6.75|The doctor at Tinderley's set up in the pub with a tablecloth for a curtain. She needs painkillers more than she needs a sign.
-task_ci_13_done|3.09|She says thank you, and to stop picking at that scab.
-task_ci_14_brief|8.15|If the Tide come by the ridge I'd like more warning than a bang. Get a fire laid on Beacon Hill. A big one. Light it if you ever need us.
-task_ci_14_done|6.45|You can see it from the church. I've told everyone what it means. Either help's coming, or you burnt your sausages.
-task_ci_15_brief|7.95|The well at Emberwick tastes of tar since the pond came up. Take them clean water and bring me the lid off the old pump so I can cast another.
-task_ci_15_done|4.85|Cast iron, eighteen ninety. They don't make them like that because it takes all day.
-task_ci_16_brief|6.45|The Charcoal Mill still has filters in the stores. Everybody coughs here. Go through the place and bring what you find.
-task_ci_16_done|6.85|These'll cut down into forty masks. Forty. That's nearly everyone who's stopped running away from me with a tape measure.
-task_ci_17_brief|6.15|The Tide's collectors only come after dark, because they know what they look like. Meet a few of them on the road.
-task_ci_17_done|3.09|Funny. Nobody's been round for the money tonight.
-task_ci_18_brief|8.15|There's a good quarry going begging at Blackstone. High sides, one way in. If somebody we liked held it, we'd all sleep better. That's a hint.
-task_ci_18_done|3.74|Your flag up there. I can see it from the forge. Suits the place.
-task_ci_19_brief|7.75|There's a woman called Sable by St Barbara's with a sick brother and a price on her. Be kind to her. We need more like that than you'd think.
-task_ci_19_done|3.98|She told me what you did. She doesn't say much, so that was a speech.
-task_ci_20_brief|7.15|I've eleven door hinges to make and no metal. Every truck they armour uses up what we could've had. Strip me some parts.
-task_ci_20_done|4.45|Hinges. You'd be amazed how much safer a person feels with a door that shuts.
-task_ci_21_brief|7.55|Drive the wages out to Slagton for me. It isn't wages, it's potatoes and medicine, but they like it when I call it wages.
-task_ci_21_done|5.15|Payday in Slagton. I'm told somebody cried. Probably Orin, he cries at weddings.
-task_ci_30_brief|11.95|Put that down, you're not going to use it. I'm Tallow. I keep the Tide's books, and somebody has to. We hate the Garrison more than we hate you, and that's an opening. Three of their tags, and I'll see who I can calm down.
-task_ci_30_done|6.65|Three. Good, clean, no arguments. I'll put a word in. It's a small word, but I know who to say it to.
-task_ci_31_brief|10.55|Red's running out. You wouldn't think paint would matter, but a truck that isn't red is just a truck somebody can take. There's drums of it at Depot Twelve, under everybody's noses.
-task_ci_31_done|5.25|Lovely. Signal red, number four. That's not vanity, friend, that's insurance.
-task_ci_32_brief|9.55|Fuel. Everything we do is fuel. Four cans at Furnace Fuel's pumps, set down where my driver can see them. No questions, and I'll not ask where you got it.
-task_ci_32_done|4.65|Four. You know, we could've done business years ago, if you'd been born meaner.
-task_ci_33_brief|9.05|There's a crew at the camp out by Ironstone wearing our colours, taking our money, and they're nobody. It makes us look unprofessional. Do me a kindness.
-task_ci_33_done|5.35|Ha! One of them had painted his own armband. The spelling was wrong. On an armband.
-task_ci_34_brief|8.05|The Union in Port Merrow have a copy of what they owe us. It's in the Customs Post, in a drawer. Paper doesn't argue once you've got it.
-task_ci_34_done|5.05|Oh, this is worth more than the trucks. Remind me never to owe you anything.
-task_ci_35_brief|8.35|One last thing and then you may drive through Cinderbrook with your window down. A load of parts, to the gates, in daylight. Let them all see you do it.
-task_ci_35_done|4.25|Well. Nobody shot you. That's as good as a parade, round here.
-task_ci_36_brief|6.55|There's a mast on the west edge that hears the whole valley. The Garrison put a box on it. Take the box off.
-task_ci_36_done|5.65|Listen to that. Silence. You can almost hear them asking each other if it's broken.
-task_ci_37_brief|6.15|There's a bet on. I said you could drop four from further than a hundred metres. Don't cost me money.
-task_ci_37_done|3.75|Four. I've won a hat, two goats and an apology.
-task_hp_m01_brief|9.15|The shelter's air is stale and the generator is dead. You'll want a fire before dark. Take the hatchet and chop some wood.
-task_hp_m01_done|6.95|Warmth, and light. Out past the trees to the north-east, someone else's smoke is rising.
-task_hp_m02_brief|7.95|A thin line of smoke over the lake, north-east of the shelter. Someone keeps a fire there. Go carefully.
-task_hp_m02_done|6.75|Easy. Lower that. You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it.
-task_hp_m03_brief|8.05|If you want to sit by my fire, make yourself useful. I need firewood, and cloth for dressings. Twist plant fibre into cloth if you have to.
-task_hp_m03_done|3.83|Good. You work, you eat. That's the only rule out here worth keeping.
-task_hp_m04_brief|11.65|One of mine has a wound that's turning. I need a proper medkit, and the only place left that might have one is a pharmacy on Market Row, south down the dirt track. Scavs hold that street. Go careful.
-task_hp_m04_done|3.30|That's it. That's the one. He'll keep his leg, thanks to you.
-task_hp_m05_brief|6.55|While I work on him, keep the scavs off the track between here and the street. Thin them out. I don't want them following you home.
-task_hp_m05_done|3.60|Quieter already. You're steadier with that pistol than you look.
-task_hp_m06_brief|10.35|I've had this field radio for years. Dead as a stone. Find me a circuit board and some batteries and I think I can get it talking. Electronics turn up in shops and flats.
-task_hp_m06_done|3.49|Hold on. There. Hear that? Someone's out there, broadcasting.
-task_hp_m07_brief|14.65|This is Kestrel, on the Signal Hill band. If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite. The Ferryman takes the ones who are vouched for. Head west. Stay off the roads. Kestrel out.
-task_hp_m07_done|9.55|The Respite. I thought it was a story they told children. If that convoy's real, you'll need to be ready for the road. You can't go west with a pistol and good intentions.
-task_hp_m08_brief|8.35|You can't sleep at my fire forever. Find a spot with cover and water, and start building. Foundation first, then walls. Press G to build.
-task_hp_m08_done|4.15|Walls. It's a start. Nobody survives out here without four of them.
-task_hp_m09_brief|6.05|Put a sleeping bag down so you wake up somewhere you know, and a box to keep your things in. Scavs don't knock.
-task_hp_m09_done|2.41|Now it's a home. A cold one, but a home.
-task_hp_m10_brief|5.85|You'll want to make your own bullets. Build a workbench. Everything worth having out here gets made on one.
-task_hp_m10_done|4.15|A bench and a pair of hands. That's how the old world got built too.
-task_hp_m11_brief|7.45|Metal parts keep guns firing. Break iron ore out of the rusty outcrops with your pickaxe, then smelt it into parts at your bench.
-task_hp_m11_done|2.54|Look at you. A blacksmith and a scavenger.
-task_hp_m12_brief|5.65|Now turn those parts into rounds. Every bullet you make is one you don't have to take off a corpse.
-task_hp_m12_done|3.38|Good. Keep a stock. You'll burn through them faster than you think.
-task_hp_m13_brief|6.45|My scouts saw scavs moving between the street and a camp in the west woods. Find their camp. Just look, for now.
-task_hp_m13_done|2.45|So that's where they sleep. Good to know.
-task_hp_m14_brief|4.75|That camp is too close. Every raid on us has come from those woods. Clear it.
-task_hp_m14_done|3.81|I heard the shots from here. Thank you. Some of us might sleep tonight.
-task_hp_m15_brief|5.55|They raided our cache last month. Search their crates. Whatever they took of ours, I want it back.
-task_hp_m15_done|3.12|Not much left, but it's ours again. That matters.
-task_hp_m16_brief|7.85|I'm down to my last dressings. Bring me bandages, and a medkit if you can make one at your bench. People out here die of scratches.
-task_hp_m16_done|3.77|You've just saved somebody you'll never meet. That's most of the job.
-task_hp_m17_brief|8.05|There's a drifter called Corwin camped in the clearing east of the dirt track. He trades in rumours as much as goods. Ask him about the road west.
-task_hp_m17_done|6.75|Mara sent you? Then you're probably not here to rob me. Sit. Information isn't free, mind.
-task_hp_m18_brief|7.25|Bring me some cash, the old notes. Nobody spends it, but everybody wants it. Then we'll talk about the road.
-task_hp_m18_done|11.05|The road north runs through Cinderbrook. Scavs took the police station there, and they're holding a mechanic called Renn. Anyone heading west will want a mechanic.
-task_hp_m19_brief|10.05|You won't get through Cinderbrook with that pea-shooter. The scav checkpoint at the east end of Market Row has weapon crates. Help yourself, if you can get near them.
-task_hp_m19_done|3.01|That's more like it. Now you look like trouble.
-task_hp_m20_brief|6.85|That checkpoint taxes everyone who walks Market Row, and the tax is usually your life. Break it.
-task_hp_m20_done|4.15|Ha! Trade will pick up now. I owe you one. Don't tell anyone.
-task_hp_m21_brief|6.05|If you're going north, you go armoured. Find a rig or sew one together. I don't care whose blood is on it.
-task_hp_m21_done|5.65|Better. It won't stop a rifle round, but it'll hold your magazines where your hands can find them.
-task_hp_m22_brief|7.25|Before you go anywhere, learn to look after yourself. Make bandages, then a medkit at your bench. I won't be there to patch you up.
-task_hp_m22_done|3.25|Steady stitches. You'd make a medic, if you lived long enough.
-task_hp_m23_brief|8.65|The road north is long and there's nothing to eat on it. Carry food and water. Canned stew keeps forever. Lake water's safe enough if you've got bottles.
-task_hp_m23_done|4.75|Good. Never leave camp hungry. That's how people end up eating things they shouldn't.
-task_hp_m24_brief|7.25|Scavs have a third camp in the north woods, right where the road to Cinderbrook starts. Scout it before you try to get past.
-task_hp_m24_done|2.77|Bigger than the others? Then they're guarding something.
-task_hp_m25_brief|3.70|Nobody goes north while that camp stands. Take it apart.
-task_hp_m25_done|2.84|The road's open. I never thought I'd say that.
-task_hp_m26_brief|5.35|Search their crates at the north camp. If they're guarding the road, they'll have maps of what's past it.
-task_hp_m26_done|4.45|A map of Cinderbrook, with the police station circled. Corwin was right.
-task_hp_m27_brief|5.85|Raiders hit camps after dark, and they'll know their friends are dead by now. Get through the night with me.
-task_hp_m27_done|3.38|Morning. We're both still here. That's a good night, out here.
-task_hp_m28_brief|7.15|The mechanic Corwin talked about. Renn. Tobias Renn. He taught me half of what I know. If he's alive, get him out. Promise me.
-task_hp_m28_done|2.69|Thank you. Tell him Mara's still keeping the fire.
-task_hp_m29_brief|6.75|Heading out? Then come and see me before you go. I've got something for you, and don't ask where I got it.
-task_hp_m29_done|3.64|Take it. Don't die in Cinderbrook, it's bad for business.
-task_hp_m30_brief|8.35|Go. Pick up the North Road at Kestrel Cross. It runs past Coldwater, and climbs over the ridge. Find Tobi. And come back to us, some day.
-task_hp_m30_done|3.85|Cinderbrook lies beyond the ridge. The road ends here, for now.
-task_hp_s01_brief|3.74|We drink faster than we can boil. Bring me some bottled water.
-task_hp_s01_done|2.13|Clean water. Better than gold.
-task_hp_s02_brief|3.85|The nights are getting colder. More wood, please, and plenty of it.
-task_hp_s02_done|2.22|That'll keep us warm for a few nights.
-task_hp_s03_brief|3.68|Cloth. Anything clean enough to wrap a wound. Five pieces.
-task_hp_s03_done|1.62|These will do nicely.
-task_hp_s04_brief|5.55|Plant fibre makes decent thread if you twist it tight. Pick some from the tall plants by the water.
-task_hp_s04_done|2.01|Enough to stitch a dozen cuts.
-task_hp_s05_brief|5.85|We've more mouths than food. Tins, anything sealed. Shops on Market Row might still have some.
-task_hp_s05_done|2.05|Stew tonight. They'll be glad of it.
-task_hp_s06_brief|4.15|I'd like a stock of bandages, in case something bad walks in at night.
-task_hp_s06_done|2.58|Thank you. I sleep better with a full kit.
-task_hp_s07_brief|4.45|The little one's cough is getting worse. A medkit has what I need. Please.
-task_hp_s07_done|3.23|She'll be all right now. You've a good heart, for a scavenger.
-task_hp_s08_brief|3.77|The fire pit's crumbling. Bring stone and I'll build it back up.
-task_hp_s08_done|1.81|A proper hearth. Lovely.
-task_hp_s09_brief|4.95|We could dig a proper store if we had a pickaxe of our own. Make one, or find one.
-task_hp_s09_done|1.84|Now we can dig. Thank you.
-task_hp_s10_brief|3.68|Our only hatchet is blunter than a spoon. Bring us another.
-task_hp_s10_done|1.54|Sharp. Very nice.
-task_hp_s11_brief|4.35|The radio eats batteries. Bring me more, and we'll keep listening for Kestrel.
-task_hp_s11_done|1.98|We'll hear her the moment she's on.
-task_hp_s12_brief|4.55|Scavs were seen near the lake again. Three of them. Make sure they don't come back.
-task_hp_s12_done|1.90|Thank you. I hate asking.
-task_hp_s13_brief|5.45|There's a second pharmacy on the far side of Market Row. Search it properly, shelves and all.
-task_hp_s13_done|3.09|Anything useful, bring it here. Anything else, keep.
-task_hp_s14_brief|6.35|Edda's going to try the road south. She needs a pack that won't fall apart. Sew a hiking pack, or find one.
-task_hp_s14_done|3.19|She'll carry it with pride. And curse you on every hill.
-task_hp_s15_brief|5.55|My father's watch was taken in a raid. Any watch will do. I just want to hear one ticking again.
-task_hp_s15_done|2.73|Tick, tick. Thank you. That's a sound from before.
-task_hp_s16_brief|4.95|Gold still buys things. Bring me a chain and I'll make it worth your while.
-task_hp_s16_done|2.94|Lovely. Real gold, too. Here's your end.
+varley_hello_1|5.85|Close enough. Hands. Good. What is it?
+varley_hello_2|4.15|You walk louder than you think. Sit down.
+varley_hello_3|4.75|Still in one piece. I'll put that on the inventory.
+varley_nothing|6.95|Nothing today. Clean your weapon. It's never the wrong time.
+trailer_1|4.15|They say there's still a way out. West, past the last gate.
+trailer_2|2.38|And between you and it, there's Redmarch.
+trailer_3|3.21|Take what you need. Count what you've got left.
+trailer_4|3.04|Nobody's walked out of here with rounds to spare.
+sexton_spot_1|5.25|This is my street. Nobody walks it for free.
+sexton_spot_2|5.45|Dig another hole, boys. We've got company.
+sexton_hit_1|2.05|Is that all you brought?
+sexton_hit_2|2.24|You'll be buried for that.
+sexton_search_1|3.04|Come out, and I'll make it quick.
+sexton_search_2|2.77|Everyone ends up in my yard.
+market_a_1|5.15|Morning, traveller. Mind the mud. What have you brought me?
+market_a_2|4.55|If it's got a price, I know it. If it hasn't, I'll think of one.
+market_a_3|4.35|Park it round the front, love. We'll have a look in the back together.
+market_b_1|3.75|Fair weights and no questions. What'll it be?
+market_b_2|4.45|You've come a long way with that lot. Let's make it worth the petrol.
+market_b_3|4.65|No shooting, no spitting, no credit. Welcome to the market.
+market_c_1|3.54|Oh good, a customer. An actual one, with money.
+market_c_2|2.66|Have a look, have a feel, don't put it in your pocket.
+market_c_3|4.45|The next market along pays more for that. But you're here, aren't you?
+market_d_1|3.95|Everything here fell off a lorry. Most of it, I pushed.
+market_d_2|3.39|Take your time. The road's not going anywhere.
+market_d_3|4.15|You look like you know what a thing's worth. That's a shame.
+magda_hello_1|3.00|Boots off the bench. What have you got?
+magda_hello_2|3.97|Still breathing? Then sit, and tell me the rest of it.
+magda_nothing|3.88|Nothing doing today. Even rust takes a day off.
+tallow_hello_1|3.52|Ah. My favourite entry in the book.
+tallow_hello_2|2.31|In or out, you're letting the warm go.
+tallow_nothing|5.65|The books balance. It won't last. Try me tomorrow.
+hester_hello_1|3.06|Tide's turning. Talk while you walk.
+hester_hello_2|3.95|There you are. Tea's in the pot, it's older than you.
+hester_nothing|5.05|Slack water. Nothing moving today. Enjoy it.
+quill_hello_1|5.05|You weren't followed? You were. No. No, that's a goat.
+quill_hello_2|3.33|I was just leaving. I'm always just leaving.
+quill_nothing|4.55|Not today. Today I'm an honest man. It's horrible.
+lammas_hello_1|3.34|You may approach. Slowly.
+lammas_hello_2|5.35|You're late. I hadn't said a time. You are still late.
+lammas_nothing|4.75|I have no need of you today. It is not an insult.
+imre_hello_1|4.55|Hear them? Flat again. The fourth one's always flat.
+imre_hello_2|3.51|Come and sit. I've saved you the good stone.
+imre_nothing|3.59|Nothing now. Listen to the bells, they do it for nothing.
+sedge_hello_1|5.55|You're dripping on my floor. Good. It's used to it.
+sedge_hello_2|5.65|Hello, my love. Have you eaten? You haven't.
+sedge_nothing|5.55|Nothing today, love. Go and put your feet up on something dry.
+crispin_hello_1|2.90|Mind the anchor. And the other anchor.
+crispin_hello_2|2.53|If you've come about the boat, I never had it.
+crispin_nothing|2.57|Nothing on the bottom today but the bottom.
+strand_hello_1|4.85|Report. Oh. It's you. Report anyway.
+strand_hello_2|4.75|At ease. That's a joke. You were never at anything else.
+strand_nothing|3.15|No orders today. I find I don't mind.
+dessa_hello_1|3.73|Lower. You're on the skyline, you great lamp post.
+dessa_hello_2|3.46|Heard you a mile off. That's an improvement.
+dessa_nothing|5.45|Nobody's moving tonight. Sleep. I might even join you in that.
+isolde_hello_1|3.74|Wipe your feet. Now, where does it hurt?
+isolde_hello_2|3.00|Sit. Not there, that's sterile.
+isolde_nothing|4.85|The wards are quiet. Don't say that word out loud, it brings them in.
+barnaby_hello_1|5.75|Don't move! You're standing on a clue. No. It's a leaf.
+barnaby_hello_2|4.25|Any luck? No? That's the spirit.
+barnaby_nothing|4.65|Nothing left to dig today. I may just dig for the exercise.
+katya_hello_1|3.23|Don't touch that. Or that. Hello.
+katya_hello_2|4.15|Good, you've got hands. Hold this. Don't ask what it is.
+katya_nothing|4.35|Everything's either working or on fire. Come back if that changes.
+dez_hello_1|4.55|And we're joined in the studio by, what's your name? Never mind, we're live.
+dez_hello_2|5.15|Shh. Record's ending. And. There. Hello!
+dez_nothing|3.39|Nothing but music for a while. Stay tuned, friend.
+wynn_hello_1|6.25|Mind the string! That's four thousand years of somebody's kitchen you're about to stand in.
+wynn_hello_2|5.35|Ah. You've the look of a person who can lift things. Splendid.
+wynn_nothing|5.85|I've nothing to send you for. I do have notes to write up, and nobody left to mark them.
+tam_hello_1|5.75|Stand still a minute. The dog's deciding about you.
+tam_hello_2|5.75|You came up in that weather? Aye, well. You'll do.
+tam_nothing|8.45|Nothing wants doing. Sheep are in, wind's down. Enjoy it, it won't last.
+rowan_hello_1|5.75|I heard you half a mile back. So did they. Heel first, next time.
+rowan_hello_2|4.02|Keep your voice low. Sound carries under trees.
+rowan_nothing|4.45|The wood's quiet. When it stops being quiet, I'll want you.
+posy_hello_1|3.79|You're letting the heat out. In or out, love, in or out.
+posy_hello_2|5.05|There's bread. There's always bread. Sit down before you fall down.
+posy_nothing|5.55|Oven's lit, flour's in, nobody's shot at me since Tuesday. Go on, take a roll.
+bark_a_spot_1|1.72|Contact! Contact, front!
+bark_a_spot_2|1.35|There! Behind the car!
+bark_a_spot_3|1.43|I see one! Right there!
+bark_b_spot_1|1.44|Movement! Watch it!
+bark_b_spot_2|1.58|Oi! Got somebody here!
+bark_b_spot_3|1.83|Eyes on! Don't let them move!
+bark_c_spot_1|1.75|Over there! By the wall!
+bark_c_spot_2|1.72|Company! Look alive!
+bark_c_spot_3|1.70|That's not one of ours!
+bark_d_spot_1|1.60|Drop them! Drop them now!
+bark_d_spot_2|1.52|Heads up! We're not alone!
+bark_d_spot_3|1.36|Gun! Gun! Get down!
+bark_e_spot_1|1.62|There you are, you rat!
+bark_e_spot_2|1.80|Wake up! They're right on us!
+bark_e_spot_3|1.97|Contact! Contact, front!
+bark_f_spot_1|1.43|There! Behind the car!
+bark_f_spot_2|1.51|I see one! Right there!
+bark_f_spot_3|1.35|Movement! Watch it!
+bark_g_spot_1|1.99|Oi! Got somebody here!
+bark_g_spot_2|2.17|Eyes on! Don't let them move!
+bark_g_spot_3|2.08|Over there! By the wall!
+bark_h_spot_1|1.55|Company! Look alive!
+bark_h_spot_2|1.50|That's not one of ours!
+bark_h_spot_3|1.65|Drop them! Drop them now!
+bark_a_search_1|1.10|Where'd they go?
+bark_a_search_2|1.98|Come on out. We only want your boots.
+bark_a_search_3|1.53|They can't have gone far.
+bark_b_search_1|1.38|Check the doorways.
+bark_b_search_2|1.60|Quiet. Quiet! Listen.
+bark_b_search_3|1.60|I can smell you, you know.
+bark_c_search_1|2.75|You're bleeding all over the place, friend. Give it up.
+bark_c_search_2|1.83|Anybody see where they went?
+bark_c_search_3|1.69|Look behind the cars.
+bark_d_search_1|2.37|Slow down. It's a trap, I'm telling you.
+bark_d_search_2|1.64|Got all day, mate. Have you?
+bark_d_search_3|2.11|Keep looking. Nobody walks out of here.
+bark_e_search_1|1.65|Lost them. Spread out.
+bark_e_search_2|1.30|Where'd they go?
+bark_e_search_3|2.13|Come on out. We only want your boots.
+bark_f_search_1|1.58|They can't have gone far.
+bark_f_search_2|1.34|Check the doorways.
+bark_f_search_3|1.48|Quiet. Quiet! Listen.
+bark_g_search_1|2.03|I can smell you, you know.
+bark_g_search_2|3.06|You're bleeding all over the place, friend. Give it up.
+bark_g_search_3|1.96|Anybody see where they went?
+bark_h_search_1|1.60|Look behind the cars.
+bark_h_search_2|2.38|Slow down. It's a trap, I'm telling you.
+bark_h_search_3|1.67|Got all day, mate. Have you?
+bark_a_hit_1|1.52|They got me! They got me!
+bark_a_hit_2|1.37|Argh! Leg! My leg!
+bark_a_hit_3|1.23|God! That hurts!
+bark_b_hit_1|1.89|Ugh! I'm all right! I'm all right!
+bark_b_hit_2|1.57|Aah! Somebody help me!
+bark_b_hit_3|1.43|Oh, you'll pay for that!
+bark_c_hit_1|2.01|Hngh! Keep firing!
+bark_c_hit_2|1.42|Agh! I'm hit!
+bark_c_hit_3|1.32|Ah! My arm!
+bark_d_hit_1|1.64|They got me! They got me!
+bark_d_hit_2|1.35|Argh! Leg! My leg!
+bark_d_hit_3|1.21|God! That hurts!
+bark_e_hit_1|2.04|Ugh! I'm all right! I'm all right!
+bark_e_hit_2|1.63|Aah! Somebody help me!
+bark_e_hit_3|1.61|Oh, you'll pay for that!
+bark_f_hit_1|1.74|Hngh! Keep firing!
+bark_f_hit_2|1.24|Agh! I'm hit!
+bark_f_hit_3|1.14|Ah! My arm!
+bark_g_hit_1|2.06|They got me! They got me!
+bark_g_hit_2|2.01|Argh! Leg! My leg!
+bark_g_hit_3|1.80|God! That hurts!
+bark_h_hit_1|1.76|Ugh! I'm all right! I'm all right!
+bark_h_hit_2|1.47|Aah! Somebody help me!
+bark_h_hit_3|1.50|Oh, you'll pay for that!
+bark_a_down_1|1.25|No! No, no, no!
+bark_a_down_2|1.52|We lost one! Stay sharp!
+bark_a_down_3|1.37|Oh God, he's dead!
+bark_b_down_1|1.64|They dropped him! From where?
+bark_b_down_2|1.24|You'll hang for that!
+bark_b_down_3|1.59|Man down! Man down!
+bark_c_down_1|1.79|They got Pike! They got him!
+bark_c_down_2|1.56|He's gone! Leave him!
+bark_c_down_3|1.51|No! No, no, no!
+bark_d_down_1|1.51|We lost one! Stay sharp!
+bark_d_down_2|1.35|Oh God, he's dead!
+bark_d_down_3|1.59|They dropped him! From where?
+bark_e_down_1|1.41|You'll hang for that!
+bark_e_down_2|1.72|Man down! Man down!
+bark_e_down_3|1.80|They got Pike! They got him!
+bark_f_down_1|1.35|He's gone! Leave him!
+bark_f_down_2|1.34|No! No, no, no!
+bark_f_down_3|1.52|We lost one! Stay sharp!
+bark_g_down_1|1.89|Oh God, he's dead!
+bark_g_down_2|2.01|They dropped him! From where?
+bark_g_down_3|1.54|You'll hang for that!
+bark_h_down_1|1.54|Man down! Man down!
+bark_h_down_2|1.65|They got Pike! They got him!
+bark_h_down_3|1.40|He's gone! Leave him!
+bark_a_reload_1|1.24|Loading! Loading!
+bark_a_reload_2|1.65|Last mag! Make it count!
+bark_b_reload_1|1.01|Reloading!
+bark_b_reload_2|1.39|I'm out! Cover me!
+bark_c_reload_1|1.48|Changing mags!
+bark_c_reload_2|1.67|Empty! Give me a second!
+bark_d_reload_1|1.24|Loading! Loading!
+bark_d_reload_2|1.59|Last mag! Make it count!
+bark_e_reload_1|1.10|Reloading!
+bark_e_reload_2|1.51|I'm out! Cover me!
+bark_f_reload_1|1.33|Changing mags!
+bark_f_reload_2|1.50|Empty! Give me a second!
+bark_g_reload_1|1.82|Loading! Loading!
+bark_g_reload_2|2.14|Last mag! Make it count!
+bark_h_reload_1|1.04|Reloading!
+bark_h_reload_2|1.33|I'm out! Cover me!
+bark_a_rush_1|1.46|They're stuck! Rush them!
+bark_a_rush_2|1.58|They're empty! Go, go!
+bark_b_rush_1|1.31|Now! Push up!
+bark_b_rush_2|1.59|They're reloading! Move!
+bark_c_rush_1|1.58|Get in there! Finish it!
+bark_c_rush_2|1.30|On me! Go!
+bark_d_rush_1|1.44|They're stuck! Rush them!
+bark_d_rush_2|1.62|They're empty! Go, go!
+bark_e_rush_1|1.42|Now! Push up!
+bark_e_rush_2|1.66|They're reloading! Move!
+bark_f_rush_1|1.46|Get in there! Finish it!
+bark_f_rush_2|1.15|On me! Go!
+bark_g_rush_1|2.04|They're stuck! Rush them!
+bark_g_rush_2|2.20|They're empty! Go, go!
+bark_h_rush_1|1.21|Now! Push up!
+bark_h_rush_2|1.54|They're reloading! Move!
+bark_a_flank_1|1.23|I'm going round!
+bark_a_flank_2|1.52|Left side! Go left!
+bark_b_flank_1|1.38|Get behind them!
+bark_b_flank_2|1.50|Round the back! Move!
+bark_c_flank_1|2.11|Keep them busy, I'll go wide!
+bark_c_flank_2|1.64|Two of you, that way!
+bark_d_flank_1|1.19|I'm going round!
+bark_d_flank_2|1.58|Left side! Go left!
+bark_e_flank_1|1.44|Get behind them!
+bark_e_flank_2|1.56|Round the back! Move!
+bark_f_flank_1|1.79|Keep them busy, I'll go wide!
+bark_f_flank_2|1.42|Two of you, that way!
+bark_g_flank_1|1.62|I'm going round!
+bark_g_flank_2|2.08|Left side! Go left!
+bark_h_flank_1|1.28|Get behind them!
+bark_h_flank_2|1.42|Round the back! Move!
+bark_a_heal_1|1.67|Hang on! Hang on, I'm hurt!
+bark_a_heal_2|1.66|I'm bleeding! Hold them off!
+bark_b_heal_1|1.72|Patching up! Give me a minute!
+bark_b_heal_2|1.79|I need a bandage! Cover me!
+bark_c_heal_1|1.89|Hang on! Hang on, I'm hurt!
+bark_c_heal_2|1.84|I'm bleeding! Hold them off!
+bark_d_heal_1|1.67|Patching up! Give me a minute!
+bark_d_heal_2|1.77|I need a bandage! Cover me!
+bark_e_heal_1|1.93|Hang on! Hang on, I'm hurt!
+bark_e_heal_2|1.88|I'm bleeding! Hold them off!
+bark_f_heal_1|1.60|Patching up! Give me a minute!
+bark_f_heal_2|1.69|I need a bandage! Cover me!
+bark_g_heal_1|2.10|Hang on! Hang on, I'm hurt!
+bark_g_heal_2|2.16|I'm bleeding! Hold them off!
+bark_h_heal_1|1.65|Patching up! Give me a minute!
+bark_h_heal_2|1.78|I need a bandage! Cover me!
+bark_a_pin_1|1.38|Stay on that window!
+bark_a_pin_2|1.50|Pour it on! Don't let up!
+bark_b_pin_1|1.64|They're pinned! Keep it there!
+bark_b_pin_2|1.07|Suppressing!
+bark_c_pin_1|1.63|Keep their head down!
+bark_c_pin_2|1.36|Covering! Go!
+bark_d_pin_1|1.33|Stay on that window!
+bark_d_pin_2|1.52|Pour it on! Don't let up!
+bark_e_pin_1|1.72|They're pinned! Keep it there!
+bark_e_pin_2|1.18|Suppressing!
+bark_f_pin_1|1.41|Keep their head down!
+bark_f_pin_2|1.27|Covering! Go!
+bark_g_pin_1|1.97|Stay on that window!
+bark_g_pin_2|1.90|Pour it on! Don't let up!
+bark_h_pin_1|1.61|They're pinned! Keep it there!
+bark_h_pin_2|1.11|Suppressing!
+bark_a_nade_1|1.41|Frag! Move! Move!
+bark_a_nade_2|1.28|Grenade! Down!
+bark_b_nade_1|1.03|Bomb! Run!
+bark_b_nade_2|1.76|Grenade! Get out of there!
+bark_c_nade_1|1.59|Frag! Move! Move!
+bark_c_nade_2|1.51|Grenade! Down!
+bark_d_nade_1|0.95|Bomb! Run!
+bark_d_nade_2|1.60|Grenade! Get out of there!
+bark_e_nade_1|1.61|Frag! Move! Move!
+bark_e_nade_2|1.52|Grenade! Down!
+bark_f_nade_1|1.04|Bomb! Run!
+bark_f_nade_2|1.56|Grenade! Get out of there!
+bark_g_nade_1|1.87|Frag! Move! Move!
+bark_g_nade_2|1.83|Grenade! Down!
+bark_h_nade_1|1.03|Bomb! Run!
+bark_h_nade_2|1.66|Grenade! Get out of there!
+bark_a_throw_1|1.60|Throwing one! Heads down!
+bark_a_throw_2|1.01|Eat that!
+bark_b_throw_1|1.04|Frag out!
+bark_b_throw_2|1.10|Catch this!
+bark_c_throw_1|1.87|Throwing one! Heads down!
+bark_c_throw_2|1.16|Eat that!
+bark_d_throw_1|0.98|Frag out!
+bark_d_throw_2|0.98|Catch this!
+bark_e_throw_1|1.84|Throwing one! Heads down!
+bark_e_throw_2|1.04|Eat that!
+bark_f_throw_1|1.10|Frag out!
+bark_f_throw_2|1.07|Catch this!
+bark_g_throw_1|1.92|Throwing one! Heads down!
+bark_g_throw_2|1.30|Eat that!
+bark_h_throw_1|1.11|Frag out!
+bark_h_throw_2|1.10|Catch this!
+bark_a_die_1|1.30|Ugh! Tell my girl.
+bark_a_die_2|1.04|Aagh! Mum!
+bark_b_die_1|1.40|No! Wait! Wait!
+bark_b_die_2|2.35|Hhh, I can't, I can't breathe.
+bark_c_die_1|1.01|Aaargh!
+bark_c_die_2|1.65|Not here! Not like this!
+bark_d_die_1|1.30|Ugh! Tell my girl.
+bark_d_die_2|0.98|Aagh! Mum!
+bark_e_die_1|1.46|No! Wait! Wait!
+bark_e_die_2|2.58|Hhh, I can't, I can't breathe.
+bark_f_die_1|0.89|Aaargh!
+bark_f_die_2|1.43|Not here! Not like this!
+bark_g_die_1|1.87|Ugh! Tell my girl.
+bark_g_die_2|1.46|Aagh! Mum!
+bark_h_die_1|1.31|No! Wait! Wait!
+bark_h_die_2|2.42|Hhh, I can't, I can't breathe.
+bark_a_chat_1|3.07|Somebody's been through here. Look at that.
+bark_a_chat_2|3.18|I'll take first watch. I don't sleep anyway.
+bark_a_chat_3|4.95|You ever been to Saint Orrin? They've got lights there. Electric ones.
+bark_a_chat_4|1.38|Don't drink out of that.
+bark_b_chat_1|3.25|I'm not scared of the dark. It's the quiet.
+bark_b_chat_2|2.65|When this is over I'm going to sleep for a year.
+bark_b_chat_3|3.67|That dog followed me for three days. I ate him.
+bark_b_chat_4|3.10|Rain's coming. My knee says so.
+bark_c_chat_1|1.85|You got any smokes left?
+bark_c_chat_2|1.49|Cold, tonight.
+bark_c_chat_3|2.87|Thirty years, and we're still picking through bins.
+bark_c_chat_4|3.70|I had a dream about bacon. Proper bacon.
+bark_d_chat_1|3.41|Did you hear that? No. No, it's nothing.
+bark_d_chat_2|2.02|My feet have been wet since Tuesday.
+bark_d_chat_3|3.62|They say there's a door in the west. They say a lot of things.
+bark_d_chat_4|3.44|If it moves, shoot it. If it doesn't, check its pockets.
+bark_e_chat_1|1.85|Pike owes me two tins.
+bark_e_chat_2|4.15|What was it even for, all this? Anybody remember?
+bark_e_chat_3|2.05|Keep your hands off my stew.
+bark_e_chat_4|3.80|I used to be a bus driver. The forty two.
+bark_f_chat_1|3.05|Somebody's been through here. Look at that.
+bark_f_chat_2|3.04|I'll take first watch. I don't sleep anyway.
+bark_f_chat_3|4.85|You ever been to Saint Orrin? They've got lights there. Electric ones.
+bark_f_chat_4|1.41|Don't drink out of that.
+bark_g_chat_1|4.25|I'm not scared of the dark. It's the quiet.
+bark_g_chat_2|2.81|When this is over I'm going to sleep for a year.
+bark_g_chat_3|4.65|That dog followed me for three days. I ate him.
+bark_g_chat_4|3.99|Rain's coming. My knee says so.
+bark_h_chat_1|1.64|You got any smokes left?
+bark_h_chat_2|1.27|Cold, tonight.
+bark_h_chat_3|2.71|Thirty years, and we're still picking through bins.
+bark_h_chat_4|3.25|I had a dream about bacon. Proper bacon.
+task_ci_00_brief|13.95|Kestrel on the Signal Hill band. West of you, past the pass, there's smoke that isn't woodsmoke. Cinderbrook. The furnaces are lit again and I'd like to know who's lighting them. Ask in Ashfold. Take a truck.
+task_ci_00_done|9.95|So it's Magda who's holding out. Good. You'll find the west is all rust and grudges, but there's room for somebody new. Kestrel out.
+task_ci_01_brief|12.95|I ran the night shift at Cinderbrook, four hundred of us. The Red Tide walked in and told us we worked for them. Some of us walked out. We've been living on porridge ever since. Bring food and we'll talk.
+task_ci_01_done|6.25|That'll do for the little ones and the night watch. All right. You've got a name here now.
+task_ci_02_brief|9.65|Every shift we worked is stamped on the cards in the gatehouse at Bellows Farm. The Tide say we never existed. I'd like four hundred names back.
+task_ci_02_done|9.35|Look at that. Hollis. Brandt. Little Penny Moss, six months in. They were here. We were here.
+task_ci_03_brief|10.35|The Tide run everything through the Gantry Post now that the Garrison have pulled half their men. Go and make some noise there. I want both of them looking the wrong way.
+task_ci_03_done|7.15|I could hear it from here. So could they. Two trucks went tearing off north with nobody minding the gate.
+task_ci_04_brief|11.75|There's a foreman called Harker still in the city who'll bring thirty people out, if he knows the road's clear. Leave him the sign: a red lamp at St Barbara's, where they can see it from the ladle shop.
+task_ci_04_done|6.95|It's lit. Now we wait. I hate waiting. I was always better with a hammer.
+task_ci_05_brief|9.35|They're coming out tonight by Colliers Row, on foot, with children. The Tide will be right behind them. Stand in the road until the last of them's through.
+task_ci_05_done|5.65|Thirty one. Somebody had a baby. She's called Barbara, before you ask.
+task_ci_06_brief|11.65|One furnace makes every plate the Tide bolt on their trucks. I built the lining. I know what kills it: water, straight in, while it's hot. You'd have to be mad to go in there.
+task_ci_06_done|7.25|Did you hear it go? Forty years that furnace ran. I've never been so sorry or so pleased about anything.
+task_ci_07_brief|11.05|With the furnace cold they've nobody to sell to and nobody to pay. Their best are holding the middle of the city, waiting to be told what to do. Don't let anybody tell them.
+task_ci_07_done|9.85|It's quiet. Hear that? No hammers. I've wanted to hear that for a year. Come and eat with us. You always can.
+task_ci_10_brief|5.95|The forge at Ashfold wants a new belt. Cloth will do if there's enough of it, and I can stitch.
+task_ci_10_done|2.57|She'll slip a bit in the wet, but she'll turn.
+task_ci_11_brief|7.85|There's good ore lying about in the Ironstone Cut that the Tide are too lazy to dig. Bring me a load before they think of it.
+task_ci_11_done|3.91|That's not slag, that's proper iron. You've an eye.
+task_ci_12_brief|6.95|Somebody's picking people off on the track by the camp west of Slag Pond. They go for water and they don't come back.
+task_ci_12_done|5.75|Three pails came back full this morning. Three. That's the best news in a week.
+task_ci_13_brief|7.45|The doctor at Tinderley's set up in the pub with a tablecloth for a curtain. She needs painkillers more than she needs a sign.
+task_ci_13_done|3.10|She says thank you, and to stop picking at that scab.
+task_ci_14_brief|9.95|If the Tide come by the ridge I'd like more warning than a bang. Get a fire laid on Beacon Hill. A big one. Light it if you ever need us.
+task_ci_14_done|7.45|You can see it from the church. I've told everyone what it means. Either help's coming, or you burnt your sausages.
+task_ci_15_brief|9.25|The well at Emberwick tastes of tar since the pond came up. Take them clean water and bring me the lid off the old pump so I can cast another.
+task_ci_15_done|5.25|Cast iron, eighteen ninety. They don't make them like that because it takes all day.
+task_ci_16_brief|7.75|The Charcoal Mill still has filters in the stores. Everybody coughs here. Go through the place and bring what you find.
+task_ci_16_done|8.05|These'll cut down into forty masks. Forty. That's nearly everyone who's stopped running away from me with a tape measure.
+task_ci_17_brief|7.25|The Tide's collectors only come after dark, because they know what they look like. Meet a few of them on the road.
+task_ci_17_done|3.58|Funny. Nobody's been round for the money tonight.
+task_ci_18_brief|9.55|There's a good quarry going begging at Blackstone. High sides, one way in. If somebody we liked held it, we'd all sleep better. That's a hint.
+task_ci_18_done|5.25|Your flag up there. I can see it from the forge. Suits the place.
+task_ci_19_brief|9.15|There's a woman called Sable by St Barbara's with a sick brother and a price on her. Be kind to her. We need more like that than you'd think.
+task_ci_19_done|4.75|She told me what you did. She doesn't say much, so that was a speech.
+task_ci_20_brief|8.25|I've eleven door hinges to make and no metal. Every truck they armour uses up what we could've had. Strip me some parts.
+task_ci_20_done|5.75|Hinges. You'd be amazed how much safer a person feels with a door that shuts.
+task_ci_21_brief|8.25|Drive the wages out to Slagton for me. It isn't wages, it's potatoes and medicine, but they like it when I call it wages.
+task_ci_21_done|6.45|Payday in Slagton. I'm told somebody cried. Probably Orin, he cries at weddings.
+task_ci_30_brief|14.15|Put that down, you're not going to use it. I'm Tallow. I keep the Tide's books, and somebody has to. We hate the Garrison more than we hate you, and that's an opening. Three of their tags, and I'll see who I can calm down.
+task_ci_30_done|8.25|Three. Good, clean, no arguments. I'll put a word in. It's a small word, but I know who to say it to.
+task_ci_31_brief|11.65|Red's running out. You wouldn't think paint would matter, but a truck that isn't red is just a truck somebody can take. There's drums of it at Depot Twelve, under everybody's noses.
+task_ci_31_done|6.25|Lovely. Signal red, number four. That's not vanity, friend, that's insurance.
+task_ci_32_brief|11.25|Fuel. Everything we do is fuel. Four cans at Furnace Fuel's pumps, set down where my driver can see them. No questions, and I'll not ask where you got it.
+task_ci_32_done|4.85|Four. You know, we could've done business years ago, if you'd been born meaner.
+task_ci_33_brief|10.55|There's a crew at the camp out by Ironstone wearing our colours, taking our money, and they're nobody. It makes us look unprofessional. Do me a kindness.
+task_ci_33_done|7.75|Ha! One of them had painted his own armband. The spelling was wrong. On an armband.
+task_ci_34_brief|8.85|The Union in Port Merrow have a copy of what they owe us. It's in the Customs Post, in a drawer. Paper doesn't argue once you've got it.
+task_ci_34_done|4.95|Oh, this is worth more than the trucks. Remind me never to owe you anything.
+task_ci_35_brief|9.55|One last thing and then you may drive through Cinderbrook with your window down. A load of parts, to the gates, in daylight. Let them all see you do it.
+task_ci_35_done|5.65|Well. Nobody shot you. That's as good as a parade, round here.
+task_ci_36_brief|8.05|There's a mast on the west edge that hears the whole valley. The Garrison put a box on it. Take the box off.
+task_ci_36_done|6.35|Listen to that. Silence. You can almost hear them asking each other if it's broken.
+task_ci_37_brief|7.45|There's a bet on. I said you could drop four from further than a hundred metres. Don't cost me money.
+task_ci_37_done|3.90|Four. I've won a hat, two goats and an apology.
+task_gf_00_brief|13.05|Kestrel here. Now this is going to sound odd. I had a man on the radio last night, crying, because he could smell bread. South west of you, out on the fields. Go and find out if he's gone mad.
+task_gf_00_done|8.25|One loaf. I made one loaf, and I've had nineteen people at the door and a goat. I'm Posy. It was a bit burnt.
+task_gf_01_brief|10.65|There's grain out there for ten thousand people, standing in the fields, going grey. And there's a mill that'd grind it, if it had a belt, and power, and a roof. I can do the roof.
+task_gf_01_done|5.15|Round it goes! Mind your sleeve. That's what happened to Uncle Joe.
+task_gf_02_brief|9.65|The Garrison have the seed corn locked in Silo Post. They're feeding it to the horses. They don't even have horses. I think they're just being like that.
+task_gf_02_done|6.75|Feel that. Go on, put your hand in. That's next year, that is. That's all of next year.
+task_gf_03_brief|9.95|I've twelve people with scythes and one of them's my nan. We can bring in Long Acre in a morning if nobody shoots at us. Would you be the reason nobody shoots at us?
+task_gf_03_done|5.95|All in, before the rain. Nan did three rows and then told everyone else what they were doing wrong.
+task_gf_04_brief|10.35|Flour's no good in a heap. I've loaded tins to go with it, and I need a driver who'll come back. The last one didn't. I'm not cross, I just need the van.
+task_gf_04_done|8.85|Haywain, Stookley, Plough End. And you came back. You actually came back. Hang on, there's something in my eye. It's flour.
+task_gf_05_brief|11.65|They know. Everyone knows. You can smell it for miles, that's the trouble with bread. They're coming to the Auction Yard tonight to take the lot. I've got a rolling pin and I've got you.
+task_gf_05_done|8.05|I hit one! With the pin! Right on the ear! Don't tell Nan. No, do. Do tell Nan.
+task_gf_10_brief|6.95|You can't make bread with nothing but good wishes. I need water, clean, and patience. You bring the water.
+task_gf_10_done|5.55|There. Now we leave it alone and it comes to life. I've called him Clive.
+task_gf_11_brief|10.15|Something's standing in the fields by Windmill Hill, and I made six scarecrows, and Nan's counted nine. Would you go and count them? Nan's not wrong very often.
+task_gf_11_done|6.15|Six! Six, and none of them blinking. I'll sleep tonight. I'll still check.
+task_gf_12_brief|8.95|There's a combine harvester at Twelve Fields the size of a church. It'd do in an hour what we do in a week. It drinks like my uncle, mind.
+task_gf_12_done|5.85|I could hear it from here! I thought it was the end of the world. Then I thought, no, it's lunch.
+task_gf_13_brief|12.15|The old rector made a fruit loaf that people walked miles for, and he took it to the grave. Except he didn't. He'd have written it down. He wrote everything down. Try The Rectory.
+task_gf_13_done|7.85|Brandy. That's the secret. It's just brandy. Half a bottle. God rest him, no wonder he sang.
+task_gf_14_brief|8.95|There's rats in the granary. I don't mean rats. I mean Gorse and his brothers. They're in at Granary Row with their boots up on my sacks.
+task_gf_14_done|7.25|Boot prints on every sack. I've made those ones into dog biscuits. We haven't got a dog. Yet.
+task_gf_15_brief|11.45|It's Nan's birthday. She's eighty something. She says it's rude to ask, and she won't say which something. She likes a nice watch. She likes to know how late everyone is.
+task_gf_15_done|6.55|She looked at it, and she looked at me, and she said, you're four minutes behind with those loaves. She loves it.
+task_gf_16_brief|10.45|There's a professor up on the heath living on tea and biscuits. She'll never ask. Take her some proper food, and stand there till she eats it. They get distracted.
+task_gf_16_done|12.25|Is this bread? Is this real bread? I'm going to need a moment. I excavated a loaf once. It was better than nothing. This is better than that.
+task_hh_00_brief|14.15|Kestrel here. High ground, north east of you. Every morning there's one line of smoke off the tops, same time, same place, dead straight. That's either a signal or a very tidy person. Go up and see.
+task_hh_00_done|14.15|It's porridge. That's the signal. It means porridge. I'm Tam. You'll have passed my sheep. No? Then we've a problem.
+task_hh_01_brief|12.15|I'd forty one. Now I've nine, and they've all gone quiet. Somebody up at Sheepwash Farm is eating very well. Go and spoil their dinner.
+task_hh_01_done|7.35|A bell. That's Margaret's bell. Right. Now I'm annoyed.
+task_hh_02_brief|14.95|There's a stone hut on the way over, The Bothy. My grandfather built it so nobody would ever die on the pass. There's a lad in it now who shoots at everyone on the pass. You see the difficulty.
+task_hh_02_done|8.25|Stew on the shelf and the door on the latch. That's how he left it. That's how it's to be left.
+task_hh_03_brief|13.05|The Garrison sit up in Weather Post with all the instruments, and they know when it'll snow, and do they tell anyone? They do not. I've lost toes to that. Get me the logbook.
+task_hh_03_done|13.25|Every day, written down. Snow, snow, fog, snow. Here, look. Sunny. One day in March. I remember that day.
+task_hh_04_brief|13.95|In the old days, if there was trouble, you lit a fire on the Pike, and Crow Hill lit one, and the Saddle after that, and the whole valley knew in a minute. Build me the fires again. I'll do the watching.
+task_hh_04_done|7.85|Three stacks. My knees thank you. My grandfather would too, if he ever thanked anyone.
+task_hh_05_brief|17.25|I've found them. Thirty head, penned at The Pinfold, with a gang round them waiting on a truck. We take them back tomorrow. I'll open the gate. You stand in front of it, and don't let anything past that isn't a sheep.
+task_hh_05_done|9.45|Twenty nine, thirty. Thirty! Margaret! You daft old woman, look at the state of you!
+task_hh_10_brief|7.55|My coat's more hole than coat. I'm not vain, but there's a draught at the back that's getting personal.
+task_hh_10_done|5.55|That's me watertight. Now if I freeze it'll be on purpose.
+task_hh_11_brief|10.55|There's a widow in Windle with stars coming through her ceiling. Romantic for about an hour. Stone and timber, down at her gate.
+task_hh_11_done|8.35|She's dry. She says to tell you she misses the stars a bit. There's no pleasing folk.
+task_hh_12_brief|12.75|They come up from the road after dark, five or six of them, and I can't shoot straight past sunset any more. It's my eyes. You've got good eyes. I noticed that.
+task_hh_12_done|8.45|I slept right through. First time since the lambing. I woke up and thought I'd died.
+task_hh_13_brief|13.45|My father could take a crow off a wall at a hundred and fifty paces. I don't hold with shooting crows. But there's worse than crows out there, and it'd do my heart good to see it done.
+task_hh_13_done|8.85|I paced it out. I had to stop for a sit down. Aye. That'd have shut him up.
+task_hh_14_brief|11.45|There's a cough going round Hawkscar. It started with the children, and it's got as far as the vicar. Take them something, and don't let him breathe on you.
+task_hh_14_done|6.95|They rang the bell for you. You'll not have heard it. It's a small bell.
+task_hh_15_brief|13.45|Pike Mast used to carry the wireless. I liked the wireless. There was a man on it who did the shipping, very slow, like a prayer. See if there's life in it.
+task_hh_15_done|9.75|No shipping. But there's a lad called Dez. Dear God. Is this what people listen to?
+task_hh_16_brief|11.45|You're up and down this hill more than I am. You should have a bit of it. Put something in the ground with your name on it. I'll walk the sheep round.
+task_hh_16_done|7.45|I looked over this morning, and there it was, flapping. The sheep don't like it. They'll learn.
+task_hh_17_brief|13.45|There's a race. Drovers' Fuel, up over the Pike, and down to Gorsedale. My brother did it in one go with a broken arm. Do it without dying, and I'll take his name off the wall.
+task_hh_17_done|8.45|I've painted over him. I'll paint him back tomorrow. I just wanted to see how it looked.
+task_hp_m01_brief|9.95|The shelter's air is stale and the generator is dead. You'll want a fire before dark. Take the hatchet and chop some wood.
+task_hp_m01_done|7.55|Warmth, and light. Out past the trees to the north-east, someone else's smoke is rising.
+task_hp_m02_brief|9.25|A thin line of smoke over the lake, north-east of the shelter. Someone keeps a fire there. Go carefully.
+task_hp_m02_done|9.45|Easy. Lower that. You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it.
+task_hp_m03_brief|8.85|If you want to sit by my fire, make yourself useful. I need firewood, and cloth for dressings. Twist plant fibre into cloth if you have to.
+task_hp_m03_done|5.25|Good. You work, you eat. That's the only rule out here worth keeping.
+task_hp_m04_brief|13.65|One of mine has a wound that's turning. I need a proper medkit, and the only place left that might have one is a pharmacy on Market Row, south down the dirt track. Scavs hold that street. Go careful.
+task_hp_m04_done|4.75|That's it. That's the one. He'll keep his leg, thanks to you.
+task_hp_m05_brief|8.05|While I work on him, keep the scavs off the track between here and the street. Thin them out. I don't want them following you home.
+task_hp_m05_done|4.35|Quieter already. You're steadier with that pistol than you look.
+task_hp_m06_brief|11.55|I've had this field radio for years. Dead as a stone. Find me a circuit board and some batteries and I think I can get it talking. Electronics turn up in shops and flats.
+task_hp_m06_done|5.95|Hold on. There. Hear that? Someone's out there, broadcasting.
+task_hp_m07_brief|14.85|This is Kestrel, on the Signal Hill band. If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite. The Ferryman takes the ones who are vouched for. Head west. Stay off the roads. Kestrel out.
+task_hp_m07_done|10.85|The Respite. I thought it was a story they told children. If that convoy's real, you'll need to be ready for the road. You can't go west with a pistol and good intentions.
+task_hp_m08_brief|10.05|You can't sleep at my fire forever. Find a spot with cover and water, and start building. Foundation first, then walls. Press G to build.
+task_hp_m08_done|5.85|Walls. It's a start. Nobody survives out here without four of them.
+task_hp_m09_brief|6.95|Put a sleeping bag down so you wake up somewhere you know, and a box to keep your things in. Scavs don't knock.
+task_hp_m09_done|3.45|Now it's a home. A cold one, but a home.
+task_hp_m10_brief|7.05|You'll want to make your own bullets. Build a workbench. Everything worth having out here gets made on one.
+task_hp_m10_done|4.55|A bench and a pair of hands. That's how the old world got built too.
+task_hp_m11_brief|8.25|Metal parts keep guns firing. Break iron ore out of the rusty outcrops with your pickaxe, then smelt it into parts at your bench.
+task_hp_m11_done|3.48|Look at you. A blacksmith and a scavenger.
+task_hp_m12_brief|6.05|Now turn those parts into rounds. Every bullet you make is one you don't have to take off a corpse.
+task_hp_m12_done|4.95|Good. Keep a stock. You'll burn through them faster than you think.
+task_hp_m13_brief|7.75|My scouts saw scavs moving between the street and a camp in the west woods. Find their camp. Just look, for now.
+task_hp_m13_done|3.31|So that's where they sleep. Good to know.
+task_hp_m14_brief|6.15|That camp is too close. Every raid on us has come from those woods. Clear it.
+task_hp_m14_done|5.25|I heard the shots from here. Thank you. Some of us might sleep tonight.
+task_hp_m15_brief|6.75|They raided our cache last month. Search their crates. Whatever they took of ours, I want it back.
+task_hp_m15_done|3.90|Not much left, but it's ours again. That matters.
+task_hp_m16_brief|8.65|I'm down to my last dressings. Bring me bandages, and a medkit if you can make one at your bench. People out here die of scratches.
+task_hp_m16_done|4.45|You've just saved somebody you'll never meet. That's most of the job.
+task_hp_m17_brief|8.95|There's a drifter called Corwin camped in the clearing east of the dirt track. He trades in rumours as much as goods. Ask him about the road west.
+task_hp_m17_done|7.55|Mara sent you? Then you're probably not here to rob me. Sit. Information isn't free, mind.
+task_hp_m18_brief|7.05|Bring me some cash, the old notes. Nobody spends it, but everybody wants it. Then we'll talk about the road.
+task_hp_m18_done|10.15|The road north runs through Cinderbrook. Scavs took the police station there, and they're holding a mechanic called Renn. Anyone heading west will want a mechanic.
+task_hp_m19_brief|10.35|You won't get through Cinderbrook with that pea-shooter. The scav checkpoint at the east end of Market Row has weapon crates. Help yourself, if you can get near them.
+task_hp_m19_done|3.36|That's more like it. Now you look like trouble.
+task_hp_m20_brief|6.95|That checkpoint taxes everyone who walks Market Row, and the tax is usually your life. Break it.
+task_hp_m20_done|6.15|Ha! Trade will pick up now. I owe you one. Don't tell anyone.
+task_hp_m21_brief|7.15|If you're going north, you go armoured. Find a rig or sew one together. I don't care whose blood is on it.
+task_hp_m21_done|6.35|Better. It won't stop a rifle round, but it'll hold your magazines where your hands can find them.
+task_hp_m22_brief|8.15|Before you go anywhere, learn to look after yourself. Make bandages, then a medkit at your bench. I won't be there to patch you up.
+task_hp_m22_done|4.25|Steady stitches. You'd make a medic, if you lived long enough.
+task_hp_m23_brief|10.15|The road north is long and there's nothing to eat on it. Carry food and water. Canned stew keeps forever. Lake water's safe enough if you've got bottles.
+task_hp_m23_done|5.85|Good. Never leave camp hungry. That's how people end up eating things they shouldn't.
+task_hp_m24_brief|7.65|Scavs have a third camp in the north woods, right where the road to Cinderbrook starts. Scout it before you try to get past.
+task_hp_m24_done|3.69|Bigger than the others? Then they're guarding something.
+task_hp_m25_brief|4.45|Nobody goes north while that camp stands. Take it apart.
+task_hp_m25_done|3.77|The road's open. I never thought I'd say that.
+task_hp_m26_brief|5.65|Search their crates at the north camp. If they're guarding the road, they'll have maps of what's past it.
+task_hp_m26_done|4.95|A map of Cinderbrook, with the police station circled. Corwin was right.
+task_hp_m27_brief|6.35|Raiders hit camps after dark, and they'll know their friends are dead by now. Get through the night with me.
+task_hp_m27_done|4.85|Morning. We're both still here. That's a good night, out here.
+task_hp_m28_brief|10.65|The mechanic Corwin talked about. Renn. Tobias Renn. He taught me half of what I know. If he's alive, get him out. Promise me.
+task_hp_m28_done|3.68|Thank you. Tell him Mara's still keeping the fire.
+task_hp_m29_brief|7.15|Heading out? Then come and see me before you go. I've got something for you, and don't ask where I got it.
+task_hp_m29_done|4.05|Take it. Don't die in Cinderbrook, it's bad for business.
+task_hp_m30_brief|10.55|Go. Pick up the North Road at Kestrel Cross. It runs past Coldwater, and climbs over the ridge. Find Tobi. And come back to us, some day.
+task_hp_m30_done|4.25|Cinderbrook lies beyond the ridge. The road ends here, for now.
+task_hp_s01_brief|4.45|We drink faster than we can boil. Bring me some bottled water.
+task_hp_s01_done|3.07|Clean water. Better than gold.
+task_hp_s02_brief|4.35|The nights are getting colder. More wood, please, and plenty of it.
+task_hp_s02_done|2.25|That'll keep us warm for a few nights.
+task_hp_s03_brief|5.35|Cloth. Anything clean enough to wrap a wound. Five pieces.
+task_hp_s03_done|1.68|These will do nicely.
+task_hp_s04_brief|5.85|Plant fibre makes decent thread if you twist it tight. Pick some from the tall plants by the water.
+task_hp_s04_done|1.99|Enough to stitch a dozen cuts.
+task_hp_s05_brief|6.95|We've more mouths than food. Tins, anything sealed. Shops on Market Row might still have some.
+task_hp_s05_done|3.04|Stew tonight. They'll be glad of it.
+task_hp_s06_brief|4.05|I'd like a stock of bandages, in case something bad walks in at night.
+task_hp_s06_done|3.39|Thank you. I sleep better with a full kit.
+task_hp_s07_brief|5.95|The little one's cough is getting worse. A medkit has what I need. Please.
+task_hp_s07_done|3.97|She'll be all right now. You've a good heart, for a scavenger.
+task_hp_s08_brief|4.25|The fire pit's crumbling. Bring stone and I'll build it back up.
+task_hp_s08_done|2.98|A proper hearth. Lovely.
+task_hp_s09_brief|5.55|We could dig a proper store if we had a pickaxe of our own. Make one, or find one.
+task_hp_s09_done|2.78|Now we can dig. Thank you.
+task_hp_s10_brief|4.45|Our only hatchet is blunter than a spoon. Bring us another.
+task_hp_s10_done|2.31|Sharp. Very nice.
+task_hp_s11_brief|4.75|The radio eats batteries. Bring me more, and we'll keep listening for Kestrel.
+task_hp_s11_done|2.16|We'll hear her the moment she's on.
+task_hp_s12_brief|5.95|Scavs were seen near the lake again. Three of them. Make sure they don't come back.
+task_hp_s12_done|2.78|Thank you. I hate asking.
+task_hp_s13_brief|5.85|There's a second pharmacy on the far side of Market Row. Search it properly, shelves and all.
+task_hp_s13_done|3.95|Anything useful, bring it here. Anything else, keep.
+task_hp_s14_brief|7.45|Edda's going to try the road south. She needs a pack that won't fall apart. Sew a hiking pack, or find one.
+task_hp_s14_done|3.78|She'll carry it with pride. And curse you on every hill.
+task_hp_s15_brief|6.75|My father's watch was taken in a raid. Any watch will do. I just want to hear one ticking again.
+task_hp_s15_done|4.45|Tick, tick. Thank you. That's a sound from before.
+task_hp_s16_brief|4.85|Gold still buys things. Bring me a chain and I'll make it worth your while.
+task_hp_s16_done|4.55|Lovely. Real gold, too. Here's your end.
 task_hp_s17_brief|5.25|I'm buying up old notes. Three hundred, and I'll pay in something you can shoot.
-task_hp_s17_done|1.56|Pleasure doing business.
-task_hp_s18_brief|3.19|Circuit boards. Two of them. Don't ask what for.
-task_hp_s18_done|1.98|I said don't ask. Here.
-task_hp_s19_brief|6.15|Scavs carry intel folders now and then. Orders, maps, lists of names. Bring me one.
-task_hp_s19_done|4.35|Ooh, names. People pay a lot to know whose names are in here.
-task_hp_s20_brief|5.65|The cafe on the near side of Market Row. Nobody's turned it over properly. Do it.
-task_hp_s20_done|3.92|Find anything? Keep it, I just wanted to know it's empty.
-task_hp_s21_brief|4.95|The garage on the near side of Market Row always had good tools. Search it.
-task_hp_s21_done|3.03|Good. Tools are worth more than guns, some days.
-task_hp_s22_brief|5.55|People left in a hurry. Their cars are still full of their lives. Search a few.
-task_hp_s22_done|2.65|Sad business. Profitable, mind.
-task_hp_s23_brief|5.85|There's a camp in the east woods that's been robbing my customers. I'll pay for four of them.
-task_hp_s23_done|3.14|Four fewer thieves. Business is looking up.
-task_hp_s24_brief|4.02|Now that the east camp's quiet, go and see what they were hoarding.
-task_hp_s24_done|2.18|Thieves always have the best stuff.
-task_hp_s25_brief|3.94|Metal parts. Ten. I've got a buyer who builds things.
-task_hp_s25_done|2.39|Shells for parts. Fair trade.
-task_hp_s26_brief|4.45|Nine millimetre sells well. Thirty rounds, and I'll pay in cash.
-task_hp_s26_done|1.73|Cash, as promised.
-task_hp_s27_brief|6.05|The flats on the near side of Market Row. People hid things under floorboards. Go and look.
-task_hp_s27_done|2.24|People always hid the best things.
-task_hp_s28_brief|4.85|Iron ore. Fifteen chunks. A smith up north pays well for it.
-task_hp_s28_done|2.60|Heavy stuff. You've got a strong back.
-task_hp_s29_brief|6.75|A friend of mine needs an AKM. A working one. Bring me one and I'll trade you a good vest.
-task_hp_s29_done|2.73|As promised. Wear it in good health.
-task_hp_s30_brief|5.45|Somebody's been fishing at the far end of the lake. Go and see who. From a distance.
-task_hp_s30_done|2.69|Nobody, eh? Then the fish are mine.
-task_hp_s41_brief|16.45|The man who runs Market Row calls himself the Sexton. What he can't sell, he buries. He walks the street with two guards, and his helmet stops most things. Aim low, or bring something that goes through plate. I'd sleep better with him in the ground.
-task_hp_s41_done|8.55|The Sexton, buried. Somebody else will take the name within the week, but tonight the Row belongs to nobody. Here. You've earned it.
-task_hp_s42_brief|13.45|There's a chemist's on the near side of Market Row. They kept the good things in a cabinet behind the counter, locked. Somebody in that town still has the key. Or take your hatchet to it, but be quick, because they'll hear you at the far end of the street.
-task_hp_s42_done|8.35|You got in. Good. Whatever you found, keep it close. You'll need it before I do. Here, this was in a dead man's coat. It opens something, I'm sure of it.
-task_hp_s43_brief|17.35|The Sexton had an iron key on him. I've seen it. The grocers on the Row had safes behind the counter, the heavy sort, and he never let his men near them. Go and see what he was saving. A pickaxe will do it too, if you've lost the key, but be ready for company.
-task_hp_s43_done|8.15|Money and gold. All that shooting, and he was saving up like anyone else. Keep it. You're the only bank left in this valley.
-task_hp_s44_brief|14.55|You'll have heard the aircraft. Every other day, above the cloud, and never lower. Something comes down after it, under a parachute, with orange smoke pouring off it. I don't know who sends them, or who they're for. I know the scavs run when they see one. Run faster.
-task_hp_s44_done|7.55|All of it new. Never used, no marks, no flag. So somebody out there still has a factory. Keep it, and keep your eyes on the sky.
-task_hp_s31_brief|4.55|Winter will come, even here. Build up a proper woodpile.
-task_hp_s31_done|2.67|A woodpile to last a while.
-task_hp_s32_brief|3.90|Stone makes better walls than wood. Start quarrying.
-task_hp_s32_done|2.26|Enough stone for a start.
-task_hp_s33_brief|4.15|The hills are full of iron. Dig it out while it's quiet.
-task_hp_s33_done|2.05|A good haul of ore.
-task_hp_s34_brief|4.35|One room won't hold off a raid. Make the base bigger.
-task_hp_s34_done|2.56|It's starting to look like a fort.
-task_hp_s35_brief|4.55|Open doorways are invitations. Hang some doors.
-task_hp_s35_done|3.17|Doors. Small comfort, big difference.
-task_hp_s36_brief|3.29|You'll want to see them coming. Put in windows.
-task_hp_s36_done|2.31|Now you can see them coming.
-task_hp_s37_brief|4.55|High ground wins fights. Lay floors for a second storey.
-task_hp_s37_done|2.60|The high ground is yours.
-task_hp_s38_brief|5.35|If you can make bullets, you can make the gun. Build a pistol at your bench.
-task_hp_s38_done|3.49|Your own pistol. Made with your own hands.
-task_hp_s39_brief|5.55|A rifle is harder. Twenty-five metal parts and a lot of patience.
-task_hp_s39_done|5.05|A rifle of your own. Redmarch just got a little more dangerous.
-task_hp_s40_brief|5.35|Out here, every night you live through is a victory. Survive three of them.
-task_hp_s40_done|2.89|Three nights. You're getting good at this.
-task_hp_m31_brief|15.45|You want the north road? The Garrison watches it. There's a man who used to sign their duty rosters, sleeping by the gate of St Osyth's church, south of the Row. Varley. Tell him I sent you. Keep your hands where he can see them.
-task_hp_m31_done|9.35|Corwin sent you. Then you're either brave or in debt. Varley. Quartermaster, once. I counted their boots until I couldn't stomach whose boots they were.
-task_hp_m32_brief|10.05|Everyone round here says they hate the Garrison. Saying it's cheap. They're at Depot Nine, out east past Stag Mere. Bring me two of their tags, and we'll talk about the road.
-task_hp_m32_done|4.85|Second Company. I packed their kit bags. All right. You mean it. Sit down.
-task_hp_m33_brief|12.45|Every depot keeps the week's patrol orders under lock and key, and never locks it. Get into Depot Nine, go through their crates and cabinets, and find that folder. Then we'll know who's on the north road, and when.
-task_hp_m33_done|8.65|Let's see. Coldwater, Coldwater, Coldwater. They've doubled the watch on the north road. And it's all called in from one place. The relay.
-task_hp_m34_brief|13.45|The Relay Station sits up in the north, beyond the Ridge Road. Every patrol in Hollow Pines talks through one set. Find it, and take the valves out of it. It'll take you a minute with both hands, so make sure you're alone first.
-task_hp_m34_done|5.95|I was listening. Half a sentence, then nothing. Best thing I've heard on that band in three years.
-task_hp_m35_brief|12.55|I've got a friend with a truck that still runs. He'll take people up the north road, but not on an empty tank. Leave him two cans of petrol at Ridge Fuel. He's shy. He'll find them.
-task_hp_m35_done|6.75|He's got them. Says one of them was a bit light. I told him he was welcome to go and complain to you.
-task_hp_m36_brief|14.25|Kestrel, to whoever pulled the plug on the relay. Nicely done. There's a family coming through Kestrel Cross on foot, and scavs coming down behind them. Get to the crossroads and hold it. Two and a half minutes. That's all they need.
-task_hp_m36_done|7.55|They're through. All five of them. I don't know your name, and I won't ask for it on this band. But I'll remember it was you. Kestrel out.
-task_hp_m37_brief|11.75|Without the relay they're blind, but there's still a watch in Coldwater, right on the north road. Take it away. Five of them, any way you like. After that there's nobody between you and the ridge.
-task_hp_m37_done|6.45|Then the road's open. I'd come with you, but somebody has to be here when the next one walks away from them.
-task_hp_s45_brief|8.35|There's an old couple holding on in Nettlefold, north-east of here. They won't open the door to anyone. Leave a medkit where they'll find it, and don't knock.
-task_hp_s45_done|3.92|They hung a white cloth in the window. That's thank you, in Nettlefold.
-task_hp_s46_brief|8.35|Something's died in the well at Hartsease. Take them four bottles of clean water, down the road to Pinewick, before they start drinking from the ditch.
-task_hp_s46_done|3.42|Good. Bad water kills slower than scavs, but it kills more.
-task_hp_s47_brief|11.35|Doctor Amory had her practice in Kestrel Cross. She took her good instruments home, every night, in a brown leather bag. Nobody's seen her since the autumn. Somebody's bound to have seen the bag.
-task_hp_s47_done|3.68|That's hers. Look, everything still in its loop. She'd want them used.
-task_hp_s48_brief|8.15|The cold's coming down off the ridge, and I've more mouths than tins. Six cans of stew and four of crackers would see us through to the new year.
-task_hp_s48_done|4.25|I'll hide half of it from Edda. She means well, but she gives it all away.
-task_hp_s49_brief|12.25|Coldwater had a surgery and two chemists before all this. It's a long walk, and the scavs know it too. Go through whatever's still shut. You can keep what you find. I only want to know if it's worth sending anyone.
-task_hp_s49_done|5.25|So there's something left. That's more than I expected. I'll send two, and I'll send them armed.
-task_hp_s50_brief|7.45|Gums are bleeding. It's always the first sign. Boil up some pine needles for me. Three bottles. It tastes like a fence, but it works.
-task_hp_s50_done|3.17|Awful. Perfect. Drink one yourself before you go.
-task_hp_s51_brief|9.05|I lost one last night I'd have kept with the right things on the shelf. Two saline drips, and three packs of clotting gauze. I don't want to say that sentence again.
-task_hp_s51_done|2.65|Next time, then. Next time I'll be ready.
-task_hp_s52_brief|9.75|There are children in Wrenhollow, and the scavs from the woods have been through their larder twice. Leave three cans of stew there. And if you should meet the ones who did it, I won't ask.
-task_hp_s52_done|4.05|They ate. That's a good day, out here. I'm not asking about the other thing.
-task_hp_s53_brief|9.55|My sister was buried at Moor Chapel, down towards Dunmoor, before the lines went. I never saw it done. Would you clear the leaves off, and stand there a moment? Somebody should.
-task_hp_s53_done|3.21|Thank you. Don't say anything. Just sit down a minute.
-task_hp_s54_brief|8.05|I've got people coming in along the Border Road, west of the Row, after dark. Be on it before they are. Three fewer scavs in the night would do it.
-task_hp_s54_done|4.95|They came in at first light, all of them. They said it was quiet. I said that was lucky.
-task_hp_s55_brief|10.25|I used to walk this once a month. Kestrel Cross, Dunmoor, Pinewick, Stagmere, back here for supper. Do the round for me and tell me who's still open.
-task_hp_s55_done|4.75|Nobody. Not one shop. Well, that's what I call a gap in the market.
-task_hp_s56_brief|11.95|Pinewick. Eight streets, five floors, and everyone left in a hurry. You can't carry it all, but you can make a start. Go through a dozen cupboards and see what a city throws away.
-task_hp_s56_done|5.95|You've got that look. Everyone has it the first time they see a whole street with the doors open.
+task_hp_s17_done|1.76|Pleasure doing business.
+task_hp_s18_brief|4.65|Circuit boards. Two of them. Don't ask what for.
+task_hp_s18_done|2.43|I said don't ask. Here.
+task_hp_s19_brief|6.45|Scavs carry intel folders now and then. Orders, maps, lists of names. Bring me one.
+task_hp_s19_done|4.45|Ooh, names. People pay a lot to know whose names are in here.
+task_hp_s20_brief|6.15|The cafe on the near side of Market Row. Nobody's turned it over properly. Do it.
+task_hp_s20_done|4.35|Find anything? Keep it, I just wanted to know it's empty.
+task_hp_s21_brief|5.65|The garage on the near side of Market Row always had good tools. Search it.
+task_hp_s21_done|3.81|Good. Tools are worth more than guns, some days.
+task_hp_s22_brief|6.15|People left in a hurry. Their cars are still full of their lives. Search a few.
+task_hp_s22_done|3.12|Sad business. Profitable, mind.
+task_hp_s23_brief|5.95|There's a camp in the east woods that's been robbing my customers. I'll pay for four of them.
+task_hp_s23_done|3.65|Four fewer thieves. Business is looking up.
+task_hp_s24_brief|3.75|Now that the east camp's quiet, go and see what they were hoarding.
+task_hp_s24_done|2.06|Thieves always have the best stuff.
+task_hp_s25_brief|4.65|Metal parts. Ten. I've got a buyer who builds things.
+task_hp_s25_done|3.12|Shells for parts. Fair trade.
+task_hp_s26_brief|4.65|Nine millimetre sells well. Thirty rounds, and I'll pay in cash.
+task_hp_s26_done|1.57|Cash, as promised.
+task_hp_s27_brief|6.85|The flats on the near side of Market Row. People hid things under floorboards. Go and look.
+task_hp_s27_done|2.25|People always hid the best things.
+task_hp_s28_brief|5.25|Iron ore. Fifteen chunks. A smith up north pays well for it.
+task_hp_s28_done|3.04|Heavy stuff. You've got a strong back.
+task_hp_s29_brief|6.95|A friend of mine needs an AKM. A working one. Bring me one and I'll trade you a good vest.
+task_hp_s29_done|3.13|As promised. Wear it in good health.
+task_hp_s30_brief|6.25|Somebody's been fishing at the far end of the lake. Go and see who. From a distance.
+task_hp_s30_done|3.24|Nobody, eh? Then the fish are mine.
+task_hp_s41_brief|15.95|The man who runs Market Row calls himself the Sexton. What he can't sell, he buries. He walks the street with two guards, and his helmet stops most things. Aim low, or bring something that goes through plate. I'd sleep better with him in the ground.
+task_hp_s41_done|9.95|The Sexton, buried. Somebody else will take the name within the week, but tonight the Row belongs to nobody. Here. You've earned it.
+task_hp_s42_brief|14.35|There's a chemist's on the near side of Market Row. They kept the good things in a cabinet behind the counter, locked. Somebody in that town still has the key. Or take your hatchet to it, but be quick, because they'll hear you at the far end of the street.
+task_hp_s42_done|11.95|You got in. Good. Whatever you found, keep it close. You'll need it before I do. Here, this was in a dead man's coat. It opens something, I'm sure of it.
+task_hp_s43_brief|17.15|The Sexton had an iron key on him. I've seen it. The grocers on the Row had safes behind the counter, the heavy sort, and he never let his men near them. Go and see what he was saving. A pickaxe will do it too, if you've lost the key, but be ready for company.
+task_hp_s43_done|8.85|Money and gold. All that shooting, and he was saving up like anyone else. Keep it. You're the only bank left in this valley.
+task_hp_s44_brief|17.05|You'll have heard the aircraft. Every other day, above the cloud, and never lower. Something comes down after it, under a parachute, with orange smoke pouring off it. I don't know who sends them, or who they're for. I know the scavs run when they see one. Run faster.
+task_hp_s44_done|9.35|All of it new. Never used, no marks, no flag. So somebody out there still has a factory. Keep it, and keep your eyes on the sky.
+task_hp_s31_brief|5.25|Winter will come, even here. Build up a proper woodpile.
+task_hp_s31_done|2.71|A woodpile to last a while.
+task_hp_s32_brief|4.85|Stone makes better walls than wood. Start quarrying.
+task_hp_s32_done|2.36|Enough stone for a start.
+task_hp_s33_brief|4.75|The hills are full of iron. Dig it out while it's quiet.
+task_hp_s33_done|1.94|A good haul of ore.
+task_hp_s34_brief|4.85|One room won't hold off a raid. Make the base bigger.
+task_hp_s34_done|2.26|It's starting to look like a fort.
+task_hp_s35_brief|5.15|Open doorways are invitations. Hang some doors.
+task_hp_s35_done|3.91|Doors. Small comfort, big difference.
+task_hp_s36_brief|4.25|You'll want to see them coming. Put in windows.
+task_hp_s36_done|2.20|Now you can see them coming.
+task_hp_s37_brief|5.15|High ground wins fights. Lay floors for a second storey.
+task_hp_s37_done|2.36|The high ground is yours.
+task_hp_s38_brief|6.05|If you can make bullets, you can make the gun. Build a pistol at your bench.
+task_hp_s38_done|4.45|Your own pistol. Made with your own hands.
+task_hp_s39_brief|6.15|A rifle is harder. Twenty-five metal parts and a lot of patience.
+task_hp_s39_done|5.55|A rifle of your own. Redmarch just got a little more dangerous.
+task_hp_s40_brief|6.05|Out here, every night you live through is a victory. Survive three of them.
+task_hp_s40_done|3.39|Three nights. You're getting good at this.
+task_hp_m31_brief|16.15|You want the north road? The Garrison watches it. There's a man who used to sign their duty rosters, sleeping by the gate of St Osyth's church, south of the Row. Varley. Tell him I sent you. Keep your hands where he can see them.
+task_hp_m31_done|13.75|Corwin sent you. Then you're either brave or in debt. Varley. Quartermaster, once. I counted their boots until I couldn't stomach whose boots they were.
+task_hp_m32_brief|13.25|Everyone round here says they hate the Garrison. Saying it's cheap. They're at Depot Nine, out east past Stag Mere. Bring me two of their tags, and we'll talk about the road.
+task_hp_m32_done|9.05|Second Company. I packed their kit bags. All right. You mean it. Sit down.
+task_hp_m33_brief|14.85|Every depot keeps the week's patrol orders under lock and key, and never locks it. Get into Depot Nine, go through their crates and cabinets, and find that folder. Then we'll know who's on the north road, and when.
+task_hp_m33_done|13.15|Let's see. Coldwater, Coldwater, Coldwater. They've doubled the watch on the north road. And it's all called in from one place. The relay.
+task_hp_m34_brief|16.25|The Relay Station sits up in the north, beyond the Ridge Road. Every patrol in Hollow Pines talks through one set. Find it, and take the valves out of it. It'll take you a minute with both hands, so make sure you're alone first.
+task_hp_m34_done|8.45|I was listening. Half a sentence, then nothing. Best thing I've heard on that band in three years.
+task_hp_m35_brief|12.85|I've got a friend with a truck that still runs. He'll take people up the north road, but not on an empty tank. Leave him two cans of petrol at Ridge Fuel. He's shy. He'll find them.
+task_hp_m35_done|7.25|He's got them. Says one of them was a bit light. I told him he was welcome to go and complain to you.
+task_hp_m36_brief|14.95|Kestrel, to whoever pulled the plug on the relay. Nicely done. There's a family coming through Kestrel Cross on foot, and scavs coming down behind them. Get to the crossroads and hold it. Two and a half minutes. That's all they need.
+task_hp_m36_done|9.25|They're through. All five of them. I don't know your name, and I won't ask for it on this band. But I'll remember it was you. Kestrel out.
+task_hp_m37_brief|15.15|Without the relay they're blind, but there's still a watch in Coldwater, right on the north road. Take it away. Five of them, any way you like. After that there's nobody between you and the ridge.
+task_hp_m37_done|7.45|Then the road's open. I'd come with you, but somebody has to be here when the next one walks away from them.
+task_hp_s45_brief|9.45|There's an old couple holding on in Nettlefold, north-east of here. They won't open the door to anyone. Leave a medkit where they'll find it, and don't knock.
+task_hp_s45_done|4.55|They hung a white cloth in the window. That's thank you, in Nettlefold.
+task_hp_s46_brief|8.85|Something's died in the well at Hartsease. Take them four bottles of clean water, down the road to Pinewick, before they start drinking from the ditch.
+task_hp_s46_done|4.25|Good. Bad water kills slower than scavs, but it kills more.
+task_hp_s47_brief|12.45|Doctor Amory had her practice in Kestrel Cross. She took her good instruments home, every night, in a brown leather bag. Nobody's seen her since the autumn. Somebody's bound to have seen the bag.
+task_hp_s47_done|5.55|That's hers. Look, everything still in its loop. She'd want them used.
+task_hp_s48_brief|8.35|The cold's coming down off the ridge, and I've more mouths than tins. Six cans of stew and four of crackers would see us through to the new year.
+task_hp_s48_done|4.85|I'll hide half of it from Edda. She means well, but she gives it all away.
+task_hp_s49_brief|13.75|Coldwater had a surgery and two chemists before all this. It's a long walk, and the scavs know it too. Go through whatever's still shut. You can keep what you find. I only want to know if it's worth sending anyone.
+task_hp_s49_done|6.65|So there's something left. That's more than I expected. I'll send two, and I'll send them armed.
+task_hp_s50_brief|9.95|Gums are bleeding. It's always the first sign. Boil up some pine needles for me. Three bottles. It tastes like a fence, but it works.
+task_hp_s50_done|4.45|Awful. Perfect. Drink one yourself before you go.
+task_hp_s51_brief|10.05|I lost one last night I'd have kept with the right things on the shelf. Two saline drips, and three packs of clotting gauze. I don't want to say that sentence again.
+task_hp_s51_done|3.53|Next time, then. Next time I'll be ready.
+task_hp_s52_brief|10.45|There are children in Wrenhollow, and the scavs from the woods have been through their larder twice. Leave three cans of stew there. And if you should meet the ones who did it, I won't ask.
+task_hp_s52_done|5.65|They ate. That's a good day, out here. I'm not asking about the other thing.
+task_hp_s53_brief|11.15|My sister was buried at Moor Chapel, down towards Dunmoor, before the lines went. I never saw it done. Would you clear the leaves off, and stand there a moment? Somebody should.
+task_hp_s53_done|4.85|Thank you. Don't say anything. Just sit down a minute.
+task_hp_s54_brief|9.25|I've got people coming in along the Border Road, west of the Row, after dark. Be on it before they are. Three fewer scavs in the night would do it.
+task_hp_s54_done|6.25|They came in at first light, all of them. They said it was quiet. I said that was lucky.
+task_hp_s55_brief|9.45|I used to walk this once a month. Kestrel Cross, Dunmoor, Pinewick, Stagmere, back here for supper. Do the round for me and tell me who's still open.
+task_hp_s55_done|5.35|Nobody. Not one shop. Well, that's what I call a gap in the market.
+task_hp_s56_brief|11.85|Pinewick. Eight streets, five floors, and everyone left in a hurry. You can't carry it all, but you can make a start. Go through a dozen cupboards and see what a city throws away.
+task_hp_s56_done|6.05|You've got that look. Everyone has it the first time they see a whole street with the doors open.
 task_hp_s57_brief|15.55|A clerk from the Pinewick savings bank took a wallet of bearer bonds home the night they shut it. Paper, yes. But the people over the border still honour them. Find it, and carry it back in one piece. If you go down with it, it's gone.
-task_hp_s57_done|5.65|Look at that. Not even folded. I'd kiss you, but I've seen what you've been crawling through.
-task_hp_s58_brief|12.55|I'm sitting on four hundred shotgun shells and nobody wants them. What I need is a reputation. Put five scavs down with a twelve gauge and let it be known where you got the shells.
-task_hp_s58_done|3.81|Sold out by Thursday. You should have been in advertising.
-task_hp_s59_brief|8.35|Any fool can do it with a rifle. Four of them, with a pistol. I've a bet on with a man in Dunmoor, and I'd like to win one.
-task_hp_s59_done|5.25|He's paid up. In turnips, but he's paid up. Here's your half, in something better.
+task_hp_s57_done|6.45|Look at that. Not even folded. I'd kiss you, but I've seen what you've been crawling through.
+task_hp_s58_brief|12.25|I'm sitting on four hundred shotgun shells and nobody wants them. What I need is a reputation. Put five scavs down with a twelve gauge and let it be known where you got the shells.
+task_hp_s58_done|4.25|Sold out by Thursday. You should have been in advertising.
+task_hp_s59_brief|8.55|Any fool can do it with a rifle. Four of them, with a pistol. I've a bet on with a man in Dunmoor, and I'd like to win one.
+task_hp_s59_done|5.85|He's paid up. In turnips, but he's paid up. Here's your half, in something better.
 task_hp_s60_brief|9.45|The scavs have started wearing good vests, and holes in a vest are bad for resale. So. Six of them, in the head, if you'd be so kind.
-task_hp_s60_done|2.90|Not a mark on them. The vests, I mean.
-task_hp_s61_brief|10.25|There's a trick to getting old in this trade, and it's distance. Three of them, from seventy metres or better. If you can see what they had for breakfast, you're too close.
-task_hp_s61_done|4.25|I didn't hear a thing from here. That's how I knew it was going well.
-task_hp_s62_brief|9.95|I had a customer ask me if the hatchets were any good. I said I'd find out. Two scavs, no gun. Don't look at me like that, it's market research.
-task_hp_s62_done|5.05|Good balance, holds an edge. I'll put that on the sign and leave the rest out.
-task_hp_s63_brief|8.95|They've taken to sleeping three to a room. Untidy. Roll something in with them. Two at least, with a grenade, and mind the furniture.
+task_hp_s60_done|3.29|Not a mark on them. The vests, I mean.
+task_hp_s61_brief|10.45|There's a trick to getting old in this trade, and it's distance. Three of them, from seventy metres or better. If you can see what they had for breakfast, you're too close.
+task_hp_s61_done|4.55|I didn't hear a thing from here. That's how I knew it was going well.
+task_hp_s62_brief|10.25|I had a customer ask me if the hatchets were any good. I said I'd find out. Two scavs, no gun. Don't look at me like that, it's market research.
+task_hp_s62_done|5.15|Good balance, holds an edge. I'll put that on the sign and leave the rest out.
+task_hp_s63_brief|9.45|They've taken to sleeping three to a room. Untidy. Roll something in with them. Two at least, with a grenade, and mind the furniture.
 task_hp_s63_done|2.16|I felt that one in my fillings.
-task_hp_s64_brief|9.65|The scavs at Birch Farm shot a cow. A cow! Do you know what a cow's worth? Go out there, north-east of Hartsease, and explain it to them.
-task_hp_s64_done|4.05|Poor old girl. Still. There's a steak in it for somebody.
-task_hp_s65_brief|8.25|Same again, up at Hagg Sawmill, by the pool. That lot rob the Ridge Road. Leave the saws, I've a buyer for the saws.
-task_hp_s65_done|4.55|Paid on the nail. Which, now you mention it, I also have for sale.
-task_hp_s66_brief|10.85|Payday at Moor Sawmill was a Friday. They shut the gates on a Thursday. So somewhere up there is a week's wages for thirty men, in a tin box. Work it out.
-task_hp_s66_done|5.55|One for you. One for me. One for you. Two for me. I carried the conversation.
-task_hp_s67_brief|11.65|The hotel in Stagmere had silver cutlery, and a manager with sense. He'd have hidden it with a friend in the town. It's a canteen of forks. I know how it sounds. Bring it.
-task_hp_s67_done|5.65|Fish knives. The world ends, and there are still fish knives. I love this job.
-task_hp_s68_brief|13.05|The Sexton wrote everything down. Who paid, who didn't, and who bought what. It's somewhere on Market Row, and I'd rather it was in my fire than in anyone's hands. No, you can't read it.
-task_hp_s68_done|4.45|You read it, didn't you? It was one time, and I needed the boots.
-task_hp_s69_brief|11.35|They've started charging a toll at Harrow End, on the road west. It's my road. Go and close the booth. Four of them, in one visit, and come home on your own feet.
-task_hp_s69_done|5.05|Free passage. As it says in the constitution, if there ever was one.
-task_hp_s70_brief|9.85|I'm thinking of getting into fish. Take a walk round Stag Mere, Long Water and Coldwater Mere, and tell me which has the fewest guns on the bank.
-task_hp_s70_done|4.75|All three? Then I'm out of fish. Here, that's what I'd have spent on rods.
-task_hp_s71_brief|9.05|I won't pretend I don't know some of them. I taught half of them to lace a boot. Six fewer, and maybe the rest will think about walking away as well.
-task_hp_s71_done|4.65|Six. I'll write the names down. Somebody ought to have them written down.
-task_hp_s72_brief|11.05|I know what Depot Nine should have on its shelves. I'd like to know what it's got. Open five of anything. If the count's short, someone there is selling, and someone who sells can be bought.
-task_hp_s72_done|4.45|Forty blankets short. That'll be Corporal Haddow. I might write to him.
-task_hp_s73_brief|8.35|A tag's the only thing the Garrison ever sends home. They've stopped bothering. Bring me eight, and I'll see they get where they should have gone.
-task_hp_s73_done|4.65|Eight letters. I've done more in one night. I'd hoped not to do it again.
-task_hp_s74_brief|9.05|You shoot like you're late for something. Slow down. Three, from sixty metres, with a proper marksman's rifle. Breathe out, and wait for the bottom of it.
-task_hp_s74_done|3.58|Better. You waited. I could tell from the spacing.
-task_hp_s75_brief|7.95|Now make it a hundred. The round drops, the wind doesn't care about you, and whoever you're aiming at is going to move. Three of them.
-task_hp_s75_done|4.45|A hundred metres. I've known sergeants who couldn't do that sober.
-task_hp_s76_brief|10.15|Last lesson. A hundred and twenty metres. In the head. Twice. Do that, and there's nothing more I can teach you, and I'd be obliged if you never came at me from the front.
-task_hp_s76_done|4.85|That's all of it, then. Take this. I was keeping it for somebody who'd earned it.
-task_hp_s77_brief|11.95|Fort Hagg, in the west. Don't let the name frighten you, it's a shed with opinions. But they keep a full section there. Go in, thin them out, and get out while they're still arguing about whose watch it was.
-task_hp_s77_done|5.25|The whole section? They'll have to send to Fort Varn for more. Good. That's a week's walk.
-task_hp_s78_brief|13.25|They'll get that relay going again, sooner or later. When they do, I'd like to be able to read it. There's a codebook. Grey cover, chained to nothing, because I'm the one who reported the chain broken. Bring it out alive.
-task_hp_s78_done|4.55|Still my handwriting in the margins. They never did replace me.
-task_hp_s79_brief|11.65|Haddow wrote back. He'll leave a crate at Eastgate Fuel, east of Pinewick, but the scavs have the place watched. Stand on that forecourt for two minutes and make enough noise that they forget about him.
-task_hp_s79_done|4.85|He got away clean, and so did the crate. You'll find your share's in there.
-task_hp_s80_brief|8.75|They only double the watch by day. I wrote the order. After dark there's one man awake, and he's thinking about his feet. Four of them, at night.
-task_hp_s80_done|5.55|They'll double the night watch now. That's eight tired men in the morning. You see how it works.
-task_hp_s81_brief|12.45|There's a camp by the south gate, on the road out. They turn people back there. Or they don't, and nobody hears of them again. Put their set out of action, and then stay. Let them come and see why it's gone quiet.
-task_hp_s81_done|4.55|You held it. On your own. I'd have put you up for something shiny, once.
-task_hp_s82_brief|11.45|Three more came over the wall last night with nothing but their shirts. I can feed them. I can't armour them. An assault helmet and an armoured carrier, any condition that isn't in two pieces.
-task_hp_s82_done|4.65|He's sleeping in it. I haven't the heart to tell him it's on back to front.
-task_hp_s83_brief|9.65|There are others like me. We don't meet. We leave things. Sixty rounds of five four five at Elder Chapel, up past Coldwater, and don't wait to see who comes.
-task_hp_s83_done|6.45|Somebody's left a chalk mark on the gate. That means they've got it. It also means they can't spell.
-task_hp_s84_brief|11.85|The signpost by the Row still has all its arms. Kestrel Cross. Harrow End. Coldwater. Stagmere. Dunmoor. Pinewick. Go and see if they're still there.
-task_hp_s84_done|5.05|Six towns, and not one light in a window. But you know the way now.
-task_hp_s85_brief|10.75|Three churches stand in Hollow Pines. St Osyth's, Moor Chapel, Elder Chapel. The roofs still keep the rain out, which is more than most.
-task_hp_s85_done|4.75|Nobody rings the bells. It would only tell someone where you are.
-task_hp_s86_brief|3.63|Three nights was luck. Ten would be a habit.
-task_hp_s86_done|5.15|Ten nights. You've stopped counting the noises, and started knowing them.
-task_hp_s87_brief|11.95|There's a pickup on the Border Road, just past the Row. The key's still in it. Nobody took it, because nobody had the petrol to be greedy with. Bring it up here, on its own wheels.
-task_hp_s87_done|7.75|Listen to that. Three cylinders out of four. Keep it. Keep a jerrycan in the back, too, and keep it out of the ditches.
-task_hp_s88_brief|9.95|The rain's coming in at St Osyth's, and there are people's names on those walls. Eighty lengths of wood would close it up. Don't carry them. That's what the back of the pickup is for.
-task_hp_s88_done|2.58|Good. I was married in there. It should have a roof.
-task_hp_s89_brief|14.85|There's a clinic running in the middle of Pinewick. No sign on the door. Its generator drinks a can a night, and they're down to the last. Two jerrycans and four medkits, by road. Don't stop for anyone, and drive with your lamps off if you can stand it.
-task_hp_s89_done|6.35|The lights stayed on. A girl was born at four in the morning. They don't know your name, and it's better that way.
-task_hp_f1_brief|11.25|A house is one thing. Holding ground is another. There are old flagpoles all over these woods, by the good spots. Clear one out, put your own colours up, and people will start to think of you as somebody.
-task_hp_f1_done|4.95|I saw it from the lake. It's a good flag. People have been asking whose it is. I told them.
-task_hp_f2_brief|13.45|You know what your trouble is? You've got nobody to blame. Get some company. There's a forester up at Hagg Sawmill, starving to death out of pride, and a post rider by St Osyth's with a bad leg.
-task_hp_f2_done|3.51|See? Two heads. Twice the brains, twice the snacks.
-task_hp_f3_brief|6.05|One flag is a camp. Three is a country. Take two more, and put somebody on each who can shoot.
-task_hp_f3_done|4.55|Three. Now they'll come for you. That's how you know it's real. Man your posts.
-task_hp_f4_brief|6.95|I've commanded people who were ordered to follow me. It's worth very little. Find me three who'd follow you for nothing.
-task_hp_f4_done|3.68|Good people. I'd have taken any of them. Don't waste them.
-task_hp_f5_brief|8.25|My grandmother was in service at Harrow Hall. There's a tin of letters she never got back for. It'll be in what's left of the kitchen. I know it's silly.
-task_hp_f5_done|6.25|That's her. That's her writing. She says the cook's a tyrant, and the footman has nice ears. That's my grandfather.
-task_me_00_brief|13.95|Kestrel here. I can hear cranes on the harbour channel. Working cranes. Port Merrow's a long way south-east, but they've got lights, fish and a tea rota. Tell them Kestrel says hello, and that I'm not telling them where I am.
-task_me_00_done|6.95|She's still pretending that nobody knows? Bless her. You must be soaked. I'm Hester. This is the Union. Wipe your feet.
-task_me_01_brief|9.35|Everyone who eats here puts in. No charity and no gangs. Rope's what we're short of. Bring fibre, and you're a member until you do something stupid.
-task_me_01_done|4.25|Paid up. That's your name in the book, in ink. Welcome to the Harbour Union.
-task_me_02_brief|7.95|The light on Lookout Point's been dark since summer. We've lost two boats to it. Go up, clear off whoever's nesting there, and get her burning.
-task_me_02_done|5.65|There she goes. One, two, three, dark. One, two, three, dark. I can set my watch by that again.
-task_me_03_brief|7.85|The Garrison took the Customs Post in spring, and they've been charging our own trucks to go home. I'd like it closed. For good.
-task_me_03_done|4.15|No more tolls. I've had the barrier brought down for a washing line.
-task_me_04_brief|9.65|There's a ship on the bar that nobody will talk about. The Halcyon. Her mate got ashore at Netherquay with the log, and died in the boarding house. I want that log.
-task_me_04_done|8.45|Forty six aboard. It says, day nine, we are turning back, they have closed the port. Who closed it? We never closed it. Leave me with this a minute.
-task_me_05_brief|7.95|The order's stamped Merrow Mast, not harbour office. Somebody sent it over the air in my name. Find out what's still in that mast.
-task_me_05_done|7.25|My voice. They cut my voice up and told forty six people to turn round. It's got a Fort Aldous stamp on it. Right.
-task_me_06_brief|9.35|The Tide have smelt blood. They're coming over the coast road in force. Every docker with a rifle is on the quay, and I'd like you out in front at Harbour Fuel.
-task_me_06_done|5.75|Not one got past the pumps. The canteen's open, and it's open for you till the day you die.
-task_me_07_brief|8.25|Tonight we put a lamp in the water for each of them. I haven't got the wood for forty six. And I should like you to stand with us, if you've time.
-task_me_07_done|4.75|Look at them go. That's all of them, past the bar and out. Thank you. Get some sleep.
-task_me_10_brief|6.45|Salting shed wants bottles for brine. Empties. The more the better, and rinse them, please, you'd be amazed.
-task_me_10_done|2.50|Clean, too. You were brought up properly.
-task_me_11_brief|6.45|Gullhaven's cut off by road, and they've a woman due any day. Take these out to her in something with a roof.
-task_me_11_done|3.45|A boy. Nine pounds. They've called him after the truck.
-task_me_12_brief|6.65|There's a gang in the camp behind the lagoon that boards our boats at anchor. I don't mind pirates in songs.
-task_me_12_done|2.99|They left in a hurry. Well. Some of them did.
-task_me_13_brief|8.25|Crane seven's jammed with a container halfway up, and everybody walks under it holding their breath. She needs a board and a bit of love.
-task_me_13_done|5.15|Down she comes. Gently. Gently. Well, there's a thing, it was full of umbrellas.
-task_me_14_brief|7.45|There's a book of names in the Mariners' Chapel going back three hundred years. The damp's got in. Bring it back to me dry.
-task_me_14_done|5.05|There's my great grandfather. Lost with all hands. He owed the pub four pounds.
-task_me_15_brief|8.75|The cold store died at six this morning, and there's a ton of herring in it. Two cans, quick as you like, or this whole town's going to know about it.
-task_me_15_done|3.87|Humming away. You've saved us from a very unpopular soup.
-task_me_16_brief|7.25|If somebody friendly had Kelp Yard, the coast road would be ours from end to end. I'd not ask what you wanted it for.
-task_me_16_done|5.05|I saw the flag from the crane. I took my hat off to it, and it blew in the dock.
-task_me_17_brief|7.55|The school at Cobble Cove had a whole library. Books burn well, that's the trouble. See what's left before somebody gets cold.
-task_me_17_done|3.77|Knots, tides, and one about a bear. That's a curriculum.
-task_me_18_brief|6.15|The lads at Sandle haven't slept. Give them one night. Sit up, keep the lamp in, and see what comes.
-task_me_18_done|5.05|They slept ten hours. One of them's still going. I've had a mirror under his nose.
-task_me_19_brief|9.75|There's a net maker on Samphire Farm called Nerys, and a pilot by the chapel called Isla. Either one's worth ten of most people. Do right by one of them.
-task_me_19_done|4.75|I heard. It's a small harbour. We're all talking about you, and it's mostly nice.
-task_me_20_brief|6.25|There are camps all along the coast road waiting on the fish truck. Thin them out for me before Friday.
-task_me_20_done|3.45|Not a scratch on it. The truck I mean. You look terrible.
-task_me_30_brief|10.75|Keep your voice down, the Union's got ears. I move things. Small things, for nice people. I've a parcel in a locker at Harbour Fuel, and I'm a bit too well known to fetch it.
-task_me_30_done|5.85|You didn't open it. I can tell. I'm not even going to say what it is, that's how impressed I am.
-task_me_31_brief|9.85|There's a fellow in Queenswell who collects watches, and doesn't care that it's the end of the world. Three. He pays silly money, and I pay you slightly less silly money.
-task_me_31_done|2.71|Tick tock. You've a real future in the past.
-task_me_32_brief|7.75|Container Pound, the blue one with the dent. Put this lot in there, walk away, don't look back. If you look back it spoils it.
-task_me_32_done|3.42|You looked back, didn't you? It's all right. Everybody does.
-task_me_33_brief|9.05|There's another smuggler. There's always another smuggler. She works out of the camp south of the lagoon, and she undercuts. Have a word. The loud kind.
-task_me_33_done|4.65|A monopoly. I feel sick. No, that's happiness. I always mix them up.
-task_me_34_brief|8.65|A client wants to see what you can do without waking the baby. Three, with a blade, and then come and tell me about it over a nice sit down.
-task_me_34_done|3.92|I'm not going to shake your hand, no offence. Here's your money.
-task_me_35_brief|10.35|The Shipwright's Mill has a false floor. My uncle put it in. If nobody's found it, there's a very old bottle and a very new optic under there. The bottle's mine.
-task_me_35_done|5.55|Nineteen fifty eight. Uncle Ned, you beautiful crook. The other thing's yours, fair's fair.
-task_me_36_brief|9.05|One last job. They always say that, don't they? Gold, two chains of it, over to Driftwick, by road, by night, no lights if you're showing off.
-task_me_36_done|2.88|That's me retired. I'll be bored by Tuesday.
-task_me_37_brief|7.95|There's a crate at the Net Yard with a padlock that I've lost the key for. Well. I never had the key. See what's in the others while you're there.
-task_me_37_done|4.05|Boots. All left feet. I've been robbed, by whoever I was robbing.
-task_or_00_brief|13.75|This is Kestrel. Put your head out at noon and face north. Those are the bells of Saint Orrin. The people ringing them have shut the gates on everybody else. There's a man camped below them, at Vesper, who used to have a key.
-task_or_00_done|6.85|Kestrel sent you? Then she still listens to the bells. I'm Imre. I carved half the saints on that wall. Now I throw stones at it.
-task_or_01_brief|7.45|There are two hundred pilgrims sleeping in ditches because the Chapter say they're not clean. They came to pray. I'd settle for feeding them.
-task_or_01_done|4.65|They said grace over your crackers for a quarter of an hour. I thought they'd go soft.
-task_or_02_brief|8.45|Every stone I cut has my mark on it, and the plans of that wall are in the hut at Mason's Yard. There's a water gate on them that the Provost doesn't know about.
-task_or_02_done|5.75|There. See? Two stones wide. I put it in because I was nineteen and wanted to see if anybody would notice.
-task_or_03_brief|6.65|Nobody gets near that gate while the Watchtower Post can see the river. They're Garrison, on loan, being paid in candles.
-task_or_03_done|4.02|It's gone dark up there. First time I've seen the stars over it in a year.
-task_or_04_brief|7.85|They'll tell you there are twelve bells. There are eleven. The twelfth cracked, and they buried it at the Old Abbey with the man who cracked it. Find out who he was.
-task_or_04_done|6.75|Brother Tomas. He rang it for three days to warn the villages, and they told him to stop. He wouldn't. So that's what they bury.
-task_or_05_brief|5.75|They ought to hear it. All of them, inside and out. There's a loudspeaker on Bell Hill for feast days. Read it to them.
-task_or_05_done|5.75|I could hear you from here. Every word. And then nothing at all. I've never heard that city hold its breath before.
-task_or_06_brief|7.15|There are wardens who want to open up, and wardens who'd sooner burn it. Get inside, get to the middle, and break the ones with the torches.
-task_or_06_done|6.15|The gate's open. Not mine, the front one. Somebody inside just walked over and opened it. I'm going to sit down.
-task_or_07_brief|6.85|We've a bell to hang. The foundry work's done, thanks to a friend of yours out west. It needs a frame. Good timber, and iron to hold it.
-task_or_07_done|2.54|Listen. That's twelve. Oh, that's twelve.
-task_or_10_brief|4.25|Vesper's in the dark. Cloth for wicks and I'll find the tallow, don't ask where.
-task_or_10_done|4.15|That's a hundred and twelve candles. We counted, there wasn't much else to do.
-task_or_11_brief|5.65|The wardens put it back up on Gallows Hill. It hadn't been used in two centuries. I want it for firewood.
-task_or_11_done|2.77|It burnt well. I sang. I'm not ashamed of that.
-task_or_12_brief|4.65|There were goats at Glebe Farm. There are scavs there now, and I fear the worst for the goats.
-task_or_12_done|3.51|Nine out of twelve! They followed you? All that way? You're a saint. I'd know.
-task_or_13_brief|6.65|Blisters. You wouldn't think a whole faith could be stopped by blisters. Dressings, please, and something for the ones that have turned.
-task_or_13_done|3.14|Forty feet. Twenty pilgrims. I've seen things today.
-task_or_14_brief|5.65|Brother Alder at the Hermitage taught me to ring. He's got a throat on him and no one to look in. Look in.
-task_or_14_done|4.65|He's talking again? Then nobody's safe. He'll be at the Provost's window by Sunday.
-task_or_15_brief|7.25|Tithe Farm's barn is full of what they took off the villages. One sack in ten was the old rule. They got greedy with the arithmetic.
-task_or_15_done|5.25|That's Monk's Halt's blankets, and that's Abbotsley's lamp. I'm going to enjoy giving these back.
-task_or_16_brief|6.45|The wheel at Abbey Mill's jammed. Without flour there's no bread, and without bread these people will start on my cooking.
-task_or_16_done|3.53|Turning. You can smell it from here. Bread. Real bread. Excuse me.
-task_or_17_brief|6.65|Pilgrims are gathering at St Orrin's Rest for the old saint's night. So are people who rob pilgrims. Stand the vigil with them.
-task_or_17_done|3.03|They walked home singing. All of them. That's you, that is.
-task_or_18_brief|6.85|There's cut stone at Chapel Quarry I dressed myself for a chapel nobody built. If your people held that quarry, I'd build it.
-task_or_18_done|5.15|Yours, is it? Good. I'll start on the footings. It'll have a very small door, to annoy tall people.
-task_or_30_brief|15.05|You will keep your hands where I can see them. I am Provost of this Chapter. People outside call us cruel. People inside are alive. The fever ward wants saline. Bring it, and I shall revise my opinion of you.
-task_or_30_done|5.85|Hm. You came back. Few do. The ward thanks you. I am told I should as well.
-task_or_31_brief|10.65|The Red Tide burned Abbotsley's chapel with the doors barred. I was seven when I sang there. Four of them. I don't require a sermon about it afterwards.
-task_or_31_done|5.35|I had thought I would feel something. Take this. Go with whatever you believe in.
-task_or_32_brief|10.55|Somebody rings a handbell in the ruin at Tithe Barn every night, one hour behind ours. It is upsetting the novices. Go and find out who it is.
-task_or_32_done|6.65|A child? With a cow bell. No. No, leave her. She may have been keeping better time than we have.
-task_or_33_brief|10.55|The Wellkeepers have the Abbey's herbal. They borrowed it in sixteen eighty. St Helen's Well, unless they've moved it. I should like it returned. Politely.
-task_or_33_done|7.25|There is a pressed violet at the page on grief. I'd forgotten that. I think I'd forgotten that on purpose.
-task_or_34_brief|7.65|The infirmary is down to altar cloths. I should prefer not to explain that to a bishop, if there is still one.
-task_or_34_done|3.92|Fold it. No, in thirds. Never mind. Thank you.
-task_or_35_brief|10.65|You have done more for this Chapter than most who took its vows. Prove one thing more: the road to Thornwick, held through an attack, for people who are not ours.
-task_or_35_done|8.05|They tell me you held it. For strangers. I have had the north gate unbarred until dusk. We shall see how we like it.
-task_or_36_brief|9.55|There is a schoolteacher at Tithe Farm. She once made me stand in a corner for lying. If she needs anything, I don't wish to know that I asked.
-task_or_36_done|4.25|She said what? No. That's fair. That is entirely fair.
-task_or_37_brief|9.25|A soldier's book was taken from Pilgrim Fuel, with the names of the men who closed our road. I'd like to pray for them. By name.
-task_or_37_done|3.92|Eleven names. How tidy. We have eleven bells.
-task_or_38_brief|8.05|Hunting parties come right up to the wall by the camp to the north east. Send them somewhere else. Eternity will do.
-task_or_38_done|4.65|The novices report a quiet night. They seemed disappointed.
-task_sa_00_brief|12.55|Kestrel. The south-west road runs straight into a lake that wasn't there last year. There's a town in it, Sallowmere, still lived in from the first floor up. Go and see how they do it. I'd like to know, in case.
-task_sa_00_done|7.15|On foot through the shallows. In those boots. Well, sit, sit. I'm Nan Sedge. You've come to see the fools who wouldn't leave.
-task_sa_01_brief|6.55|Everything here's kept on stilts, and stilts rot. Timber, love. That's all anybody ever needs in a fen.
-task_sa_01_done|5.15|That's Mrs Pollock's kitchen for another winter. She'll want to feed you. Don't fight it.
-task_sa_02_brief|9.95|This water didn't come by itself. The Pumping Post had four pumps. The Garrison switched off three. I want the duty log, so I know whose name to say when I spit.
-task_sa_02_done|5.75|One signature. Captain Strand, up at Drumlow. By order. Not even a reason. By order.
-task_sa_03_brief|6.65|Three switches, that's all. Gil says there's nothing wrong with the motors. Go in, and turn my town back on.
-task_sa_03_done|6.85|It's gone down a hand's width since dinner. I can see the top of the post box! It's red! I'd forgotten it was red.
-task_sa_04_brief|7.95|The Drowned Chapel's coming up out of it. My girl was married there. Before the scavs get in, see what's left on the altar. There's a book.
-task_sa_04_done|5.25|That's her. That's her hand. Rosie Sedge, and she's drawn a duck. Oh, you daft girl.
-task_sa_05_brief|9.35|Dry land's worth having, so they'll be back to drown it. Stand at the pumps when they come. We'll be on the roofs with everything we've got, and some of it's even loaded.
-task_sa_05_done|5.65|You should've seen Mrs Pollock. Sixty eight, and she got two with her late husband's duck gun.
-task_sa_06_brief|9.95|There's a party. There's eel, there's a fiddle, and there's a chair with your name on it. I mean it, Crispin painted your name on it. Bring something to drink that isn't fen.
-task_sa_06_done|5.85|To dry socks! Go on, get it down you. You belong to us now, whatever it says on your flag.
-task_sa_10_brief|5.35|Reeds make roofs, beds, baskets and a terrible soup. Cut me a good few bundles.
-task_sa_10_done|3.42|Lovely long ones. You're wasted on all that shooting.
-task_sa_11_brief|5.35|They camp on the only dry bank and shoot at the punts for fun. Go and spoil it.
-task_sa_11_done|4.55|Peter went right past the bank this morning, stood up in the punt, and bowed.
-task_sa_12_brief|6.55|Nobody's heard from Mireside in a month, and they love a chat. Go, look, and leave them something for the pot.
-task_sa_12_done|4.55|Just sulking! Somebody'd insulted the marrow. Well, that's a weight off.
-task_sa_13_brief|8.55|Tansy's bell is still on the shop door, under water. She won't ask. Find it, it'll be in the mud at St Guthric's where the current drops things.
-task_sa_13_done|5.05|Hear that? She'll cry. Then she'll charge you for something. That's how you'll know she's pleased.
-task_sa_14_brief|7.05|There's fever at Sedgeley, and we've run out of everything but leeches. Have you got anything better than leeches?
-task_sa_14_done|3.17|Better than leeches. High praise from Sedgeley.
-task_sa_15_brief|6.65|The Withy Farm lads owe me baskets, and there's a bad crowd sat on them. Encourage them to move along.
-task_sa_15_done|4.02|Six baskets and an apology. I only wanted the baskets.
-task_sa_16_brief|7.45|When I was small there was a beacon on Dry Hill for the winter carts. Put a fire up there again, love, just the once.
-task_sa_16_done|3.38|There it is. I'm seven years old. Give me a minute.
-task_sa_17_brief|6.05|You ought to have a landing of your own. Eel Landing's got a good bank, and only a bit of a smell.
-task_sa_17_done|6.35|A flag on Eel Landing. Osric took his cap off and said a rude word, which from him is a hymn.
-task_sa_18_brief|7.35|You want to stop going about on your own. It makes you talk to yourself, and then you start winning. Find somebody decent.
-task_sa_18_done|2.58|There, now you've someone to blame.
-task_sa_30_brief|9.25|Crispin Vole, salvage. If it's sunk, I want it. If it isn't sunk, I'm patient. There's a strongbox at Shelled Manor that was sinking last I looked. I need a dry pair of hands.
-task_sa_30_done|4.35|Shut, sealed, and heavier than my mother in law. Oh, this is going to be a good week.
-task_sa_31_brief|7.45|I'm building a diving bell. Out of a water tank. Don't make that face. I need metal and I need hoses, and hose is just cloth with ambition.
-task_sa_31_done|4.00|It floats! That's bad. It isn't supposed to float. We're going to need some bricks.
-task_sa_32_brief|4.45|Forty lumps of stone. It's for the bell. It keeps coming up again like a bad pie.
-task_sa_32_done|5.75|Down she goes! And she's stopped. And she's staying. I'm going to be rich or I'm going to be a cautionary tale.
-task_sa_33_brief|6.75|It turns out you've to breathe down there. The pump wants a motor board and a can of petrol. I'd have thought of it sooner, but I passed out.
-task_sa_33_done|4.25|In, out, in, out. That's the pump, not me. I've been holding mine since you left.
-task_sa_34_brief|8.05|Osier had a savings bank. The whole vault's full of water, and nobody's been down it but me. While I'm under, there'll be boats after what I bring up. Keep them off.
-task_sa_34_done|5.15|Ten boxes, one gold tooth, and a very surprised eel. Halves, I said, and halves it is.
-task_sa_35_brief|7.35|When it flooded they sent relief. It got as far as Relief Pound, and somebody lost the paperwork. It's sat there two years, blankets and all.
-task_sa_35_done|3.94|Two years. Two winters. I'm not laughing now. Give the blankets to Nan.
-task_sa_36_brief|7.35|There's a piano in The Schoolhouse, and I've a buyer. I can't shift it, but the ivory lifts off if you're careful, and he'll not know until he sits down.
-task_sa_36_done|3.38|Did you play it first? Go on. What did you play? You big softie.
-task_sa_37_brief|6.35|Some lads at the camp up the road have been calling themselves salvage. There's a word for salvage where the owner's still in it.
-task_sa_37_done|6.65|I've taken down my old sign, and I've put up theirs as well. Crispin Vole and Sons. I haven't any sons. It looks good though.
-task_ma_00_brief|12.65|Kestrel, keeping it short. The north-east is Garrison from end to end. There's a woman at Highmoor who walks people out over the moor at night. I've sent her nineteen. She's never lost one. Go and be useful.
-task_ma_00_done|6.25|Get down. Down. All right, he's gone past. Dessa. You're Kestrel's? You walk like a brass band, but you'll do.
-task_ma_01_brief|6.15|I wrap their boots, so nobody hears them on the stones. I've eight going over tonight, and nothing to wrap them in.
-task_ma_01_done|5.05|Not a sound. I lost sight of them myself. Eight more who can sleep in on a Sunday.
-task_ma_02_brief|7.65|The Garrison keep a list of who's run, and where their families live. It's at Battery Point. I want it before anybody reads it twice.
-task_ma_02_done|3.92|My mother's on it. She's top of the page. They'd even spelled it right.
-task_ma_03_brief|7.05|There's a lamp and a telescope on Gunner's Knoll that covers the whole crossing. Go up and make sure they've nothing to look through.
-task_ma_03_done|5.35|Black as your hat. I walked twelve across standing upright. I'd forgotten I was this tall.
-task_ma_04_brief|7.05|They're holding six of mine at Redoubt Camp until the Colonel decides. I've seen what he decides. Get in there before he does.
-task_ma_04_done|6.15|Six. All six. That one's got a broken arm and he's still telling jokes. They're not even good jokes.
-task_ma_05_brief|6.25|Signal Hill tells every post where to look. Put it out for one night and I can bring over everybody that's left.
-task_ma_05_done|5.75|I don't know how many. I stopped counting, and started just holding hands out. They kept coming.
-task_ma_06_brief|10.25|There's one thing left, and it's the fort. The Colonel's best are in the square. Beat them there, where the rest can see it, and there isn't a Garrison any more. There's just a lot of tired people.
-task_ma_06_done|5.45|They're coming out with their hands empty. They look about sixteen. Somebody put the kettle on.
-task_ma_10_brief|7.35|You can't light a fire out here, so it has to be things you can eat cold. Tins, crackers. Not soup. I've had it with cold soup.
-task_ma_10_done|3.10|That's four days for six people, or one for Rook.
-task_ma_11_brief|8.35|Ration Farm feeds the fort. There's a picket on it, and there's a cold store behind them. I'd like the second, and I don't mind what happens to the first.
-task_ma_11_done|3.88|Ham. That's real ham. I'm going to need a moment alone with this ham.
-task_ma_12_brief|7.05|There's a sapper by Colonel's Farm lifting mines on her own, with a fork. Help her, will you? I like her, and I like my legs.
-task_ma_12_done|5.25|She showed me how to do one. I've never sweated like that in my life. I'm sticking to walking.
-task_ma_13_brief|8.35|Letters home. They never send them. They're in sacks at Garrison Fuel. If I can get them out, there are a lot of mothers who'll stop looking out of windows.
-task_ma_13_done|5.35|There's one here for me. It's from my brother. It's dated a year ago. No. I'll read it later.
-task_ma_14_brief|4.75|They've put marksmen on the tops. You'll have to be better, that's all, and further away.
-task_ma_14_done|3.35|I watched through the glass. I didn't even hear the third one.
-task_ma_15_brief|7.25|The Garrison's timber comes from Palisade Mill. No timber, no huts, no huts, no winter. Take the blade off that saw.
-task_ma_15_done|3.85|It'll take them a month to cut a plank. I hope it's a cold one.
-task_ma_16_brief|7.35|If your people were sat up in one of these places instead of theirs, I could stop crawling. My knees are thirty two and they feel ninety.
-task_ma_16_done|3.14|I stood up. Right there, on the skyline. I waved.
-task_ma_17_brief|6.95|There are families in Muster who can't move until morning, and there's a patrol due at midnight. Do you see where I'm going with this?
-task_ma_17_done|4.95|Sun's up. All here. One of the kids slept straight through. I want whatever he's having.
-task_ma_18_brief|6.05|Corporal Rook goes to Garrison Chapel to say the names. He goes alone. I don't like that he's alone.
-task_ma_18_done|4.35|He said there were flowers. You left flowers? No. I won't tell anybody.
-task_ma_30_brief|17.35|Halt. I am Captain Strand, and that road's closed. Though I'll be frank, it's closed because I've nobody to send down it. There's a gang at the old camp above Highmoor stealing from both of us. Fix that, and I'll find you some papers.
-task_ma_30_done|9.75|Reported and filed. You're now attached to this post in a temporary civilian capacity. That means I've told them not to shoot you.
-task_ma_31_brief|10.35|I've sixty men and nine working magazines. Don't write that down. I need ammunition, and nobody at Fort Aldous reads my letters.
-task_ma_31_done|3.62|Thank you. I'd salute you, but it would start a precedent.
-task_ma_32_brief|9.35|The Red Tide killed two of my drivers on the March Road. They were nineteen. Go and get me five of them, and don't be clever about it.
-task_ma_32_done|6.35|Nineteen. I signed for them. I sign for everything. Dismissed. No, wait. Thank you.
-task_ma_33_brief|12.05|I once shut off some pumps, by order. I've had a letter since. It only says, do you know what you did. I'd like to know what I did. Go to Sallowmere, and look, and tell me.
-task_ma_33_done|5.05|A town. I see. No, don't sit down. How high did it come? I see.
-task_ma_34_brief|11.85|There's an order to do it again, and more. It leaves Depot Twenty tomorrow under seal. If it were lost, I'd have to write to ask for another, and I write very slowly.
-task_ma_34_done|5.85|Lost, you say. How dreadful. I'll put the form in the fire where I keep the others.
+task_hp_s64_brief|9.85|The scavs at Birch Farm shot a cow. A cow! Do you know what a cow's worth? Go out there, north-east of Hartsease, and explain it to them.
+task_hp_s64_done|4.55|Poor old girl. Still. There's a steak in it for somebody.
+task_hp_s65_brief|7.95|Same again, up at Hagg Sawmill, by the pool. That lot rob the Ridge Road. Leave the saws, I've a buyer for the saws.
+task_hp_s65_done|4.65|Paid on the nail. Which, now you mention it, I also have for sale.
+task_hp_s66_brief|11.65|Payday at Moor Sawmill was a Friday. They shut the gates on a Thursday. So somewhere up there is a week's wages for thirty men, in a tin box. Work it out.
+task_hp_s66_done|8.05|One for you. One for me. One for you. Two for me. I carried the conversation.
+task_hp_s67_brief|12.55|The hotel in Stagmere had silver cutlery, and a manager with sense. He'd have hidden it with a friend in the town. It's a canteen of forks. I know how it sounds. Bring it.
+task_hp_s67_done|6.15|Fish knives. The world ends, and there are still fish knives. I love this job.
+task_hp_s68_brief|12.95|The Sexton wrote everything down. Who paid, who didn't, and who bought what. It's somewhere on Market Row, and I'd rather it was in my fire than in anyone's hands. No, you can't read it.
+task_hp_s68_done|4.55|You read it, didn't you? It was one time, and I needed the boots.
+task_hp_s69_brief|11.45|They've started charging a toll at Harrow End, on the road west. It's my road. Go and close the booth. Four of them, in one visit, and come home on your own feet.
+task_hp_s69_done|5.15|Free passage. As it says in the constitution, if there ever was one.
+task_hp_s70_brief|9.45|I'm thinking of getting into fish. Take a walk round Stag Mere, Long Water and Coldwater Mere, and tell me which has the fewest guns on the bank.
+task_hp_s70_done|5.85|All three? Then I'm out of fish. Here, that's what I'd have spent on rods.
+task_hp_s71_brief|10.75|I won't pretend I don't know some of them. I taught half of them to lace a boot. Six fewer, and maybe the rest will think about walking away as well.
+task_hp_s71_done|6.85|Six. I'll write the names down. Somebody ought to have them written down.
+task_hp_s72_brief|13.75|I know what Depot Nine should have on its shelves. I'd like to know what it's got. Open five of anything. If the count's short, someone there is selling, and someone who sells can be bought.
+task_hp_s72_done|6.65|Forty blankets short. That'll be Corporal Haddow. I might write to him.
+task_hp_s73_brief|10.35|A tag's the only thing the Garrison ever sends home. They've stopped bothering. Bring me eight, and I'll see they get where they should have gone.
+task_hp_s73_done|6.75|Eight letters. I've done more in one night. I'd hoped not to do it again.
+task_hp_s74_brief|11.95|You shoot like you're late for something. Slow down. Three, from sixty metres, with a proper marksman's rifle. Breathe out, and wait for the bottom of it.
+task_hp_s74_done|5.25|Better. You waited. I could tell from the spacing.
+task_hp_s75_brief|10.35|Now make it a hundred. The round drops, the wind doesn't care about you, and whoever you're aiming at is going to move. Three of them.
+task_hp_s75_done|5.55|A hundred metres. I've known sergeants who couldn't do that sober.
+task_hp_s76_brief|14.25|Last lesson. A hundred and twenty metres. In the head. Twice. Do that, and there's nothing more I can teach you, and I'd be obliged if you never came at me from the front.
+task_hp_s76_done|6.75|That's all of it, then. Take this. I was keeping it for somebody who'd earned it.
+task_hp_s77_brief|15.35|Fort Hagg, in the west. Don't let the name frighten you, it's a shed with opinions. But they keep a full section there. Go in, thin them out, and get out while they're still arguing about whose watch it was.
+task_hp_s77_done|8.25|The whole section? They'll have to send to Fort Varn for more. Good. That's a week's walk.
+task_hp_s78_brief|17.35|They'll get that relay going again, sooner or later. When they do, I'd like to be able to read it. There's a codebook. Grey cover, chained to nothing, because I'm the one who reported the chain broken. Bring it out alive.
+task_hp_s78_done|5.65|Still my handwriting in the margins. They never did replace me.
+task_hp_s79_brief|14.05|Haddow wrote back. He'll leave a crate at Eastgate Fuel, east of Pinewick, but the scavs have the place watched. Stand on that forecourt for two minutes and make enough noise that they forget about him.
+task_hp_s79_done|5.95|He got away clean, and so did the crate. You'll find your share's in there.
+task_hp_s80_brief|11.75|They only double the watch by day. I wrote the order. After dark there's one man awake, and he's thinking about his feet. Four of them, at night.
+task_hp_s80_done|7.55|They'll double the night watch now. That's eight tired men in the morning. You see how it works.
+task_hp_s81_brief|16.15|There's a camp by the south gate, on the road out. They turn people back there. Or they don't, and nobody hears of them again. Put their set out of action, and then stay. Let them come and see why it's gone quiet.
+task_hp_s81_done|6.85|You held it. On your own. I'd have put you up for something shiny, once.
+task_hp_s82_brief|14.85|Three more came over the wall last night with nothing but their shirts. I can feed them. I can't armour them. An assault helmet and an armoured carrier, any condition that isn't in two pieces.
+task_hp_s82_done|5.65|He's sleeping in it. I haven't the heart to tell him it's on back to front.
+task_hp_s83_brief|13.45|There are others like me. We don't meet. We leave things. Sixty rounds of five four five at Elder Chapel, up past Coldwater, and don't wait to see who comes.
+task_hp_s83_done|8.45|Somebody's left a chalk mark on the gate. That means they've got it. It also means they can't spell.
+task_hp_s84_brief|16.65|The signpost by the Row still has all its arms. Kestrel Cross. Harrow End. Coldwater. Stagmere. Dunmoor. Pinewick. Go and see if they're still there.
+task_hp_s84_done|5.85|Six towns, and not one light in a window. But you know the way now.
+task_hp_s85_brief|11.35|Three churches stand in Hollow Pines. St Osyth's, Moor Chapel, Elder Chapel. The roofs still keep the rain out, which is more than most.
+task_hp_s85_done|5.55|Nobody rings the bells. It would only tell someone where you are.
+task_hp_s86_brief|4.45|Three nights was luck. Ten would be a habit.
+task_hp_s86_done|5.45|Ten nights. You've stopped counting the noises, and started knowing them.
+task_hp_s87_brief|12.15|There's a pickup on the Border Road, just past the Row. The key's still in it. Nobody took it, because nobody had the petrol to be greedy with. Bring it up here, on its own wheels.
+task_hp_s87_done|8.85|Listen to that. Three cylinders out of four. Keep it. Keep a jerrycan in the back, too, and keep it out of the ditches.
+task_hp_s88_brief|11.65|The rain's coming in at St Osyth's, and there are people's names on those walls. Eighty lengths of wood would close it up. Don't carry them. That's what the back of the pickup is for.
+task_hp_s88_done|4.35|Good. I was married in there. It should have a roof.
+task_hp_s89_brief|19.25|There's a clinic running in the middle of Pinewick. No sign on the door. Its generator drinks a can a night, and they're down to the last. Two jerrycans and four medkits, by road. Don't stop for anyone, and drive with your lamps off if you can stand it.
+task_hp_s89_done|8.35|The lights stayed on. A girl was born at four in the morning. They don't know your name, and it's better that way.
+task_hp_f1_brief|12.65|A house is one thing. Holding ground is another. There are old flagpoles all over these woods, by the good spots. Clear one out, put your own colours up, and people will start to think of you as somebody.
+task_hp_f1_done|7.25|I saw it from the lake. It's a good flag. People have been asking whose it is. I told them.
+task_hp_f2_brief|13.75|You know what your trouble is? You've got nobody to blame. Get some company. There's a forester up at Hagg Sawmill, starving to death out of pride, and a post rider by St Osyth's with a bad leg.
+task_hp_f2_done|4.65|See? Two heads. Twice the brains, twice the snacks.
+task_hp_f3_brief|8.35|One flag is a camp. Three is a country. Take two more, and put somebody on each who can shoot.
+task_hp_f3_done|8.05|Three. Now they'll come for you. That's how you know it's real. Man your posts.
+task_hp_f4_brief|8.95|I've commanded people who were ordered to follow me. It's worth very little. Find me three who'd follow you for nothing.
+task_hp_f4_done|6.15|Good people. I'd have taken any of them. Don't waste them.
+task_hp_f5_brief|9.95|My grandmother was in service at Harrow Hall. There's a tin of letters she never got back for. It'll be in what's left of the kitchen. I know it's silly.
+task_hp_f5_done|8.65|That's her. That's her writing. She says the cook's a tyrant, and the footman has nice ears. That's my grandfather.
+task_me_00_brief|14.75|Kestrel here. I can hear cranes on the harbour channel. Working cranes. Port Merrow's a long way south-east, but they've got lights, fish and a tea rota. Tell them Kestrel says hello, and that I'm not telling them where I am.
+task_me_00_done|10.85|She's still pretending that nobody knows? Bless her. You must be soaked. I'm Hester. This is the Union. Wipe your feet.
+task_me_01_brief|10.75|Everyone who eats here puts in. No charity and no gangs. Rope's what we're short of. Bring fibre, and you're a member until you do something stupid.
+task_me_01_done|5.55|Paid up. That's your name in the book, in ink. Welcome to the Harbour Union.
+task_me_02_brief|8.65|The light on Lookout Point's been dark since summer. We've lost two boats to it. Go up, clear off whoever's nesting there, and get her burning.
+task_me_02_done|7.65|There she goes. One, two, three, dark. One, two, three, dark. I can set my watch by that again.
+task_me_03_brief|9.25|The Garrison took the Customs Post in spring, and they've been charging our own trucks to go home. I'd like it closed. For good.
+task_me_03_done|4.65|No more tolls. I've had the barrier brought down for a washing line.
+task_me_04_brief|11.35|There's a ship on the bar that nobody will talk about. The Halcyon. Her mate got ashore at Netherquay with the log, and died in the boarding house. I want that log.
+task_me_04_done|11.25|Forty six aboard. It says, day nine, we are turning back, they have closed the port. Who closed it? We never closed it. Leave me with this a minute.
+task_me_05_brief|8.65|The order's stamped Merrow Mast, not harbour office. Somebody sent it over the air in my name. Find out what's still in that mast.
+task_me_05_done|9.35|My voice. They cut my voice up and told forty six people to turn round. It's got a Fort Aldous stamp on it. Right.
+task_me_06_brief|10.15|The Tide have smelt blood. They're coming over the coast road in force. Every docker with a rifle is on the quay, and I'd like you out in front at Harbour Fuel.
+task_me_06_done|5.85|Not one got past the pumps. The canteen's open, and it's open for you till the day you die.
+task_me_07_brief|9.15|Tonight we put a lamp in the water for each of them. I haven't got the wood for forty six. And I should like you to stand with us, if you've time.
+task_me_07_done|7.25|Look at them go. That's all of them, past the bar and out. Thank you. Get some sleep.
+task_me_10_brief|7.15|Salting shed wants bottles for brine. Empties. The more the better, and rinse them, please, you'd be amazed.
+task_me_10_done|3.30|Clean, too. You were brought up properly.
+task_me_11_brief|6.75|Gullhaven's cut off by road, and they've a woman due any day. Take these out to her in something with a roof.
+task_me_11_done|4.95|A boy. Nine pounds. They've called him after the truck.
+task_me_12_brief|6.85|There's a gang in the camp behind the lagoon that boards our boats at anchor. I don't mind pirates in songs.
+task_me_12_done|4.45|They left in a hurry. Well. Some of them did.
+task_me_13_brief|8.85|Crane seven's jammed with a container halfway up, and everybody walks under it holding their breath. She needs a board and a bit of love.
+task_me_13_done|6.85|Down she comes. Gently. Gently. Well, there's a thing, it was full of umbrellas.
+task_me_14_brief|8.45|There's a book of names in the Mariners' Chapel going back three hundred years. The damp's got in. Bring it back to me dry.
+task_me_14_done|6.05|There's my great grandfather. Lost with all hands. He owed the pub four pounds.
+task_me_15_brief|8.95|The cold store died at six this morning, and there's a ton of herring in it. Two cans, quick as you like, or this whole town's going to know about it.
+task_me_15_done|4.45|Humming away. You've saved us from a very unpopular soup.
+task_me_16_brief|7.75|If somebody friendly had Kelp Yard, the coast road would be ours from end to end. I'd not ask what you wanted it for.
+task_me_16_done|5.35|I saw the flag from the crane. I took my hat off to it, and it blew in the dock.
+task_me_17_brief|8.35|The school at Cobble Cove had a whole library. Books burn well, that's the trouble. See what's left before somebody gets cold.
+task_me_17_done|4.35|Knots, tides, and one about a bear. That's a curriculum.
+task_me_18_brief|6.85|The lads at Sandle haven't slept. Give them one night. Sit up, keep the lamp in, and see what comes.
+task_me_18_done|6.05|They slept ten hours. One of them's still going. I've had a mirror under his nose.
+task_me_19_brief|10.95|There's a net maker on Samphire Farm called Nerys, and a pilot by the chapel called Isla. Either one's worth ten of most people. Do right by one of them.
+task_me_19_done|6.15|I heard. It's a small harbour. We're all talking about you, and it's mostly nice.
+task_me_20_brief|6.65|There are camps all along the coast road waiting on the fish truck. Thin them out for me before Friday.
+task_me_20_done|4.95|Not a scratch on it. The truck I mean. You look terrible.
+task_me_30_brief|11.25|Keep your voice down, the Union's got ears. I move things. Small things, for nice people. I've a parcel in a locker at Harbour Fuel, and I'm a bit too well known to fetch it.
+task_me_30_done|6.65|You didn't open it. I can tell. I'm not even going to say what it is, that's how impressed I am.
+task_me_31_brief|10.25|There's a fellow in Queenswell who collects watches, and doesn't care that it's the end of the world. Three. He pays silly money, and I pay you slightly less silly money.
+task_me_31_done|3.39|Tick tock. You've a real future in the past.
+task_me_32_brief|7.85|Container Pound, the blue one with the dent. Put this lot in there, walk away, don't look back. If you look back it spoils it.
+task_me_32_done|4.55|You looked back, didn't you? It's all right. Everybody does.
+task_me_33_brief|10.55|There's another smuggler. There's always another smuggler. She works out of the camp south of the lagoon, and she undercuts. Have a word. The loud kind.
+task_me_33_done|5.95|A monopoly. I feel sick. No, that's happiness. I always mix them up.
+task_me_34_brief|8.25|A client wants to see what you can do without waking the baby. Three, with a blade, and then come and tell me about it over a nice sit down.
+task_me_34_done|4.45|I'm not going to shake your hand, no offence. Here's your money.
+task_me_35_brief|10.85|The Shipwright's Mill has a false floor. My uncle put it in. If nobody's found it, there's a very old bottle and a very new optic under there. The bottle's mine.
+task_me_35_done|6.45|Nineteen fifty eight. Uncle Ned, you beautiful crook. The other thing's yours, fair's fair.
+task_me_36_brief|9.75|One last job. They always say that, don't they? Gold, two chains of it, over to Driftwick, by road, by night, no lights if you're showing off.
+task_me_36_done|3.52|That's me retired. I'll be bored by Tuesday.
+task_me_37_brief|9.15|There's a crate at the Net Yard with a padlock that I've lost the key for. Well. I never had the key. See what's in the others while you're there.
+task_me_37_done|5.05|Boots. All left feet. I've been robbed, by whoever I was robbing.
+task_or_00_brief|13.65|This is Kestrel. Put your head out at noon and face north. Those are the bells of Saint Orrin. The people ringing them have shut the gates on everybody else. There's a man camped below them, at Vesper, who used to have a key.
+task_or_00_done|10.25|Kestrel sent you? Then she still listens to the bells. I'm Imre. I carved half the saints on that wall. Now I throw stones at it.
+task_or_01_brief|9.05|There are two hundred pilgrims sleeping in ditches because the Chapter say they're not clean. They came to pray. I'd settle for feeding them.
+task_or_01_done|5.45|They said grace over your crackers for a quarter of an hour. I thought they'd go soft.
+task_or_02_brief|9.55|Every stone I cut has my mark on it, and the plans of that wall are in the hut at Mason's Yard. There's a water gate on them that the Provost doesn't know about.
+task_or_02_done|8.45|There. See? Two stones wide. I put it in because I was nineteen and wanted to see if anybody would notice.
+task_or_03_brief|7.25|Nobody gets near that gate while the Watchtower Post can see the river. They're Garrison, on loan, being paid in candles.
+task_or_03_done|4.65|It's gone dark up there. First time I've seen the stars over it in a year.
+task_or_04_brief|10.35|They'll tell you there are twelve bells. There are eleven. The twelfth cracked, and they buried it at the Old Abbey with the man who cracked it. Find out who he was.
+task_or_04_done|9.25|Brother Tomas. He rang it for three days to warn the villages, and they told him to stop. He wouldn't. So that's what they bury.
+task_or_05_brief|8.45|They ought to hear it. All of them, inside and out. There's a loudspeaker on Bell Hill for feast days. Read it to them.
+task_or_05_done|8.05|I could hear you from here. Every word. And then nothing at all. I've never heard that city hold its breath before.
+task_or_06_brief|7.95|There are wardens who want to open up, and wardens who'd sooner burn it. Get inside, get to the middle, and break the ones with the torches.
+task_or_06_done|8.65|The gate's open. Not mine, the front one. Somebody inside just walked over and opened it. I'm going to sit down.
+task_or_07_brief|9.45|We've a bell to hang. The foundry work's done, thanks to a friend of yours out west. It needs a frame. Good timber, and iron to hold it.
+task_or_07_done|4.15|Listen. That's twelve. Oh, that's twelve.
+task_or_10_brief|4.95|Vesper's in the dark. Cloth for wicks and I'll find the tallow, don't ask where.
+task_or_10_done|4.75|That's a hundred and twelve candles. We counted, there wasn't much else to do.
+task_or_11_brief|6.85|The wardens put it back up on Gallows Hill. It hadn't been used in two centuries. I want it for firewood.
+task_or_11_done|4.35|It burnt well. I sang. I'm not ashamed of that.
+task_or_12_brief|5.45|There were goats at Glebe Farm. There are scavs there now, and I fear the worst for the goats.
+task_or_12_done|7.35|Nine out of twelve! They followed you? All that way? You're a saint. I'd know.
+task_or_13_brief|7.85|Blisters. You wouldn't think a whole faith could be stopped by blisters. Dressings, please, and something for the ones that have turned.
+task_or_13_done|4.95|Forty feet. Twenty pilgrims. I've seen things today.
+task_or_14_brief|7.25|Brother Alder at the Hermitage taught me to ring. He's got a throat on him and no one to look in. Look in.
+task_or_14_done|6.05|He's talking again? Then nobody's safe. He'll be at the Provost's window by Sunday.
+task_or_15_brief|8.65|Tithe Farm's barn is full of what they took off the villages. One sack in ten was the old rule. They got greedy with the arithmetic.
+task_or_15_done|5.85|That's Monk's Halt's blankets, and that's Abbotsley's lamp. I'm going to enjoy giving these back.
+task_or_16_brief|7.05|The wheel at Abbey Mill's jammed. Without flour there's no bread, and without bread these people will start on my cooking.
+task_or_16_done|6.85|Turning. You can smell it from here. Bread. Real bread. Excuse me.
+task_or_17_brief|8.15|Pilgrims are gathering at St Orrin's Rest for the old saint's night. So are people who rob pilgrims. Stand the vigil with them.
+task_or_17_done|4.85|They walked home singing. All of them. That's you, that is.
+task_or_18_brief|7.55|There's cut stone at Chapel Quarry I dressed myself for a chapel nobody built. If your people held that quarry, I'd build it.
+task_or_18_done|7.75|Yours, is it? Good. I'll start on the footings. It'll have a very small door, to annoy tall people.
+task_or_30_brief|18.75|You will keep your hands where I can see them. I am Provost of this Chapter. People outside call us cruel. People inside are alive. The fever ward wants saline. Bring it, and I shall revise my opinion of you.
+task_or_30_done|9.65|Hm. You came back. Few do. The ward thanks you. I am told I should as well.
+task_or_31_brief|12.45|The Red Tide burned Abbotsley's chapel with the doors barred. I was seven when I sang there. Four of them. I don't require a sermon about it afterwards.
+task_or_31_done|7.45|I had thought I would feel something. Take this. Go with whatever you believe in.
+task_or_32_brief|11.75|Somebody rings a handbell in the ruin at Tithe Barn every night, one hour behind ours. It is upsetting the novices. Go and find out who it is.
+task_or_32_done|10.35|A child? With a cow bell. No. No, leave her. She may have been keeping better time than we have.
+task_or_33_brief|13.55|The Wellkeepers have the Abbey's herbal. They borrowed it in sixteen eighty. St Helen's Well, unless they've moved it. I should like it returned. Politely.
+task_or_33_done|9.15|There is a pressed violet at the page on grief. I'd forgotten that. I think I'd forgotten that on purpose.
+task_or_34_brief|8.35|The infirmary is down to altar cloths. I should prefer not to explain that to a bishop, if there is still one.
+task_or_34_done|6.85|Fold it. No, in thirds. Never mind. Thank you.
+task_or_35_brief|11.35|You have done more for this Chapter than most who took its vows. Prove one thing more: the road to Thornwick, held through an attack, for people who are not ours.
+task_or_35_done|10.25|They tell me you held it. For strangers. I have had the north gate unbarred until dusk. We shall see how we like it.
+task_or_36_brief|11.15|There is a schoolteacher at Tithe Farm. She once made me stand in a corner for lying. If she needs anything, I don't wish to know that I asked.
+task_or_36_done|7.35|She said what? No. That's fair. That is entirely fair.
+task_or_37_brief|11.05|A soldier's book was taken from Pilgrim Fuel, with the names of the men who closed our road. I'd like to pray for them. By name.
+task_or_37_done|5.55|Eleven names. How tidy. We have eleven bells.
+task_or_38_brief|9.95|Hunting parties come right up to the wall by the camp to the north east. Send them somewhere else. Eternity will do.
+task_or_38_done|6.05|The novices report a quiet night. They seemed disappointed.
+task_sa_00_brief|13.55|Kestrel. The south-west road runs straight into a lake that wasn't there last year. There's a town in it, Sallowmere, still lived in from the first floor up. Go and see how they do it. I'd like to know, in case.
+task_sa_00_done|11.85|On foot through the shallows. In those boots. Well, sit, sit. I'm Nan Sedge. You've come to see the fools who wouldn't leave.
+task_sa_01_brief|8.55|Everything here's kept on stilts, and stilts rot. Timber, love. That's all anybody ever needs in a fen.
+task_sa_01_done|7.15|That's Mrs Pollock's kitchen for another winter. She'll want to feed you. Don't fight it.
+task_sa_02_brief|12.35|This water didn't come by itself. The Pumping Post had four pumps. The Garrison switched off three. I want the duty log, so I know whose name to say when I spit.
+task_sa_02_done|9.85|One signature. Captain Strand, up at Drumlow. By order. Not even a reason. By order.
+task_sa_03_brief|8.55|Three switches, that's all. Gil says there's nothing wrong with the motors. Go in, and turn my town back on.
+task_sa_03_done|9.95|It's gone down a hand's width since dinner. I can see the top of the post box! It's red! I'd forgotten it was red.
+task_sa_04_brief|10.95|The Drowned Chapel's coming up out of it. My girl was married there. Before the scavs get in, see what's left on the altar. There's a book.
+task_sa_04_done|8.45|That's her. That's her hand. Rosie Sedge, and she's drawn a duck. Oh, you daft girl.
+task_sa_05_brief|11.05|Dry land's worth having, so they'll be back to drown it. Stand at the pumps when they come. We'll be on the roofs with everything we've got, and some of it's even loaded.
+task_sa_05_done|6.05|You should've seen Mrs Pollock. Sixty eight, and she got two with her late husband's duck gun.
+task_sa_06_brief|12.55|There's a party. There's eel, there's a fiddle, and there's a chair with your name on it. I mean it, Crispin painted your name on it. Bring something to drink that isn't fen.
+task_sa_06_done|7.75|To dry socks! Go on, get it down you. You belong to us now, whatever it says on your flag.
+task_sa_10_brief|6.15|Reeds make roofs, beds, baskets and a terrible soup. Cut me a good few bundles.
+task_sa_10_done|4.85|Lovely long ones. You're wasted on all that shooting.
+task_sa_11_brief|6.15|They camp on the only dry bank and shoot at the punts for fun. Go and spoil it.
+task_sa_11_done|4.45|Peter went right past the bank this morning, stood up in the punt, and bowed.
+task_sa_12_brief|7.25|Nobody's heard from Mireside in a month, and they love a chat. Go, look, and leave them something for the pot.
+task_sa_12_done|6.75|Just sulking! Somebody'd insulted the marrow. Well, that's a weight off.
+task_sa_13_brief|10.15|Tansy's bell is still on the shop door, under water. She won't ask. Find it, it'll be in the mud at St Guthric's where the current drops things.
+task_sa_13_done|8.25|Hear that? She'll cry. Then she'll charge you for something. That's how you'll know she's pleased.
+task_sa_14_brief|7.35|There's fever at Sedgeley, and we've run out of everything but leeches. Have you got anything better than leeches?
+task_sa_14_done|4.65|Better than leeches. High praise from Sedgeley.
+task_sa_15_brief|7.55|The Withy Farm lads owe me baskets, and there's a bad crowd sat on them. Encourage them to move along.
+task_sa_15_done|5.15|Six baskets and an apology. I only wanted the baskets.
+task_sa_16_brief|7.85|When I was small there was a beacon on Dry Hill for the winter carts. Put a fire up there again, love, just the once.
+task_sa_16_done|5.65|There it is. I'm seven years old. Give me a minute.
+task_sa_17_brief|6.75|You ought to have a landing of your own. Eel Landing's got a good bank, and only a bit of a smell.
+task_sa_17_done|7.05|A flag on Eel Landing. Osric took his cap off and said a rude word, which from him is a hymn.
+task_sa_18_brief|9.05|You want to stop going about on your own. It makes you talk to yourself, and then you start winning. Find somebody decent.
+task_sa_18_done|2.52|There, now you've someone to blame.
+task_sa_30_brief|11.85|Crispin Vole, salvage. If it's sunk, I want it. If it isn't sunk, I'm patient. There's a strongbox at Shelled Manor that was sinking last I looked. I need a dry pair of hands.
+task_sa_30_done|5.15|Shut, sealed, and heavier than my mother in law. Oh, this is going to be a good week.
+task_sa_31_brief|9.75|I'm building a diving bell. Out of a water tank. Don't make that face. I need metal and I need hoses, and hose is just cloth with ambition.
+task_sa_31_done|6.25|It floats! That's bad. It isn't supposed to float. We're going to need some bricks.
+task_sa_32_brief|5.95|Forty lumps of stone. It's for the bell. It keeps coming up again like a bad pie.
+task_sa_32_done|7.95|Down she goes! And she's stopped. And she's staying. I'm going to be rich or I'm going to be a cautionary tale.
+task_sa_33_brief|8.25|It turns out you've to breathe down there. The pump wants a motor board and a can of petrol. I'd have thought of it sooner, but I passed out.
+task_sa_33_done|5.55|In, out, in, out. That's the pump, not me. I've been holding mine since you left.
+task_sa_34_brief|10.25|Osier had a savings bank. The whole vault's full of water, and nobody's been down it but me. While I'm under, there'll be boats after what I bring up. Keep them off.
+task_sa_34_done|5.95|Ten boxes, one gold tooth, and a very surprised eel. Halves, I said, and halves it is.
+task_sa_35_brief|8.75|When it flooded they sent relief. It got as far as Relief Pound, and somebody lost the paperwork. It's sat there two years, blankets and all.
+task_sa_35_done|6.05|Two years. Two winters. I'm not laughing now. Give the blankets to Nan.
+task_sa_36_brief|8.55|There's a piano in The Schoolhouse, and I've a buyer. I can't shift it, but the ivory lifts off if you're careful, and he'll not know until he sits down.
+task_sa_36_done|5.65|Did you play it first? Go on. What did you play? You big softie.
+task_sa_37_brief|7.15|Some lads at the camp up the road have been calling themselves salvage. There's a word for salvage where the owner's still in it.
+task_sa_37_done|8.75|I've taken down my old sign, and I've put up theirs as well. Crispin Vole and Sons. I haven't any sons. It looks good though.
+task_tb_00_brief|11.85|Kestrel here. North west of you there's open heath, and somebody on it is digging holes at night by torchlight. Either they've found something, or they're burying it. I'd like to know which.
+task_tb_00_done|12.05|Neither! Well, both. I'm Wynn. I was professor of prehistory. Now I'm the only one who knows where anything is, because it's all under the ground.
+task_tb_01_brief|11.25|I've been digging with a dinner plate. A nice one, but still. If you could manage metal and some timber, I can make a proper sieve and stop throwing away the good bits.
+task_tb_01_done|7.75|Oh, that's lovely. That's better than the one the university had. The plate can go back to being a plate.
+task_tb_02_brief|10.45|There's a king up at the King's Barrow, four thousand years dead, and there are scavs camping on him. They've got a washing line on him. I'd like him left alone.
+task_tb_02_done|6.05|Thank you. He's waited a long time for some peace, and he's very nearly had it twice.
+task_tb_03_brief|8.65|My notes for the whole dig are in Howeley. I hid them somewhere clever. I was being shot at, and I've forgotten how clever.
+task_tb_03_done|6.05|In a bread bin! Yes. Of course. Under B, for Barrow.
+task_tb_04_brief|11.75|Stand at The Ring and look west, and the stones point somewhere. They don't point at the sun. I checked. Put a marker in the middle and one at the Longhouse, and I'll draw the line.
+task_tb_04_done|8.95|It goes straight under Dig Post. The Garrison built a depot on it. They always do. They've got a gift for it.
+task_tb_05_brief|10.25|The Garrison have been lifting things out from under Dig Post and putting them in crates marked potatoes. They aren't potatoes. Get me what's in them.
+task_tb_05_done|8.15|Gold. Look at it. Four thousand years, and it still looks like tomorrow. No, you can't bite it.
+task_tb_06_brief|12.55|I've had it on my table for three nights and I can't sleep. It isn't mine. Take one good chain up to the Queen's Barrow and give it to her. Don't tell anyone I've gone soft.
+task_tb_06_done|7.45|That's it, then. Somewhere there's a report I'll never write. I've honestly never felt better.
+task_tb_10_brief|9.75|It's the wind. It gets into your bones and starts moving the furniture. Would you bring something hot? I'll tell you about axes.
+task_tb_10_done|6.95|So the thing about axes is, there are two kinds. No, sit down. Two kinds.
+task_tb_11_brief|10.95|They've had nothing clean to drink in Thistlecombe since the pump went. Leave them some water, and give the pump a kick. That's how I've fixed everything since nineteen ninety.
+task_tb_11_done|7.65|You kicked it, didn't you? See? A doctorate, and that's the most useful thing I've ever taught anyone.
+task_tb_12_brief|10.55|There's a gang on the heath with metal detectors and shotguns. They've put more holes in the Bronze Age than the Iron Age did. Discourage them.
+task_tb_12_done|5.55|I found one of their maps. X marks the spot, and the spot was my latrine.
+task_tb_13_brief|10.75|There's a carved face over the door of the Stone Chapel, much older than the chapel. Go and see if he's still there. Say hello. I always do.
+task_tb_13_done|4.75|Still smiling? Good. He's seen worse than us.
+task_tb_14_brief|11.15|I work best at night. Fewer people shoot at you when they can't see you, and the flint shows up. Batteries, please. Any size. I'll bodge it.
+task_tb_14_done|7.25|Let there be light! Oh. Oh no. I've been digging in the wrong trench since Tuesday.
+task_tb_15_brief|11.75|The stones for the Ring came from Bluestone Quarry, on rollers, or on a sledge, or on nothing at all, depending who you ask. Bring me some stone. I want to win an argument.
+task_tb_15_done|9.15|It's a match. Forty years I've been arguing with a man called Peter about this. I wish he were here so I could be insufferable.
+task_tb_16_brief|11.75|Tonight, before dawn, the light comes straight down the Longhouse. I'd give anything to see it again without being shot. Hold the place for me. Three minutes is all it takes.
+task_tb_16_done|8.65|Did you see it? Right down the middle, all the way to the back wall. They built that with antlers, and we can't keep a bus running.
+task_ma_00_brief|13.45|Kestrel, keeping it short. The north-east is Garrison from end to end. There's a woman at Highmoor who walks people out over the moor at night. I've sent her nineteen. She's never lost one. Go and be useful.
+task_ma_00_done|9.75|Get down. Down. All right, he's gone past. Dessa. You're Kestrel's? You walk like a brass band, but you'll do.
+task_ma_01_brief|6.75|I wrap their boots, so nobody hears them on the stones. I've eight going over tonight, and nothing to wrap them in.
+task_ma_01_done|6.15|Not a sound. I lost sight of them myself. Eight more who can sleep in on a Sunday.
+task_ma_02_brief|8.25|The Garrison keep a list of who's run, and where their families live. It's at Battery Point. I want it before anybody reads it twice.
+task_ma_02_done|5.45|My mother's on it. She's top of the page. They'd even spelled it right.
+task_ma_03_brief|7.15|There's a lamp and a telescope on Gunner's Knoll that covers the whole crossing. Go up and make sure they've nothing to look through.
+task_ma_03_done|6.45|Black as your hat. I walked twelve across standing upright. I'd forgotten I was this tall.
+task_ma_04_brief|8.15|They're holding six of mine at Redoubt Camp until the Colonel decides. I've seen what he decides. Get in there before he does.
+task_ma_04_done|7.65|Six. All six. That one's got a broken arm and he's still telling jokes. They're not even good jokes.
+task_ma_05_brief|6.55|Signal Hill tells every post where to look. Put it out for one night and I can bring over everybody that's left.
+task_ma_05_done|6.85|I don't know how many. I stopped counting, and started just holding hands out. They kept coming.
+task_ma_06_brief|11.55|There's one thing left, and it's the fort. The Colonel's best are in the square. Beat them there, where the rest can see it, and there isn't a Garrison any more. There's just a lot of tired people.
+task_ma_06_done|6.55|They're coming out with their hands empty. They look about sixteen. Somebody put the kettle on.
+task_ma_10_brief|9.35|You can't light a fire out here, so it has to be things you can eat cold. Tins, crackers. Not soup. I've had it with cold soup.
+task_ma_10_done|2.89|That's four days for six people, or one for Rook.
+task_ma_11_brief|9.25|Ration Farm feeds the fort. There's a picket on it, and there's a cold store behind them. I'd like the second, and I don't mind what happens to the first.
+task_ma_11_done|5.35|Ham. That's real ham. I'm going to need a moment alone with this ham.
+task_ma_12_brief|8.15|There's a sapper by Colonel's Farm lifting mines on her own, with a fork. Help her, will you? I like her, and I like my legs.
+task_ma_12_done|6.75|She showed me how to do one. I've never sweated like that in my life. I'm sticking to walking.
+task_ma_13_brief|10.25|Letters home. They never send them. They're in sacks at Garrison Fuel. If I can get them out, there are a lot of mothers who'll stop looking out of windows.
+task_ma_13_done|8.25|There's one here for me. It's from my brother. It's dated a year ago. No. I'll read it later.
+task_ma_14_brief|5.05|They've put marksmen on the tops. You'll have to be better, that's all, and further away.
+task_ma_14_done|3.94|I watched through the glass. I didn't even hear the third one.
+task_ma_15_brief|7.85|The Garrison's timber comes from Palisade Mill. No timber, no huts, no huts, no winter. Take the blade off that saw.
+task_ma_15_done|4.55|It'll take them a month to cut a plank. I hope it's a cold one.
+task_ma_16_brief|7.75|If your people were sat up in one of these places instead of theirs, I could stop crawling. My knees are thirty two and they feel ninety.
+task_ma_16_done|4.85|I stood up. Right there, on the skyline. I waved.
+task_ma_17_brief|7.35|There are families in Muster who can't move until morning, and there's a patrol due at midnight. Do you see where I'm going with this?
+task_ma_17_done|7.15|Sun's up. All here. One of the kids slept straight through. I want whatever he's having.
+task_ma_18_brief|6.95|Corporal Rook goes to Garrison Chapel to say the names. He goes alone. I don't like that he's alone.
+task_ma_18_done|6.65|He said there were flowers. You left flowers? No. I won't tell anybody.
+task_ma_30_brief|16.05|Halt. I am Captain Strand, and that road's closed. Though I'll be frank, it's closed because I've nobody to send down it. There's a gang at the old camp above Highmoor stealing from both of us. Fix that, and I'll find you some papers.
+task_ma_30_done|8.85|Reported and filed. You're now attached to this post in a temporary civilian capacity. That means I've told them not to shoot you.
+task_ma_31_brief|9.75|I've sixty men and nine working magazines. Don't write that down. I need ammunition, and nobody at Fort Aldous reads my letters.
+task_ma_31_done|3.73|Thank you. I'd salute you, but it would start a precedent.
+task_ma_32_brief|9.05|The Red Tide killed two of my drivers on the March Road. They were nineteen. Go and get me five of them, and don't be clever about it.
+task_ma_32_done|8.05|Nineteen. I signed for them. I sign for everything. Dismissed. No, wait. Thank you.
+task_ma_33_brief|11.25|I once shut off some pumps, by order. I've had a letter since. It only says, do you know what you did. I'd like to know what I did. Go to Sallowmere, and look, and tell me.
+task_ma_33_done|6.85|A town. I see. No, don't sit down. How high did it come? I see.
+task_ma_34_brief|10.75|There's an order to do it again, and more. It leaves Depot Twenty tomorrow under seal. If it were lost, I'd have to write to ask for another, and I write very slowly.
+task_ma_34_done|6.05|Lost, you say. How dreadful. I'll put the form in the fire where I keep the others.
 task_ma_35_brief|9.25|Marlow left us with eleven wounded and a filthy word. He was right on both counts. Take him these. Leave my name off it.
-task_ma_35_done|4.25|He knew? How? The handwriting. Of course. I labelled them.
-task_ma_36_brief|8.15|There's a rack of good rifles at Parade Yard with nobody to hold them. I'd rather you than the rats. Mostly.
-task_ma_36_done|3.19|The rats send their regards. Off you go.
-task_we_00_brief|13.35|It's Kestrel. North-west there's a spa town called Queenswell, all domes and roses. They've clean water, and nurses, and they're frightened. If you've a wound that won't close, that's where to go. If you haven't, go anyway.
-task_we_00_done|8.35|You've come a long way to stand on my clean step. Isolde Vane. I'm Matron here. Show me your hands. Hm. Those'll wash.
-task_we_01_brief|7.85|Everyone who comes here gives something to the wards. It needn't be much. Bandages, today. It's always bandages.
-task_we_01_done|4.25|Counted, folded, and in the cupboard. You may use the front door.
-task_we_02_brief|8.85|Four people have come in sick from the east spring. That spring's been sweet since the Romans. Go up to Wellside, and tell me what's in it.
-task_we_02_done|7.95|Diesel. Somebody's tipped a drum in it. On purpose. I've been a nurse for thirty one years, and I can still be surprised.
-task_we_03_brief|7.05|That drum has a number on it. Spa Fuel sold it, and they keep good books, or they did. Find me the page.
-task_we_03_done|6.65|The buyer signed it. With a flourish. The Tide want us begging for water at their price. Well, we shan't.
-task_we_04_brief|8.65|They've camped by Lady's Well, waiting to do the next one. I've sworn an oath to do no harm. You haven't, have you? No. I thought not.
+task_ma_35_done|6.45|He knew? How? The handwriting. Of course. I labelled them.
+task_ma_36_brief|8.05|There's a rack of good rifles at Parade Yard with nobody to hold them. I'd rather you than the rats. Mostly.
+task_ma_36_done|3.14|The rats send their regards. Off you go.
+task_tw_00_brief|11.25|Kestrel here. South east there's forest on my map, and I've had two people tell me it's bigger than it was last year. Forests don't do that. Go and ask it what it's playing at.
+task_tw_00_done|11.85|It's birch. Birch does that. You turn your back on it for one winter and it's in the kitchen. Rowan. I look after all this. It looks after me.
+task_tw_01_brief|11.15|I cut one tree for every ten I plant. That's the arrangement. But my axe is butter. Bring me metal, and I'll put an edge on it you could shave a moth with.
+task_tw_01_done|5.45|Listen to that ring. No, really listen. That's a happy axe.
+task_tw_02_brief|10.75|There's a gang running Great Oak Mill, and they don't plant ten. They don't plant one. They'd saw up the shade if they could sell it. Stop the saws.
+task_tw_02_done|7.95|It's gone quiet. Hear that? That's a woodpecker. He's been trying to get a word in for two years.
+task_tw_03_brief|13.85|The foreman wasn't there. Bram Stoke, he's called. Red hat. He's gone to ground at the Loggers' Yard with what's left of them. If he goes free, he'll only start again somewhere with fewer woodpeckers.
+task_tw_03_done|5.75|It's a horrible hat. I'll put it on a scarecrow. He'll do some good at last.
+task_tw_04_brief|14.75|Now the arrangement. They took a hundred, so somebody owes a thousand. I'm not asking you to dig a thousand holes. Take seed and cloth to the two green places, and I'll do the rest. I've got time.
+task_tw_04_done|8.15|In sixty years this'll all be oak. You'll be dead, and I'll be dead, and some child will be up it, not listening to their mother.
+task_tw_05_brief|12.65|Smoke, by the Charcoal House. They've come back to burn what they couldn't cut. I can put a fire out, or I can fight. I can't do both. You choose which one you'd like to be.
+task_tw_05_done|8.35|It got the bracken and one old ash. That's all. That's all, thanks to you. I'll plant ten where he stood.
+task_tw_10_brief|9.35|There's soup, if you'll fetch the pot things. Tins will do. I'll do the mushrooms. Don't look like that, I've only been wrong once.
+task_tw_10_done|7.05|There. If your teeth go numb, tell me straight away. I'm joking. Mostly.
+task_tw_11_brief|7.95|The doctor at Owlcote's down to boiled string. She's sewing people up with fishing line. Take her a proper kit.
+task_tw_11_done|7.85|She sent you a jar of honey, and then took it back, because somebody came in with a burn. That's her all over.
+task_tw_12_brief|10.15|I built a hide up at Lookout Oak for watching deer. There's somebody in it watching the road, with a rifle. I'd like it back. For the deer.
+task_tw_12_done|8.95|Did you see any? Deer? They come at dusk. You have to be very, very quiet. So perhaps not you.
+task_tw_13_brief|11.95|Hogs' Farm had hogs. They got out in the first week and they've been living like lords ever since. The feed's still there. Bring me what you find, and I'll tempt one home.
+task_tw_13_done|6.35|One's come back. She walked in, looked round, and walked out again. I don't blame her.
+task_tw_14_brief|10.45|The forest hates a bang. Everything stops for an hour. If you must do it, do it the old way. Close. I'd rather you didn't tell me about it.
+task_tw_14_done|6.45|The birds never stopped singing. I was listening. That's either very good or very bad.
+task_tw_15_brief|11.75|The Garrison ran a wire from Ranger Post right through the badgers. There's a box at the end of it. Pull the box out. The badgers would do it, but they've no thumbs.
+task_tw_15_done|4.75|One very smug badger this morning. I'm not saying it's connected.
+task_tw_16_brief|12.25|Bramblewick wants a new bridge, and they've asked nicely, and it's windfall, so nobody had to die for it. Would you drive it over? It's heavier than it looks. It's a tree.
+task_tw_16_done|7.75|I walked over it. It creaked in F sharp. That's a good sign. I think that's a good sign.
+task_we_00_brief|14.25|It's Kestrel. North-west there's a spa town called Queenswell, all domes and roses. They've clean water, and nurses, and they're frightened. If you've a wound that won't close, that's where to go. If you haven't, go anyway.
+task_we_00_done|12.35|You've come a long way to stand on my clean step. Isolde Vane. I'm Matron here. Show me your hands. Hm. Those'll wash.
+task_we_01_brief|9.75|Everyone who comes here gives something to the wards. It needn't be much. Bandages, today. It's always bandages.
+task_we_01_done|4.75|Counted, folded, and in the cupboard. You may use the front door.
+task_we_02_brief|9.05|Four people have come in sick from the east spring. That spring's been sweet since the Romans. Go up to Wellside, and tell me what's in it.
+task_we_02_done|10.45|Diesel. Somebody's tipped a drum in it. On purpose. I've been a nurse for thirty one years, and I can still be surprised.
+task_we_03_brief|7.95|That drum has a number on it. Spa Fuel sold it, and they keep good books, or they did. Find me the page.
+task_we_03_done|8.75|The buyer signed it. With a flourish. The Tide want us begging for water at their price. Well, we shan't.
+task_we_04_brief|11.85|They've camped by Lady's Well, waiting to do the next one. I've sworn an oath to do no harm. You haven't, have you? No. I thought not.
 task_we_04_done|4.35|I shall say a prayer for them, and then I shall sleep extremely well.
-task_we_05_brief|8.35|We must flush the spring by hand, and I need the wards supplied while we do. Lake water will do. We boil everything twice.
-task_we_05_done|5.75|It's running clear. Celia drank the first glass and pulled a face, so it's back to normal.
-task_we_06_brief|9.85|They're on their way with a great many trucks. I've moved the patients to the cellar. I'd like you at the crossroads at Whitlow. I'd like you to be very rude to them.
-task_we_06_done|5.55|Not one of them reached the gate. I've a bed made up with real sheets. That's an order.
-task_we_07_brief|11.85|There's an old custom. Whoever saves the well gets a rose from the Rose Garden, cut at dawn by the Matron. I've not done it before. Nobody's saved it before. Come with me.
-task_we_07_done|3.75|Mind the thorns. There. Don't make a speech. Neither shall I.
-task_we_10_brief|5.85|Nights are long on the wards. Pine tea helps, or they say it does, and saying it's half the work.
-task_we_10_done|4.25|Forty cups. Not a drop spilled, and one proposal of marriage.
-task_we_11_brief|7.85|Sister Agnes took two patients to St Helen's Well and hasn't come back. She'll say she's fine. She's never fine.
-task_we_11_done|5.45|On leave? Agnes? Agnes doesn't take leave. What on earth did you say to her?
-task_we_12_brief|4.65|Fairspring sends us eggs, and hasn't. Something's sitting on that road.
-task_we_12_done|6.25|Three dozen, and only two broken. We shall have a cake. I'll have it in writing that we had a cake.
-task_we_13_brief|6.85|There were a thousand towels in the old bath house. If the moths have left me a hundred I'll be satisfied.
-task_we_13_done|5.65|Monogrammed. Q for Queenswell. We're going to have the best dressed wounds in the country.
-task_we_14_brief|10.15|I need somebody to hold the Physic Garden. We grow half our medicine there, and I can't spare a nurse to stand about with a gun. Well, I could. I daren't.
-task_we_14_done|6.25|A flag among the foxgloves. Celia says it lowers the tone. I say it raises the odds.
-task_we_15_brief|7.65|Our dentist fled to Queen's Acre with the drill. I've eleven people who can't chew. I don't need him. I need the drill.
-task_we_15_done|5.55|I've read the manual. How hard can it be? You, open wide. I'm joking. Mostly.
-task_we_16_brief|10.35|The Garrison at Highgate Post stop our ambulances, to check them for deserters. A man died while they looked under the blanket. I'd like that to be the last one.
-task_we_16_done|5.85|I've sent a stretcher party up. For their wounded. Yes, theirs. That's what the word means.
-task_we_17_brief|4.75|I've a boy on the table and nothing to put back in him. Drips. Run.
-task_we_17_done|4.35|He's asked for his boots. They always ask for their boots. Good.
-task_we_30_brief|11.75|Barnaby Loxley. I hunt treasure. I've hunted it for twenty years, and I've found a boot. But this map's real. It starts at Queen's Mount, under a stone shaped like a duck.
-task_we_30_done|7.95|It does look like a duck! There's writing on it! Oh, my heart. Sit down. I'll sit down. Let's all sit down.
-task_we_31_brief|10.95|It's a rhyme. Where ladies took their waters cold, look underneath for what they sold. That's the Lodge. It has to be the Lodge. I've been wrong nine times.
-task_we_31_done|6.95|A silver spoon with a key soldered on it. They sold keys! No. I don't know. But it's a key!
+task_we_05_brief|9.45|We must flush the spring by hand, and I need the wards supplied while we do. Lake water will do. We boil everything twice.
+task_we_05_done|6.35|It's running clear. Celia drank the first glass and pulled a face, so it's back to normal.
+task_we_06_brief|10.95|They're on their way with a great many trucks. I've moved the patients to the cellar. I'd like you at the crossroads at Whitlow. I'd like you to be very rude to them.
+task_we_06_done|6.95|Not one of them reached the gate. I've a bed made up with real sheets. That's an order.
+task_we_07_brief|14.15|There's an old custom. Whoever saves the well gets a rose from the Rose Garden, cut at dawn by the Matron. I've not done it before. Nobody's saved it before. Come with me.
+task_we_07_done|6.95|Mind the thorns. There. Don't make a speech. Neither shall I.
+task_we_10_brief|6.55|Nights are long on the wards. Pine tea helps, or they say it does, and saying it's half the work.
+task_we_10_done|5.35|Forty cups. Not a drop spilled, and one proposal of marriage.
+task_we_11_brief|9.05|Sister Agnes took two patients to St Helen's Well and hasn't come back. She'll say she's fine. She's never fine.
+task_we_11_done|7.65|On leave? Agnes? Agnes doesn't take leave. What on earth did you say to her?
+task_we_12_brief|5.25|Fairspring sends us eggs, and hasn't. Something's sitting on that road.
+task_we_12_done|7.35|Three dozen, and only two broken. We shall have a cake. I'll have it in writing that we had a cake.
+task_we_13_brief|7.05|There were a thousand towels in the old bath house. If the moths have left me a hundred I'll be satisfied.
+task_we_13_done|6.85|Monogrammed. Q for Queenswell. We're going to have the best dressed wounds in the country.
+task_we_14_brief|11.75|I need somebody to hold the Physic Garden. We grow half our medicine there, and I can't spare a nurse to stand about with a gun. Well, I could. I daren't.
+task_we_14_done|7.15|A flag among the foxgloves. Celia says it lowers the tone. I say it raises the odds.
+task_we_15_brief|9.25|Our dentist fled to Queen's Acre with the drill. I've eleven people who can't chew. I don't need him. I need the drill.
+task_we_15_done|9.35|I've read the manual. How hard can it be? You, open wide. I'm joking. Mostly.
+task_we_16_brief|11.05|The Garrison at Highgate Post stop our ambulances, to check them for deserters. A man died while they looked under the blanket. I'd like that to be the last one.
+task_we_16_done|8.15|I've sent a stretcher party up. For their wounded. Yes, theirs. That's what the word means.
+task_we_17_brief|6.75|I've a boy on the table and nothing to put back in him. Drips. Run.
+task_we_17_done|5.55|He's asked for his boots. They always ask for their boots. Good.
+task_we_30_brief|13.05|Barnaby Loxley. I hunt treasure. I've hunted it for twenty years, and I've found a boot. But this map's real. It starts at Queen's Mount, under a stone shaped like a duck.
+task_we_30_done|10.65|It does look like a duck! There's writing on it! Oh, my heart. Sit down. I'll sit down. Let's all sit down.
+task_we_31_brief|12.15|It's a rhyme. Where ladies took their waters cold, look underneath for what they sold. That's the Lodge. It has to be the Lodge. I've been wrong nine times.
+task_we_31_done|8.95|A silver spoon with a key soldered on it. They sold keys! No. I don't know. But it's a key!
 task_we_32_brief|8.95|I'm not the only one with a map. There's a crew by the Kitchen Garden with spades and no manners. They hit me with my own shovel.
-task_we_32_done|6.25|You got my shovel back! I've called her Margaret, did I say? I've had her longer than my knees.
-task_we_33_brief|10.15|It's under the Kitchen Garden. Four feet down, by the south wall, in the rhubarb. I'd do it myself but my back's gone, and I'm crying a bit.
-task_we_33_done|5.05|It's a box. It's a real box. It's got a lock, and I've got a spoon.
-task_we_34_brief|7.75|I haven't opened it. Twenty years, and I can't. Would you have one drink with me first? And then we'll do it together.
-task_we_34_done|10.65|It's recipes. The Queen's own cook. And under the recipes, look. Oh, look. That's yours, I've got what I wanted. There's a page here on pickling.
-task_we_35_brief|7.35|While I'm digging, somebody's been pinching Orchard Farm's apples, and they've blamed me. I've only had nine.
-task_we_35_done|5.05|Cleared my name, and there's a crumble. Best day I've had since the boot.
-task_we_36_brief|7.55|You've the bug now, I can see it. Here's a cheap one, a bit chewed. Limewood Mill, behind something heavy.
-task_we_36_done|6.15|A hatchet head and a love letter. That's a good haul, that is. I'd have framed the letter.
-task_va_00_brief|11.45|Kestrel here. Due south there are two cooling towers and forty blocks of flats, and last night one window was lit. Electric. One window, for nine minutes. Go and find out whose.
-task_va_00_done|8.35|It was mine. I was reading. Nine minutes, and then a fuse went. Katya Orlen. I ran the grid here. I'm going to run it again.
-task_va_01_brief|7.95|First rule. You start small. A fuse, then a room, then a stairwell. Give me boards and batteries, and I'll give you a stairwell.
+task_we_32_done|7.15|You got my shovel back! I've called her Margaret, did I say? I've had her longer than my knees.
+task_we_33_brief|10.35|It's under the Kitchen Garden. Four feet down, by the south wall, in the rhubarb. I'd do it myself but my back's gone, and I'm crying a bit.
+task_we_33_done|5.75|It's a box. It's a real box. It's got a lock, and I've got a spoon.
+task_we_34_brief|8.85|I haven't opened it. Twenty years, and I can't. Would you have one drink with me first? And then we'll do it together.
+task_we_34_done|12.45|It's recipes. The Queen's own cook. And under the recipes, look. Oh, look. That's yours, I've got what I wanted. There's a page here on pickling.
+task_we_35_brief|7.25|While I'm digging, somebody's been pinching Orchard Farm's apples, and they've blamed me. I've only had nine.
+task_we_35_done|5.25|Cleared my name, and there's a crumble. Best day I've had since the boot.
+task_we_36_brief|7.85|You've the bug now, I can see it. Here's a cheap one, a bit chewed. Limewood Mill, behind something heavy.
+task_we_36_done|6.65|A hatchet head and a love letter. That's a good haul, that is. I'd have framed the letter.
+task_va_00_brief|12.75|Kestrel here. Due south there are two cooling towers and forty blocks of flats, and last night one window was lit. Electric. One window, for nine minutes. Go and find out whose.
+task_va_00_done|9.25|It was mine. I was reading. Nine minutes, and then a fuse went. Katya Orlen. I ran the grid here. I'm going to run it again.
+task_va_01_brief|8.15|First rule. You start small. A fuse, then a room, then a stairwell. Give me boards and batteries, and I'll give you a stairwell.
 task_va_01_done|7.75|Stairwell C. Eleven floors. An old man on nine sat down on the steps and wept, because he could see his own feet.
-task_va_02_brief|10.85|Everything runs through Transformer Post, and the Garrison run Transformer Post. They use a four hundred kilovolt transformer to dry their socks. I can't have that.
-task_va_02_done|3.49|Did you see the socks? There were socks, weren't there? Animals.
-task_va_03_brief|9.65|Four spans of cable are gone between here and Sluice. The thieves burn the plastic off at a camp by the pond. You can smell it. I'd like my copper.
-task_va_03_done|3.09|Coiled. Clean. I might kiss it. Turn round a moment.
+task_va_02_brief|10.25|Everything runs through Transformer Post, and the Garrison run Transformer Post. They use a four hundred kilovolt transformer to dry their socks. I can't have that.
+task_va_02_done|4.25|Did you see the socks? There were socks, weren't there? Animals.
+task_va_03_brief|9.25|Four spans of cable are gone between here and Sluice. The thieves burn the plastic off at a camp by the pond. You can smell it. I'd like my copper.
+task_va_03_done|4.65|Coiled. Clean. I might kiss it. Turn round a moment.
 task_va_04_brief|9.85|The Television Mast has the only working isolator between us and the south. It has to be thrown by hand. It's not live. It's probably not live.
-task_va_04_done|4.25|You're still talking, so it wasn't live. Good. I'd have felt awful.
-task_va_05_brief|9.55|The control room wants a key and a code. The chief had both, and he lived in the city, in the blocks. He never threw away a piece of paper in his life.
+task_va_04_done|4.85|You're still talking, so it wasn't live. Good. I'd have felt awful.
+task_va_05_brief|8.95|The control room wants a key and a code. The chief had both, and he lived in the city, in the blocks. He never threw away a piece of paper in his life.
 task_va_05_done|5.05|His own birthday. Twenty six years of safety meetings, and it's his own birthday.
-task_va_06_brief|12.85|When I start number one, every scav for thirty kilometres will see the lights and come running. I need nine minutes at Varn Fuel, where they'll cross. Nine minutes. No. Make it three and I'll skip a checklist.
-task_va_06_done|2.88|Look up. Go on, look up. That's not stars.
-task_va_07_brief|9.95|I want one lamp in every village, so they know it's coming. Not a big thing. A bulb, and a battery until the line gets there. Take the first ones round for me.
-task_va_07_done|6.95|Sluice, Broadacre and Flatwick. I climbed up and looked. You can see all three. I think I'll stay up here a while.
-task_va_10_brief|5.95|Anything long and iron. I'm not proud. Railings, bed frames, a harp if you've got one.
-task_va_10_done|2.01|No harp. Shame. These'll do.
-task_va_11_brief|8.35|The crews are living on turnips from The Allotments, and somebody's started shooting at the turnips. See who, and see what else there is to eat.
-task_va_11_done|5.25|Radishes! Oh, we're eating like kings. Kings with very little imagination.
-task_va_12_brief|7.85|I've a lineman out by St Varn's trying to dig a hole with a spoon. He's the best I ever trained, and he's too proud to ask.
-task_va_12_done|4.65|A pickaxe. He's told me about it three times. He's named it. Don't ask.
+task_va_06_brief|13.15|When I start number one, every scav for thirty kilometres will see the lights and come running. I need nine minutes at Varn Fuel, where they'll cross. Nine minutes. No. Make it three and I'll skip a checklist.
+task_va_06_done|3.81|Look up. Go on, look up. That's not stars.
+task_va_07_brief|9.85|I want one lamp in every village, so they know it's coming. Not a big thing. A bulb, and a battery until the line gets there. Take the first ones round for me.
+task_va_07_done|7.15|Sluice, Broadacre and Flatwick. I climbed up and looked. You can see all three. I think I'll stay up here a while.
+task_va_10_brief|5.65|Anything long and iron. I'm not proud. Railings, bed frames, a harp if you've got one.
+task_va_10_done|3.19|No harp. Shame. These'll do.
+task_va_11_brief|7.85|The crews are living on turnips from The Allotments, and somebody's started shooting at the turnips. See who, and see what else there is to eat.
+task_va_11_done|5.55|Radishes! Oh, we're eating like kings. Kings with very little imagination.
+task_va_12_brief|7.45|I've a lineman out by St Varn's trying to dig a hole with a spoon. He's the best I ever trained, and he's too proud to ask.
+task_va_12_done|5.85|A pickaxe. He's told me about it three times. He's named it. Don't ask.
 task_va_13_brief|5.85|Insulation. Pressed board's the thing, and Board Mill's full of it, and also full of idiots.
-task_va_13_done|2.43|That's the winding done. And the idiots?
-task_va_14_brief|10.45|I can't put a line over ground I don't trust. Take one of these sites and put your flag on it, and I'll route it past your door. Free power, one day. Paperwork to follow.
-task_va_14_done|4.55|I've drawn it in, look. Thin red line, round your flag, and on to the sea.
-task_va_15_brief|7.35|There are people in the high blocks who can't get down and won't come down. Medicine and water, as far up as you can carry it.
-task_va_15_done|4.85|Fourteen floors. You should sit. No, on the chair, not on the transformer.
-task_va_16_brief|6.25|The Collective Farm has a generator that nobody can start. I say nobody. I haven't tried.
-task_va_16_done|4.85|You put petrol in it. That was all? They told me it was the injectors! Two years!
-task_va_17_brief|6.75|The gangs cut the line at night, for spite, not even for copper. Go out in the dark. Be worse than the dark.
-task_va_17_done|3.94|Line's been whole for a week. I check it before I clean my teeth.
-task_va_30_brief|13.05|You're listening to The Last Station, broadcasting from a caravan, with me, Dez, and you, whoever you are. We've lost our jingle. Tapes are in the shop at Pylon Row. No jingle, no station. Those are the rules.
-task_va_30_done|7.85|The Last Station, the Last Station, it's the only one there is. Oh, that's the stuff. Thirty listeners just felt that in their chest.
-task_va_31_brief|7.35|I do requests. Only I've got four records. There's a whole wall of them at Number Nine Farm. The farmer was a mod.
-task_va_31_done|4.45|Northern soul! Oh, he was serious. Right. I've got to go. I'm on in three, two.
-task_va_32_brief|7.35|I do the traffic news. It's mostly who's been shot. I'd love to say the ring road's clear, just once. Would you mind?
-task_va_32_done|6.05|And on the ring road, ladies and gentlemen, there's nothing. Absolutely nothing at all. Drive safely.
-task_va_33_brief|7.95|With the aerial at Freight Pound I'd reach the sea. I'd reach that Kestrel. I've got a bit of a thing for that Kestrel. It's the voice.
-task_va_33_done|6.45|I said hello. She said who is this. I said a fan. She said get off my frequency. Best night of my life.
-task_va_34_brief|8.25|Somebody's jamming me. There's a set at Ring Road Fuel, just playing marching bands on my frequency. It's inhuman. Turn it off.
-task_va_34_done|4.02|Silence, then me. That's how it should be. That's how it should always be.
-task_va_35_brief|9.95|We're doing a concert. Live. At Clay Pit. It's got lovely acoustics, and one way in. I've told everybody. I may have told everybody. Will you do the door?
-task_va_35_done|6.15|Sixty people came! Forty were invited! Nobody died! That's a review, that is. Nobody died.
-task_va_36_brief|11.05|There's a lady in Marlow End turning ninety. She used to conduct the trams. No, that's Petra. She used to conduct an orchestra. Get her something nice, and I'll play her song.
-task_va_36_done|6.05|She conducted it. At the window. In her nightie. I watched through the binoculars, crying like a tap.
-task_va_37_brief|8.45|I say hello to everyone who writes in. The post stops at Polder Farm now, and there are scavs using my fan mail as kindling.
-task_va_37_done|3.12|Dear Dez, please stop. Well, they can't all be winners.
+task_va_13_done|2.72|That's the winding done. And the idiots?
+task_va_14_brief|10.35|I can't put a line over ground I don't trust. Take one of these sites and put your flag on it, and I'll route it past your door. Free power, one day. Paperwork to follow.
+task_va_14_done|4.65|I've drawn it in, look. Thin red line, round your flag, and on to the sea.
+task_va_15_brief|6.95|There are people in the high blocks who can't get down and won't come down. Medicine and water, as far up as you can carry it.
+task_va_15_done|5.05|Fourteen floors. You should sit. No, on the chair, not on the transformer.
+task_va_16_brief|6.65|The Collective Farm has a generator that nobody can start. I say nobody. I haven't tried.
+task_va_16_done|6.25|You put petrol in it. That was all? They told me it was the injectors! Two years!
+task_va_17_brief|6.85|The gangs cut the line at night, for spite, not even for copper. Go out in the dark. Be worse than the dark.
+task_va_17_done|4.15|Line's been whole for a week. I check it before I clean my teeth.
+task_va_30_brief|12.55|You're listening to The Last Station, broadcasting from a caravan, with me, Dez, and you, whoever you are. We've lost our jingle. Tapes are in the shop at Pylon Row. No jingle, no station. Those are the rules.
+task_va_30_done|7.45|The Last Station, the Last Station, it's the only one there is. Oh, that's the stuff. Thirty listeners just felt that in their chest.
+task_va_31_brief|7.45|I do requests. Only I've got four records. There's a whole wall of them at Number Nine Farm. The farmer was a mod.
+task_va_31_done|6.15|Northern soul! Oh, he was serious. Right. I've got to go. I'm on in three, two.
+task_va_32_brief|7.55|I do the traffic news. It's mostly who's been shot. I'd love to say the ring road's clear, just once. Would you mind?
+task_va_32_done|6.25|And on the ring road, ladies and gentlemen, there's nothing. Absolutely nothing at all. Drive safely.
+task_va_33_brief|7.85|With the aerial at Freight Pound I'd reach the sea. I'd reach that Kestrel. I've got a bit of a thing for that Kestrel. It's the voice.
+task_va_33_done|7.35|I said hello. She said who is this. I said a fan. She said get off my frequency. Best night of my life.
+task_va_34_brief|8.45|Somebody's jamming me. There's a set at Ring Road Fuel, just playing marching bands on my frequency. It's inhuman. Turn it off.
+task_va_34_done|4.45|Silence, then me. That's how it should be. That's how it should always be.
+task_va_35_brief|10.65|We're doing a concert. Live. At Clay Pit. It's got lovely acoustics, and one way in. I've told everybody. I may have told everybody. Will you do the door?
+task_va_35_done|7.05|Sixty people came! Forty were invited! Nobody died! That's a review, that is. Nobody died.
+task_va_36_brief|10.45|There's a lady in Marlow End turning ninety. She used to conduct the trams. No, that's Petra. She used to conduct an orchestra. Get her something nice, and I'll play her song.
+task_va_36_done|6.65|She conducted it. At the window. In her nightie. I watched through the binoculars, crying like a tap.
+task_va_37_brief|7.45|I say hello to everyone who writes in. The post stops at Polder Farm now, and there are scavs using my fan mail as kindling.
+task_va_37_done|3.20|Dear Dez, please stop. Well, they can't all be winners.
