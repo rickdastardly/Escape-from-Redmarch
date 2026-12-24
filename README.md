@@ -10,7 +10,7 @@ A first-person survival game about scavenging, base building and combat, written
 
 ## Trailer
 
-[`media/EscapeFromRedmarch-trailer.mp4`](media/EscapeFromRedmarch-trailer.mp4) is 63 seconds, 1080p, and everything in it is captured in game. The music is an original score written for the game.
+[`media/EscapeFromRedmarch-trailer.mp4`](media/EscapeFromRedmarch-trailer.mp4) is just over a minute long, and everything in it is captured in game. The music is an original score written for the game.
 
 ## Download and play (Windows)
 
