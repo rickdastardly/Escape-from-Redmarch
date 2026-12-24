@@ -44,6 +44,7 @@ fn main() -> eframe::Result {
 enum Page {
     Home,
     Notes,
+    Worlds,
     Friends,
     Account,
 }
@@ -58,6 +59,9 @@ struct Known {
     newest: Option<String>,
     pass: Option<Pass>,
     friends: Friends,
+    worlds: Vec<net::World>,
+    /// One that's just been made, to be opened.
+    made: Option<i64>,
     /// It wants the six figures too.
     two: bool,
     /// Something's being asked just now.
@@ -91,6 +95,10 @@ struct Launcher {
     password: String,
     code: String,
     friend: String,
+    /// Which shared world is open, what to call a new one, and one about to be thrown away.
+    world: i64,
+    title: String,
+    sure: bool,
     back: egui::TextureHandle,
     badge: egui::TextureHandle,
 }
@@ -160,6 +168,9 @@ impl Launcher {
             password: String::new(),
             code: String::new(),
             friend: String::new(),
+            world: 0,
+            title: String::new(),
+            sure: false,
             back: picture("back", include_bytes!("../../installer/art/banner.jpg")),
             badge: picture("badge", include_bytes!("../../installer/art/emblem.png")),
         };
@@ -178,10 +189,13 @@ impl Launcher {
         self.film = film::Film::open(&picture, &sound, if self.quiet { 0.0 } else { 0.8 });
     }
 
-    fn play(&mut self, ctx: &egui::Context) {
+    /// On your own, or in a world you share.
+    fn play(&mut self, ctx: &egui::Context, world: Option<i64>) {
         self.film = None;
         self.ended = None;
-        match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).spawn() {
+        // (Handed over where nobody else on this computer can read it, and not on the command line.)
+        let way = world.and_then(|w| Some(look(&self.known).pass.as_ref()?.way_in(w))).into_iter().flatten();
+        match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).envs(way).spawn() {
             Ok(c) => {
                 self.game = Some((c, Instant::now()));
                 look(&self.known).playing = true;
@@ -249,9 +263,9 @@ impl Launcher {
             let site = look(known).site.clone().flatten().ok_or(Trouble::Said("Accounts aren't open yet.".into()))?;
             let pass = net::log_in(&site.door, &name, &password, &code)?;
             pass.write(&kept());
-            let friends = pass.here(false).unwrap_or_default();
+            let (friends, worlds) = (pass.here(false).unwrap_or_default(), pass.worlds().unwrap_or_default());
             let mut k = look(known);
-            (k.pass, k.friends, k.two) = (Some(pass), friends, false);
+            (k.pass, k.friends, k.worlds, k.two) = (Some(pass), friends, worlds, false);
             Ok(())
         });
     }
@@ -265,6 +279,25 @@ impl Launcher {
             Ok(())
         });
     }
+
+    fn change_world(&self, ctx: &egui::Context, what: &'static str, id: i64, name: String) {
+        self.ask(ctx, move |known| {
+            let Some(pass) = look(known).pass.clone() else { return Ok(()) };
+            pass.world(what, id, &name)?;
+            let w = pass.worlds()?;
+            let mut k = look(known);
+            if what == "make" {
+                k.made = w.iter().map(|w| w.id).max();
+            }
+            k.worlds = w;
+            Ok(())
+        });
+    }
+
+    /// Whether this copy of the game is one that can be played with friends.
+    fn together(&self) -> bool {
+        THE_GAME.build_here(&self.dir).and_then(|b| b.split('.').next()?.parse::<u32>().ok()).is_some_and(|b| b >= 31)
+    }
 }
 
 fn kept() -> PathBuf {
@@ -274,7 +307,7 @@ fn kept() -> PathBuf {
 /// The pass has been called in, or has run out.
 fn out(k: &mut Known) {
     _ = std::fs::remove_file(kept());
-    (k.pass, k.friends) = (None, Friends::default());
+    (k.pass, k.friends, k.worlds) = (None, Friends::default(), Vec::new());
     k.trouble = "You've been logged out. Log in again to see your friends.".into();
 }
 
@@ -320,11 +353,17 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
             };
             if let Some(p) = pass {
                 let f = p.here(playing);
+                let w = p.worlds();
                 let mut k = look(&known);
                 // (Unless they've logged out while it was asking.)
                 if k.pass.as_ref() == Some(&p) {
                     match f {
-                        Ok(f) => k.friends = f,
+                        Ok(f) => {
+                            k.friends = f;
+                            if let Ok(w) = w {
+                                k.worlds = w;
+                            }
+                        }
                         Err(Trouble::Out) => out(&mut k),
                         Err(_) => {}
                     }
@@ -390,6 +429,15 @@ fn field(ui: &mut egui::Ui, r: Rect, to: &mut String, label: &str, secret: bool,
     e
 }
 
+/// "Ann", "Ann and Bob", "Ann, Bob and Cat".
+fn list(n: &[impl AsRef<str>]) -> String {
+    match n {
+        [] => String::new(),
+        [a] => a.as_ref().into(),
+        [all @ .., z] => format!("{} and {}", all.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", "), z.as_ref()),
+    }
+}
+
 fn long_ago(t: u64) -> String {
     let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()).saturating_sub(t);
     let n = |n: u64, w: &str| if n == 1 { format!("1 {w} ago") } else { format!("{n} {w}s ago") };
@@ -447,6 +495,7 @@ impl Launcher {
         match self.page {
             Page::Home => self.home(ui),
             Page::Notes => self.notes(ui),
+            Page::Worlds => self.worlds(ui),
             Page::Friends => self.friends(ui),
             Page::Account => self.account(ui),
         }
@@ -470,7 +519,11 @@ impl Launcher {
             (k.pass.as_ref().map(|p| p.name.clone()), k.friends.asks.len(), k.site.clone().flatten())
         };
         let mut x = 270.0;
-        for (page, name) in [(Page::Home, "Home"), (Page::Notes, "Patch notes"), (Page::Friends, "Friends")] {
+        let together = self.together();
+        for (page, name) in [(Page::Home, "Home"), (Page::Notes, "Patch notes"), (Page::Worlds, "Co-op"), (Page::Friends, "Friends")] {
+            if page == Page::Worlds && !together {
+                continue;
+            }
             let g = p.layout_no_wrap(name.to_uppercase(), cond(21.0), PALE);
             let r = Rect::from_min_size(pos2(x, 0.0), vec2(g.size().x + 32.0, TOP));
             let res = ui.interact(r, ui.id().with(name), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -819,6 +872,127 @@ impl Launcher {
         }
     }
 
+    /// The worlds you share: pick one and play, make one, and say who can come in.
+    fn worlds(&mut self, ui: &mut egui::Ui) {
+        self.film.iter_mut().filter(|f| f.playing()).for_each(|f| f.hold());
+        let r = Rect::from_min_max(pos2(EDGE, TOP + 28.0), pos2(SIZE.x - EDGE, FOOT - 24.0));
+        if !self.ready(ui, r) {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let p = ui.painter().clone();
+        let (worlds, friends, you, busy, trouble) = {
+            let k = look(&self.known);
+            (k.worlds.clone(), k.friends.friends.clone(), k.pass.as_ref().map(|p| p.name.clone()).unwrap_or_default(), k.busy, k.trouble.clone())
+        };
+        if let Some(w) = look(&self.known).made.take() {
+            (self.world, self.sure) = (w, false);
+        }
+        if !worlds.iter().any(|w| w.id == self.world) {
+            (self.world, self.sure) = (worlds.first().map_or(0, |w| w.id), false);
+        }
+        let (left, right) = (Rect::from_min_max(r.min, pos2(r.min.x + 520.0, r.max.y)), Rect::from_min_max(pos2(r.min.x + 544.0, r.min.y), r.max));
+        card(&p, left);
+        card(&p, right);
+        let mut act: Option<(&'static str, i64, String)> = None;
+        p.text(left.min + vec2(24.0, 18.0), Align2::LEFT_TOP, "WORLDS YOU SHARE", cond(24.0), PALE);
+        let low = left.max.y - 64.0;
+        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(Rect::from_min_max(left.min + vec2(12.0, 58.0), pos2(left.max.x - 12.0, low - 14.0))), |ui| {
+            egui::ScrollArea::vertical().id_salt("worlds").auto_shrink(false).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                if worlds.is_empty() {
+                    let (r, _) = ui.allocate_exact_size(vec2(480.0, 60.0), Sense::hover());
+                    let g = ui.painter().layout("None yet. Make one here, then ask a friend in. It's kept on the server, so either of you can start it.".into(), body(16.0), DIM, 460.0);
+                    ui.painter().galley(r.min + vec2(12.0, 0.0), g, DIM);
+                }
+                for w in &worlds {
+                    let (r, res) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click());
+                    let (res, p) = (res.on_hover_cursor(egui::CursorIcon::PointingHand), ui.painter().clone());
+                    if w.id == self.world || res.hovered() {
+                        p.rect_filled(r, CornerRadius::ZERO, if w.id == self.world { Color32::from_rgb(48, 46, 38) } else { Color32::from_rgb(34, 33, 28) });
+                    }
+                    if w.id == self.world {
+                        p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), CornerRadius::ZERO, RED);
+                    }
+                    p.text(r.min + vec2(16.0, 9.0), Align2::LEFT_TOP, &w.name, semi(19.0), PALE);
+                    let others: Vec<&str> = w.people.iter().map(String::as_str).filter(|n| *n != you).collect();
+                    let (say, c) = if !w.inside.is_empty() { (format!("{} in there now", list(&w.inside)), GREEN) } else if others.is_empty() { ("Only you so far".into(), DIM) } else { (format!("With {}", list(&others)), DIM) };
+                    p.text(r.min + vec2(16.0, 33.0), Align2::LEFT_TOP, say, body(15.0), c);
+                    if pressed(&res, &w.name) {
+                        (self.world, self.sure) = (w.id, false);
+                    }
+                }
+            });
+        });
+        let at = pos2(left.min.x + 24.0, low);
+        let wide = left.width() - 48.0;
+        let e = field(ui, Rect::from_min_size(at, vec2(wide - 104.0, 40.0)), &mut self.title, "Name a new world", false, 30);
+        let named = !self.title.trim().is_empty();
+        let enter = e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (button(ui, Rect::from_min_size(at + vec2(wide - 92.0, 0.0), vec2(92.0, 40.0)), "Make it", worlds.is_empty(), !busy && named) || enter) && named {
+            act = Some(("make", 0, std::mem::take(&mut self.title)));
+        }
+
+        let at = right.min + vec2(24.0, 18.0);
+        let wide = right.width() - 48.0;
+        let foot = right.max.y - 34.0;
+        p.galley(pos2(at.x, foot - 24.0 - 26.0), p.layout(trouble, body(15.0), GOLD, wide), GOLD);
+        let Some(w) = worlds.iter().find(|w| w.id == self.world) else {
+            let g = p.layout("In a shared world you and up to three friends are in the same country at the same time: the same towns, the same base and the same trouble.".into(), body(17.0), DIM, wide);
+            p.galley(at, g, DIM);
+            if let Some((what, id, name)) = act {
+                self.change_world(&ctx, what, id, name);
+            }
+            return;
+        };
+        p.text(at, Align2::LEFT_TOP, &w.name, cond(34.0), PALE);
+        p.text(at + vec2(0.0, 42.0), Align2::LEFT_TOP, if w.mine { "Yours".to_string() } else { format!("{}'s", w.by) }, body(15.0), DIM);
+        let playing = self.game.is_some();
+        if button(ui, Rect::from_min_size(at + vec2(wide - 150.0, 2.0), vec2(150.0, 50.0)), if playing { "Playing" } else { "Play here" }, true, !playing && THE_GAME.here(&self.dir)) {
+            self.play(&ctx, Some(w.id));
+        }
+        let mut y = at.y + 84.0;
+        p.text(pos2(at.x, y), Align2::LEFT_TOP, "WHO CAN COME IN", cond(18.0), GOLD);
+        y += 28.0;
+        let line = |y: f32| p.hline(at.x..=at.x + wide, y, Stroke::new(1.0_f32, LINE));
+        for n in &w.people {
+            let inside = w.inside.contains(n);
+            p.circle_filled(pos2(at.x + 6.0, y + 17.0), 5.0, if inside { GREEN } else { Color32::from_rgb(92, 88, 78) });
+            p.text(pos2(at.x + 22.0, y + 17.0), Align2::LEFT_CENTER, if *n == you { format!("{n} (you)") } else { n.clone() }, semi(17.0), PALE);
+            if w.mine && *n != you && link(ui, pos2(at.x + wide - 4.0, y + 17.0), Align2::RIGHT_CENTER, "Take off", body(15.0)) {
+                act = Some(("out", w.id, n.clone()));
+            }
+            y += 35.0;
+            line(y - 1.0);
+        }
+        let more: Vec<&net::Friend> = friends.iter().filter(|f| !w.people.contains(&f.name)).collect();
+        if w.mine && w.people.len() < 4 {
+            y += 18.0;
+            p.text(pos2(at.x, y), Align2::LEFT_TOP, "ASK A FRIEND IN", cond(18.0), GOLD);
+            y += 28.0;
+            if more.is_empty() {
+                p.text(pos2(at.x, y), Align2::LEFT_TOP, if friends.is_empty() { "Add them on the Friends page first." } else { "All your friends are on the list." }, body(16.0), DIM);
+            }
+            for f in more.iter().take((((foot - 60.0 - y) / 40.0) as usize).max(1)) {
+                p.text(pos2(at.x, y + 17.0), Align2::LEFT_CENTER, &f.name, semi(17.0), PALE);
+                if button(ui, Rect::from_min_size(pos2(at.x + wide - 74.0, y + 1.0), vec2(74.0, 32.0)), "Ask", false, !busy) {
+                    act = Some(("ask", w.id, f.name.clone()));
+                }
+                y += 40.0;
+            }
+        }
+        let (what, first, sure) = if w.mine { ("drop", "Delete this world", "Press again to delete it and everything in it, for everybody") } else { ("out", "Leave this world", "Press again to leave. Your character in it is deleted") };
+        if link(ui, pos2(at.x, foot), Align2::LEFT_CENTER, if self.sure { sure } else { first }, body(15.0)) {
+            if std::mem::replace(&mut self.sure, true) {
+                act = Some((what, w.id, String::new()));
+                self.sure = false;
+            }
+        }
+        if let Some((what, id, name)) = act {
+            self.change_world(&ctx, what, id, name);
+        }
+    }
+
     fn account(&mut self, ui: &mut egui::Ui) {
         self.film.iter_mut().filter(|f| f.playing()).for_each(|f| f.hold());
         let ctx = ui.ctx().clone();
@@ -846,7 +1020,7 @@ impl Launcher {
             if button(ui, Rect::from_min_size(at + vec2(0.0, 234.0), vec2(wide, 46.0)), "Log out", false, true) {
                 _ = std::fs::remove_file(kept());
                 let mut k = look(&self.known);
-                (k.pass, k.friends) = (None, Friends::default());
+                (k.pass, k.friends, k.worlds) = (None, Friends::default(), Vec::new());
                 drop(k);
                 std::thread::spawn(move || pass.leave());
             }
@@ -946,14 +1120,15 @@ impl Launcher {
         }
         if there && old {
             if button(ui, Rect::from_min_size(big.min - vec2(134.0, -8.0), vec2(118.0, 44.0)), "Play", false, true) {
-                self.play(&ctx);
+                self.play(&ctx, None);
             }
             if button(ui, big, "Update", true, true) {
                 self.update_game(&ctx);
             }
         } else if there {
-            if button(ui, big, "Play", true, true) {
-                self.play(&ctx);
+            let alone = self.page == Page::Worlds;
+            if button(ui, big, if alone { "Play alone" } else { "Play" }, !alone, true) {
+                self.play(&ctx, None);
             }
         } else if button(ui, big, "Install", true, true) {
             self.update_game(&ctx);

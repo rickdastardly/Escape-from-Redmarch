@@ -53,6 +53,25 @@ pub struct Friend {
     pub is: String,
 }
 
+/// A world to play in with friends, kept on the server.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct World {
+    pub id: i64,
+    pub name: String,
+    pub by: String,
+    pub mine: bool,
+    pub people: Vec<String>,
+    /// Who's in it now.
+    pub inside: Vec<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Worlds {
+    worlds: Vec<World>,
+}
+
 /// The pass, who it's for, and which site gave it out.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pass {
@@ -210,6 +229,21 @@ impl Pass {
         self.ask(what, Some(serde_json::json!({ "name": name.trim() }))).map(drop)
     }
 
+    pub fn worlds(&self) -> Result<Vec<World>, Trouble> {
+        serde_json::from_str::<Worlds>(&self.ask("worlds", None)?).map(|w| w.worlds).map_err(|_| Trouble::Said(NOBODY.into()))
+    }
+
+    /// "make" one, "ask" a friend in, put somebody "out" (or yourself, with no name), or "drop" it.
+    pub fn world(&self, what: &str, id: i64, name: &str) -> Result<(), Trouble> {
+        self.ask(&format!("world/{what}"), Some(serde_json::json!({ "id": id, "name": name.trim() }))).map(drop)
+    }
+
+    /// Where the game goes to play in a world, and what it shows at the door.
+    pub fn way_in(&self, world: i64) -> [(&'static str, String); 3] {
+        let door = self.site.replacen("http", "ws", 1);
+        [("REDMARCH_LINE", format!("{door}/play?world={world}")), ("REDMARCH_PASS", self.token.clone()), ("REDMARCH_WORLD", world.to_string())]
+    }
+
     /// Hand the pass back, so that it's no use to anybody.
     pub fn leave(&self) {
         _ = self.ask("logout", Some(serde_json::json!({})));
@@ -247,6 +281,14 @@ mod tests {
     fn the_notes_that_come_with_it_can_be_read() {
         let n = notes_kept();
         assert!(n.len() > 20 && n.iter().all(|b| !b.title.is_empty() && !b.sections.is_empty()));
+    }
+
+    #[test]
+    fn the_way_into_a_world_is_as_safe_as_the_site() {
+        let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
+        let [line, pass, world] = p.way_in(7);
+        assert_eq!((line.1.as_str(), pass.1.as_str(), world.1.as_str()), ("wss://a.b/play?world=7", "secret", "7"));
+        assert!(!line.1.contains("secret"));
     }
 
     #[test]
