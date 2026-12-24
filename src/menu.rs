@@ -60,7 +60,7 @@ enum Side {
 /// The build people are playing, and the short list of what changed in it.
 pub const BUILD: &str = "29";
 const NEWS: [(&str, &str); 8] = [
-    ("Eight kilometres of it", "Eight territories and eight cities, each built its own way. Pick your ground and hold it."),
+    ("Sixteen kilometres of it", "Twelve territories and eight cities, each built its own way. Pick your ground and hold it."),
     ("Seven factions", "They fight each other whether you're there or not, and remember what you do."),
     ("Your own colours", "Name a faction, plant a banner, hire guards and win people over."),
     ("Over 300 tasks", "Spread over every territory, from people with voices of their own."),
@@ -252,7 +252,7 @@ pub(crate) const TIPS: [&str; 55] = [
     "Scavs have to reload too. Count their shots.",
     "F5 saves your game and F9 loads it.",
     "Pick fibre plants with E. Crafting needs more of it than you think.",
-    "Redmarch has eight territories. The Respite lies beyond the last.",
+    "Redmarch has twelve territories. The Respite lies beyond the last.",
     "Friendly survivors won't shoot first. Scavs will.",
     "Search every container. Some hide things in the second look.",
     "A key opens a lock quietly. A hatchet opens it too, and tells the whole street.",

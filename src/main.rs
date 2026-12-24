@@ -33,6 +33,7 @@ mod drops;
 mod errands;
 mod factions;
 mod felling;
+mod figure;
 mod fire;
 mod folk;
 mod fonts;
@@ -88,9 +89,11 @@ mod mags;
 mod dry_run;
 mod monkey;
 mod skills;
+mod skin;
 mod sky;
 mod smooth;
 mod spring;
+mod steady;
 mod story;
 mod street;
 mod surface;
@@ -301,7 +304,7 @@ fn main() {
             weapons::WeaponsPlugin,
             guns::GunsPlugin,
             building::BuildingPlugin,
-            (ai::AiPlugin, factions::FactionsPlugin, folk::FolkPlugin, limbs::LimbsPlugin, own_body::OwnBodyPlugin),
+            (ai::AiPlugin, factions::FactionsPlugin, folk::FolkPlugin, limbs::LimbsPlugin, own_body::OwnBodyPlugin, figure::FigurePlugin),
             hud::HudPlugin,
             inventory_ui::InventoryUiPlugin,
             showcase::ShowcasePlugin,
@@ -312,9 +315,9 @@ fn main() {
         .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), (grenade::GrenadePlugin, felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
-        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, scans::ScansPlugin, devview::DevViewPlugin))
+        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
-        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, monkey::MonkeyPlugin));
+        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, steady::SteadyPlugin, monkey::MonkeyPlugin));
     smooth::fewer_handovers(&mut app);
     let end = app.run();
     if end.is_success() {

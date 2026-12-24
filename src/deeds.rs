@@ -91,9 +91,9 @@ pub enum Blow {
 pub static PLACES: LazyLock<Vec<(&'static str, f32, f32, f32)>> = LazyLock::new(|| {
     // (A save knows them by number: add new ones at the end.)
     let mut all = MIDDLE.to_vec();
-    for land in &REGION.lands {
-        all.extend(REGION.places[land.places.clone()].iter().map(|p| (p.name, p.frame.at.x, p.frame.at.y, p.half.min_element().max(14.0))));
-        all.extend(REGION.lakes[land.lakes.clone()].iter().filter(|l| l.at != crate::terrain::LAKE).map(|l| (l.name, l.at.x, l.at.y, l.r + 16.0)));
+    for (land, later) in REGION.lands.iter().map(|l| (l, false)).chain(REGION.lands.iter().map(|l| (l, true))) {
+        all.extend(REGION.places[land.places.clone()].iter().filter(|p| p.later == later).map(|p| (p.name, p.frame.at.x, p.frame.at.y, p.half.min_element().max(14.0))));
+        all.extend(REGION.lakes[land.lakes.clone()].iter().filter(|l| l.later == later && l.at != crate::terrain::LAKE).map(|l| (l.name, l.at.x, l.at.y, l.r + 16.0)));
     }
     all
 });

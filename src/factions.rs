@@ -146,10 +146,10 @@ impl Side {
         use ItemId::*;
         match self {
             Side::Loose => &[Rifle, Mr133, Pistol],
-            Side::Garrison => &[Ak74m, Aks74u, Rifle],
-            Side::Tide => &[Aks74u, Rifle, Mr133],
+            Side::Garrison => &[Ak74m, Aks74u, Rifle, Rpk74],
+            Side::Tide => &[Aks74u, Rifle, Saiga12, Stechkin],
             Side::Chapter => &[Rifle, Mr133, Ak74m],
-            Side::Union => &[Mr133, Rifle, Pistol],
+            Side::Union => &[Mr133, Rifle, Vityaz],
             Side::Fen => &[Mr133, Rifle],
             Side::Wells => &[Pistol, Mr133, Aks74u],
             Side::Lines => &[Aks74u, Rifle, Pistol],

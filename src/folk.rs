@@ -63,7 +63,7 @@ pub struct Soul {
 }
 
 use ItemId::*;
-pub static PEOPLE: [Soul; 24] = [
+pub static PEOPLE: [Soul; 32] = [
     // Hollow Pines.
     Soul { id: "tobin", name: "Tobin Ash", was: "Forester", near: "Hagg Sawmill", face: "folk_wood", gun: Mr133, knack: Knack::Brings(Wood, 15), want: (CannedStew, 2),
         hello: "Mind the stump. I've been up here since the mill stopped, and I've eaten nothing but mushrooms for nine days. Two tins of stew and I'd follow you into the lake.",
@@ -168,6 +168,42 @@ pub static PEOPLE: [Soul; 24] = [
         hello: "Sit. You box? No. Shame. I had sixty fights. I'm in the last one now, with this chest. Bring me water, clean, three bottles, and I'll show you how to take a punch.",
         joins: "Good. Cold. Good. Sixty one, then. In my corner, or in yours?",
         tells: ["Everybody has a plan until the bell. After the bell you've only got feet.", "They named a tram stop for me. Then they moved the stop.", "Don't fight angry. Fight bored. Angry gets tired."] },
+    // The Barrows.
+    Soul { id: "edda", name: "Edda Kell", was: "Archaeologist", near: "The Stone Chapel", face: "folk_jacket", gun: Pistol, knack: Knack::Lookout, want: (Pickaxe, 1),
+        hello: "Careful where you put your feet, that's the ninth century. Somebody walked off with my pick, and I've a king half out of the ground. I can't very well leave him like that. Have you got one?",
+        joins: "There you are, your majesty. Look at the gold on him. Well, I've waited thirty years for that, and now I've nothing in the diary. I've good eyes. Take me with you.",
+        tells: ["Everyone who ever ran this country is under a hill somewhere. It's very calming.", "They buried them facing the sunrise. Then somebody always came back and turned one round. We never found out why.", "You can read a field like a page, if you catch it early with the light low."] },
+    Soul { id: "corm", name: "Corm Radley", was: "Quarryman", near: "Kingsmound Farm", face: "scav_worker", gun: Mr133, knack: Knack::Brings(Stone, 15), want: (Painkillers, 2),
+        hello: "I'd get up, only the wall's fallen on my foot, and I built the wall, so I've nobody to shout at. Two lots of painkillers and I'll shift it myself.",
+        joins: "Ha! Off it comes. That's going to go some interesting colours. You need stone? I can get you stone. I can hardly stop myself.",
+        tells: ["Rock's got a grain, same as wood. Hit it wrong all day and it'll laugh at you.", "They say if you sleep on the Queen's Barrow you wake up a poet or mad. My cousin woke up with a cold.", "A dry wall will outlast the man, his sons and the argument about whose field it is."] },
+    // High Harrock.
+    Soul { id: "una", name: "Una Fell", was: "Shepherd", near: "Drover's Farm", face: "folk_drover", gun: Rifle, knack: Knack::Lookout, want: (Ammo762, 30),
+        hello: "Something's had four of my ewes this week, and it wasn't a dog, because a dog doesn't take the fence down first. Thirty rounds and it won't be a fifth.",
+        joins: "That was the end of that. The flock can mind itself till spring, they've more sense than most. I'll walk with you a way.",
+        tells: ["Sheep know the weather a day before you do. If they come down, you come down.", "On a clear morning you can see three cities from Harrock Pike. On a clear night you used to see their lights.", "I don't count them to get to sleep. I count them to get up."] },
+    Soul { id: "gethin", name: "Gethin Moss", was: "Mountain rescue", near: "Hilltop Chapel", face: "folk_runner", gun: Makarov, knack: Knack::Medic, want: (Splint, 2),
+        hello: "I've got two lads in here who tried the Saddle in the dark, and one good leg between the pair of them. I've used the pews already. Can you find me two splints?",
+        joins: "They'll dance again. Badly, but they did before. Nobody's rung the call-out bell in a year. I think I'm waiting for something that isn't coming. Let's go to them instead.",
+        tells: ["Nobody's lost. They're just somewhere they didn't mean to be.", "The hill doesn't hate you. It doesn't know you're there. That's worse, mind.", "Eat before you're hungry, stop before you're tired, and turn round before you're sure."] },
+    // The Weald.
+    Soul { id: "bryony", name: "Bryony Oakes", was: "Charcoal burner", near: "The Green Chapel", face: "folk_wood", gun: Mr133, knack: Knack::Brings(Wood, 20), want: (FuelCan, 1),
+        hello: "I've a stack the size of a house, built just so, three weeks' work, and it's so damp it won't catch. One can of petrol. Don't tell anybody, it's cheating.",
+        joins: "Smell that. Slow and blue, that's how you want it. It'll mind itself for a week. Now, you look like somebody who burns through a lot of wood.",
+        tells: ["You don't get lost in the Weald. You get kept.", "There's an oak by Hartsleap with a door in it. I've knocked. I didn't wait.", "The Garrison sent sixty men in here with a map. Eleven came out, and they'd eaten the map."] },
+    Soul { id: "silas", name: "Silas Thorn", was: "Gamekeeper", near: "Acorn Farm", face: "scav_woodsman", gun: Rifle, knack: Knack::Tough, want: (Bandage, 3),
+        hello: "That's near enough. I've stepped in my own trap, and if you laugh I'll shoot you. Three bandages, and we never speak of it.",
+        joins: "Not a word. Good. I've kept this wood for twenty six years, and I know everything in it that bites. You'd best have me along.",
+        tells: ["There was a poacher called Pickering. Worst shot in the county. I let him have a deer every Christmas. Never told him.", "If the wood goes quiet, it's looking at something. Make sure it isn't you.", "Walk on the roots. Leaves tell tales."] },
+    // Greyfield.
+    Soul { id: "della", name: "Della Marsh", was: "Miller", near: "Windmill Farm", face: "folk_townswoman", gun: Mr133, knack: Knack::Brings(Crackers, 3), want: (Cloth, 12),
+        hello: "Wind every day since March and not a sail to catch it. The whole of Greyfield's growing corn nobody can grind. Twelve bits of cloth, I don't mind what colour.",
+        joins: "Round she goes! Oh, listen to her. There'll be bread in six villages by the end of the week. I bake as well, you know. You'll not go hungry with me about.",
+        tells: ["Flour goes up like a bomb if you let it. People think it's a gentle trade.", "We fed Varnholt and Sallowmere both, once. They used to argue over whose turn it was to say thank you.", "My mother said a miller hears everything, because nobody thinks you can over the noise."] },
+    Soul { id: "rufus", name: "Rufus Tull", was: "Auctioneer", near: "Great Barn Farm", face: "folk_porter", gun: Pistol, knack: Knack::Haggler, want: (GoldChain, 1),
+        hello: "What am I bid, what am I bid? Sorry. Habit. I sold a man his own horse, and he's worked it out, and he'd like something shiny by way of apology. One gold chain, do I hear one?",
+        joins: "Sold! To the gentleman with the grudge. We're square, he's gone home, and he still thinks it's a different horse. Shall we go and spend somebody's money?",
+        tells: ["Never look at what you want. Look at the thing next to it, and sigh.", "I once sold a bull over the telephone to the man standing beside it.", "Going once is patience. Going twice is nerve. Gone is arithmetic."] },
 ];
 
 /// How you and somebody stand.

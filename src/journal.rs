@@ -1,6 +1,6 @@
 //! The journal: the map of Redmarch (M), the task log (J) and your skills.
 //!
-//! The map shows the eight territories, with the one you're in drawn in detail (minimap.rs): roll the
+//! The map shows the twelve territories, with the one you're in drawn in detail (minimap.rs): roll the
 //! wheel to go in, drag to move about, click to put up a mark of your own. The log lists open and finished tasks; click one to follow it on the HUD.
 
 #![allow(deprecated)]
@@ -294,12 +294,12 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
         });
         // All of Redmarch.
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(10), ..default() }).with_children(|col| {
-            col.spawn((Text::new("THE EIGHT TERRITORIES"), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
+            col.spawn((Text::new("THE TWELVE TERRITORIES"), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
             col.spawn((Node { width: px(520), height: px(470), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|o| {
                 // The way west, out to the Respite.
                 o.spawn((Text::new("< THE RESPITE"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(DONE), Node { position_type: PositionType::Absolute, left: px(2), top: px(164), ..default() }));
                 for (n, land) in lands.iter().enumerate() {
-                    let (here, c, size) = (n == at, Vec2::new(260.0, 235.0) + land.at / HALF * Vec2::new(236.0, 208.0), Vec2::new(152.0, 100.0));
+                    let (here, c, size) = (n == at, Vec2::new(260.0, 235.0) + land.at / HALF * Vec2::new(236.0, 208.0), Vec2::new(150.0, 80.0));
                     o.spawn((
                         Node {
                             position_type: PositionType::Absolute,

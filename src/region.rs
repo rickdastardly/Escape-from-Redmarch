@@ -14,7 +14,7 @@ use std::{f32::consts::PI, sync::LazyLock};
 
 /// Each territory's file. Hollow Pines comes first and stays first: saves and tasks know what's in
 /// it by number, so new land goes on the end.
-const LANDS: [&str; 8] = [
+const LANDS: [&str; 12] = [
     include_str!("../assets/map/hollow_pines.ron"),
     include_str!("../assets/map/cinderlands.ron"),
     include_str!("../assets/map/orrin_vale.ron"),
@@ -23,13 +23,17 @@ const LANDS: [&str; 8] = [
     include_str!("../assets/map/the_marches.ron"),
     include_str!("../assets/map/sallow_fen.ron"),
     include_str!("../assets/map/the_wells.ron"),
+    include_str!("../assets/map/the_barrows.ron"),
+    include_str!("../assets/map/high_harrock.ron"),
+    include_str!("../assets/map/the_weald.ron"),
+    include_str!("../assets/map/greyfield.ron"),
 ];
 
 /// Everywhere there is.
 pub static REGION: LazyLock<Region> = LazyLock::new(whole);
 
 fn whole() -> Region {
-    // (So tools/lay_lands.py can try things out without building them in.)
+    // (So a test can try other files out, numbered as above, without building them in.)
     let trying = std::env::var("HOLDOUT_LANDS").ok().filter(|_| cfg!(test));
     let now = |i: usize| trying.as_ref().map(|d| std::fs::read_to_string(format!("{d}/{i}.ron")).unwrap());
     let files: Vec<File> = LANDS.iter().enumerate().map(|(i, d)| ron::from_str(now(i).as_deref().unwrap_or(d)).unwrap_or_else(|e| panic!("map file {i}: {e}"))).collect();
@@ -39,7 +43,27 @@ fn whole() -> Region {
 /// How far out the middle, which is laid out by hand, reaches.
 pub const MIDDLE: f32 = 200.0;
 /// How far out Hollow Pines goes.
-pub const CORE: f32 = 2060.0;
+pub const CORE: f32 = 3000.0;
+/// Seeds from here on are of places that came with the wide map, in demo build 30.
+const LATER: u64 = 1000;
+
+/// Where somewhere in a save from before the map was made wider is now: everything outside Hollow
+/// Pines went further out along with its city.
+pub fn moved(p: Vec2) -> Vec2 {
+    const WENT: [(Vec2, Vec2); 7] = [
+        (Vec2::new(-2900.0, 420.0), Vec2::new(-4050.0, -320.0)),
+        (Vec2::new(-500.0, -2900.0), Vec2::new(470.0, -4030.0)),
+        (Vec2::new(2900.0, 900.0), Vec2::new(4120.0, 90.0)),
+        (Vec2::new(200.0, 2950.0), Vec2::new(-90.0, 4050.0)),
+        (Vec2::new(2750.0, -2700.0), Vec2::new(4070.0, -3980.0)),
+        (Vec2::new(-2800.0, 2700.0), Vec2::new(-4070.0, 4030.0)),
+        (Vec2::new(-2800.0, -2500.0), Vec2::new(-4050.0, -4120.0)),
+    ];
+    if p.abs().max_element() < 2060.0 {
+        return p;
+    }
+    p + WENT.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).unwrap().1
+}
 
 // --- the file -----------------------------------------------------------------------------------
 
@@ -66,6 +90,9 @@ struct LakeSpec {
     /// A great lake, full nearly to its banks.
     #[serde(default)]
     full: bool,
+    /// It came with the wide map.
+    #[serde(default)]
+    later: bool,
 }
 
 #[derive(Deserialize)]
@@ -240,6 +267,8 @@ pub struct Lake {
     pub at: Vec2,
     pub r: f32,
     pub full: bool,
+    /// It came with the wide map, as `Place::later`.
+    pub later: bool,
     /// What makes its shore wander: nothing for the one by the shelter, which is as it always was.
     twist: Option<f32>,
 }
@@ -516,6 +545,8 @@ pub struct Place {
     pub frame: Frame,
     /// Half its size, in its own frame.
     pub half: Vec2,
+    /// It came with the wide map, so it's counted after everywhere that was there before.
+    pub later: bool,
 }
 
 impl Place {
@@ -718,7 +749,7 @@ impl Region {
         // Every lake first, so no track's laid through one across the border.
         let mut lakes = Vec::new();
         for l in files.iter().flat_map(|f| &f.lakes) {
-            lakes.push(Lake { name: leak(&l.name), at: l.at, r: l.r, full: l.full, twist: (!lakes.is_empty()).then(|| l.at.x * 0.013 + l.at.y * 0.007) });
+            lakes.push(Lake { name: leak(&l.name), at: l.at, r: l.r, full: l.full, later: l.later, twist: (!lakes.is_empty()).then(|| l.at.x * 0.013 + l.at.y * 0.007) });
         }
         r.lakes = lakes;
         // Which gates have a road at them, whoever's territory the road's in.
@@ -749,7 +780,7 @@ impl Region {
             let wanted: Vec<Side> = gates.iter().filter(|g| g.0 == c.name).map(|g| g.1).collect();
             let name = leak(&c.name);
             let made = cities::lay(c, &wanted);
-            r.places.push(Place { name, kind: PlaceKind::City, frame: made.frame, half: made.half });
+            r.places.push(Place { name, kind: PlaceKind::City, frame: made.frame, half: made.half, later: c.seed >= LATER });
             r.shelves.extend(made.shelves);
             r.sites.extend(made.sites);
             r.roads.extend(made.roads.into_iter().map(|p| Road { name, way: Way::Tarmac, points: curve(&p) }));
@@ -792,7 +823,7 @@ impl Region {
         let (f, city) = (t.frame, t.streets * t.blocks > 20);
         let half = Vec2::new(t.half_u(), t.street(t.streets - 1) + STREET + crate::street::DEPTH + 2.0);
         self.shelves.push(Shelf { frame: f, half: half + 6.0, fade: 70.0, lift: 0.0, base: Base::Own, bay: None });
-        self.places.push(Place { name: t.name, kind: if city { PlaceKind::City } else { PlaceKind::Town }, frame: f, half });
+        self.places.push(Place { name: t.name, kind: if city { PlaceKind::City } else { PlaceKind::Town }, frame: f, half, later: spec.seed >= LATER });
         let mut n = 0u64;
         let mut put = |sites: &mut Vec<Site>, build: Build, l: Vec2, turn: f32| {
             n += 1;
@@ -951,7 +982,7 @@ impl Region {
         let v = village::generate(&village::Spec { name: leak(&s.name), seed: s.seed, centre: s.at, heading: s.heading, length: s.length, bend: 0.3 + (s.seed % 5) as f32 * 0.06, track });
         let frame = Frame { at: v.centre, turn: 0.0 };
         self.shelves.push(Shelf { frame, half: Vec2::splat(v.r), fade: 34.0, lift: 0.0, base: Base::Own, bay: None });
-        self.places.push(Place { name: v.name, kind: PlaceKind::Village, frame, half: Vec2::splat(v.r * 0.8) });
+        self.places.push(Place { name: v.name, kind: PlaceKind::Village, frame, half: Vec2::splat(v.r * 0.8), later: s.seed >= LATER });
         for (i, c) in v.cottages.iter().enumerate() {
             let (at, yaw) = v.site(c);
             let kind = match c.kind {
@@ -1103,7 +1134,7 @@ impl Region {
         };
         self.shelves.push(Shelf { frame: f, half, fade: if s.kind == SpotKind::Camp { 16.0 } else { 34.0 }, lift, base: Base::Own, bay: None });
         let name = leak(&s.name);
-        self.places.push(Place { name, kind: PlaceKind::Spot(s.kind), frame: f, half });
+        self.places.push(Place { name, kind: PlaceKind::Spot(s.kind), frame: f, half, later: s.seed >= LATER });
         if !matches!(s.kind, SpotKind::Camp) {
             let away = f.out(-Vec2::Y) - f.at;
             self.way_out(name, f.out(Vec2::new(0.0, -half.y * 0.72)), away, 1.0);
@@ -1163,6 +1194,15 @@ impl Region {
     /// The stretches of road round here: which road, and which stretch.
     pub fn ways_near(&self, p: Vec2) -> &[(u16, u16)] {
         cell_of(p).map_or(&[], |c| &self.cells[c].ways)
+    }
+
+    /// There's a road, a lake or a place to stand on somewhere in this square of the map.
+    pub fn anything_in(&self, corner: Vec2, side: f32) -> bool {
+        let n = (side / CELL) as usize;
+        (0..n * n).filter_map(|k| cell_of(corner + Vec2::new((k % n) as f32 + 0.5, (k / n) as f32 + 0.5) * CELL)).any(|c| {
+            let c = &self.cells[c];
+            !(c.ways.is_empty() && c.shelves.is_empty() && c.lakes.is_empty())
+        })
     }
 
     pub fn shelves_near(&self, p: Vec2) -> &[u16] {

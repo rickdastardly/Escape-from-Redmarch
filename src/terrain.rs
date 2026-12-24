@@ -14,16 +14,14 @@ use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use std::sync::{Arc, LazyLock};
 
 /// From the middle of the map to its edge.
-pub const HALF: f32 = 4096.0;
-const STEP: f32 = 2.0;
+pub const HALF: f32 = 8192.0;
 pub const LAKE: Vec2 = Vec2::new(62.0, -48.0);
 /// How far a lake's surface reaches from its centre, for each metre of its size.
 const WATER: f32 = 1.4;
 
 #[derive(Resource, Clone)]
 pub struct Terrain {
-    pub n: usize,
-    pub heights: Arc<Vec<f32>>,
+    heights: Arc<Heights>,
     /// The lake by the shelter.
     pub water: f32,
     /// Every lake's surface, in `REGION.lakes` order.
@@ -44,34 +42,87 @@ pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Work out every row of a grid on all the processors at once.
-fn rows(n: usize, h: &mut [f32], f: impl Fn(Vec2, f32) -> f32 + Sync) {
-    let many = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
-    let each = n.div_ceil(many);
-    std::thread::scope(|s| {
-        for (k, part) in h.chunks_mut(n * each).enumerate() {
-            let f = &f;
-            s.spawn(move || {
-                for (j, row) in part.chunks_mut(n).enumerate() {
-                    let z = -HALF + (k * each + j) as f32 * STEP;
-                    for (i, v) in row.iter_mut().enumerate() {
-                        *v = f(Vec2::new(-HALF + i as f32 * STEP, z), *v);
-                    }
-                }
-            });
-        }
-    });
+/// The side of a page of heights, and how far apart its points are: closely where there's a road,
+/// a lake or something built, and half as closely in open country, which is most of the map.
+const PAGE: f32 = 128.0;
+const PAGES: usize = (HALF * 2.0 / PAGE) as usize;
+const FINE: f32 = 2.0;
+const OPEN: f32 = 4.0;
+
+/// How high the ground is at every point of a grid. (Pages share the points along their edges, so
+/// each can be read by itself.)
+#[derive(Clone)]
+struct Heights {
+    /// Where each page starts in `all`, and how far apart its points are.
+    pages: Vec<(u32, f32)>,
+    all: Vec<f32>,
 }
 
-/// The height between the points of the grid.
-fn between(n: usize, h: &[f32], p: Vec2) -> f32 {
-    let g = ((p + HALF) / STEP).clamp(Vec2::ZERO, Vec2::splat((n - 1) as f32 - 0.001));
-    let (i, j) = (g.x as usize, g.y as usize);
-    let (tx, tz) = (g.x - i as f32, g.y - j as f32);
-    let v = |i: usize, j: usize| h[j * n + i];
-    let a = v(i, j) * (1.0 - tx) + v(i + 1, j) * tx;
-    let b = v(i, j + 1) * (1.0 - tx) + v(i + 1, j + 1) * tx;
-    a * (1.0 - tz) + b * tz
+/// How many points there are along the side of a page.
+const fn side(step: f32) -> usize {
+    (PAGE / step) as usize + 1
+}
+
+impl Heights {
+    fn blank() -> Self {
+        let mut many = 0;
+        let pages = (0..PAGES * PAGES)
+            .map(|k| {
+                let corner = Vec2::new((k % PAGES) as f32, (k / PAGES) as f32) * PAGE - HALF;
+                let middle = (corner + PAGE * 0.5).abs().max_element() < crate::region::MIDDLE + PAGE;
+                let step = if middle || REGION.anything_in(corner, PAGE) { FINE } else { OPEN };
+                let at = many;
+                many += side(step) * side(step);
+                (at as u32, step)
+            })
+            .collect();
+        Heights { pages, all: vec![0.0; many] }
+    }
+
+    fn page(p: Vec2) -> (usize, Vec2) {
+        let g = (p + HALF).clamp(Vec2::ZERO, Vec2::splat(HALF * 2.0 - 0.01)) / PAGE;
+        let (i, j) = (g.x as usize, g.y as usize);
+        (j * PAGES + i, (g - Vec2::new(i as f32, j as f32)) * PAGE)
+    }
+
+    /// The height between the points of the grid.
+    fn at(&self, p: Vec2) -> f32 {
+        let (k, l) = Self::page(p);
+        let (start, step) = self.pages[k];
+        let (n, start) = (side(step), start as usize);
+        let g = l / step;
+        let (i, j) = ((g.x as usize).min(n - 2), (g.y as usize).min(n - 2));
+        let (tx, tz) = (g.x - i as f32, g.y - j as f32);
+        let k = start + j * n + i;
+        let a = self.all[k] * (1.0 - tx) + self.all[k + 1] * tx;
+        let b = self.all[k + n] * (1.0 - tx) + self.all[k + n + 1] * tx;
+        a * (1.0 - tz) + b * tz
+    }
+
+    /// Work out every point from where it is and what it was, on all the processors at once.
+    fn shape(&mut self, f: impl Fn(Vec2, f32) -> f32 + Sync) {
+        let many = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+        let mut hands: Vec<Vec<(Vec2, f32, &mut [f32])>> = (0..many).map(|_| Vec::new()).collect();
+        let mut rest = &mut self.all[..];
+        for (k, &(_, step)) in self.pages.iter().enumerate() {
+            let (page, after) = rest.split_at_mut(side(step) * side(step));
+            rest = after;
+            hands[k % many].push((Vec2::new((k % PAGES) as f32, (k / PAGES) as f32) * PAGE - HALF, step, page));
+        }
+        std::thread::scope(|s| {
+            for hand in hands {
+                let f = &f;
+                s.spawn(move || {
+                    for (corner, step, page) in hand {
+                        let n = side(step);
+                        for (k, v) in page.iter_mut().enumerate() {
+                            *v = f(corner + Vec2::new((k % n) as f32, (k / n) as f32) * step, *v);
+                        }
+                    }
+                });
+            }
+        });
+    }
 }
 
 impl Terrain {
@@ -87,7 +138,6 @@ impl Terrain {
         let wide = Fbm::<Perlin>::new(seed + 3).set_octaves(3).set_frequency(0.0011);
         let crags = Fbm::<Perlin>::new(seed + 4).set_octaves(4).set_frequency(0.004);
         let r = &*REGION;
-        let n = (HALF * 2.0 / STEP) as usize + 1;
         // Where roads leave the map there's a pass through the mountains.
         let passes: Vec<Vec2> = r.roads.iter().filter(|w| w.way == Way::Tarmac).flat_map(|w| w.points.iter().step_by(4)).copied().filter(|p| p.abs().max_element() > HALF - 548.0).collect();
         // (The middle, and the ground just round it, is as it always was.)
@@ -109,8 +159,8 @@ impl Terrain {
             }
             h
         };
-        let mut heights = vec![0.0; n * n];
-        rows(n, &mut heights, |p, _| raw(p));
+        let mut heights = Heights::blank();
+        heights.shape(|p, _| raw(p));
         // The high street sits on a level shelf at the average height of the ground under it.
         let mut street_y = 0.0;
         let mut samples = 0.0;
@@ -141,7 +191,7 @@ impl Terrain {
             })
             .collect();
         // The same for every place beyond the middle, and round each lake.
-        let mean = |f: &dyn Fn(Vec2) -> Vec2| (0..144).map(|k| between(n, &heights, f(Vec2::new((k % 12) as f32 + 0.5, (k / 12) as f32 + 0.5) / 6.0 - 1.0))).sum::<f32>() / 144.0;
+        let mean = |f: &dyn Fn(Vec2) -> Vec2| (0..144).map(|k| heights.at(f(Vec2::new((k % 12) as f32 + 0.5, (k / 12) as f32 + 0.5) / 6.0 - 1.0))).sum::<f32>() / 144.0;
         let lake_ys: Vec<f32> = r.lakes.iter().map(|l| mean(&|q| l.at + q * l.r * 1.2)).collect();
         // A full lake's surface, this far under the ground round it.
         const BANK: f32 = 5.0;
@@ -161,7 +211,7 @@ impl Terrain {
             let wet = r.lakes.iter().zip(&lake_ys).filter(|(l, _)| l.full && l.at.distance(s.frame.at) < l.r * 2.1).map(|(_, y)| y - BANK + 1.5).fold(f32::MIN, f32::max);
             shelf_ys.push(from.max(wet) + s.lift);
         }
-        rows(n, &mut heights, |p, mut h| {
+        heights.shape(|p, mut h| {
             let (x, z) = (p.x, p.y);
             // Keep the spawn clearing gentle.
             let spawn = 1.0 - smoothstep(10.0, 34.0, p.length());
@@ -196,12 +246,12 @@ impl Terrain {
                 if l.full {
                     return y - BANK;
                 }
-                let rim = (0..96).map(|k| k as f32 / 96.0 * std::f32::consts::TAU).map(|a| between(n, &heights, l.at + Vec2::from_angle(a) * l.r * l.reach(a) * 1.15)).fold(f32::MAX, f32::min);
-                (rim - 0.6).min(between(n, &heights, l.at) + 4.0 + l.r / 40.0)
+                let rim = (0..96).map(|k| k as f32 / 96.0 * std::f32::consts::TAU).map(|a| heights.at(l.at + Vec2::from_angle(a) * l.r * l.reach(a) * 1.15)).fold(f32::MAX, f32::min);
+                (rim - 0.6).min(heights.at(l.at) + 4.0 + l.r / 40.0)
             })
             .collect();
         // And no ground just past the shore is any lower, or it'd be under water that isn't there.
-        rows(n, &mut heights, |p, h| r.lakes_near(p).iter().filter(|i| **i > 0).fold(h, |h, &i| {
+        heights.shape(|p, h| r.lakes_near(p).iter().filter(|i| **i > 0).fold(h, |h, &i| {
             let d = r.lakes[i as usize].out(p);
             if (1.15..1.75).contains(&d) { h.max(waters[i as usize] + 0.7 * smoothstep(1.15, 1.35, d) - 9.0 * smoothstep(1.4, 1.75, d)) } else { h }
         }));
@@ -209,7 +259,7 @@ impl Terrain {
         // whatever it runs into.
         let mut grades: Vec<Vec<f32>> = Vec::new();
         for (k, road) in r.roads.iter().enumerate() {
-            let mut g: Vec<f32> = road.points.iter().map(|p| between(n, &heights, *p)).collect();
+            let mut g: Vec<f32> = road.points.iter().map(|p| heights.at(*p)).collect();
             let last = g.len() - 1;
             let join = |p: Vec2, own: f32| {
                 let near = r.roads[..k].iter().zip(&grades).flat_map(|(q, g)| q.points.iter().zip(g)).min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p)));
@@ -232,7 +282,7 @@ impl Terrain {
             let most = if road.way == Way::Tarmac { 0.13 } else { 0.21 };
             let long = |i: usize| road.points[i].distance(road.points[i - 1]) * most;
             // Level where somebody's yard is, and out of the water.
-            let set: Vec<Option<f32>> = road.points.iter().map(|p| (r.on_a_shelf(*p) > 0.4).then(|| between(n, &heights, *p))).collect();
+            let set: Vec<Option<f32>> = road.points.iter().map(|p| (r.on_a_shelf(*p) > 0.4).then(|| heights.at(*p))).collect();
             let dry: Vec<f32> = road.points.iter().map(|p| r.lakes_near(*p).iter().filter(|l| r.lakes[**l as usize].at.distance(*p) < r.lakes[**l as usize].r * 1.6).map(|l| waters[*l as usize] + 1.1).fold(f32::MIN, f32::max)).collect();
             let hold = |g: &mut [f32], i: usize| g[i] = if i == 0 { ends.0 } else if i == last { ends.1 } else { set[i].unwrap_or(g[i].max(dry[i])) };
             for round in 0..3 {
@@ -254,7 +304,7 @@ impl Terrain {
             }
             grades.push(g);
         }
-        rows(n, &mut heights, |p, h| {
+        heights.shape(|p, h| {
             let mut best = (0.0f32, h);
             for &(w, k) in r.ways_near(p) {
                 let (road, k) = (&r.roads[w as usize], k as usize);
@@ -270,20 +320,20 @@ impl Terrain {
             }
             h + (best.1 - h) * best.0 * (1.0 - r.on_a_shelf(p))
         });
-        let mut t = Terrain { n, heights: Arc::new(heights), water: 0.0, waters, street_y, village_ys, forest: Arc::new(forest) };
+        let mut t = Terrain { heights: Arc::new(heights), water: 0.0, waters, street_y, village_ys, forest: Arc::new(forest) };
         t.water = t.waters[0];
         t
     }
 
     fn at(&self, p: Vec2) -> f32 {
-        between(self.n, &self.heights, p)
+        self.heights.at(p)
     }
 
     /// Level ground at height 0, for tests.
     #[cfg(test)]
     pub fn flat() -> Self {
         let mut t = Self::generate(SEED);
-        t.heights = Arc::new(vec![0.0; t.n * t.n]);
+        Arc::make_mut(&mut t.heights).all.fill(0.0);
         t.waters.fill(-50.0);
         t.water = -50.0;
         t
@@ -302,7 +352,8 @@ impl Terrain {
     }
 
     pub fn normal(&self, x: f32, z: f32) -> Vec3 {
-        let e = 1.0;
+        // (As wide as the ground's own grid there, so its squares don't show.)
+        let e = self.heights.pages[Heights::page(Vec2::new(x, z)).0].1 * 0.5;
         Vec3::new(self.height(x - e, z) - self.height(x + e, z), 2.0 * e, self.height(x, z - e) - self.height(x, z + e)).normalize()
     }
 
@@ -654,7 +705,7 @@ mod tests {
                 wrong.push(format!("{} is {deep:.1} m deep", l.name));
             }
         }
-        let highest = t.heights.iter().copied().fold(f32::MIN, f32::max);
+        let highest = t.heights.all.iter().copied().fold(f32::MIN, f32::max);
         println!("the highest ground is {highest:.0} m");
         assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     }

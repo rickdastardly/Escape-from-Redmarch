@@ -1,5 +1,6 @@
-//! What a shot leaves behind: the spent case flying out of the gun, the mark where the bullet
-//! went in, the puff of dust it knocks loose, and a curl of smoke at the muzzle.
+//! What a shot leaves behind: the spent case flying out of the gun, the smoke it throws out in
+//! front, the mark where the bullet went in, the dust it knocks loose, and a curl of smoke at the
+//! muzzle afterwards.
 
 use crate::{
     WorldRng,
@@ -229,7 +230,7 @@ impl Plugin for GunfeelPlugin {
             .add_message::<Ejected>()
             .init_resource::<Litter>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (strikes, eject, tumble, wisps).run_if(crate::in_play));
+            .add_systems(Update, (strikes, eject, tumble, blasts, wisps).run_if(crate::in_play));
     }
 }
 
@@ -319,15 +320,27 @@ fn strikes(
         if off > 90.0 {
             continue;
         }
-        let (tint, thick, size) = match (s.kind, s.surface) {
+        let mut puff = |at: Vec3, vel: Vec3, slow: f32, colour: Vec4, size: (f32, f32), grow: f32, life: f32| {
+            let mat = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (colour.truncate() * day).extend(colour.w), time.elapsed_secs_wrapped(), life).soften(0.12));
+            card(&mut commands, &world, mat, at, Quat::IDENTITY, Puff { vel, slow, size, grow, age: 0.0, life });
+        };
+        if s.surface == Surface::Flesh {
+            // A mist of it out of the front, and more out of the back.
+            let red = Vec3::new(0.20, 0.022, 0.016);
+            puff(s.at + s.normal * 0.05, s.normal * 0.9 + Vec3::Y * 0.2, 4.0, red.extend(0.55), (0.05, 0.30), 9.0, 0.45);
+            puff(s.at + s.dir * 0.22, s.dir * 2.4, 4.5, red.extend(0.42), (0.06, 0.46), 7.0, 0.6);
+            continue;
+        }
+        let (tint, thick, size): (Vec3, f32, f32) = match (s.kind, s.surface) {
             (None, _) => (Vec3::new(0.33, 0.27, 0.21), 0.45, 0.62),
             (_, Surface::Stone) => (Vec3::new(0.40, 0.38, 0.35), 0.42, 0.5),
             _ => (Vec3::new(0.50, 0.44, 0.36), 0.26, 0.3),
         };
         let out = (s.normal - s.dir * 0.35).normalize_or(s.normal);
-        let dust = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (tint * day).extend(thick), time.elapsed_secs_wrapped(), 1.1).soften(0.12));
-        let vel = out * rng.random_range(0.7..1.3) + Vec3::Y * 0.25;
-        card(&mut commands, &world, dust, s.at + s.normal * 0.06 - Vec3::Y * 0.05, Quat::IDENTITY, Puff { vel, slow: 3.0, size: (0.08, size * rng.random_range(0.85..1.25)), grow: 4.5, age: 0.0, life: 1.1 });
+        // Grit thrown straight back out, and then the dust that hangs about where it was.
+        let from = s.at + s.normal * 0.06 - Vec3::Y * 0.05;
+        puff(from, out * 3.4 + Vec3::Y * 0.5, 6.0, (tint * 0.8).extend(f32::min(thick * 1.5, 0.8)), (0.05, size * 0.75), 10.0, 0.4);
+        puff(from, out * 0.9 + Vec3::Y * 0.28, 2.6, tint.extend(thick * 0.85), (0.10, size * 1.7), 2.6, 1.9);
         // The mark itself, on what you can see rather than on the plainer shape bullets hit.
         let Some(kind) = s.kind else { continue };
         if off > HOLE_REACH {
@@ -374,11 +387,11 @@ fn port(kind: HandKind) -> Option<(Vec3, Vec3)> {
         HandKind::Rifle => (crate::arsenal::RIFLE_GRIP + Vec3::new(0.02, 0.05, -0.10), Vec3::new(2.6, 1.1, -0.9)),
         // The old service pistol really does throw them out to the left.
         HandKind::Pistol => (crate::arsenal::PISTOL_GRIP + Vec3::new(-0.012, 0.045, -0.03), Vec3::new(-1.7, 1.6, 0.5)),
-        HandKind::Makarov => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
+        HandKind::Makarov | HandKind::Stechkin => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
         HandKind::Mr133 => (model?.grip() + Vec3::new(0.022, model?.muzzle.y - 0.008, -0.12), Vec3::new(1.9, 0.7, 0.3)),
         HandKind::Vss => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.2, 1.0, -0.4)),
         HandKind::Slr => (model?.grip() + Vec3::new(0.02, model?.muzzle.y + 0.012, -0.155), Vec3::new(2.9, 1.2, 0.5)),
-        HandKind::Ak74m | HandKind::Aks74u => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
+        HandKind::Ak74m | HandKind::Aks74u | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
         _ => return None,
     })
 }
@@ -493,6 +506,42 @@ fn tumble(mut commands: Commands, time: Res<Time>, (terrain, colliders): (Res<Te
     }
 }
 
+/// What comes out of the barrel after the bullet: a quick grey ball of it that's gone in a moment
+/// and a thinner cloud that isn't, so you can see where someone's been firing from.
+fn blasts(
+    mut commands: Commands,
+    mut shots: MessageReader<crate::weapons::Gunshot>,
+    (world, clock, time, hands): (Res<WorldAssets>, Res<DayClock>, Res<Time>, Res<Hands>),
+    mut fires: ResMut<Assets<FireMaterial>>,
+    muzzles: Query<(&GlobalTransform, &ChildOf), With<crate::weapons::Muzzle>>,
+    vms: Query<&ViewModel>,
+    cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>,
+) {
+    let Ok(eye) = cam.single() else { return };
+    let day = (clock.sun_height() * 2.2 + 0.25).clamp(0.0, 1.0);
+    for s in shots.read().filter(|s| s.gun.is_some()).take(6) {
+        let yours = s.by_player;
+        // Yours starts at the end of the barrel as you see it. Theirs, a little in front.
+        let (at, ahead) = if yours {
+            let Some(g) = muzzles.iter().find(|(_, c)| vms.get(c.parent()).is_ok_and(|v| v.0 == hands.kind)).map(|(g, _)| *g) else { continue };
+            (g.translation(), *eye.forward())
+        } else {
+            if s.pos.distance(eye.translation()) > 110.0 {
+                continue;
+            }
+            (s.pos, Vec3::ZERO)
+        };
+        let seed = (time.elapsed_secs() * 11.7 + s.pos.x) % 40.0;
+        // (Right in front of your eye it has to be small and thin, or you'd see nothing else.)
+        let (thick, size) = if yours { (0.16, 0.30) } else { (0.34, 0.85) };
+        let grey = Vec3::splat(0.62) * day;
+        for (vel, slow, thick, size, grow, life) in [(ahead * 2.6, 5.0, thick, (0.04, size * 0.7), 11.0, 0.28), (ahead * 0.9 + Vec3::Y * 0.22, 1.8, thick * 0.55, (0.06, size * 1.5), 2.4, if yours { 0.9 } else { 1.7 })] {
+            let mat = fires.add(FireMaterial::burst(5.0, (seed + life * 9.0) % 40.0, Vec2::ONE, grey.extend(thick), time.elapsed_secs_wrapped(), life).soften(0.05));
+            card(&mut commands, &world, mat, at + ahead * 0.05, Quat::IDENTITY, Puff { vel, slow, size, grow, age: 0.0, life });
+        }
+    }
+}
+
 /// Smoke curls off the muzzle after a burst.
 fn wisps(
     mut commands: Commands,
@@ -550,6 +599,7 @@ mod tests {
         starts(strikes);
         starts(eject);
         starts(tumble);
+        starts(blasts);
         starts(wisps);
     }
 

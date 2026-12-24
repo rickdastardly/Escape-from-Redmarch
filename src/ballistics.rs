@@ -280,6 +280,7 @@ fn fly(
                     }
                 }
                 spawn_impact(&mut commands, &fx, at, -dir, Surface::Flesh, rng);
+                marks.write(Struck { at, dir, normal: -dir, surface: Surface::Flesh, kind: None });
                 gone = true;
                 break;
             }

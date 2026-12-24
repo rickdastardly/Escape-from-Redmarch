@@ -131,7 +131,7 @@ fn ways(seed: u64) -> &'static Ways {
         Ways { bricks: &[0, 2, 4], renders: &[2, 8, 10, 5], roofs: &[0, 2] },
     ];
     // And the towns between them.
-    const OUTER: [Ways; 9] = [
+    const OUTER: [Ways; 13] = [
         // Ironholt: orange pit brick.
         Ways { bricks: &[3, 0, 3, 4], renders: &[6, 2], roofs: &[0, 1] },
         // Slagton: cast concrete and dark brick.
@@ -150,12 +150,123 @@ fn ways(seed: u64) -> &'static Ways {
         Ways { bricks: &[3, 1, 2], renders: &[0, 1, 6], roofs: &[1] },
         // Fenwick Cross: damp grey, green at the foot.
         Ways { bricks: &[2, 7, 0], renders: &[8, 3, 5], roofs: &[2] },
+        // Barrowgate: moor stone and slate, the same stuff as the barrows.
+        Ways { bricks: &[9, 7, 2, 9], renders: &[4, 10], roofs: &[0, 2] },
+        // Harrock: whitewashed against the wind, under slate.
+        Ways { bricks: &[7, 5], renders: &[11, 0, 11, 8], roofs: &[0] },
+        // Elderholt: warm brick and ochre under clay tiles gone mossy.
+        Ways { bricks: &[4, 3, 8], renders: &[6, 9, 2, 3], roofs: &[1, 2] },
+        // Grindle: a corn town, buff brick and cream.
+        Ways { bricks: &[1, 8, 4], renders: &[0, 9, 7], roofs: &[1, 0] },
     ];
     match (seed >> 32) as usize {
         n @ 11..=16 => &TOWNS[n - 11],
         n @ 201..=207 => &CITIES[n - 201],
-        n @ 211..=219 => &OUTER[n - 211],
+        n @ 211..=223 => &OUTER[n - 211],
         n => &VILLAGES[n % VILLAGES.len()],
+    }
+}
+
+/// How far the yard behind a house in a row goes, from the slabs by its back door to the lane that
+/// runs between the two rows.
+const YARD: f32 = 2.9;
+
+/// What's behind a house in a row: a fence between it and next door, and what people kept out there.
+fn back_yard(b: &mut Builder, o: &Spot, w: f32, kind: Kind, nth: usize, rng: &mut StdRng, loot: &mut StdRng) {
+    let z0 = crate::street::DEPTH + 1.0;
+    let boards = b.kit.boards.clone();
+    // The fence: posts, two rails and upright boards, one or two gone.
+    if w > 6.0 {
+        let x = w * 0.5;
+        let (tall, gone) = (rng.random_range(1.45..1.75f32), rng.random_range(0..18));
+        for i in 0..=2 {
+            b.slab(o.at(x, tall * 0.5, z0 + YARD * i as f32 / 2.0), Vec3::new(0.09, tall + 0.1, 0.09), o.yaw, boards.clone(), 1.2, false);
+        }
+        for h in [0.32, tall - 0.28] {
+            b.slab(o.at(x + 0.05, h, z0 + YARD * 0.5), Vec3::new(0.035, 0.09, YARD), o.yaw, boards.clone(), 1.2, false);
+        }
+        for i in (0..19).filter(|i| *i != gone && (nth % 3 != 0 || *i != (gone + 7) % 19)) {
+            let z = z0 + 0.10 + (YARD - 0.2) * i as f32 / 18.0;
+            let (h, lean) = (tall + rng.random_range(-0.05..0.04), rng.random_range(-0.02..0.02f32));
+            b.board(Transform::from_translation(o.at(x + 0.08, h * 0.5 + 0.03, z)).with_rotation(o.rot * Quat::from_rotation_x(lean)), Vec3::new(0.018, h, 0.135), boards.clone(), 1.2);
+        }
+        b.solid(o.at(x + 0.05, tall * 0.5, z0 + YARD * 0.5), Vec3::new(0.06, tall * 0.5, YARD * 0.5), o.yaw);
+    }
+    let trade = !matches!(kind, Kind::House | Kind::Flats);
+    // A shed at one end, with whatever wouldn't go in it left beside it.
+    let mut from = -w * 0.5 + 0.5;
+    if w > 8.5 && !trade && rng.random_bool(0.5) {
+        let (sw, sd, sh) = (rng.random_range(1.7..2.2f32), 1.6, rng.random_range(1.85..2.05f32));
+        let (x, z) = (from + sw * 0.5, z0 + YARD - sd * 0.5 - 0.1);
+        let (clad, tex) = b.kit.cladding[nth % b.kit.cladding.len()].clone();
+        let (roof, rtex) = b.kit.sheets[(nth / 2) % b.kit.sheets.len()].clone();
+        b.slab(o.at(x, sh * 0.5 + 0.02, z), Vec3::new(sw, sh, sd), o.yaw, clad, tex, true);
+        b.board(Transform::from_translation(o.at(x, sh + 0.12, z)).with_rotation(o.rot * Quat::from_rotation_x(0.13)), Vec3::new(sw + 0.24, 0.035, sd + 0.34), roof, rtex);
+        // Its door, facing the house, with a frame, a hasp and two hinges.
+        let face = z - sd * 0.5;
+        b.slab(o.at(x, 0.90, face - 0.02), Vec3::new(0.78, 1.72, 0.05), o.yaw, boards.clone(), 0.9, false);
+        for (dx, dy, bw, bh) in [(-0.44, 0.92, 0.09, 1.84), (0.44, 0.92, 0.09, 1.84), (0.0, 1.80, 0.97, 0.09)] {
+            b.slab(o.at(x + dx, dy, face - 0.03), Vec3::new(bw, bh, 0.05), o.yaw, boards.clone(), 1.6, false);
+        }
+        for (dx, dy, bw) in [(-0.20, 0.42, 0.34), (-0.20, 1.40, 0.34), (0.33, 0.95, 0.13)] {
+            b.slab(o.at(x + dx, dy, face - 0.052), Vec3::new(bw, 0.045, 0.012), o.yaw, b.kit.frame.clone(), 1.0, false);
+        }
+        from += sw + 0.35;
+        if rng.random_bool(0.6) {
+            b.place("tool_chest", o.at(from + 0.35, 0.0, z0 + YARD - 0.45), o.yaw + PI + rng.random_range(-0.2..0.2), Some(("Tool chest", 5, 3, LootTable::Tools, 0.6)), loot);
+            from += 0.95;
+        }
+    }
+    let room = w * 0.5 - 0.6 - from;
+    if trade {
+        // Behind a shop: what was delivered and never put away.
+        if room > 3.0 {
+            crate::street::crate_stack(b, o.at(from + 0.8, 0.0, z0 + YARD - 0.8), o.yaw + rng.random_range(-0.3..0.3), rng);
+            b.place("barrel", o.at(from + 1.9, 0.0, z0 + YARD - 0.7), rng.random_range(0.0..TAU), None, loot);
+            if rng.random_bool(0.5) {
+                b.place("bin", o.at(from + 2.9, 0.0, z0 + YARD - 0.6), o.yaw + rng.random_range(-0.3..0.3), Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot);
+            }
+        }
+        return;
+    }
+    if room > 3.6 && rng.random_bool(0.62) {
+        // A washing line nobody came back for.
+        let (x0, x1, z) = (from + 0.3, w * 0.5 - 0.9, z0 + 1.0);
+        for x in [x0, x1] {
+            b.slab(o.at(x, 1.0, z), Vec3::new(0.07, 2.1, 0.07), o.yaw, boards.clone(), 1.0, false);
+            b.slab(o.at(x, 1.98, z), Vec3::new(0.06, 0.06, 0.62), o.yaw, boards.clone(), 1.0, false);
+            b.solid(o.at(x, 1.0, z), Vec3::new(0.05, 1.0, 0.05), o.yaw);
+        }
+        for dz in [-0.26, 0.26] {
+            b.wire(o.at(x0, 2.0, z + dz), o.at(x1, 2.0, z + dz), 0.10);
+            let mut x = x0 + rng.random_range(0.3..0.9);
+            while x < x1 - 0.8 {
+                let (cw, ch) = (rng.random_range(0.45..1.1f32).min(x1 - x - 0.2), rng.random_range(0.55..1.15f32));
+                if rng.random_bool(0.55) {
+                    let cloth = b.kit.curtains[rng.random_range(0..b.kit.curtains.len())].clone();
+                    let sway = rng.random_range(-0.07..0.07f32);
+                    let along = ((x + cw * 0.5 - x0) / (x1 - x0)).clamp(0.0, 1.0);
+                    let hang = 1.985 - 0.10 * 4.0 * along * (1.0 - along);
+                    b.board(Transform::from_translation(o.at(x + cw * 0.5, hang - ch * 0.5, z + dz + sway * ch * 0.5)).with_rotation(o.rot * Quat::from_rotation_x(-sway)), Vec3::new(cw, ch, 0.012), cloth, 1.0);
+                }
+                x += cw + rng.random_range(0.08..0.5);
+            }
+        }
+    } else if room > 2.6 {
+        // A bed of something, gone over, inside four boards.
+        let (bw, bd) = (room.min(3.4) - 0.5, 1.15);
+        let (x, z) = (from + 0.25 + bw * 0.5, z0 + YARD - bd * 0.5 - 0.2);
+        for s in [-1.0, 1.0] {
+            b.slab(o.at(x, 0.11, z + s * bd * 0.5), Vec3::new(bw, 0.26, 0.05), o.yaw, boards.clone(), 1.1, false);
+            b.slab(o.at(x + s * bw * 0.5, 0.11, z), Vec3::new(0.05, 0.26, bd), o.yaw, boards.clone(), 1.1, false);
+        }
+        b.slab(o.at(x, 0.09, z), Vec3::new(bw - 0.05, 0.16, bd - 0.05), o.yaw, b.kit.bark.clone(), 0.8, false);
+        for _ in 0..rng.random_range(5..11) {
+            let at = o.at(x + rng.random_range(-0.45..0.45) * bw, 0.16, z + rng.random_range(-0.4..0.4) * bd);
+            let weed = b.kit.weeds[rng.random_range(0..b.kit.weeds.len())].clone();
+            let mat = b.kit.weed_mat.clone();
+            b.piece(&weed, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU))).with_scale(Vec3::splat(rng.random_range(1.0..1.8))), mat, false);
+        }
     }
 }
 
@@ -188,6 +299,8 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
             building(&mut b, &Plot { x0: 0.0, w, north: true, floors, brick, kind }, (site.at, site.yaw), nth, &look, y, &mut rng, &mut loot);
             if garden {
                 garden_wall(&mut b, (site.at, site.yaw), w, y, &wall, tex);
+            } else {
+                back_yard(&mut b, &o, w, kind, nth, &mut rng, &mut loot);
             }
         }
         &Build::Street { len, busy } => street(&mut b, &mut extras, &o, len, busy, &mut rng, &mut loot),

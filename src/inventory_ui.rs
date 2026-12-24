@@ -305,6 +305,7 @@ fn rebuild(
     stations: Stations,
     changed_loot: Query<(), Changed<LootBox>>,
     fresh: Res<FreshFind>,
+    portrait: Option<Res<crate::figure::Portrait>>,
     (binds, quick, level): (Res<crate::settings::Binds>, Res<crate::quick::Quick>, Res<crate::level::Level>),
 ) {
     if *mode != UiMode::Inventory {
@@ -337,47 +338,38 @@ fn rebuild(
             column(p, "CHARACTER", px(506), 0.0, |_| {}, |c| {
                 use crate::settings::Action;
                 let key = |a: Action| key_name(&binds, a);
-                c.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+                // What you wear down one side, you in the middle, and what you carry to work or fight
+                // with down the other.
+                c.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
+                    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
+                        gear_slot(col, GearSlot::Weapon(Slot::Head), 92.0, 110.0, &inv, None);
+                        gear_slot(col, GearSlot::Rig, 92.0, 122.0, &inv, None);
+                        gear_slot(col, GearSlot::Backpack, 92.0, 122.0, &inv, None);
+                    });
                     row.spawn((
-                        Node { width: px(180), height: px(382), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
-                        BackgroundGradient::from(RadialGradient {
-                            position: UiPosition::CENTER,
-                            shape: RadialGradientShape::FarthestCorner,
-                            stops: vec![ColorStop::percent(Color::srgba(0.62, 0.64, 0.58, 0.17), 0.0), ColorStop::percent(Color::srgba(0.2, 0.21, 0.19, 0.05), 85.0)],
-                            ..default()
-                        }),
+                        Node { flex_grow: 1.0, height: px(370), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
+                        BackgroundGradient(vec![
+                            LinearGradient::to_bottom(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 78.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.55), 100.0)]).into(),
+                            RadialGradient {
+                                position: UiPosition::CENTER,
+                                shape: RadialGradientShape::FarthestCorner,
+                                stops: vec![ColorStop::percent(Color::srgba(0.55, 0.58, 0.54, 0.30), 0.0), ColorStop::percent(Color::srgba(0.12, 0.13, 0.12, 0.10), 80.0)],
+                                ..default()
+                            }
+                            .into(),
+                        ]),
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                     ))
-                    .with_children(|f| {
-                        for l in layers(&inv) {
-                            if let Some(img) = crate::icons::loadout_layer(l) {
-                                f.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, Pickable::IGNORE));
-                            }
-                        }
-                        // What the armour's worth, across the feet.
-                        let vest = inv.rig.as_ref().and_then(|(i, _)| i.id.armour().map(|a| ("PLATES", i, a.0)));
-                        let helmet = inv.slot(Slot::Head).and_then(|i| i.id.helmet().map(|a| ("HELMET", i, a)));
-                        for (k, (what, it, rating)) in [vest, helmet].into_iter().flatten().enumerate() {
-                            f.spawn((Node { position_type: PositionType::Absolute, left: px(0), right: px(0), bottom: px(22.0 * k as f32), padding: UiRect::axes(px(8), px(4)), justify_content: JustifyContent::SpaceBetween, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Pickable::IGNORE)).with_children(|r| {
-                                r.spawn((Text::new(format!("ARMOUR {rating:.0}")), font(11.0), TextColor(TEXT), Pickable::IGNORE));
-                                r.spawn((Text::new(format!("{what} {:.0}%", it.condition * 100.0)), font(11.0), TextColor(crate::body_hud::part_colour(it.condition)), Pickable::IGNORE));
-                            });
-                        }
-                    });
+                    .with_children(|f| crate::figure::show(f, portrait.as_deref()));
                     row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
-                        gear_slot(col, GearSlot::Weapon(Slot::Primary), 286.0, 100.0, &inv, key(Action::Rifle));
-                        gear_slot(col, GearSlot::Weapon(Slot::Secondary), 286.0, 100.0, &inv, key(Action::Secondary));
-                        col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                            gear_slot(r, GearSlot::Weapon(Slot::Sidearm), 90.0, 79.0, &inv, key(Action::Pistol));
-                            gear_slot(r, GearSlot::Weapon(Slot::Axe), 90.0, 79.0, &inv, key(Action::Hatchet));
-                            gear_slot(r, GearSlot::Weapon(Slot::Pick), 90.0, 79.0, &inv, key(Action::Pickaxe));
-                        });
-                        col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                            gear_slot(r, GearSlot::Weapon(Slot::Head), 90.0, 79.0, &inv, None);
-                            gear_slot(r, GearSlot::Rig, 90.0, 79.0, &inv, None);
-                            gear_slot(r, GearSlot::Backpack, 90.0, 79.0, &inv, None);
-                        });
+                        gear_slot(col, GearSlot::Weapon(Slot::Sidearm), 92.0, 110.0, &inv, key(Action::Pistol));
+                        gear_slot(col, GearSlot::Weapon(Slot::Axe), 92.0, 122.0, &inv, key(Action::Hatchet));
+                        gear_slot(col, GearSlot::Weapon(Slot::Pick), 92.0, 122.0, &inv, key(Action::Pickaxe));
                     });
+                });
+                c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(2)), ..default() }).with_children(|row| {
+                    gear_slot(row, GearSlot::Weapon(Slot::Primary), 234.0, 88.0, &inv, key(Action::Rifle));
+                    gear_slot(row, GearSlot::Weapon(Slot::Secondary), 234.0, 88.0, &inv, key(Action::Secondary));
                 });
                 c.spawn(Node { height: px(4), ..default() });
                 condition(c, &body, &art, &inv);

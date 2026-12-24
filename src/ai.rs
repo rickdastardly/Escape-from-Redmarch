@@ -407,6 +407,25 @@ pub struct ScavAssets {
     pub worn: Handle<Gltf>,
 }
 
+impl ScavAssets {
+    /// Put a gun with these parts on it under `g`, with its grip where `g` is.
+    pub fn arm(&self, g: &mut ChildSpawnerCommands, weapon: ItemId, mods: &[ItemId]) {
+        let kit = crate::guns::GunKit::new(weapon, mods);
+        if weapon == ItemId::Rifle {
+            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(self.rifle.clone()), Transform::from_translation(crate::guns::AK_GRIP_OFFSET)));
+        } else if let Some((_, scene)) = self.others.iter().find(|(id, _)| *id == weapon) {
+            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene.clone()), Transform::default()));
+        } else {
+            for (m, mat, role) in &self.pistol {
+                let mut p = g.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone())));
+                if let Some(role) = role {
+                    p.insert(crate::gun_anim::TheirPart(*role));
+                }
+            }
+        }
+    }
+}
+
 /// On a scav until what they wear has been put on them.
 #[derive(Component)]
 struct Undressed;
@@ -566,7 +585,7 @@ fn setup_assets(
         graph: graphs.add(graph),
         clips: nodes,
         rifle,
-        others: SCAV_GUNS.iter().filter_map(|(id, _)| crate::arsenal::model(HandKind::from_item(*id)).map(|m| (*id, server.load(GltfAssetLabel::Scene(0).from_asset(m.path))))).collect(),
+        others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
         worn: server.load(WORN),
     });
@@ -576,7 +595,7 @@ fn setup_assets(
 const CAPS: [usize; 3] = [2, 3, 7];
 
 /// What scavs carry, and how often.
-const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.34), (ItemId::Ak74m, 0.12), (ItemId::Aks74u, 0.16), (ItemId::Mr133, 0.14), (ItemId::Pistol, 0.24)];
+const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.28), (ItemId::Ak74m, 0.12), (ItemId::Aks74u, 0.12), (ItemId::Mr133, 0.12), (ItemId::Pistol, 0.16), (ItemId::Vityaz, 0.08), (ItemId::Stechkin, 0.06), (ItemId::Saiga12, 0.03), (ItemId::Rpk74, 0.03)];
 
 fn pick_weapon(rng: &mut impl Rng) -> ItemId {
     // `HOLDOUT_SCAV_GUN=Pistol` gives everyone that, to look at how it's held.
@@ -624,7 +643,7 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
     let weapon = gun.unwrap_or_else(|| match role {
         Role::Scav if !side.drilled() => pick_weapon(rng),
         Role::Scav => if rng.random::<f32>() < 0.6 { side.guns()[rng.random_range(0..side.guns().len())] } else { pick_weapon(rng) },
-        Role::Garrison => if rng.random::<f32>() < 0.6 { [ItemId::Ak74m, ItemId::Aks74u, ItemId::Rifle][rng.random_range(0..3)] } else { pick_weapon(rng) },
+        Role::Garrison => if rng.random::<f32>() < 0.6 { [ItemId::Ak74m, ItemId::Ak74m, ItemId::Aks74u, ItemId::Rifle, ItemId::Rpk74][rng.random_range(0..5)] } else { pick_weapon(rng) },
         Role::Guard(_) => if rng.random() { ItemId::Ak74m } else { ItemId::Aks74u },
         Role::Sexton => ItemId::Ak74m,
     });
@@ -679,22 +698,10 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
         s.mods = vec![ItemId::Suppressor545, ItemId::Mag545x45];
         (s.frags, s.pack) = (2, None);
     }
-    let kit = crate::guns::GunKit::new(weapon, &s.mods);
     let gun = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .with_children(|g| {
-            if weapon == ItemId::Rifle {
-                g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(a.rifle.clone()), Transform::from_translation(crate::guns::AK_GRIP_OFFSET)));
-            } else if let Some((_, scene)) = a.others.iter().find(|(id, _)| *id == weapon) {
-                g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene.clone()), Transform::default()));
-            } else {
-                for (m, mat, role) in &a.pistol {
-                    let mut p = g.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone())));
-                    if let Some(role) = role {
-                        p.insert(crate::gun_anim::TheirPart(*role));
-                    }
-                }
-            }
+            a.arm(g, weapon, &s.mods);
         })
         .id();
     let e = commands
@@ -955,7 +962,7 @@ fn think(
         // One or two of them come at you while your gun's in pieces, if they're in a state to.
         if caught && yours && skill.team && s.mode == Mode::Engage && dist < 26.0 && s.hp > 50.0 && s.suppress < 0.6 && s.heal_t <= 0.0 && (dist < 12.0 || e.index_u32() % 2 == 0) {
             s.rush = 3.2;
-            s.shout = Some("scav_rush");
+            s.shout = Some("rush");
         }
     }
     for (at, side, mark) in seen_from {
@@ -1131,7 +1138,7 @@ fn act(
                     s.cover_t = 14.0;
                     (s.out, s.peek_t) = (false, 0.0);
                     if fighting > 1 {
-                        s.shout = Some("scav_heal");
+                        s.shout = Some("heal");
                     }
                 }
                 if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(mark.at) < 6.0)) {
@@ -1143,7 +1150,7 @@ fn act(
                     s.cover = find_cover(around, 14.0, mark.eye, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, mark.eye, &colliders, &terrain, full));
                     s.cover_t = rng.random_range(6.0..12.0) + 3.0 * s.flank.abs();
                     if s.flank != 0.0 && rng.random::<f32>() < 0.5 {
-                        s.shout = Some("scav_flank");
+                        s.shout = Some("flank");
                     }
                     if s.cover.is_none() {
                         s.cover_t = 2.0;
@@ -1248,7 +1255,7 @@ fn act(
                     if pinning {
                         aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.25;
                         if s.burst == 0 && rng.random::<f32>() < 0.3 {
-                            s.shout = Some("scav_pin");
+                            s.shout = Some("pin");
                         }
                     }
                     // They hold over for the drop and lead a runner, though not perfectly.
@@ -1291,7 +1298,7 @@ fn act(
                     if s.mag == 0 {
                         s.reload_t = rng.random_range(2.6..3.8);
                         s.reload_all = s.reload_t;
-                        s.shout = Some("scav_reload");
+                        s.shout = Some("reload");
                     }
                     s.burst += 1;
                     let burst_len = if g.auto { rng.random_range(2..5) } else if round.pellets > 1 { 1 } else { 2 };
@@ -1322,6 +1329,7 @@ fn act(
                 *calm = 14.0;
                 s.fire_cd = s.fire_cd.max(1.6);
                 s.throw = Some((0.0, Some(to)));
+                s.shout = Some("throw");
             }
         }
         // Back, over and away: it leaves the hand part of the way through.
@@ -1359,6 +1367,9 @@ fn act(
             want = (pos - gt.translation).with_y(0.0).normalize_or(Vec3::X);
             speed = 5.0;
             face = None;
+            if s.aiming || s.cover.is_some() {
+                s.shout = Some("nade");
+            }
             (s.aiming, s.crouch, s.raised) = (false, false, false);
             (s.cover, s.cover_t) = (None, 0.0);
             s.fire_cd = s.fire_cd.max(0.8);

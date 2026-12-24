@@ -148,15 +148,42 @@ fn subtitle(speaking: Res<Speaking>, menu: Res<crate::menu::Menu>, mode: Res<cra
     }
 }
 
-/// Scavs call out: when they spot you, lose you, get hit, or see one of their own go down.
-/// One callout at a time, so a firefight doesn't turn into a choir.
+/// The eight people who voice everyone that fights (`FIGHTERS` in tools/make_voices.py).
+const VOICES: [char; 8] = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+/// How many ways each of them has of saying each kind of thing (assets/voices/barks.txt), and how
+/// much it matters: the last breath of one man isn't talked over by another who's reloading.
+fn bark(kind: &str) -> (u32, u8) {
+    match kind {
+        "die" => (2, 5),
+        "hit" => (3, 4),
+        "down" => (3, 4),
+        "nade" => (2, 4),
+        "spot" => (3, 3),
+        "search" => (3, 2),
+        "throw" | "reload" | "rush" | "flank" | "heal" | "pin" => (2, 2),
+        "chat" => (4, 0),
+        _ => (0, 0),
+    }
+}
+
+/// How far off somebody muttering can be heard, and how long a group goes between remarks.
+const EARSHOT: f32 = 24.0;
+const QUIET: std::ops::Range<f32> = 14.0..38.0;
+
+/// Scavs call out: when they spot you, lose you, get hit, or see one of their own go down. Each has
+/// a voice of their own from start to finish. Two can shout over each other, as people do, but no
+/// more: a firefight isn't a choir. Left alone, they talk among themselves.
 #[allow(clippy::type_complexity)]
 fn barks(
     time: Res<Time>,
     menu: Res<crate::menu::Menu>,
     mut scavs: Query<(Entity, &mut crate::ai::Scav, &GlobalTransform)>,
+    ear: Query<&GlobalTransform, With<bevy::audio::SpatialListener>>,
     mut seen: Local<HashMap<Entity, (crate::ai::Mode, f32, bool)>>,
-    mut wait: Local<f32>,
+    // Until the next one that can wait, until somebody mutters something, and what each voice said
+    // last.
+    (mut wait, mut idle, mut last): (Local<f32>, Local<f32>, Local<HashMap<(char, &'static str), u32>>),
     mut say: MessageWriter<Say>,
 ) {
     use crate::ai::Mode;
@@ -165,62 +192,78 @@ fn barks(
         return;
     }
     *wait -= time.delta_secs();
+    *idle -= time.delta_secs();
     let mut rng = rand::rng();
-    let mut pick: Option<(&'static str, usize, Vec3)> = None;
-    let mut boss = false;
+    let ear = ear.single().map(|e| e.translation()).ok();
+    let mut heard: Vec<(&'static str, Entity, Vec3, bool)> = Vec::new();
     let mut fallen = Vec::new();
     for (e, mut s, gt) in &mut scavs {
         let at = gt.translation() + Vec3::Y * 1.6;
         // (Read first, so a scav with nothing to say isn't marked as changed.)
         let shout = if s.shout.is_some() { s.shout.take() } else { None };
         let Some((mode, hp, dead)) = seen.insert(e, (s.mode, s.hp, s.dead)) else { continue };
+        let boss = s.role == crate::ai::Role::Sexton;
         let line = if s.dead && !dead {
             fallen.push(at);
-            None
+            // Not everyone gets a last word.
+            (!boss && hp > 0.0 && rng.random::<f32>() < 0.45).then_some("die")
         } else if s.dead {
             None
         } else if s.hp < hp {
-            Some(("scav_hit", 3))
+            Some("hit")
         } else if s.mode == Mode::Engage && mode != Mode::Engage {
-            Some(("scav_spot", 3))
+            Some("spot")
         } else if s.mode == Mode::Search && mode == Mode::Engage {
-            Some(("scav_search", 3))
+            Some("search")
         } else {
             // The Sexton doesn't explain himself.
-            shout.filter(|_| s.role != crate::ai::Role::Sexton).map(|l| (l, if matches!(l, "scav_reload" | "scav_rush") { 3 } else { 2 }))
+            shout.filter(|_| !boss)
         };
-        if let Some((l, n)) = line {
-            // Getting hit beats everything else.
-            if pick.is_none() || l == "scav_hit" {
-                pick = Some((l, n, at));
-                boss = s.role == crate::ai::Role::Sexton;
-            }
+        if let Some(l) = line {
+            heard.push((l, e, at, boss));
         }
     }
     // Someone nearby shouts when a scav goes down.
     for at in fallen {
-        if let Some((_, _, gt)) = scavs.iter().filter(|(_, s, gt)| !s.dead && gt.translation().distance(at) < 45.0).min_by(|a, b| a.2.translation().distance(at).total_cmp(&b.2.translation().distance(at))) {
-            pick = Some(("scav_down", 2, gt.translation() + Vec3::Y * 1.6));
-            boss = false;
+        if let Some((e, _, gt)) = scavs.iter().filter(|(_, s, gt)| !s.dead && s.role != crate::ai::Role::Sexton && gt.translation().distance(at) < 45.0).min_by(|a, b| a.2.translation().distance(at).total_cmp(&b.2.translation().distance(at))) {
+            heard.push(("down", e, gt.translation() + Vec3::Y * 1.6, false));
         }
     }
     seen.retain(|e, _| scavs.contains(*e));
-    let Some((line, n, at)) = pick else { return };
-    // The Sexton has his own things to say.
-    let (line, n) = match line {
-        "scav_spot" if boss => ("sexton_spot", 2),
-        "scav_hit" if boss => ("sexton_hit", 2),
-        "scav_search" if boss => ("sexton_search", 2),
-        l => (l, n),
-    };
-    // Being hit and losing a mate are always shouted; the rest wait their turn.
-    if *wait > 0.0 && !matches!(line, "scav_hit" | "scav_down" | "sexton_hit" | "sexton_spot") {
-        return;
+    // All quiet: somebody near enough to hear says something to whoever they're with.
+    if heard.is_empty() && *idle <= 0.0 {
+        let calm = scavs.iter().filter(|(_, s, _)| !s.dead && s.role != crate::ai::Role::Sexton && matches!(s.mode, Mode::Idle | Mode::Patrol));
+        if let Some((e, _, gt)) = ear.and_then(|ear| calm.map(|c| (c.2.translation().distance(ear), c)).filter(|c| c.0 < EARSHOT).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1)) {
+            heard.push(("chat", e, gt.translation() + Vec3::Y * 1.6, false));
+        }
+        *idle = rng.random_range(QUIET);
     }
-    let id = format!("{line}_{}", rng.random_range(1..=n));
-    info!("scav callout {id}");
-    say.write(Say { id, who: "", at: Some(at) });
-    *wait = 2.5;
+    heard.sort_by_key(|h| std::cmp::Reverse(bark(h.0).1));
+    for (kind, e, at, boss) in heard.into_iter().take(2) {
+        let (n, weight) = bark(kind);
+        // Being hit and losing a mate are always shouted; the rest wait their turn.
+        if *wait > 0.0 && weight < 4 {
+            continue;
+        }
+        // The Sexton has his own things to say.
+        if boss {
+            if matches!(kind, "spot" | "hit" | "search") {
+                say.write(Say { id: format!("sexton_{kind}_{}", rng.random_range(1..=2)), who: "", at: Some(at) });
+                *wait = 2.5;
+            }
+            continue;
+        }
+        let who = VOICES[e.index_u32() as usize % VOICES.len()];
+        // Never the same words twice running.
+        let was = last.get(&(who, kind)).copied().unwrap_or(0);
+        let mut take = rng.random_range(1..=n);
+        if take == was {
+            take = take % n + 1;
+        }
+        last.insert((who, kind), take);
+        say.write(Say { id: format!("bark_{who}_{kind}_{take}"), who: "", at: Some(at) });
+        *wait = 1.7;
+    }
 }
 
 #[cfg(test)]
@@ -246,25 +289,27 @@ mod tests {
         app.update();
         let l = said(&mut app);
         assert_eq!(l.len(), 1);
-        assert!(l[0].starts_with("scav_spot_"), "{l:?}");
+        assert!(l[0].contains("_spot_"), "{l:?}");
 
         // Hit: always heard, even right after another callout.
         app.world_mut().get_mut::<Scav>(a).unwrap().hp -= 30.0;
         app.update();
         let l = said(&mut app);
-        assert!(l.len() == 1 && l[0].starts_with("scav_hit_"), "{l:?}");
+        assert!(l.len() == 1 && l[0].contains("_hit_"), "{l:?}");
 
         // Dies: the one nearby shouts.
         app.world_mut().get_mut::<Scav>(a).unwrap().dead = true;
         app.update();
         let l = said(&mut app);
-        assert!(l.len() == 1 && l[0].starts_with("scav_down_"), "{l:?}");
+        assert!(l.iter().any(|l| l.contains("_down_")) && l.len() <= 2, "{l:?}");
         let _ = b;
 
         // Every callout the system can pick has a recorded line.
-        for (line, n) in [("scav_spot", 3), ("scav_search", 3), ("scav_hit", 3), ("scav_down", 2), ("scav_reload", 3), ("scav_rush", 3), ("scav_flank", 2), ("scav_heal", 2), ("scav_pin", 2)] {
-            for i in 1..=n {
-                assert!(super::line(&format!("{line}_{i}")).is_some(), "{line}_{i} has no recording");
+        for who in VOICES {
+            for kind in ["die", "hit", "down", "nade", "spot", "search", "throw", "reload", "rush", "flank", "heal", "pin", "chat"] {
+                for i in 1..=bark(kind).0 {
+                    assert!(super::line(&format!("bark_{who}_{kind}_{i}")).is_some(), "bark_{who}_{kind}_{i} has no recording");
+                }
             }
         }
     }

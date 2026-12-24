@@ -73,6 +73,70 @@ struct SaveFile {
     /// Who thinks what of you, what you hold and who's with you (factions.rs).
     #[serde(default)]
     ties: Option<crate::factions::Ties>,
+    /// It was saved on the wide map. (See `widen`.)
+    #[serde(default)]
+    wide: bool,
+}
+
+/// The map was made wider in demo build 30, and everything outside Hollow Pines went further out.
+/// What a save from before says about anywhere out there goes with it: you, your bases, your
+/// trucks and whatever you left lying about.
+fn widen(f: &mut SaveFile, ground: impl Fn(Vec2) -> f32) {
+    use crate::{building::CELL, region::moved};
+    if std::mem::replace(&mut f.wide, true) {
+        return;
+    }
+    // In whole cells, so what's built still fits together.
+    let went = |p: Vec2| ((moved(p) - p) / CELL).round();
+    let mut bases: Vec<(IVec2, f32)> = Vec::new();
+    // A base sits as high over the ground in its new place as it did, going by its lowest piece.
+    for s in &f.structures {
+        let cells = went(Vec2::new(s.pos[0], s.pos[2]));
+        if cells == Vec2::ZERO {
+            continue;
+        }
+        let at = Vec2::new(s.pos[0], s.pos[2]) + cells * CELL;
+        let up = ground(at) + 0.25 - s.pos[1];
+        match bases.iter_mut().find(|b| b.0 == cells.as_ivec2()) {
+            Some(b) => b.1 = b.1.max(up),
+            None => bases.push((cells.as_ivec2(), up)),
+        }
+    }
+    let shift = |p: &mut [f32; 3]| {
+        let cells = went(Vec2::new(p[0], p[2]));
+        if cells != Vec2::ZERO {
+            p[0] += cells.x * CELL;
+            p[2] += cells.y * CELL;
+            // On your floor if you've one there, or on the ground.
+            let up = bases.iter().find(|b| b.0 == cells.as_ivec2()).map_or(f32::MIN, |b| p[1] + b.1);
+            p[1] = up.max(ground(Vec2::new(p[0], p[2])) + 0.1);
+        }
+    };
+    shift(&mut f.player.pos);
+    shift(&mut f.spawn);
+    for s in &mut f.structures {
+        let cells = went(Vec2::new(s.pos[0], s.pos[2])).as_ivec2();
+        let Some(base) = bases.iter().find(|b| b.0 == cells) else { continue };
+        s.pos = [s.pos[0] + cells.x as f32 * CELL, s.pos[1] + base.1, s.pos[2] + cells.y as f32 * CELL];
+        match &mut s.slot {
+            Slot::Cell(i, j) | Slot::Edge(i, j, _) | Slot::Roof(i, j) | Slot::Door(i, j, _) => {
+                *i += cells.x;
+                *j += cells.y;
+            }
+            Slot::Free => {}
+        }
+    }
+    let flat = |p: &mut Vec2| *p += went(*p) * CELL;
+    f.flags.iter_mut().for_each(flat);
+    f.trucks.iter_mut().for_each(|t| flat(&mut t.at));
+    for at in f.dropped.iter_mut().map(|b| &mut b.at).chain(f.ties.iter_mut().flat_map(|t| t.folk.values_mut().filter_map(|b| b.waits.as_mut()))) {
+        let mut p = at.to_array();
+        shift(&mut p);
+        *at = Vec3::from_array(p);
+    }
+    // Trees and camps are numbered by where they are.
+    f.taken.clear();
+    f.empty.clear();
 }
 
 #[derive(Serialize, Deserialize)]
@@ -129,7 +193,10 @@ pub fn peek() -> Option<Summary> {
     Some(Summary {
         day: f.day,
         time: (mins / 60, mins % 60),
-        at: Vec2::new(f.player.pos[0], f.player.pos[2]),
+        at: {
+            let at = Vec2::new(f.player.pos[0], f.player.pos[2]);
+            if f.wide { at } else { crate::region::moved(at) }
+        },
         health: hp.clamp(0.0, 1.0),
         energy: f.player.energy / 100.0,
         hydration: f.player.hydration / 100.0,
@@ -246,6 +313,7 @@ fn save_game(
         trucks: garage.save(),
         dropped: bags.save(),
         ties: Some(ties.clone()),
+        wide: true,
     };
     let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .map_err(|e| e.to_string())
@@ -288,7 +356,7 @@ fn load_game(
         return;
     }
     let (Some(ba), Some(wa)) = (ba, wa) else { return };
-    let file: SaveFile = match std::fs::read_to_string(SAVE_FILE).map_err(|e| e.to_string()).and_then(|t| ron::from_str(&t).map_err(|e| e.to_string())) {
+    let mut file: SaveFile = match std::fs::read_to_string(SAVE_FILE).map_err(|e| e.to_string()).and_then(|t| ron::from_str(&t).map_err(|e| e.to_string())) {
         Ok(f) => f,
         Err(e) => {
             warn!("Couldn't load {SAVE_FILE}: {e}");
@@ -301,6 +369,7 @@ fn load_game(
         return;
     }
 
+    widen(&mut file, |p| terrain.height(p.x, p.y));
     clock.day = file.day;
     clock.t = file.time_of_day;
     if let Ok((mut p, mut tr)) = player.single_mut() {
@@ -408,7 +477,7 @@ fn load_game(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::{Item, ItemId};
+    use crate::{building::CELL, items::{Item, ItemId}};
 
     /// A save as demo build 18.1 wrote it: no wounds, wear, gun parts or skills.
     #[test]
@@ -467,6 +536,7 @@ mod tests {
             trucks: Vec::new(),
             dropped: Vec::new(),
             ties: None,
+            wide: true,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();
@@ -481,5 +551,33 @@ mod tests {
         assert_eq!(back.inventory.count(ItemId::Ammo9), inv.count(ItemId::Ammo9));
         assert_eq!(back.inventory.hands, Some(pistol));
         assert_eq!(back.inventory.hand_item().unwrap().loaded, 7);
+    }
+
+    /// A base outside Hollow Pines goes out with its city, all in one piece, and the player in it.
+    #[test]
+    fn a_base_from_before_the_wide_map_moves_with_its_city() {
+        let old = r#"(
+            version: 1, day: 4, time_of_day: 0.5,
+            player: (pos: (-2700.0, 21.0, 900.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
+            spawn: (0.0, 5.0, 4.0),
+            inventory: (pockets: (w: 4, h: 1, items: []), rig: None, backpack: None, slots: (None, None, None, None, None), hands: None),
+            structures: [
+                (piece: Foundation, pos: (-2700.0, 20.0, 900.0), yaw: 0.0, depth: 1.2, slot: Cell(-900, 300), hp: 1400.0),
+                (piece: Foundation, pos: (3.0, 1.0, 3.0), yaw: 0.0, depth: 1.2, slot: Cell(1, 1), hp: 1400.0),
+            ],
+            flags: [(-2700.0, 900.0), (10.0, 10.0)], tasks: [], tracked: None,
+        )"#;
+        let mut f: SaveFile = ron::from_str(old).unwrap();
+        widen(&mut f, |_| 50.0);
+        let (away, home) = (&f.structures[0], &f.structures[1]);
+        let to = crate::region::moved(Vec2::new(-2700.0, 900.0));
+        assert!(Vec2::new(away.pos[0], away.pos[2]).distance(to) < 2.2 && away.pos[1] == 50.25, "{:?}", away.pos);
+        assert!(matches!(away.slot, Slot::Cell(i, j) if (i as f32 * CELL, j as f32 * CELL) == (away.pos[0], away.pos[2])));
+        assert_eq!(f.player.pos, [away.pos[0], 51.25, away.pos[2]]);
+        assert_eq!((home.pos, f.spawn, f.flags[1]), ([3.0, 1.0, 3.0], [0.0, 5.0, 4.0], Vec2::splat(10.0)));
+        // Only the once.
+        let was = f.player.pos;
+        widen(&mut f, |_| 0.0);
+        assert_eq!(f.player.pos, was);
     }
 }

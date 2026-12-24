@@ -98,9 +98,9 @@ impl Tool {
     fn is(self, b: Blow) -> bool {
         use crate::weapons::HandKind as H;
         match (self, b) {
-            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov)) => true,
-            (Tool::Shotgun, Blow::Gun(H::Mr133)) => true,
-            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss)) => true,
+            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov | H::Stechkin)) => true,
+            (Tool::Shotgun, Blow::Gun(H::Mr133 | H::Saiga12)) => true,
+            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74)) => true,
             (Tool::Marksman, Blow::Gun(H::Slr | H::Vss)) => true,
             (Tool::Blade, Blow::Blade) | (Tool::Blast, Blow::Blast) => true,
             _ => false,
@@ -309,20 +309,20 @@ pub static PEOPLE: [Person; 17] = [
     // Outside St Osyth's, by the gate.
     Person { id: "varley", name: "Varley", at: Vec2::new(117.5, 320.5), model: "characters/soldier_05.glb", side: Side::Loose, label: "Varley", greet: &["varley_hello_1", "varley_hello_2", "varley_hello_3"], nothing: "varley_nothing" },
     // One or two for each of the other territories, by a fire of their own.
-    Person { id: "magda", name: "Magda", at: Vec2::new(-3383.0, 786.6), model: "characters/folk_townswoman.glb", side: Side::Loose, label: "Magda's fire", greet: &["magda_hello_1", "magda_hello_2"], nothing: "magda_nothing" },
-    Person { id: "tallow", name: "Tallow", at: Vec2::new(-2799.8, -1239.0), model: "characters/scav_worker.glb", side: Side::Tide, label: "Tallow's office", greet: &["tallow_hello_1", "tallow_hello_2"], nothing: "tallow_nothing" },
-    Person { id: "hester", name: "Captain Rowe", at: Vec2::new(2854.9, 787.0), model: "characters/folk_skipper.glb", side: Side::Union, label: "Captain Rowe", greet: &["hester_hello_1", "hester_hello_2"], nothing: "hester_nothing" },
-    Person { id: "quill", name: "Quill", at: Vec2::new(2580.2, -305.8), model: "characters/scav_hoodie.glb", side: Side::Loose, label: "Quill", greet: &["quill_hello_1", "quill_hello_2"], nothing: "quill_nothing" },
-    Person { id: "lammas", name: "Provost Lammas", at: Vec2::new(-270.8, -2847.5), model: "characters/folk_elder.glb", side: Side::Chapter, label: "Provost Lammas", greet: &["lammas_hello_1", "lammas_hello_2"], nothing: "lammas_nothing" },
-    Person { id: "imre", name: "Imre", at: Vec2::new(-776.2, -2367.2), model: "characters/scav_woodsman.glb", side: Side::Loose, label: "Imre's fire", greet: &["imre_hello_1", "imre_hello_2"], nothing: "imre_nothing" },
-    Person { id: "sedge", name: "Nan Sedge", at: Vec2::new(-2805.5, 2865.1), model: "characters/folk_jacket.glb", side: Side::Fen, label: "Nan Sedge", greet: &["sedge_hello_1", "sedge_hello_2"], nothing: "sedge_nothing" },
-    Person { id: "crispin", name: "Crispin Vole", at: Vec2::new(-1214.0, 2800.0), model: "characters/scav_flannel.glb", side: Side::Loose, label: "Vole's salvage", greet: &["crispin_hello_1", "crispin_hello_2"], nothing: "crispin_nothing" },
-    Person { id: "strand", name: "Captain Strand", at: Vec2::new(2626.3, -2046.7), model: "characters/soldier_05.glb", side: Side::Garrison, label: "Captain Strand", greet: &["strand_hello_1", "strand_hello_2"], nothing: "strand_nothing" },
-    Person { id: "dessa", name: "Dessa Pike", at: Vec2::new(2601.1, -1307.2), model: "characters/folk_drover.glb", side: Side::Loose, label: "Dessa", greet: &["dessa_hello_1", "dessa_hello_2"], nothing: "dessa_nothing" },
-    Person { id: "isolde", name: "Matron Vane", at: Vec2::new(-2845.5, -2342.1), model: "characters/folk_matron.glb", side: Side::Wells, label: "Matron Vane", greet: &["isolde_hello_1", "isolde_hello_2"], nothing: "isolde_nothing" },
-    Person { id: "barnaby", name: "Barnaby Loxley", at: Vec2::new(-1732.7, -2678.9), model: "characters/folk_porter.glb", side: Side::Loose, label: "Barnaby", greet: &["barnaby_hello_1", "barnaby_hello_2"], nothing: "barnaby_nothing" },
-    Person { id: "katya", name: "Katya Orlen", at: Vec2::new(221.6, 3069.4), model: "characters/folk_fitter.glb", side: Side::Lines, label: "Katya Orlen", greet: &["katya_hello_1", "katya_hello_2"], nothing: "katya_nothing" },
-    Person { id: "dez", name: "Dez", at: Vec2::new(2137.3, 2831.3), model: "characters/folk_denim.glb", side: Side::Loose, label: "The Last Station", greet: &["dez_hello_1", "dez_hello_2"], nothing: "dez_nothing" },
+    Person { id: "magda", name: "Magda", at: Vec2::new(-7433.0, 466.6), model: "characters/folk_townswoman.glb", side: Side::Loose, label: "Magda's fire", greet: &["magda_hello_1", "magda_hello_2"], nothing: "magda_nothing" },
+    Person { id: "tallow", name: "Tallow", at: Vec2::new(-6849.8, -5359.0), model: "characters/scav_worker.glb", side: Side::Tide, label: "Tallow's office", greet: &["tallow_hello_1", "tallow_hello_2"], nothing: "tallow_nothing" },
+    Person { id: "hester", name: "Captain Rowe", at: Vec2::new(6974.9, 877.0), model: "characters/folk_skipper.glb", side: Side::Union, label: "Captain Rowe", greet: &["hester_hello_1", "hester_hello_2"], nothing: "hester_nothing" },
+    Person { id: "quill", name: "Quill", at: Vec2::new(6700.2, -215.8), model: "characters/scav_hoodie.glb", side: Side::Loose, label: "Quill", greet: &["quill_hello_1", "quill_hello_2"], nothing: "quill_nothing" },
+    Person { id: "lammas", name: "Provost Lammas", at: Vec2::new(199.2, -6877.5), model: "characters/folk_elder.glb", side: Side::Chapter, label: "Provost Lammas", greet: &["lammas_hello_1", "lammas_hello_2"], nothing: "lammas_nothing" },
+    Person { id: "imre", name: "Imre", at: Vec2::new(-306.2, -6397.2), model: "characters/scav_woodsman.glb", side: Side::Loose, label: "Imre's fire", greet: &["imre_hello_1", "imre_hello_2"], nothing: "imre_nothing" },
+    Person { id: "sedge", name: "Nan Sedge", at: Vec2::new(-6875.5, 6895.1), model: "characters/folk_jacket.glb", side: Side::Fen, label: "Nan Sedge", greet: &["sedge_hello_1", "sedge_hello_2"], nothing: "sedge_nothing" },
+    Person { id: "crispin", name: "Crispin Vole", at: Vec2::new(-1304.0, 6850.0), model: "characters/scav_flannel.glb", side: Side::Loose, label: "Vole's salvage", greet: &["crispin_hello_1", "crispin_hello_2"], nothing: "crispin_nothing" },
+    Person { id: "strand", name: "Captain Strand", at: Vec2::new(6696.3, -6026.7), model: "characters/soldier_05.glb", side: Side::Garrison, label: "Captain Strand", greet: &["strand_hello_1", "strand_hello_2"], nothing: "strand_nothing" },
+    Person { id: "dessa", name: "Dessa Pike", at: Vec2::new(6671.1, -5287.2), model: "characters/folk_drover.glb", side: Side::Loose, label: "Dessa", greet: &["dessa_hello_1", "dessa_hello_2"], nothing: "dessa_nothing" },
+    Person { id: "isolde", name: "Matron Vane", at: Vec2::new(-6895.5, -6462.1), model: "characters/folk_matron.glb", side: Side::Wells, label: "Matron Vane", greet: &["isolde_hello_1", "isolde_hello_2"], nothing: "isolde_nothing" },
+    Person { id: "barnaby", name: "Barnaby Loxley", at: Vec2::new(-5782.7, -6798.9), model: "characters/folk_porter.glb", side: Side::Loose, label: "Barnaby", greet: &["barnaby_hello_1", "barnaby_hello_2"], nothing: "barnaby_nothing" },
+    Person { id: "katya", name: "Katya Orlen", at: Vec2::new(131.6, 7119.4), model: "characters/folk_fitter.glb", side: Side::Lines, label: "Katya Orlen", greet: &["katya_hello_1", "katya_hello_2"], nothing: "katya_nothing" },
+    Person { id: "dez", name: "Dez", at: Vec2::new(2047.3, 6881.3), model: "characters/folk_denim.glb", side: Side::Loose, label: "The Last Station", greet: &["dez_hello_1", "dez_hello_2"], nothing: "dez_nothing" },
 ];
 
 /// Name shown on subtitles and in the log.

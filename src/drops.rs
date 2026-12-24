@@ -369,7 +369,7 @@ fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query
 /// One of them in the save file.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BagSave {
-    at: Vec3,
+    pub at: Vec3,
     grid: Grid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pack: Option<Item>,
