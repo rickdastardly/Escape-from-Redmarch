@@ -39,7 +39,7 @@
     show(i);
     tabs.children[i].focus();
   });
-  show(5);
+  show(3);
   $('.flags').innerHTML = SIDES.map(([n, f, t]) => `<li><img src="shots/flag-${f}.png" alt="" loading="lazy"><h3>${n}</h3><p>${t}</p></li>`).join('');
   $('.keys dl').innerHTML = KEYS.map(([k, t]) => `<div><dt>${k}</dt><dd>${t}</dd></div>`).join('');
   // What's on the releases page now: build.json is the only thing to change for a new build.
