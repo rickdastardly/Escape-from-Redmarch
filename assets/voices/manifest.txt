@@ -722,6 +722,34 @@ task_hp_f4_brief|8.95|I've commanded people who were ordered to follow me. It's 
 task_hp_f4_done|6.15|Good people. I'd have taken any of them. Don't waste them.
 task_hp_f5_brief|9.95|My grandmother was in service at Harrow Hall. There's a tin of letters she never got back for. It'll be in what's left of the kitchen. I know it's silly.
 task_hp_f5_done|8.65|That's her. That's her writing. She says the cook's a tyrant, and the footman has nice ears. That's my grandfather.
+task_hp_b1_brief|15.45|I had an armourer once. He could make a rifle sing. He's gone, and I need to know somebody can still hold a screwdriver. Start small. A Makarov, with something on the end to keep it polite.
+task_hp_b1_done|4.75|That'll do. It rattles, but it's a rattle with manners.
+task_hp_b2_brief|13.05|Now the seventy-four. Side rail, red dot, and a light so I can see what I'm sorry about. Don't force the rail. If you're forcing it, it's on backwards.
+task_hp_b2_done|7.85|The dot holds. I put ten rounds through a jam jar lid. Good. Next.
+task_hp_b3_brief|10.05|Something for a stairwell. The short pump gun, with a choke, a longer tube, and a dot on top. I want it to end arguments.
+task_hp_b3_done|6.55|I showed it to a man at the gate, and he remembered he had to be somewhere. Perfect.
+task_hp_b4_brief|11.85|There's Western kit turning up on the market stalls. I want to know if it's as good as they say. Get hold of an M P 5, make it quiet, and put a laser on it.
+task_hp_b4_done|7.45|Hm. It closes like the door of an expensive car. I hate that I like it.
+task_hp_b5_brief|11.15|The American one next. M four. Suppressor, prism sight, laser. Everything their catalogue promised a boy with a birthday.
+task_hp_b5_done|9.15|Light. Very light. I kept checking I'd picked it up. Right. We're nearly there.
+task_hp_b6_brief|14.75|Last one. Do this and you can call yourself an armourer, and I'll hit anyone who laughs. An S L R. Top cover, prism sight, black furniture, the long magazine, and a can on the end.
+task_hp_b6_done|8.85|He'd have wept, my old armourer. He was a crier. This is yours. He'd have wanted it used.
+task_hp_t1_brief|12.95|There's a market at the crossways. Five stalls, a big shed, and nobody shoots anybody, because then who'd buy the soup? Go and have a look round. Tell them I sent you. No, don't.
+task_hp_t1_done|6.55|Did they mention me? No? Good. That's good. That's very good.
+task_hp_t2_brief|12.65|Every market's short of something and drowning in something else, and it's never the same two days running. That's all trade is. That and lying. Sell them four hundred notes' worth and you'll see.
+task_hp_t2_done|5.95|Look at you. You've got the face already. The one that says you're robbing yourself.
+task_hp_t3_brief|11.15|Now do it properly. Milestone Market's crying out for timber, and I know a road and you know a truck. Load the back, drive it up there, and don't stop for anyone waving.
+task_hp_t3_done|6.75|All of it? In one go? Do you know, I've been carrying things in my arms like an idiot.
+task_hp_t4_brief|10.75|Three thousand notes. That's the number. My father said a man who's sold three thousand notes' worth can wear a hat indoors. Go and earn your hat.
+task_hp_t4_done|8.55|I haven't got a hat. I've been wearing this one all day to see if you'd notice. It's a colander. But I'm proud of you.
+task_hp_k1_brief|11.55|People still lock doors. The whole world ends, and they lock the door behind them and put the key in a coat. So. Look in coats. Find me something locked, and open it.
+task_hp_k1_done|5.15|What was in it? No, don't tell me. I like to think it was cake.
+task_hp_k2_brief|11.25|You're good at this. There's marks on some of them, scratched on by the frame. Those are the ones people died for. Six more doors. Be careful who's behind you.
+task_hp_k2_done|7.75|My mum had a ring of keys like that. She couldn't have told you what half of them opened. I think she just liked the noise.
+task_hp_g1_brief|10.85|I watched you come up that hill. I've seen washing move faster. Get yourself a bag, a bar, a bench, I don't mind which, and put some work in.
+task_hp_g1_done|3.90|Better. You only sounded half dead.
+task_hp_g2_brief|10.35|Two hundred. Not today. A bit each day, the way you'd build a wall. You'll hate me until about the hundred and fiftieth.
+task_hp_g2_done|7.15|There. Nobody can take that off you. They can shoot you, but they can't take it off you.
 task_me_00_brief|14.75|Kestrel here. I can hear cranes on the harbour channel. Working cranes. Port Merrow's a long way south-east, but they've got lights, fish and a tea rota. Tell them Kestrel says hello, and that I'm not telling them where I am.
 task_me_00_done|10.85|She's still pretending that nobody knows? Bless her. You must be soaked. I'm Hester. This is the Union. Wipe your feet.
 task_me_01_brief|10.75|Everyone who eats here puts in. No charity and no gangs. Rope's what we're short of. Bring fibre, and you're a member until you do something stupid.
