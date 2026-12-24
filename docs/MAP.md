@@ -1,21 +1,16 @@
 # The big map
 
-Brought up to date 24 December 2026, for demo build 29. `HANDOFF.md` covers the rest of the game.
+Brought up to date 24 December 2026, for demo build 30. `HANDOFF.md` covers the rest of the game.
 
 ## Where it stands
 
-The map is eight kilometres across, in eight territories, one file each in `assets/map/`: Hollow Pines in the middle (`hollow_pines.ron`), and round it the Cinderlands, the Merrow coast, the Orrin vale, the Sallow fen, the Marches, the Wells and the Varn flats. It's all one place, with no loading between them.
+The map is sixteen kilometres across, in twelve territories, one file each in `assets/map/`. Hollow Pines is in the middle. Four lie between it and the cities: the Barrows, High Harrock, the Weald and Greyfield. Round the outside are the Cinderlands, the Merrow coast, the Orrin vale, the Sallow fen, the Marches, the Wells and the Varn flats. It's all one place, with no loading between them.
 
-| City | Middle of it | What it is |
-|---|---|---|
-| Pinewick | in Hollow Pines | The market city |
-| Cinderbrook | (-2900, 420) | Foundries |
-| Queenswell | (-2850, -2480) | Pale terraces and a grand avenue |
-| Saint Orrin | (-470, -2920) | On a hill behind walls |
-| Fort Aldous | (2780, -2720) | Round a star fort |
-| Port Merrow | (2880, 910) | Docks and cranes |
-| Varnholt | (190, 2900) | Under cooling towers |
-| Sallowmere | (-2780, 2720) | Sinking into the marsh |
+Pinewick, the market city, is in Hollow Pines. The other seven are five to ten minutes' drive from it and from each other, with villages, farms and the rest all the way: Cinderbrook (foundries), Queenswell (pale terraces and a grand avenue), Saint Orrin (on a hill behind walls), Fort Aldous (round a star fort), Port Merrow (docks and cranes), Varnholt (under cooling towers) and Sallowmere (sinking into the marsh). Their `cities:` lines say exactly where.
+
+Saves from before build 30 are for a map half as wide. `region::moved` and `save::widen` put what was in them where its ground went, so don't change either. Places that came with build 30 have seeds from 1000 up (`region::LATER`).
+
+The ground's heights are kept in pages (`terrain::Heights`): every 2 m where something's built, every 4 m in open country. The roads the shader paints are in pages too (`terrain_mat::path_map`).
 
 Each city has a plan of its own, and none is a copy of another. No film grain, noise, dithering or speckled textures, ever.
 
@@ -33,6 +28,7 @@ lakes:    [ (name: "Reed Mere", at: (1720, 560), r: 80) ],
 
 - Every `seed` must be different: it's also how saves remember what was emptied, and how a town gets its own look.
 - A new **town** needs a line in `ways()` in `src/town.rs` saying which bricks, renders and roofs it's built from. Villages pick one of four sets by their seed.
+- `HOLDOUT_LANDS=<folder>` tries map files numbered `0.ron` to `11.ron` in the tests, without building again.
 - `cargo test region` says in words what's wrong: a building on top of another, a road through a house or a lake, two places too close.
 - `cargo test region_picture -- --ignored` draws the whole plan to `/tmp/region.ppm`.
 - Then run the automatic players below, and look at it.

@@ -4,6 +4,39 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 24 Dec: a country to drive across, demo build 30
+
+**The map**
+
+- **Four times the size again: sixteen kilometres across, in twelve territories.** The old cities have moved out to make room, and it's a five to ten minute drive from one to the next, even in a pickup.
+- **Something on the way, every way.** Four new territories lie between: the Barrows, High Harrock, the Weald and Greyfield, each with a town of its own. Hundreds more villages, farms, sawmills, depots, camps and lonely houses, all of them worth stopping for.
+- Twelve more trucks to find, and eight more people to win over.
+- Your old saves still work: your base, your trucks and what you'd dropped have moved with the ground they stood on.
+
+**Cities**
+
+- **Streets that have been through something.** Rain has run down the walls, plaster has come away, there are puddles in the road and patches where it's been dug up. Notices and posters, most of them out of date.
+- **Real windows:** dirty, cracked, or with a hole through them, and no two the same.
+- Cornices, corner stones, ledges, chimneys, aerials and roof lights, so the tops of buildings are worth looking at.
+- **Back yards:** fences, sheds, washing still on the line, and tool chests to go through.
+
+**Guns**
+
+- **Four more:** the RPK-74, the Saiga-12, the PP-19-01 and the Stechkin, with magazines of their own.
+- **Loading a magazine** is done by hand from start to finish: the thumb presses each round down, and the spring gets stiffer as it fills.
+- **Gun fights** have more to them. Rounds kick up what they really hit, near misses crack past, and smoke hangs about after a long burst.
+- The gun in your hands stays rock steady wherever you are on the map.
+
+**You**
+
+- **The character screen shows you**, wearing what you're wearing, with your gun in your hands and the other across your back. Drag to turn round.
+- **Healing** is done with your hands where you can see it: bandages wind on, a tourniquet twists tight, a needle goes in.
+
+**People**
+
+- Cloth looks like cloth, skin like skin and leather like leather, and no two people in the same jacket look the same.
+- **Every line recorded again**, with better acting and a better recording.
+
 ### 24 Dec: seven factions and a country to hold, demo build 29
 
 **The map**
