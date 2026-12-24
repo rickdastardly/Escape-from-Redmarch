@@ -349,7 +349,7 @@
         requires: ["or_30"],
         brief: "Hunting parties come right up to the wall by the camp to the north east. Send them somewhere else. Eternity will do.",
         objectives: [
-            Kill(count: 4, near: At(790.0, -3164.0, 55.0), label: "Clear the camp under the wall"),
+            Kill(count: 4, near: At(1260.0, -7194.0, 55.0), label: "Clear the camp under the wall"),
         ],
         done: "The novices report a quiet night. They seemed disappointed.",
         rewards: [(Ammo762, 50), (Cash, 150)],

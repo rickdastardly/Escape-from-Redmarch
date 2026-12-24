@@ -52,7 +52,7 @@
         requires: ["va_02"],
         brief: "Four spans of cable are gone between here and Sluice. The thieves burn the plastic off at a camp by the pond. You can smell it. I'd like my copper.",
         objectives: [
-            Kill(count: 4, near: At(763.0, 2675.0, 55.0), label: "Clear the cable thieves' camp"),
+            Kill(count: 4, near: At(673.0, 6725.0, 55.0), label: "Clear the cable thieves' camp"),
         ],
         done: "Coiled. Clean. I might kiss it. Turn round a moment.",
         rewards: [(MetalParts, 10), (Cash, 180)],

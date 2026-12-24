@@ -145,7 +145,7 @@
         requires: ["ci_01"],
         brief: "Somebody's picking people off on the track by the camp west of Slag Pond. They go for water and they don't come back.",
         objectives: [
-            Kill(count: 4, near: At(-3399.0, -622.0, 45.0), label: "Clear the camp by the slag pond"),
+            Kill(count: 4, near: At(-7449.0, -942.0, 45.0), label: "Clear the camp by the slag pond"),
         ],
         done: "Three pails came back full this morning. Three. That's the best news in a week.",
         rewards: [(Cash, 120), (Water, 3)],
@@ -320,7 +320,7 @@
         requires: ["ci_31"],
         brief: "There's a crew at the camp out by Ironstone wearing our colours, taking our money, and they're nobody. It makes us look unprofessional. Do me a kindness.",
         objectives: [
-            Kill(count: 5, near: At(-2136.0, 906.0, 50.0), label: "Deal with the false Tide at the camp"),
+            Kill(count: 5, near: At(-6186.0, 586.0, 50.0), label: "Deal with the false Tide at the camp"),
         ],
         done: "Ha! One of them had painted his own armband. The spelling was wrong. On an armband.",
         rewards: [(Aks74u, 1), (Cash, 240)],

@@ -228,7 +228,7 @@
         giver: "strand",
         brief: "Halt. I am Captain Strand, and that road's closed. Though I'll be frank, it's closed because I've nobody to send down it. There's a gang at the old camp above Highmoor stealing from both of us. Fix that, and I'll find you some papers.",
         objectives: [
-            Kill(count: 5, near: At(2879.0, -1138.0, 55.0), label: "Clear the thieves' camp"),
+            Kill(count: 5, near: At(6949.0, -5118.0, 55.0), label: "Clear the thieves' camp"),
         ],
         done: "Reported and filed. You're now attached to this post in a temporary civilian capacity. That means I've told them not to shoot you.",
         rewards: [(Cash, 200)],

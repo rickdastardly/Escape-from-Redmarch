@@ -105,7 +105,7 @@
         brief: "Tonight we put a lamp in the water for each of them. I haven't got the wood for forty six. And I should like you to stand with us, if you've time.",
         objectives: [
             Deliver(item: Wood, count: 46),
-            Reach(at: At(2854.0, 787.0, 60.0), label: "Stand with Hester above the harbour"),
+            Reach(at: At(6974.0, 877.0, 60.0), label: "Stand with Hester above the harbour"),
         ],
         done: "Look at them go. That's all of them, past the bar and out. Thank you. Get some sleep.",
         rewards: [(Cash, 400), (AssaultHelmet, 1)],
@@ -145,7 +145,7 @@
         requires: ["me_01"],
         brief: "There's a gang in the camp behind the lagoon that boards our boats at anchor. I don't mind pirates in songs.",
         objectives: [
-            Kill(count: 4, near: At(3267.0, -25.0, 50.0), label: "Clear the pirates' camp by the lagoon"),
+            Kill(count: 4, near: At(7387.0, 65.0, 50.0), label: "Clear the pirates' camp by the lagoon"),
         ],
         done: "They left in a hurry. Well. Some of them did.",
         rewards: [(Cash, 140), (Mr133, 1)],
@@ -305,7 +305,7 @@
         requires: ["me_31"],
         brief: "There's another smuggler. There's always another smuggler. She works out of the camp south of the lagoon, and she undercuts. Have a word. The loud kind.",
         objectives: [
-            Kill(count: 5, near: At(3121.0, 1659.0, 50.0), label: "Break up the rival camp"),
+            Kill(count: 5, near: At(7241.0, 1749.0, 50.0), label: "Break up the rival camp"),
         ],
         done: "A monopoly. I feel sick. No, that's happiness. I always mix them up.",
         rewards: [(Suppressor545, 1), (Cash, 200)],

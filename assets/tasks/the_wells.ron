@@ -63,7 +63,7 @@
         requires: ["we_03"],
         brief: "They've camped by Lady's Well, waiting to do the next one. I've sworn an oath to do no harm. You haven't, have you? No. I thought not.",
         objectives: [
-            Kill(count: 5, near: At(-3360.0, -2135.0, 55.0), label: "Stop the tanker crew by Lady's Well"),
+            Kill(count: 5, near: At(-7410.0, -6255.0, 55.0), label: "Stop the tanker crew by Lady's Well"),
         ],
         done: "I shall say a prayer for them, and then I shall sleep extremely well.",
         rewards: [(Aks74u, 1), (Cash, 220)],
@@ -144,7 +144,7 @@
         requires: ["we_01"],
         brief: "Fairspring sends us eggs, and hasn't. Something's sitting on that road.",
         objectives: [
-            Kill(count: 4, near: At(-2226.0, -1975.0, 55.0), label: "Clear the camp on the Fairspring road"),
+            Kill(count: 4, near: At(-6276.0, -6095.0, 55.0), label: "Clear the camp on the Fairspring road"),
         ],
         done: "Three dozen, and only two broken. We shall have a cake. I'll have it in writing that we had a cake.",
         rewards: [(CannedStew, 3), (Cash, 130)],
@@ -251,7 +251,7 @@
         requires: ["we_31"],
         brief: "I'm not the only one with a map. There's a crew by the Kitchen Garden with spades and no manners. They hit me with my own shovel.",
         objectives: [
-            Kill(count: 5, near: At(-2508.0, -2891.0, 55.0), label: "See off the rival diggers"),
+            Kill(count: 5, near: At(-6558.0, -7011.0, 55.0), label: "See off the rival diggers"),
         ],
         done: "You got my shovel back! I've called her Margaret, did I say? I've had her longer than my knees.",
         rewards: [(Pickaxe, 1), (Cash, 180)],
