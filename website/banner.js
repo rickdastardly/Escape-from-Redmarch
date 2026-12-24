@@ -108,7 +108,7 @@
   const $ = (q) => document.querySelector(q);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const flags = [];
-  const add = (canvas, image) => { const f = { canvas, image, seen: false, late: flags.length * 1.7 }; flags.push(f); watch.observe(canvas); return f; };
+  const add = (canvas, image) => { const f = { canvas, image, seen: false, late: flags.length * 1.7 }; flags.push(f); watch.observe(canvas); if (image) fly(canvas, image, f.late); return f; };
   let running = false;
   const tick = (ms) => {
     const on = flags.filter((f) => f.seen);
@@ -135,6 +135,7 @@
   const change = () => {
     const rgb = COLOURS[mine.colour].slice(1);
     big.image = flat(EMBLEMS[mine.emblem][1], rgb, 720);
+    if (!big.seen) fly(big.canvas, big.image, 0.6);
     [...marks.children].forEach((b, i) => { b.setAttribute('aria-pressed', i === mine.emblem); b.firstChild.getContext('2d').drawImage(flat(EMBLEMS[i][1], rgb), 0, 0); });
     [...paints.children].forEach((b, i) => b.setAttribute('aria-pressed', i === mine.colour));
     $('[data-flag-name]').textContent = mine.name.trim() || 'Your people';
