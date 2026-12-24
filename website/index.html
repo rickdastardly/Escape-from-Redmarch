@@ -22,17 +22,21 @@
 
 <main id="home">
 <section class="hero">
-  <img src="shots/hero.jpg" alt="Looking over a city in Redmarch from the hills">
+  <img src="shots/hero.jpg" alt="Looking over Port Merrow from the hills">
+  <video muted playsinline aria-hidden="true"></video><video muted playsinline aria-hidden="true"></video>
   <div class="say">
-    <h1>Escape from Redmarch</h1>
+    <h1>Escape from <b>Redmarch</b></h1>
     <p>2063. The war took the government, the lights and most of the people. What's left is eight cities, seven factions and you, coming up out of a shelter with a pistol, a hatchet and a pickaxe.</p>
     <p class="act"><a class="button" href="https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download/EscapeFromRedmarch-Setup.exe">Download for Windows</a> <span data-build>Free demo</span></p>
   </div>
+  <div class="scenes" role="group" aria-label="Scene behind the title"></div>
 </section>
 
 <section class="film">
-  <video controls preload="none" poster="shots/poster.jpg" src="media/EscapeFromRedmarch-trailer.mp4"></video>
-  <p>Everything in it was filmed in the game.</p>
+  <div class="screen">
+    <video preload="none" poster="shots/poster.jpg" src="media/EscapeFromRedmarch-trailer.mp4"></video>
+    <button type="button" class="watch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17l14.5-8.5z"/></svg><b>Watch the trailer</b><span>68 seconds, all of it filmed in the game</span></button>
+  </div>
 </section>
 
 <section id="country" class="country">
@@ -60,11 +64,14 @@
       <div class="show" data-show role="group" aria-label="Show on the map"></div>
     </div>
   </div>
-  <div class="places" role="tablist" aria-label="Cities"></div>
+</section>
+
+<section class="cities" aria-label="The eight cities">
   <figure class="place" role="tabpanel" aria-live="polite">
-    <img alt="">
-    <figcaption><h3></h3><p></p></figcaption>
+    <img alt=""><img alt="" aria-hidden="true"><video muted playsinline aria-hidden="true"></video>
+    <figcaption><h3></h3><p></p><button type="button" class="plain" data-onmap>Show it on the map</button></figcaption>
   </figure>
+  <div class="places" role="tablist" aria-label="Cities"></div>
 </section>
 
 <section id="factions" class="factions">
@@ -72,7 +79,8 @@
     <h2>Seven flags, and one of yours</h2>
     <p>They were fighting each other before you got here. Cross one and it remembers, and so do its enemies. Win people over, choose a name and an emblem, put your banner up over ground you've cleared, and hold it when they come to take it back.</p>
   </div>
-  <ul class="flags"></ul>
+  <div class="flags" role="group" aria-label="Factions"></div>
+  <div class="about" aria-live="polite"><h3></h3><p></p><dl><div><dt>Home</dt><dd data-home></dd></div><div><dt>When you turn up</dt><dd data-mood></dd></div><div><dt>At war with</dt><dd data-foes></dd></div></dl></div>
   <div class="maker">
     <div class="pole"><canvas width="960" height="680" role="img" aria-label="Your banner"></canvas><h3 data-flag-name>Your people</h3></div>
     <div class="pick">
@@ -88,15 +96,26 @@
   </div>
 </section>
 
+<section class="swing" aria-label="Try the axe and the pickaxe">
+  <figure data-tool="axe">
+    <video muted playsinline preload="auto" src="media/axe.mp4"></video>
+    <figcaption><h2>Bring it down</h2><p>Every blow opens the cut, until the trunk cracks and goes. Stand somewhere else.</p><button type="button" class="button">Swing the axe</button></figcaption>
+  </figure>
+  <figure data-tool="pick">
+    <video muted playsinline preload="auto" src="media/pick.mp4"></video>
+    <figcaption><h2>Break it up</h2><p>Rocks chip, shrink and burst. What's in them goes in your bag.</p><button type="button" class="button">Swing the pickaxe</button></figcaption>
+  </figure>
+</section>
+
 <section class="do">
-  <figure><img src="shots/truck.jpg" alt="At the wheel of a truck"><figcaption><h3>Thirty-two trucks</h3><p>Five kinds, each with its own paint, dashboard and bolt-on kit, and storage in the glovebox, behind the seats, on the roof and in the back. They need fuel, and everybody hears them coming.</p></figcaption></figure>
-  <figure><img src="shots/felling.jpg" alt="An axe cut opening in the trunk of a fir"><figcaption><h3>Trees come down</h3><p>The cut opens with every blow, then the trunk cracks, leans and goes. Rocks chip away and burst. Stand somewhere else.</p></figcaption></figure>
-  <figure><img src="shots/fight.jpg" alt="A fight in the street"><figcaption><h3>Eight guns, real magazines</h3><p>Rounds go in one at a time, and you don't know what's left until you check. Bullets drop, and go through thin cover.</p></figcaption></figure>
+  <figure class="wide"><video muted loop playsinline preload="none" poster="shots/truck.jpg" data-loop src="media/drive.mp4" aria-label="At the wheel of a truck"></video><figcaption><h3>Thirty-two trucks</h3><p>Five kinds, each with its own paint, dashboard and bolt-on kit, and storage in the glovebox, behind the seats, on the roof and in the back. They need fuel, and everybody hears them coming.</p></figcaption></figure>
+  <figure><video muted loop playsinline preload="none" poster="shots/fight.jpg" data-loop src="media/fight.mp4" aria-label="A fight in the street"></video><figcaption><h3>Eight guns, real magazines</h3><p>Rounds go in one at a time, and you don't know what's left until you check. Bullets drop, and go through thin cover.</p></figcaption></figure>
   <figure><img src="shots/skills.jpg" alt="The skills page"><figcaption><h3>Thirty-one skills</h3><p>You get better at what you do. No points to spend. Each skill tells you what it gives you now and what's still to come.</p></figcaption></figure>
 </section>
 
 <section id="new" class="news">
   <div class="head"><h2 data-news>New in build 29</h2></div>
+  <dl class="count"><div><dt>cities</dt><dd>8</dd></div><div><dt>factions</dt><dd>7</dd></div><div><dt>trucks</dt><dd>32</dd></div><div><dt>places to settle</dt><dd>61</dd></div><div><dt>tasks</dt><dd>306</dd></div></dl>
   <ul>
     <li>A map four times the size, with seven more cities.</li>
     <li>Seven factions, and one you start, name and defend yourself.</li>
@@ -116,7 +135,7 @@
     <p class="told" aria-live="polite"></p>
     <div class="desk"><div class="rows"></div><div class="mouse"><button type="button" data-key="Mouse0" aria-label="Left mouse button: fire or swing"></button><button type="button" data-key="Mouse2" aria-label="Right mouse button: aim"></button></div></div>
   </div>
-  <dl></dl>
+  <details><summary>Every control in a list</summary><dl></dl></details>
 </section>
 
 <section id="download" class="download">

@@ -19,6 +19,11 @@
   const SHOW = [['claim', 'Places to settle'], ['town village', 'Towns and villages'], ['farm station sawmill depot church', 'Farms, fuel and stores'], ['camp', 'Scav camps']];
   const shown = new Set(['city', 'claim', 'town', 'village']);
 
+  // The country as the game paints it, 8192 metres across.
+  const land = new Image();
+  land.onload = () => draw();
+  land.src = 'shots/map.jpg';
+
   let map, view = { x: 0, z: 0, zoom: 1 }, size = 600, dots = 1;
   let chosen = null, over = null, route = null, flag = null, home = null, queued = false;
   const scale = () => size / (HALF * 2) * view.zoom;
@@ -37,7 +42,7 @@
   const trace = (p, from = 0, to = p.length) => { for (let i = from; i < to; i += 2) g[i === from ? 'moveTo' : 'lineTo'](sx(p[i]), sy(p[i + 1])); };
   const word = (text, x, y, font, colour, side = 'center') => {
     g.font = font; g.textAlign = side; g.textBaseline = 'middle';
-    g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#1b2017'; g.strokeText(text, x, y);
+    g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#14180f'; g.strokeText(text, x, y);
     g.fillStyle = colour; g.fillText(text, x, y);
   };
   const mark = (p, r) => {
@@ -58,12 +63,13 @@
     if (!map) return;
     const k = scale();
     g.setTransform(dots, 0, 0, dots, 0, 0);
-    g.fillStyle = '#2f3827'; g.fillRect(0, 0, size, size);
+    g.fillStyle = '#4a4d38'; g.fillRect(0, 0, size, size);
+    if (land.complete && land.naturalWidth) g.drawImage(land, sx(-4096), sy(-4096), 8192 * k, 8192 * k);
     // Water.
-    g.fillStyle = '#29465a'; g.strokeStyle = '#6e8c93'; g.lineWidth = 1;
+    g.fillStyle = '#27435a'; g.strokeStyle = '#8fb0b5'; g.lineWidth = 1;
     map.lakes.forEach(([, p]) => { g.beginPath(); trace(p); g.closePath(); g.fill(); g.stroke(); });
     // Roads: tracks, lanes, then tarmac.
-    [['#5d5a43', 3], ['#7d785e', 4.2], ['#a29c84', 6.4]].forEach(([c, w], way) => {
+    [['#8d8768', 3], ['#a59f80', 4.2], ['#cfc8ab', 6.4]].forEach(([c, w], way) => {
       if (way === 0 && view.zoom < 2) return;
       g.strokeStyle = c; g.lineWidth = Math.max([0.7, 0.9, 1.3][way], w * k); g.lineJoin = 'round';
       g.beginPath();
@@ -72,7 +78,7 @@
     });
     // Every building.
     const h = map.houses;
-    g.fillStyle = '#d6cdb2';
+    g.fillStyle = '#efe6cb';
     g.beginPath();
     for (let i = 0; i < h.length; i += 5) {
       const x = sx(h[i]), y = sy(h[i + 1]);
@@ -88,7 +94,7 @@
     // The way there, and the truck on it.
     if (route) {
       const last = Math.max(2, Math.floor(route.done) * 2 + 2);
-      g.strokeStyle = '#d9563f'; g.lineWidth = 3.5; g.lineCap = 'round';
+      g.strokeStyle = '#ff5a3c'; g.lineWidth = 4; g.lineCap = 'round';
       g.beginPath(); trace(route.points, 0, Math.min(last, route.points.length));
       const [x, z] = spot(route.done);
       g.lineTo(sx(x), sy(z)); g.stroke();
@@ -133,7 +139,8 @@
     if (home && flag) {
       const x = sx(home.x), y = sy(home.z), w = Math.max(34, Math.min(60, size / 12));
       g.fillStyle = '#f2ecda'; g.fillRect(x - 1, y - w * 1.3, 2.5, w * 1.3);
-      g.drawImage(flag.image, x + 1.5, y - w * 1.3, w, w * 2 / 3);
+      const now = performance.now(), up = still.matches ? 1 : Math.min(1, (now - raised) / 1200), f = flag.image, n = 16;
+      for (let i = 0; i < n; i++) g.drawImage(f, f.width * i / n, 0, f.width / n, f.height, x + 1.5 + w * i / n, y - w * 0.66 - w * 0.64 * up + (still.matches ? 0 : Math.sin(i * 0.45 - now / 190) * i * 0.16), w / n + 0.6, w * 2 / 3);
       word(flag.name, x + 2, y + 11, '600 16px "Barlow Condensed", sans-serif', '#f2ecda');
     }
     const metres = [2000, 1000, 500, 200, 100, 50].find((m) => m * k < size * 0.3) || 50;
@@ -292,6 +299,16 @@
     requestAnimationFrame(step);
   };
 
+  // --- Your flag going up, and moving in the wind for as long as you can see it.
+  let raised = 0, seen = false, waving = false;
+  const flutter = () => {
+    if (waving || !home || !seen) return;
+    waving = true;
+    const step = () => { draw(); if (home && seen && !still.matches) requestAnimationFrame(step); else waving = false; };
+    step();
+  };
+  new IntersectionObserver(([s]) => { seen = s.isIntersecting; flutter(); }).observe(canvas);
+
   // --- Hands on it.
   const fingers = new Map();
   let moved = 0, apart = 0;
@@ -337,7 +354,7 @@
   $('[data-out]').addEventListener('click', () => zoom(1 / 1.6));
   $('[data-whole]').addEventListener('click', () => go({ x: 0, z: 0, zoom: 1 }));
   $('[data-drive]').addEventListener('click', drive);
-  $('[data-settle]').addEventListener('click', () => { home = chosen; route = null; $('[data-where]').textContent = `Your flag's up. Change it below.`; draw(); });
+  $('[data-settle]').addEventListener('click', () => { home = chosen; route = null; raised = performance.now(); flutter(); $('[data-where]').textContent = `Your flag's up. Change it below.`; draw(); });
   $('[data-surprise]').addEventListener('click', () => {
     const all = map.places.filter((p) => p.kind === 'claim' && p !== chosen);
     choose(all[Math.floor(Math.random() * all.length)]);

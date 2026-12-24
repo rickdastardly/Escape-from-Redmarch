@@ -2,14 +2,15 @@
 {
   const COLOURS = [['Pine', 0.10, 0.30, 0.17], ['Midnight', 0.09, 0.11, 0.24], ['Oxblood', 0.36, 0.05, 0.08], ['Ochre', 0.72, 0.47, 0.09], ['Slate', 0.22, 0.27, 0.31], ['Plum', 0.29, 0.10, 0.31], ['Ice', 0.52, 0.68, 0.76], ['Black', 0.035, 0.035, 0.04]];
   const EMBLEMS = [['Pine', 0], ['Wolf', 8], ['Peaks', 9], ['Hammer', 10], ['Flame', 11], ['Stag', 12], ['Arrows', 13], ['Crown', 14]];
+  // [name, mark, colour, about, home, how they take you at the start, who they fight]
   const SIDES = [
-    ['The Garrison', 1, [0.30, 0.35, 0.20], 'What stayed of the army when the orders stopped. They call it keeping the peace.'],
-    ['The Red Tide', 2, [0.62, 0.09, 0.07], 'Raiders out of the foundries. They take trucks first.'],
-    ['The Chapter of Orrin', 3, [0.80, 0.77, 0.66], 'They keep the bells ringing, and everybody else outside the wall.'],
-    ['The Harbour Union', 4, [0.08, 0.24, 0.42], 'Dockers, crane crews and fishing families. The port still works because they do.'],
-    ['The Fenfolk', 5, [0.44, 0.38, 0.14], 'Eel catchers and reed cutters. They trade fair and say little.'],
-    ['The Wellkeepers', 6, [0.12, 0.46, 0.44], 'Nurses and gardeners with the last clean beds.'],
-    ['The Varnholt Linemen', 7, [0.88, 0.52, 0.08], "Engineers from the power works. They'll climb anything."],
+    ['The Garrison', 1, [0.30, 0.35, 0.20], 'What stayed of the army when the orders stopped. They call it keeping the peace.', 'Fort Aldous', 'They shoot on sight', [1, 2]],
+    ['The Red Tide', 2, [0.62, 0.09, 0.07], 'Raiders out of the foundries. They paint what they take red, and they take trucks first.', 'Cinderbrook', 'They shoot on sight', [0, 2, 3, 5, 6]],
+    ['The Chapter of Orrin', 3, [0.80, 0.77, 0.66], 'They keep the bells ringing, and everybody else outside the wall.', 'Saint Orrin', 'They shoot on sight', [0, 1, 4, 6]],
+    ['The Harbour Union', 4, [0.08, 0.24, 0.42], 'Dockers, crane crews and fishing families. The port still works because they do.', 'Port Merrow', 'They let you pass', [1]],
+    ['The Fenfolk', 5, [0.44, 0.38, 0.14], 'Eel catchers and reed cutters who know which ground holds. They trade fair and say little.', 'Sallowmere', 'They let you pass', [2]],
+    ['The Wellkeepers', 6, [0.12, 0.46, 0.44], 'Nurses and gardeners with the last clean water, and the last clean beds.', 'Queenswell', 'They let you pass', [1]],
+    ['The Varnholt Linemen', 7, [0.88, 0.52, 0.08], "Engineers from the power works. They want the lights back on, and they'll climb anything.", 'Varnholt', 'They let you pass', [1, 2]],
   ];
 
   // --- The marks. x and y go from -1 to 1, y up.
@@ -122,8 +123,24 @@
     wake();
   });
 
-  $('.flags').innerHTML = SIDES.map(([n, , , t]) => `<li><canvas width="360" height="256" aria-hidden="true"></canvas><h3>${n}</h3><p>${t}</p></li>`).join('');
-  document.querySelectorAll('.flags canvas').forEach((c, i) => add(c, flat(SIDES[i][1], SIDES[i][2])));
+  // Pick one, and the page flies its colours.
+  const box = $('.flags'), part = $('.factions'), about = $('.about');
+  box.innerHTML = SIDES.map(([n]) => `<button type="button"><canvas width="360" height="256" aria-hidden="true"></canvas><b>${n}</b></button>`).join('');
+  box.querySelectorAll('canvas').forEach((c, i) => add(c, flat(SIDES[i][1], SIDES[i][2])));
+  const meet = (i) => {
+    const [n, , rgb, text, home, mood, foes] = SIDES[i];
+    const pale = rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11 > 0.45;
+    part.style.setProperty('--field', `rgb(${rgb.map((v) => Math.round(v * 255 * (pale ? 1 : 0.86)))})`);
+    part.style.setProperty('--on', pale ? '#1a1912' : '#f2ecda');
+    [...box.children].forEach((b, k) => b.setAttribute('aria-pressed', k === i));
+    about.querySelector('h3').textContent = n;
+    about.querySelector('p').textContent = text;
+    $('[data-home]').textContent = home;
+    $('[data-mood]').textContent = mood;
+    $('[data-foes]').textContent = foes.map((f) => SIDES[f][0]).join(', ');
+  };
+  box.addEventListener('click', (e) => { const i = [...box.children].indexOf(e.target.closest('button')); if (i >= 0) meet(i); });
+  meet(1);
 
   // --- Yours.
   const mine = { emblem: 1, colour: 1, name: '' };
