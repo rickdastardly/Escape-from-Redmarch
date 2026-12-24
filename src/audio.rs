@@ -315,6 +315,11 @@ fn report(gun: HandKind, loud: f32) -> (&'static str, f32) {
         HandKind::Slr if loud < 50.0 => ("weapons/shots/quiet", 0.88),
         _ if loud < 50.0 => ("weapons/shots/quiet", 1.0),
         HandKind::Ak74m => ("weapons/shots/ak545", 1.0),
+        // A longer barrel, a deeper note.
+        HandKind::Rpk74 => ("weapons/shots/ak545", 0.92),
+        HandKind::Saiga12 => ("weapons/shots/shotgun", 1.06),
+        HandKind::Vityaz => ("weapons/shots/p38", 0.93),
+        HandKind::Stechkin => ("weapons/shots/pm", 1.07),
         // The short barrel's sharper and nastier.
         HandKind::Aks74u => ("weapons/shots/ak545", 1.09),
         HandKind::Slr => ("weapons/shots/l1a1", 1.0),
@@ -732,7 +737,7 @@ fn motors(
 mod tests {
     use super::*;
 
-    const GUNS: [HandKind; 8] = [HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
+    const GUNS: [HandKind; 12] = [HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
 
     fn files(folder: &str, take: &str) -> usize {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio").join(folder);

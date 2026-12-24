@@ -40,6 +40,11 @@ pub enum HandKind {
     Vss,
     Makarov,
     Slr,
+    // Made out of two of those (tools/build_family.py).
+    Rpk74,
+    Saiga12,
+    Vityaz,
+    Stechkin,
 }
 
 impl HandKind {
@@ -55,6 +60,10 @@ impl HandKind {
             ItemId::Vss => HandKind::Vss,
             ItemId::Slr => HandKind::Slr,
             ItemId::Makarov => HandKind::Makarov,
+            ItemId::Rpk74 => HandKind::Rpk74,
+            ItemId::Saiga12 => HandKind::Saiga12,
+            ItemId::Vityaz => HandKind::Vityaz,
+            ItemId::Stechkin => HandKind::Stechkin,
             _ => HandKind::Empty,
         }
     }
@@ -62,7 +71,7 @@ impl HandKind {
         !matches!(self, HandKind::Empty | HandKind::Hatchet | HandKind::Pickaxe)
     }
     pub fn is_handgun(self) -> bool {
-        matches!(self, HandKind::Pistol | HandKind::Makarov)
+        matches!(self, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin)
     }
 }
 
@@ -130,6 +139,14 @@ pub fn gun(kind: HandKind) -> GunStats {
         HandKind::Mr133 => GunStats { interval: 0.85, spread_hip: 1.4, spread: 0.2, rise: 3.3, drift: 0.3, wander: 0.7, reload: 0.4, ads_fov: 58.0, ergo: 48.0, shove: 0.05, flip: 3.8, pellet_spread: 2.2, per_shell: 0.55, length: 1.05, loud: 130.0, ..BASE },
         // PM, 9x18.
         HandKind::Makarov => GunStats { interval: 0.13, spread: 0.18, rise: 1.15, reload: 1.7, ergo: 90.0, shove: 0.014, flip: 3.2, ..BASE },
+        // RPK-74, 600 rpm from a long heavy barrel: slow to bring up, and then it stays there.
+        HandKind::Rpk74 => GunStats { interval: 0.1, barrel: 1.06, spread_hip: 3.0, spread: 0.036, rise: 0.34, drift: 0.07, wander: 0.14, reload: 3.3, ads_fov: 48.0, ergo: 30.0, shove: 0.012, flip: 0.55, auto: true, length: 1.06, loud: 135.0, zeros: RIFLE_ZEROS, ..BASE },
+        // Saiga-12: every pull's a shell, and every shell lifts it further.
+        HandKind::Saiga12 => GunStats { interval: 0.2, spread_hip: 1.7, spread: 0.22, rise: 3.0, drift: 0.42, wander: 0.8, reload: 2.9, ads_fov: 57.0, ergo: 44.0, shove: 0.046, flip: 3.2, pellet_spread: 2.5, length: 0.95, loud: 135.0, ..BASE },
+        // PP-19-01, 9x19, 750 rpm.
+        HandKind::Vityaz => GunStats { interval: 0.08, barrel: 1.12, spread_hip: 1.5, spread: 0.11, rise: 0.32, drift: 0.07, wander: 0.17, reload: 2.2, ads_fov: 55.0, ergo: 78.0, shove: 0.010, flip: 0.6, auto: true, length: 0.76, loud: 100.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
+        // APS, 9x18, 750 rpm if you let it.
+        HandKind::Stechkin => GunStats { interval: 0.08, barrel: 1.07, spread_hip: 2.0, spread: 0.15, rise: 0.92, drift: 0.2, wander: 0.5, reload: 1.8, ergo: 80.0, shove: 0.012, flip: 2.4, auto: true, ..BASE },
         // P38 service pistol, 9x19.
         _ => BASE,
     })
@@ -543,7 +560,12 @@ fn spawn_view_models(
         let grip = m.grip();
         commands.entity(vm).with_children(|p| {
             p.spawn((PlayerGun, GunKit::new(m.item(), &[]), scene(m.path), Transform::from_translation(grip)));
-            p.spawn(arms(m.path.trim_start_matches("guns/").trim_end_matches(".glb")));
+            // (The guns made from another's pieces are held just as that one is.)
+            p.spawn(arms(match m.kind {
+                HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => "ak74m",
+                HandKind::Stechkin => "makarov",
+                _ => m.path.trim_start_matches("guns/").trim_end_matches(".glb"),
+            }));
             spawn_flash(p, grip + m.muzzle);
         });
     }
@@ -573,8 +595,8 @@ fn spawn_view_models(
 
 pub fn hip_pose(kind: HandKind) -> Transform {
     match kind {
-        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
-        HandKind::Pistol | HandKind::Makarov => Transform::from_xyz(0.10, -0.125, -0.32),
+        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
+        HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin => Transform::from_xyz(0.10, -0.125, -0.32),
         HandKind::Hatchet => Transform::from_xyz(0.22, -0.27, -0.42).with_rotation(Quat::from_euler(EulerRot::XYZ, 0.25, 0.25, -0.35)),
         // The pickaxe is long: lean it forward and in towards the middle so the head is in view.
         HandKind::Pickaxe => Transform::from_xyz(0.22, -0.28, -0.40).with_rotation(Quat::from_euler(EulerRot::XYZ, -0.45, 0.3, 0.22)),
@@ -610,6 +632,7 @@ fn bench_frame(kind: HandKind) -> (Vec3, f32) {
         HandKind::Rifle => (crate::guns::AK_MUZZLE.z + crate::guns::AK_NOTCH_Z, 0.47, -0.08),
         HandKind::Pistol => (-0.318, -0.10, -0.045),
         HandKind::Makarov => (-0.255, -0.095, -0.06),
+        HandKind::Stechkin => (-0.285, -0.095, -0.065),
         k => match crate::arsenal::model(k) {
             Some(m) => (m.grip().z + m.muzzle.z, m.grip().z + if k == HandKind::Slr { 0.314 } else { 0.29 }, m.grip().y),
             None => (-0.6, 0.3, 0.0),

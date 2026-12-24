@@ -332,10 +332,13 @@ fn works(kind: HandKind) -> Option<Works> {
     let pistol = Works { by: By::Over, hold: Vec3::new(0.0, -0.12, 0.03), lip: None, out: Vec3::new(-0.03, -0.30, 0.22), top: Vec3::new(0.0, -0.020, 0.008), bolt: Vec3::new(0.0, 0.050, 0.002), travel: 0.027, breech: Vec3::ZERO };
     Some(match kind {
         HandKind::Rifle => rifle,
+        // (Their magazines are wider or slimmer than the rifle's, but come out the same way.)
+        HandKind::Rpk74 | HandKind::Saiga12 => Works { top: Vec3::new(0.0, 0.031, -0.101), hold: Vec3::new(0.0, -0.11, -0.20), ..rifle },
+        HandKind::Vityaz => Works { top: Vec3::new(0.0, 0.031, -0.120), hold: Vec3::new(0.0, -0.11, -0.165), ..rifle },
         HandKind::Ak74m => Works { top: Vec3::new(0.0, 0.031, -0.101), ..rifle },
         HandKind::Aks74u => Works { travel: 0.065, lip: Some(Vec3::new(0.0, -0.012, -0.175)), top: Vec3::new(0.0, 0.002, -0.108), ..rifle },
         HandKind::Vss => Works { hold: Vec3::new(0.0, -0.055, -0.15), lip: Some(Vec3::new(0.0, 0.0, -0.171)), top: Vec3::new(0.0, 0.016, -0.108), bolt: Vec3::new(0.0, 0.055, -0.15), travel: 0.07, ..rifle },
-        HandKind::Pistol | HandKind::Makarov => pistol,
+        HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin => pistol,
         HandKind::Mr133 => Works { hold: Vec3::new(0.0, -0.055, -0.15), lip: None, out: Vec3::new(-0.05, -0.30, 0.28), top: Vec3::ZERO, bolt: Vec3::ZERO, travel: 0.085, by: By::Right, breech: Vec3::ZERO },
         HandKind::Slr => Works { hold: Vec3::new(0.0, -0.075, -0.154), lip: Some(Vec3::new(0.0, 0.010, -0.193)), top: Vec3::new(0.0, 0.028, -0.114), bolt: Vec3::new(-0.045, 0.040, -0.200), travel: 0.085, by: By::Left, ..rifle },
         _ => return None,
@@ -903,7 +906,7 @@ pub fn animate(
 mod tests {
     use super::*;
 
-    const GUNS: [HandKind; 8] = [HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
+    const GUNS: [HandKind; 12] = [HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
 
     /// Nothing jumps from one moment to the next, and everything ends where it began.
     #[test]

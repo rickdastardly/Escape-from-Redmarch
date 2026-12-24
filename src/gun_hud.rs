@@ -144,7 +144,7 @@ fn setup(mut commands: Commands) {
 
 /// Guns whose bolt or slide stays back on an empty magazine: you can see they're done.
 fn stays_open(k: HandKind) -> bool {
-    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Slr)
+    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::Slr)
 }
 
 /// What the line at the bottom says, if anything.

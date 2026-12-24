@@ -891,7 +891,7 @@ impl Plugin for LimbsPlugin {
 /// How far a gun comes back into the shoulder.
 fn shove(kind: HandKind) -> f32 {
     match kind {
-        HandKind::Mr133 => 0.075,
+        HandKind::Mr133 | HandKind::Saiga12 => 0.075,
         k if k.is_handgun() => 0.040,
         HandKind::Vss => 0.022,
         _ => 0.030,

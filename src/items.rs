@@ -118,6 +118,14 @@ pub enum ItemId {
     MakarovMag,
     /// Off a Garrison soldier (23 Dec). Varley wants them; Corwin pays for them.
     DogTag,
+    // Four more guns, and what feeds them, added 24 Dec (arsenal.rs).
+    Rpk74,
+    Saiga12,
+    Vityaz,
+    Stechkin,
+    SaigaMag,
+    VityazMag,
+    StechkinMag,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -176,6 +184,13 @@ impl ItemId {
             Ammo9x18 => d("9x18 PM rounds", "9x18", 1, 1, 50, Ammo, "Ammunition for the PM pistol."),
             Ak74m => d("AK-74M assault rifle", "AK-74M", 5, 2, 1, Weapon, "5.45x39, 30-round magazine, auto and semi."),
             Aks74u => d("AKS-74U carbine", "AKS-74U", 4, 2, 1, Weapon, "5.45x39, 30 rounds, auto and semi. Short, handy and loud."),
+            Rpk74 => d("RPK-74 light machine gun", "RPK-74", 6, 2, 1, Weapon, "5.45x39, 45-round magazine, auto and semi. Heavy, steady and in no hurry."),
+            Saiga12 => d("Saiga-12 shotgun", "SAIGA-12", 5, 2, 1, Weapon, "12 gauge, 8-round magazine, a shell every time you pull the trigger."),
+            Vityaz => d("PP-19-01 submachine gun", "PP-19-01", 4, 2, 1, Weapon, "9x19, 30-round magazine, auto and semi. Quick, flat and easy to hold."),
+            Stechkin => d("Stechkin APS pistol", "APS", 2, 1, 1, Weapon, "9x18, 20-round magazine. A pistol with a full-auto setting."),
+            SaigaMag => d("Saiga 8-shell magazine", "8 SH", 1, 2, 1, Magazine, "12 gauge. For the Saiga-12."),
+            VityazMag => d("PP-19-01 30-round magazine", "30 RD", 1, 2, 1, Magazine, "9x19. For the PP-19-01."),
+            StechkinMag => d("APS 20-round magazine", "20 RD", 1, 1, 1, Magazine, "9x18, twenty rounds. For the Stechkin."),
             Mr133 => d("MR-133 shotgun", "MR-133", 5, 1, 1, Weapon, "12 gauge pump action, 6 in the tube."),
             Vss => d("VSS Vintorez", "VSS", 5, 2, 1, Weapon, "9x39 suppressed rifle, 10 rounds, auto and semi."),
             Slr => d("L1A1 self-loading rifle", "L1A1", 5, 2, 1, Weapon, "7.62x51, 20-round magazine, semi only. Reaches further than anything else here."),
@@ -279,6 +294,13 @@ impl ItemId {
             Ammo9x18 => "9x18mm Makarov. The old Soviet pistol round: cheap, common and short on punch.",
             Ak74m => "The Russian army's AK-74M in 5.45x39mm, with a folding polymer stock and a side rail. Controllable on full auto and accurate in short bursts.",
             Aks74u => "A cut-down AKS-74U with a folding wire stock and an OKP-7 reflex sight. Short enough for rooms and vehicles, loud and lively on full auto.",
+            Rpk74 => "The RPK-74: a Kalashnikov with a long heavy barrel, a bipod and a magazine that goes on and on. Built to sit at one end of a street and own the other. This one still has its laminated birch.",
+            Saiga12 => "A Saiga-12, which is what you get when somebody asks a Kalashnikov to be a shotgun. Eight shells in a box, and all of them as fast as your finger. It climbs. Hold on.",
+            Vityaz => "The PP-19-01 Vityaz, a police submachine gun on a short Kalashnikov receiver. Takes ordinary 9x19, hardly moves in your hands, and won't do much past the end of the road.",
+            Stechkin => "The Stechkin APS, made for tank crews who'd have to climb out and fight. Twenty rounds of 9x18, and a selector that goes one further than a pistol's should.",
+            SaigaMag => "Eight shells in a fat plastic box. Load it with buckshot, or slugs, and remember which.",
+            VityazMag => "A slim box for thirty 9x19. Nearly straight, because the rounds are.",
+            StechkinMag => "Twenty short rounds in two rows. It gets stiff after fifteen.",
             Mr133 => "A Russian MR-133 pump-action 12 gauge with a wooden stock and pump. Holds six shells in the tube. Rack it, point it, end the argument.",
             Slr => "The L1A1, the old British service rifle: walnut, blued steel and a full-power 7.62x51 round. It came out of a farmhouse gun cabinet, not an armoury. One shot at a time, and one is usually enough, but it kicks and it's as long as a fence post.",
             Ammo762x51 => "7.62x51mm ball. Twice the powder of the short 7.62: it shoots flatter, hits harder and goes through timber, car doors and most plates.",
@@ -399,8 +421,8 @@ impl ItemId {
     pub fn rarity(self) -> Rarity {
         use ItemId::*;
         match self {
-            GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
-            Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
+            GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | Rpk74 | Saiga12 | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
+            Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | Vityaz | Stechkin | SaigaMag | VityazMag | StechkinMag | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
             _ => Rarity::Common,
         }
     }
@@ -422,6 +444,13 @@ impl ItemId {
             Ak74m => 1000,
             Aks74u => 800,
             Mr133 => 480,
+            Rpk74 => 1500,
+            Saiga12 => 980,
+            Vityaz => 820,
+            Stechkin => 360,
+            SaigaMag => 60,
+            VityazMag => 45,
+            StechkinMag => 30,
             Vss => 1700,
             Slr => 1450,
             Pistol => 180,
@@ -551,6 +580,13 @@ impl ItemId {
             Ak74m => 3.4,
             Aks74u => 2.7,
             Mr133 => 3.4,
+            Rpk74 => 4.9,
+            Saiga12 => 3.6,
+            Vityaz => 2.9,
+            Stechkin => 1.02,
+            SaigaMag => 0.25,
+            VityazMag => 0.18,
+            StechkinMag => 0.09,
             Vss => 2.6,
             Slr => 4.4,
             Ammo762x51 => 0.024,
@@ -638,6 +674,10 @@ impl ItemId {
             ItemId::Pistol => Some((8, ItemId::Ammo9)),
             ItemId::Ak74m | ItemId::Aks74u => Some((30, ItemId::Ammo545)),
             ItemId::Mr133 => Some((6, ItemId::Ammo12g)),
+            ItemId::Rpk74 => Some((45, ItemId::Ammo545)),
+            ItemId::Saiga12 => Some((8, ItemId::Ammo12g)),
+            ItemId::Vityaz => Some((30, ItemId::Ammo9)),
+            ItemId::Stechkin => Some((20, ItemId::Ammo9x18)),
             ItemId::Vss => Some((10, ItemId::Ammo9x39)),
             ItemId::Slr => Some((20, ItemId::Ammo762x51)),
             ItemId::Makarov => Some((8, ItemId::Ammo9x18)),
@@ -650,12 +690,12 @@ impl ItemId {
         use ItemId::*;
         match self {
             Rifle | MagAkm | PolymerMag | Mag762x45 => &[Ammo762, Ammo762Ap],
-            Ak74m | Aks74u | Mag545x30 | Mag545x45 => &[Ammo545, Ammo545Ap],
-            Mr133 => &[Ammo12g, Ammo12gSlug],
+            Ak74m | Aks74u | Rpk74 | Mag545x30 | Mag545x45 => &[Ammo545, Ammo545Ap],
+            Mr133 | Saiga12 | SaigaMag => &[Ammo12g, Ammo12gSlug],
             Vss | VssMag10 | VssMag20 => &[Ammo9x39],
             Slr | SlrMag20 | SlrMag30 => &[Ammo762x51],
             Pistol | PistolMag => &[Ammo9],
-            Makarov | MakarovMag => &[Ammo9x18],
+            Makarov | MakarovMag | Stechkin | StechkinMag => &[Ammo9x18],
             _ => &[],
         }
     }
@@ -672,17 +712,17 @@ impl ItemId {
 
     /// Rifles and shotguns: they go in the primary and secondary slots.
     pub fn is_long_gun(self) -> bool {
-        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr)
+        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr | ItemId::Rpk74 | ItemId::Saiga12 | ItemId::Vityaz)
     }
 
     /// Pistols: they go in the sidearm slot.
     pub fn is_handgun(self) -> bool {
-        matches!(self, ItemId::Pistol | ItemId::Makarov)
+        matches!(self, ItemId::Pistol | ItemId::Makarov | ItemId::Stechkin)
     }
 }
 
 /// Every gun, for "fits" lists on ammunition.
-pub const GUNS: [ItemId; 8] = [ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Slr, ItemId::Mr133, ItemId::Vss, ItemId::Pistol, ItemId::Makarov];
+pub const GUNS: [ItemId; 12] = [ItemId::Rifle, ItemId::Ak74m, ItemId::Rpk74, ItemId::Aks74u, ItemId::Vityaz, ItemId::Slr, ItemId::Vss, ItemId::Mr133, ItemId::Saiga12, ItemId::Pistol, ItemId::Makarov, ItemId::Stechkin];
 
 static NEXT_UID: AtomicU32 = AtomicU32::new(1);
 
@@ -1455,6 +1495,9 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: Ammo12g, qty: 6, needs: &[(MetalParts, 2), (Stone, 2), (Cloth, 1)], station: Station::Workbench },
     Recipe { out: PistolMag, qty: 1, needs: &[(MetalParts, 2)], station: Station::Workbench },
     Recipe { out: MakarovMag, qty: 1, needs: &[(MetalParts, 2)], station: Station::Workbench },
+    Recipe { out: StechkinMag, qty: 1, needs: &[(MetalParts, 4)], station: Station::Workbench },
+    Recipe { out: VityazMag, qty: 1, needs: &[(MetalParts, 4)], station: Station::Workbench },
+    Recipe { out: SaigaMag, qty: 1, needs: &[(MetalParts, 5)], station: Station::Workbench },
     Recipe { out: MagAkm, qty: 1, needs: &[(MetalParts, 5)], station: Station::Workbench },
     Recipe { out: Mag545x30, qty: 1, needs: &[(MetalParts, 5)], station: Station::Workbench },
     Recipe { out: SlrMag20, qty: 1, needs: &[(MetalParts, 6)], station: Station::Workbench },
@@ -1567,6 +1610,11 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.12, Item::new(IntelFolder, 1), &mut out);
             maybe(0.18, worn(Ak74m, 0), &mut out);
             maybe(0.12, worn(Aks74u, 0), &mut out);
+            maybe(0.07, worn(Rpk74, 0), &mut out);
+            maybe(0.12, worn(Vityaz, 0), &mut out);
+            maybe(0.05, worn(Saiga12, 0), &mut out);
+            maybe(0.12, Item::new(VityazMag, 1), &mut out);
+            maybe(0.06, Item::new(Mag545x45, 1), &mut out);
             maybe(0.05, worn(Vss, 0), &mut out);
             maybe(0.08, worn(Slr, 0), &mut out);
             maybe(0.2, Item::new(Ammo762x51, 20), &mut out);
@@ -1670,6 +1718,7 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.45, Item::new(IntelFolder, 1), &mut out);
             maybe(0.3, Item::new(Adrenaline, 1), &mut out);
             maybe(0.35, worn(Makarov, 8), &mut out);
+            maybe(0.15, worn(Stechkin, 20), &mut out);
             maybe(0.3, Item::new(Ammo545Ap, 30), &mut out);
             maybe(0.3, Item::new(Ammo762Ap, 30), &mut out);
         }
@@ -1713,6 +1762,11 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
             maybe(0.2, worn(Pistol, 0), &mut out);
             maybe(0.1, Item::new(GoldChain, 1), &mut out);
             maybe(0.15, worn(Mr133, 0), &mut out);
+            maybe(0.07, worn(Saiga12, 0), &mut out);
+            maybe(0.12, Item::new(SaigaMag, 1), &mut out);
+            maybe(0.1, worn(Vityaz, 0), &mut out);
+            maybe(0.1, worn(Stechkin, 0), &mut out);
+            maybe(0.15, Item::new(StechkinMag, 1), &mut out);
             maybe(0.25, worn(Makarov, 0), &mut out);
             maybe(0.4, Item::new(Ammo9x18, 24), &mut out);
             maybe(0.3, Item::new(MakarovMag, 1), &mut out);

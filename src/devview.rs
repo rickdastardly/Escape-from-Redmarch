@@ -38,7 +38,7 @@
 use crate::{items::{Inventory, Item, ItemId}, player::Player, rtx::RtxState, settings::Settings, sky::{DayClock, ExposureState}, terrain::Terrain, weapons::Hands};
 use bevy::prelude::*;
 
-const WEAPONS: [ItemId; 10] = [ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
+const WEAPONS: [ItemId; 14] = [ItemId::Rpk74, ItemId::Saiga12, ItemId::Vityaz, ItemId::Stechkin, ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
 
 #[derive(Resource)]
 struct LookFile(String);

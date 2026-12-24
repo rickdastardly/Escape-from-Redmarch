@@ -114,6 +114,14 @@ impl Skill {
 
     /// The mastery of a gun.
     pub fn of(gun: HandKind) -> Option<Skill> {
+        // (Guns made of another's parts go by what you know of that one.)
+        let gun = match gun {
+            HandKind::Rpk74 => HandKind::Ak74m,
+            HandKind::Vityaz => HandKind::Aks74u,
+            HandKind::Saiga12 => HandKind::Mr133,
+            HandKind::Stechkin => HandKind::Makarov,
+            k => k,
+        };
         Skill::ALL.into_iter().find(|s| s.gun().is_some_and(|g| HandKind::from_item(g) == gun))
     }
 

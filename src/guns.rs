@@ -97,6 +97,23 @@ const MR133: &[PartSlot] = &[
     slot("Tube", "6-shell tube", &[ShellTube]),
     slot("Tactical", "None", TACTICAL),
 ];
+const RPK: &[PartSlot] = &[
+    slot("Muzzle", "Muzzle brake", &[Suppressor545]),
+    slot("Mount", "None", &[SideRail]),
+    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot("Tactical", "None", TACTICAL),
+];
+const SAIGA: &[PartSlot] = &[
+    slot("Mount", "None", &[SideRail]),
+    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot("Tactical", "None", TACTICAL),
+];
+const VITYAZ: &[PartSlot] = &[
+    slot("Muzzle", "Muzzle nut", &[SuppressorPistol]),
+    slot("Mount", "None", &[SideRail]),
+    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot("Tactical", "None", TACTICAL),
+];
 const HANDGUN: &[PartSlot] = &[slot("Muzzle", "Bare barrel", &[SuppressorPistol])];
 
 /// The slots on a gun, muzzle first.
@@ -109,6 +126,10 @@ pub fn slots(gun: ItemId) -> &'static [PartSlot] {
         Slr => SLR,
         Mr133 => MR133,
         Pistol | Makarov => HANDGUN,
+        Rpk74 => RPK,
+        Saiga12 => SAIGA,
+        Vityaz => VITYAZ,
+        Stechkin => HANDGUN,
         _ => &[],
     }
 }
@@ -278,8 +299,14 @@ pub fn place(gun: ItemId, part: ItemId) -> Option<Transform> {
         (Rifle, RedDot | PrismSight) => at(-0.005, 0.032, 0.07),
         (Rifle, WeaponLight | LaserSight) => at(-0.013, -0.0495, -0.395),
         (Ak74m, Suppressor545) => at(0.0, 0.035, -0.578),
-        (Ak74m, SideRail) => Transform::IDENTITY,
-        (Ak74m, RedDot | PrismSight) => at(0.0, 0.0905, -0.05),
+        (Rpk74, Suppressor545) => at(0.0, 0.035, -0.743),
+        (Rpk74, WeaponLight | LaserSight) => at(0.0, 0.035, -0.645),
+        (Saiga12, WeaponLight | LaserSight) => at(0.0, 0.035, -0.508),
+        (Vityaz, SuppressorPistol) => at(0.0, 0.035, -0.470),
+        (Vityaz, WeaponLight | LaserSight) => at(0.0, 0.035, -0.428),
+        (Stechkin, SuppressorPistol) => at(0.0, 0.0165, -0.1515),
+        (Ak74m | Rpk74 | Saiga12 | Vityaz, SideRail) => Transform::IDENTITY,
+        (Ak74m | Rpk74 | Saiga12 | Vityaz, RedDot | PrismSight) => at(0.0, 0.0905, -0.05),
         (Ak74m, WeaponLight | LaserSight) => at(0.0, 0.035, -0.508),
         // Slides over the flash hider.
         (Aks74u, Suppressor545) => at(0.0, 0.0303, -0.404).with_scale(Vec3::new(1.06, 1.06, 1.0)),
@@ -520,7 +547,7 @@ fn dress_guns(
                     "Magazine_30" => has(SlrMag30),
                     _ => true,
                 };
-            } else if kit.gun == Ak74m && name.starts_with("Barrel1_") {
+            } else if matches!(kit.gun, Ak74m | Rpk74) && name.starts_with("Barrel1_") {
                 // The factory brake comes off for a suppressor.
                 shown = !mods.contains(&Suppressor545);
             }

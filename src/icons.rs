@@ -34,6 +34,7 @@ icons! {
     MuzzleBrake => "muzzlebrake", Choke => "choke", RailHandguard => "railhandguard", Foregrip => "foregrip",
     SideRail => "siderail", RedDot => "reddot", PrismSight => "prismsight", RubberGrip => "rubbergrip",
     FoldingStock => "foldingstock", PolymerMag => "polymermag", Mag762x45 => "mag762x45", Mag545x45 => "mag545x45",
+    Rpk74 => "rpk74", Saiga12 => "saiga12", Vityaz => "vityaz", Stechkin => "stechkin", SaigaMag => "magsaiga", VityazMag => "magvityaz", StechkinMag => "magaps",
     MagAkm => "magakm", Mag545x30 => "mag545", VssMag10 => "vssmag10", SlrMag20 => "slrmag20", PistolMag => "magp38", MakarovMag => "magpm",
     VssMag20 => "vssmag20", ShellTube => "shelltube", WeaponLight => "weaponlight", LaserSight => "lasersight",
     FragGrenade => "fraggrenade", SmokeGrenade => "smokegrenade",

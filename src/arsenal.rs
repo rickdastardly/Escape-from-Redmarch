@@ -34,6 +34,11 @@ pub const MODELS: &[GunModel] = &[
     GunModel { kind: HandKind::Slr, path: "guns/slr.glb", sight: 0.0815, muzzle: Vec3::new(0.0, 0.030, -0.829), lift: 1.5 },
     // FractalStructure, "Makarov pistol" (CC-BY-4.0).
     GunModel { kind: HandKind::Makarov, path: "guns/makarov.glb", sight: 0.0315, muzzle: Vec3::new(0.0, 0.0165, -0.1235), lift: 1.3 },
+    // Out of the pieces of the AK-74M and the Makarov above, by tools/build_family.py.
+    GunModel { kind: HandKind::Rpk74, path: "guns/rpk74.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.8175), lift: 1.9 },
+    GunModel { kind: HandKind::Saiga12, path: "guns/saiga12.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.633), lift: 1.8 },
+    GunModel { kind: HandKind::Vityaz, path: "guns/vityaz.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.497), lift: 1.9 },
+    GunModel { kind: HandKind::Stechkin, path: "guns/stechkin.glb", sight: 0.0315, muzzle: Vec3::new(0.0, 0.0165, -0.1535), lift: 1.3 },
 ];
 
 /// Where the AKM kit's grip sits in the rifle view model (kit space, pushed back by

@@ -609,6 +609,10 @@ ITEMS = [
     ("ammo762x51", (1, 1), proc_ammo762x51, dict(view="tq")),
     # Guns normalised by tools/build_gun.py (assets/guns/<name>.glb, muzzle along -Z).
     ("ak74m", (5, 2), "gun:ak74m", dict(view="side", up="z")),
+    ("rpk74", (6, 2), "gun:rpk74", dict(view="side", up="z")),
+    ("saiga12", (5, 2), "gun:saiga12", dict(view="side", up="z")),
+    ("vityaz", (4, 2), "gun:vityaz", dict(view="side", up="z")),
+    ("stechkin", (2, 1), "gun:stechkin", dict(view="side", up="z")),
     ("aks74u", (4, 2), "gun:aks74u", dict(view="side", up="z")),
     ("slr", (5, 2), "gun:slr", dict(light=1.4, view="side", up="z", without=("furniture/black", "Magazine_30"))),
     ("mr133", (5, 1), "gun:mr133", dict(view="side", up="z")),
@@ -646,6 +650,9 @@ ITEMS = [
     # The magazines the guns come with (mags.rs).
     ("magakm", (1, 2), "kit:mag/steel", dict(light=1.9, view="tq", turn=60)),
     ("mag545", (1, 2), "gun:ak74m", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magsaiga", (1, 2), "gun:saiga12", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magvityaz", (1, 2), "gun:vityaz", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magaps", (1, 1), lambda: proc_pistol_mag(0.034, (0.055, 0.057, 0.062), (0.45, 0.26, 0.15)), dict(light=1.6, view="tq", turn=50)),
     ("vssmag10", (1, 1), "part:VssMag20", dict(light=2.3, view="tq", turn=62, stretch=(0.86, 0.92, 0.66), extra=lambda: top_rounds(0.0046))),
     ("slrmag20", (1, 2), "gun:slr", dict(light=1.9, view="tq", turn=60, keep="Magazine_20")),
     ("magp38", (1, 1), lambda: proc_pistol_mag(0.0285, (0.10, 0.10, 0.105), (0.62, 0.44, 0.20)), dict(light=1.6, view="tq", turn=50)),

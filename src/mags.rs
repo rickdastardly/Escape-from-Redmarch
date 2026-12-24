@@ -25,8 +25,9 @@ pub fn holds(id: ItemId) -> Option<u16> {
         MagAkm | PolymerMag | Mag545x30 | SlrMag30 => 30,
         Mag762x45 | Mag545x45 => 45,
         VssMag10 => 10,
-        VssMag20 | SlrMag20 => 20,
-        PistolMag | MakarovMag => 8,
+        VssMag20 | SlrMag20 | StechkinMag => 20,
+        VityazMag => 30,
+        PistolMag | MakarovMag | SaigaMag => 8,
         _ => return None,
     })
 }
@@ -37,6 +38,10 @@ pub fn factory(gun: ItemId) -> Option<ItemId> {
     Some(match gun {
         Rifle => MagAkm,
         Ak74m | Aks74u => Mag545x30,
+        Rpk74 => Mag545x45,
+        Saiga12 => SaigaMag,
+        Vityaz => VityazMag,
+        Stechkin => StechkinMag,
         Vss => VssMag10,
         Slr => SlrMag20,
         Pistol => PistolMag,
@@ -165,8 +170,8 @@ pub fn loose(inv: &Inventory, mag: &Item, asked: Option<ItemId>) -> Option<ItemI
 pub fn per_round(id: ItemId) -> f32 {
     use ItemId::*;
     match id {
-        PistolMag | MakarovMag | Pistol | Makarov => 0.42,
-        SlrMag20 | SlrMag30 | Slr => 0.62,
+        PistolMag | MakarovMag | StechkinMag | VityazMag | Pistol | Makarov | Stechkin | Vityaz => 0.42,
+        SlrMag20 | SlrMag30 | Slr | SaigaMag | Saiga12 => 0.62,
         VssMag10 | VssMag20 | Vss => 0.58,
         _ => 0.52,
     }
