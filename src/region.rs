@@ -798,6 +798,7 @@ impl Region {
 
     fn land(&mut self, f: &File, towns: &[Town], gates: &[(&str, Side)], ways_in: &[(&str, Side, Vec2, Vec2)]) {
         let r = self;
+        let (sites, roads) = (r.sites.len(), r.roads.len());
         for s in &f.towns {
             r.town(towns.iter().find(|t| t.name == s.name).unwrap(), s, gates);
         }
@@ -827,6 +828,12 @@ impl Region {
             }
             r.roads.push(Road { name: leak(&road.name), way: Way::Tarmac, points: curve(&line) });
         }
+        // No house where a road ended up: a curve can bring one closer than the plan had it.
+        let (new, mut n) = (&r.roads[roads..], 0);
+        r.sites.retain(|s| {
+            n += 1;
+            n <= sites || s.plan().is_none() || !new.iter().any(|w| w.points.iter().any(|p| p.distance(s.at) < 60.0 && s.covers(*p, w.way.half() + 0.4)))
+        });
         for v in &f.villages {
             r.village(v);
         }

@@ -132,6 +132,50 @@ pub struct Scav {
     pub hand: Vec3,
     /// The middle of the head as drawn, from the feet.
     pub skull: Vec3,
+    /// Somebody in a friend's game, not ours to move (coop.rs).
+    pub afar: Option<Afar>,
+    /// What's landed on somebody of a friend's, to be passed on.
+    pub wounds: Vec<crate::coop::Wound>,
+}
+
+/// Whose they are, when they're run by a friend's game: which friend, and what that game calls
+/// them (0 is the friend themselves).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Afar {
+    pub friend: u8,
+    pub id: u32,
+}
+
+/// How somebody's standing and what they're at, as one game tells another.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Pose {
+    pub at: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub look: [f32; 2],
+    pub speed: f32,
+    pub crouch: bool,
+    pub aiming: bool,
+    pub raised: bool,
+    /// Seconds of a reload still to go, and how long it takes altogether.
+    pub reload: [f32; 2],
+    pub shots: u32,
+}
+
+impl Pose {
+    /// Part of the way from this to `b`.
+    pub fn towards(&self, b: &Self, u: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * u;
+        let turn = (b.yaw - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        Self {
+            at: std::array::from_fn(|i| mix(self.at[i], b.at[i])),
+            yaw: self.yaw + turn * u,
+            pitch: mix(self.pitch, b.pitch),
+            look: std::array::from_fn(|i| mix(self.look[i], b.look[i])),
+            speed: mix(self.speed, b.speed),
+            ..if u < 0.5 { *self } else { *b }
+        }
+    }
 }
 
 /// What someone is to the others.
@@ -222,6 +266,8 @@ impl Scav {
             look: Vec2::ZERO,
             muzzle: None,
             skull: Vec3::Y * 1.66,
+            afar: None,
+            wounds: Vec::new(),
             hand: Vec3::ZERO,
         }
     }
@@ -315,6 +361,13 @@ const LET_GO: f32 = 0.52;
 /// A bullet or a blade reaching a scav: their armour first, then what's behind it.
 pub fn hit_scav(s: &mut Scav, part: Part, dmg: f32, pen: f32, from: Vec3, rng: &mut impl Rng) {
     if s.dead {
+        return;
+    }
+    if s.afar.is_some() {
+        // Not ours to hurt: their own game sees to it.
+        s.wounds.push(crate::coop::Wound { part, amount: dmg, pen, from: from.to_array() });
+        s.hits += 1;
+        s.knock = (from, (dmg / 38.0).clamp(0.0, 1.0), part);
         return;
     }
     let mut dmg = dmg;
@@ -818,7 +871,7 @@ fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut sc
         for (tr, mut sc) in &mut scavs {
             // (It's nothing to them if they've no quarrel with you, and yours stay by you.)
             let mind = sc.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(sc.side));
-            if sc.dead || sc.side == Side::Yours || s.by_player && !mind {
+            if sc.dead || sc.afar.is_some() || sc.side == Side::Yours || s.by_player && !mind {
                 continue;
             }
             let d = tr.translation.distance(s.pos);
@@ -880,7 +933,7 @@ fn think(
     let alive = *mode != crate::UiMode::Dead;
     let eye_p = ptr.translation + Vec3::Y * (player.eye() - 0.1) + player.lean_offset(ptr.rotation) * 0.8;
     for (e, tr, mut s) in &mut scavs {
-        if s.dead {
+        if s.dead || s.afar.is_some() {
             continue;
         }
         s.think -= dt;
@@ -1008,7 +1061,7 @@ fn act(
     let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
     let you = Mark { who: None, side: Side::Yours, at: ptr.translation, eye: pcam, vel: player.vel, moving: player.moving, crouch: player.crouch, prone: player.prone, lean: player.lean, roused: false };
     for (e, mut tr, mut s) in &mut scavs {
-        if s.dead {
+        if s.dead || s.afar.is_some() {
             continue;
         }
         let mark = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f))).copied().unwrap_or(you);
@@ -1465,6 +1518,17 @@ fn barrel(s: &Scav, pos: Vec3, colliders: &Colliders) -> Vec3 {
 }
 
 impl Scav {
+    #[allow(dead_code)] // Until friends share who they fight.
+    pub fn pose(&self, at: Vec3) -> Pose {
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots }
+    }
+
+    pub fn stand(&mut self, p: &Pose) {
+        (self.yaw, self.pitch, self.look, self.speed) = (p.yaw, p.pitch, Vec2::from_array(p.look), p.speed);
+        (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
+        [self.reload_t, self.reload_all] = p.reload;
+    }
+
     /// In and out from behind cover `c`, once they're at it.
     fn peek(&mut self, c: &Cover, dt: f32, pos: Vec3, rng: &mut impl Rng) {
         let there = pos.with_y(c.at.y).distance(c.at) < c.at.distance(c.peek) + 0.5;

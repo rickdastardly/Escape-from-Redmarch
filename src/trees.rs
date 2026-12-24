@@ -70,7 +70,7 @@ impl Geo {
             p.y = y;
             p
         };
-        let mut ys = vec![-0.6, -0.12, 0.05, 0.18, 0.34, 0.56, 0.9, 1.5, 2.5];
+        let mut ys = vec![-0.6, -0.12, 0.05, 0.18, 0.34, 0.56, CHEST[0], CHEST[1], 2.5];
         ys.extend([0.3, 0.45, 0.6, 0.75, 0.88, 1.0].map(|t| height * t).into_iter().filter(|y| *y > 3.0));
         let reps = (TAU * r0 / BARK).round().max(1.0);
         let start = self.pos.len() as u32;
@@ -166,12 +166,38 @@ pub fn firs() -> Vec<(TreeMeshes, Vec2)> {
         .collect()
 }
 
-/// How thick a trunk is where an axe goes in: the furthest its bark comes out at about chest height.
-pub fn girth(bark: &Mesh) -> f32 {
-    let Some(VertexAttributeValues::Float32x3(p)) = bark.attribute(Mesh::ATTRIBUTE_POSITION) else { return 0.36 };
-    let r = p.iter().filter(|p| (0.85..1.55).contains(&p[1])).map(|p| p[0].hypot(p[2])).filter(|r| *r < 0.6).fold(0.0, f32::max);
-    if r > 0.1 { r } else { 0.36 }
+/// Where a trunk's bark is at the height an axe goes in, all the way round, at two heights.
+#[derive(Clone, Default)]
+pub struct Girth([(f32, Vec<f32>); 2]);
+
+impl Girth {
+    /// The two rings of the trunk either side of chest height. (Not whatever sticks out of it.)
+    pub fn of(bark: &Mesh) -> Self {
+        let Some(VertexAttributeValues::Float32x3(p)) = bark.attribute(Mesh::ATTRIBUTE_POSITION) else { return default() };
+        Self(CHEST.map(|y| (y, p.iter().skip_while(|p| p[1] != y).take_while(|p| p[1] == y).map(|p| p[0].hypot(p[2])).collect())))
+    }
+
+    /// From the middle to the bark at height `y`, looking along (sin `way`, cos `way`).
+    pub fn at(&self, y: f32, way: f32) -> f32 {
+        let [low, high] = &self.0;
+        let round = |r: &[f32]| {
+            let Some(n) = r.len().checked_sub(1).filter(|n| *n > 0) else { return 0.36 };
+            let t = ((way - TAU / 4.0) / TAU).rem_euclid(1.0) * n as f32;
+            let i = (t as usize).min(n - 1);
+            r[i] + (r[i + 1] - r[i]) * (t - i as f32)
+        };
+        let (a, b) = (round(&low.1), round(&high.1));
+        a + (b - a) * ((y - low.0) / (high.0 - low.0).max(0.01)).clamp(0.0, 1.0)
+    }
+
+    /// How thick to take it for, to walk into or shoot.
+    pub fn most(&self) -> f32 {
+        self.0[0].1.iter().copied().reduce(f32::max).unwrap_or(0.36)
+    }
 }
+
+/// The rings of a trunk an axe goes in between.
+const CHEST: [f32; 2] = [0.9, 1.5];
 
 pub const FIRS: usize = 8;
 
@@ -301,7 +327,7 @@ mod tests {
     #[test]
     fn trunks_are_as_thick_as_they_look() {
         for (t, _) in firs() {
-            let r = girth(&t.bark);
+            let r = Girth::of(&t.bark).most();
             assert!((0.27..0.56).contains(&r) && r != 0.36, "{r}");
         }
     }

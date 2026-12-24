@@ -11,6 +11,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Four times the size again: sixteen kilometres across, in twelve territories.** The old cities have moved out to make room, and it's a five to ten minute drive from one to the next, even in a pickup.
 - **Something on the way, every way.** Four new territories lie between: the Barrows, High Harrock, the Weald and Greyfield, each with a town of its own. Hundreds more villages, farms, sawmills, depots, camps and lonely houses, all of them worth stopping for.
 - Twelve more trucks to find, and eight more people to win over.
+- The map is the same on every PC, down to the last house.
 - Your old saves still work: your base, your trucks and what you'd dropped have moved with the ground they stood on.
 
 **Cities**
@@ -69,6 +70,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 **The woods**
 
 - Firs have proper dark branches under their needles, all the way out.
+- **An axe cuts into the trunk now,** straight across below and sloping above, and deeper with every blow. Trunks are only as wide as they look, so you can get by them, and so can a bullet.
 
 **People**
 

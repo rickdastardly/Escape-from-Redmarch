@@ -129,19 +129,19 @@ struct Chip {
 #[derive(Resource)]
 struct Splinter(Handle<Mesh>, Handle<StandardMaterial>);
 
-/// The cut in a trunk, a child of the tree, and how far from the middle the bark is. It opens up
+/// The cut in a trunk, a child of the tree: how high up it is, and which way it faces. It opens up
 /// with every blow.
-#[derive(Component)]
-struct Notch(f32);
+#[derive(Component, Clone, Copy)]
+struct Notch(f32, f32);
 
 /// The bare wood of a notch, and one of these for each tree that's been hit.
 #[derive(Resource)]
 struct BareWood(Handle<StandardMaterial>);
 
-/// A cut in a trunk of radius `r`, the way an axe leaves it: straight across the back, nearly flat
+/// A cut in a trunk with its bark `r` from the middle (by the angle from the cut's), the way an axe leaves it: straight across the back, nearly flat
 /// below and sloping above, bigger the `deep`er it is. It really does go in: `INTO_BARK` has it
 /// drawn through the bark that's still there.
-fn notch(r: f32, deep: f32) -> Mesh {
+fn notch(r: impl Fn(f32) -> f32, deep: f32) -> Mesh {
     use bevy::{asset::RenderAssetUsages, mesh::{Indices, PrimitiveTopology}};
     const ALONG: usize = 56;
     // From the top edge to the back, and from there to the bottom edge: how far in, and how light.
@@ -165,14 +165,20 @@ fn notch(r: f32, deep: f32) -> Mesh {
     for i in 0..=ALONG {
         let u = i as f32 / ALONG as f32 * 2.0 - 1.0;
         let a = u * wide;
-        let into = r * (a.cos() - wide.cos()).max(0.0);
+        // The back is a straight line from one end to the other, so that far in from the bark.
+        let bark = r(a);
+        let (l, m) = (Vec2::from_angle(-wide) * r(-wide), Vec2::from_angle(wide) * r(wide));
+        let along = Vec2::from_angle(a);
+        let back = l.perp_dot(m) / (along.perp_dot(m) + l.perp_dot(along)).max(1e-4);
+        let into = (bark - back).max(0.0);
         // Each bite of the axe leaves the slope at its own angle.
         let bite = rough((u * 2.6 + 9.0).floor(), 3.0) * 0.3;
         let fray = rough(i as f32, 1.0) * 0.16;
         for (n, (side, k, light)) in ROWS.into_iter().enumerate() {
             let slope = if side > 0.0 { 1.15 + bite + fray } else { 0.3 + fray * 0.5 };
             let y = side * into * slope * (1.0 - k);
-            pos.push([r * a.sin(), y, r * a.cos() - into * k + 0.002 * (1.0 - k)]);
+            let out = bark - into * k + 0.002 * (1.0 - k);
+            pos.push([out * a.sin(), y, out * a.cos()]);
             // The grain runs up the slope; across the flat of it you see the rings.
             let grain = if side > 0.0 { rough(i as f32, 5.0) * 0.26 + rough((i / 3) as f32, 6.0) * 0.16 } else { rough(n as f32, 7.0) * 0.14 + rough(i as f32, 8.0) * 0.06 };
             let c = light * (1.0 + grain);
@@ -224,14 +230,14 @@ fn blows(
     (world, splinter, clock, time): (Res<WorldAssets>, Res<Splinter>, Res<DayClock>, Res<Time>),
     mut fires: ResMut<Assets<FireMaterial>>,
     mut rng: ResMut<WorldRng>,
-    nodes: Query<(&Transform, Option<&Shudder>, Option<&Chipped>, Option<&Children>), With<crate::world::ResourceNode>>,
+    nodes: Query<(&Transform, Option<&Shudder>, Option<&Chipped>, Option<&Children>, Option<&crate::world::TreeLook>), With<crate::world::ResourceNode>>,
     looks: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>), Without<Notch>>,
     (wood, mut meshes, mut cuts): (Res<BareWood>, ResMut<Assets<Mesh>>, Query<(&mut Mesh3d, &Notch)>),
     mut sfx: MessageWriter<Sfx>,
 ) {
     let rng = &mut rng.0;
     for b in blows.read() {
-        let Ok((tr, shaking, chipped, children)) = nodes.get(b.node) else { continue };
+        let Ok((tr, shaking, chipped, children, look)) = nodes.get(b.node) else { continue };
         let done = b.left <= 0.0;
         let mut spray = |commands: &mut Commands, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, n: usize, size: (f32, f32), kick: f32, life: f32, from: f32| {
             for _ in 0..n {
@@ -253,14 +259,14 @@ fn blows(
             spray(&mut commands, &splinter.0, &splinter.1, if done { 14 } else { 6 }, (0.6, 1.3), 2.6, 3.0, 0.03);
             // The first blow opens a cut, facing you; the rest make it bigger.
             let deep = 0.45 + 0.85 * (1.0 - b.left);
+            let shape = |cut: Notch| notch(|a| look.map_or(0.36, |l| l.girth.at(cut.0, cut.1 + a)), deep);
             if let Some((mut m, cut)) = children.into_iter().flat_map(|c| c.iter()).find(|c| cuts.contains(*c)).and_then(|c| cuts.get_mut(c).ok()) {
-                m.0 = meshes.add(notch(cut.0, deep));
+                m.0 = meshes.add(shape(*cut));
             } else {
-                let out = (b.at - tr.translation).with_y(0.0);
-                let up = (b.at.y - tr.translation.y) / tr.scale.y;
-                let turn = tr.rotation.inverse() * Quat::from_rotation_y(out.x.atan2(out.z));
-                let r = out.length() / tr.scale.x;
-                let cut = commands.spawn((Notch(r), Mesh3d(meshes.add(notch(r, deep))), MeshMaterial3d(wood.0.clone()), bevy::light::NotShadowCaster, Transform::from_xyz(0.0, up, 0.0).with_rotation(turn))).id();
+                let out = tr.rotation.inverse() * (b.at - tr.translation).with_y(0.0);
+                let cut = Notch((b.at.y - tr.translation.y) / tr.scale.y, out.x.atan2(out.z));
+                let at = Transform::from_xyz(0.0, cut.0, 0.0).with_rotation(Quat::from_rotation_y(cut.1));
+                let cut = commands.spawn((cut, Mesh3d(meshes.add(shape(cut))), MeshMaterial3d(wood.0.clone()), bevy::light::NotShadowCaster, at)).id();
                 commands.entity(b.node).add_child(cut);
             }
             if done {

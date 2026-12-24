@@ -80,12 +80,15 @@ pub enum Say {
     /// To everybody. If the line's busy a loose one may never get there; the next will do as well.
     All { data: Vec<u8>, loose: bool },
     To(u8, Vec<u8>),
+    #[allow(dead_code)] // Until worlds are saved up there.
     World(Vec<u8>),
+    #[allow(dead_code)]
     Own(Vec<u8>),
 }
 
 #[derive(Resource)]
 pub struct Line {
+    #[allow(dead_code)]
     pub world: String,
     down: Sender<Message>,
     up: Mutex<Receiver<Heard>>,

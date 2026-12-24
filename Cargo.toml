@@ -6,6 +6,8 @@ rust-version = "1.97"
 description = "Single-player first-person survival base-builder prototype (Bevy)"
 
 [dependencies]
+# The same sums on every computer (same_maths.rs).
+libm = "0.2"
 # "wav" lets the synthesised sound effects be played from memory. "ktx2" and "zstd_c" load the
 # compressed 4K texture sets in assets/textures/pbr (Bevy's 3D default already has ktx2 and the
 # slower pure-Rust zstd; zstd_c is the faster C decoder).
