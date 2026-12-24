@@ -58,6 +58,9 @@ enum Mark {
 enum Case {
     R762,
     R545,
+    R556,
+    P45,
+    R303,
     R939,
     R51,
     P919,
@@ -65,13 +68,16 @@ enum Case {
     Shell,
 }
 
-const CASES: [Case; 7] = [Case::R51, Case::R762, Case::R545, Case::R939, Case::P919, Case::P918, Case::Shell];
+const CASES: [Case; 10] = [Case::R303, Case::R556, Case::P45, Case::R51, Case::R762, Case::R545, Case::R939, Case::P919, Case::P918, Case::Shell];
 
 impl Case {
     fn of(round: ItemId) -> Self {
         match round {
             ItemId::Ammo762 | ItemId::Ammo762Ap => Case::R762,
             ItemId::Ammo545 | ItemId::Ammo545Ap => Case::R545,
+            ItemId::Ammo556 => Case::R556,
+            ItemId::Ammo45 => Case::P45,
+            ItemId::Ammo303 => Case::R303,
             ItemId::Ammo9x39 => Case::R939,
             ItemId::Ammo762x51 => Case::R51,
             ItemId::Ammo12g | ItemId::Ammo12gSlug => Case::Shell,
@@ -95,6 +101,9 @@ impl Case {
             Case::R51 => bottle(5.95, 4.3, 39.0, 51.2, BRASS),
             Case::R939 => bottle(5.65, 5.15, 30.0, 38.8, STEEL),
             Case::P919 => bottle(4.95, 4.8, 14.0, 19.1, BRASS),
+            Case::R556 => bottle(4.8, 3.2, 36.5, 44.7, BRASS),
+            Case::R303 => bottle(5.85, 4.3, 45.0, 56.4, BRASS),
+            Case::P45 => bottle(6.05, 6.05, 17.0, 22.8, BRASS),
             Case::P918 => bottle(4.95, 4.95, 13.0, 18.1, BRASS),
             Case::Shell => vec![(0.0, 11.2, BRASS), (1.6, 11.2, BRASS), (1.7, 10.4, BRASS), (16.0, 10.4, BRASS), (16.05, 10.2, RED), (62.0, 10.2, RED), (65.0, 9.8, RED)],
         }
@@ -110,6 +119,9 @@ impl Case {
             Case::R51 => (71.0, 4.0),
             Case::R939 => (56.0, 4.0),
             Case::P919 => (29.6, 2.0),
+            Case::R556 => (57.4, 2.2),
+            Case::P45 => (32.0, 1.0),
+            Case::R303 => (78.0, 2.4),
             Case::P918 => (25.0, 1.0),
             Case::Shell => return vec![(65.2, 9.0, Vec3::new(0.42, 0.028, 0.02)), (65.0, 0.5, Vec3::new(0.36, 0.024, 0.018))],
         };
@@ -387,11 +399,13 @@ fn port(kind: HandKind) -> Option<(Vec3, Vec3)> {
         HandKind::Rifle => (crate::arsenal::RIFLE_GRIP + Vec3::new(0.02, 0.05, -0.10), Vec3::new(2.6, 1.1, -0.9)),
         // The old service pistol really does throw them out to the left.
         HandKind::Pistol => (crate::arsenal::PISTOL_GRIP + Vec3::new(-0.012, 0.045, -0.03), Vec3::new(-1.7, 1.6, 0.5)),
-        HandKind::Makarov | HandKind::Stechkin => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
+        HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
         HandKind::Mr133 => (model?.grip() + Vec3::new(0.022, model?.muzzle.y - 0.008, -0.12), Vec3::new(1.9, 0.7, 0.3)),
         HandKind::Vss => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.2, 1.0, -0.4)),
         HandKind::Slr => (model?.grip() + Vec3::new(0.02, model?.muzzle.y + 0.012, -0.155), Vec3::new(2.9, 1.2, 0.5)),
-        HandKind::Ak74m | HandKind::Aks74u | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
+        HandKind::L85 => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, 0.11), Vec3::new(2.6, 1.2, -1.1)),
+        HandKind::No4 => (model?.grip() + Vec3::new(0.01, model?.muzzle.y + 0.012, -0.09), Vec3::new(1.5, 1.9, 0.9)),
+        HandKind::Ak74m | HandKind::Aks74u | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz | HandKind::M4 | HandKind::Mp5 | HandKind::Sterling => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
         _ => return None,
     })
 }
@@ -411,7 +425,7 @@ fn eject(
 ) {
     let rng = &mut rng.0;
     for f in fired.read() {
-        later.push((if hands.kind == HandKind::Mr133 { 0.38 } else { 0.0 }, f.0));
+        later.push((if hands.kind == HandKind::Mr133 { 0.38 } else if hands.kind == HandKind::No4 { 0.56 } else { 0.0 }, f.0));
     }
     let dt = time.delta_secs();
     let ready: Vec<ItemId> = {
@@ -533,7 +547,7 @@ fn blasts(
         };
         let seed = (time.elapsed_secs() * 11.7 + s.pos.x) % 40.0;
         // (Right in front of your eye it has to be small and thin, or you'd see nothing else.)
-        let (thick, size) = if yours { (0.16, 0.30) } else { (0.34, 0.85) };
+        let (thick, size) = if yours { (0.16, 0.30) } else { (0.24, 0.52) };
         let grey = Vec3::splat(0.62) * day;
         for (vel, slow, thick, size, grow, life) in [(ahead * 2.6, 5.0, thick, (0.04, size * 0.7), 11.0, 0.28), (ahead * 0.9 + Vec3::Y * 0.22, 1.8, thick * 0.55, (0.06, size * 1.5), 2.4, if yours { 0.9 } else { 1.7 })] {
             let mat = fires.add(FireMaterial::burst(5.0, (seed + life * 9.0) % 40.0, Vec2::ONE, grey.extend(thick), time.elapsed_secs_wrapped(), life).soften(0.05));

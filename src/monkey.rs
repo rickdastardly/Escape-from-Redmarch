@@ -73,7 +73,7 @@ impl Plugin for MonkeyPlugin {
         app
             .insert_resource(Monkey { rng: StdRng::seed_from_u64(seed), seed, left: (mins * 60.0 / STEP) as u32, frame: 0, held: Vec::new(), at: Vec2::new(640.0, 360.0), modes: default() })
             .add_systems(First, act.after(bevy::ecs::message::MessageUpdateSystems))
-            .add_systems(Last, (watch, piling_up, tasks_can_be_done.run_if(resource_added::<crate::street::Masonry>)));
+            .add_systems(Last, (watch, piling_up, (tasks_can_be_done, everywhere_has_loot).run_if(resource_added::<crate::street::Masonry>)));
     }
 }
 
@@ -266,6 +266,27 @@ fn tasks_can_be_done(story: Res<crate::story::Story>, kit: Res<crate::street::Ma
             if there < need {
                 error!("MONKEY task {} can't be done: {there} to search at {at:?}, {need} needed", d.id);
             }
+        }
+    }
+}
+
+/// Every building you can go into has something in it to search.
+fn everywhere_has_loot(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>) {
+    use crate::region::Build;
+    let mut by: std::collections::BTreeMap<String, (usize, usize, usize, Option<Vec2>)> = default();
+    for s in crate::region::REGION.sites.iter().filter(|s| s.roofed() || matches!(s.build, Build::Gatehouse | Build::Shell { .. } | Build::Carriage { .. } | Build::Tent)) {
+        let n = crate::town::boxes_at(s, &kit.0, &terrain);
+        let what = format!("{:?}", s.build).split([' ', '{', '(']).next().unwrap_or_default().to_string();
+        let e = by.entry(what).or_default();
+        (e.0, e.1, e.2) = (e.0 + 1, e.1 + n, e.2 + (n == 0) as usize);
+        if n == 0 {
+            e.3 = Some(s.at);
+        }
+    }
+    for (what, (all, boxes, bare, at)) in by {
+        info!("MONKEY loot {what}: {all} of them, {:.1} to search in each, {bare} with nothing", boxes as f32 / all as f32);
+        if let Some(at) = at {
+            error!("MONKEY {bare} {what} have nothing in them to search, one at {at}");
         }
     }
 }

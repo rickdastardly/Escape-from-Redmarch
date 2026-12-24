@@ -76,5 +76,8 @@
         (kind: Claim(Yard), name: "Coach Yard", at: (3534, 7446), seed: 1114),
         (kind: Claim(Stockade), name: "Cable Pound", at: (-1033, 4616), seed: 1115),
         (kind: Claim(Garden), name: "Block Garden", at: (-2079, 7412), seed: 1116),
+        // Market places.
+        (kind: Market, name: "Longacre Market", at: (214, 7239), seed: 2009),
+        (kind: Market, name: "Pylon Market", at: (-2184, 6553), seed: 2010),
     ],
 )

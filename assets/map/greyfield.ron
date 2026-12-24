@@ -67,5 +67,8 @@
         (kind: Claim(Garden), name: "Orchard Walk", at: (-5603, 3207), seed: 1364),
         (kind: Claim(Stockade), name: "Cattle Pound", at: (-5432, 4304), seed: 1365),
         (kind: Claim(Mast), name: "Field Mast", at: (-3061, 6564), seed: 1366),
+        // Market places.
+        (kind: Market, name: "Harvest Market", at: (-5296, 3842), seed: 2023),
+        (kind: Market, name: "Millstone Market", at: (-3709, 5998), seed: 2024),
     ],
 )

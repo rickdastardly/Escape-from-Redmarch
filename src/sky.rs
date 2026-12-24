@@ -250,8 +250,8 @@ fn dress_camera(
     calm: Res<crate::calm_shaders::CalmShaders>,
     overcast: Option<Res<OvercastSky>>,
     rate: Res<crate::smooth::Rate>,
-    cams: Query<(Entity, Has<Skybox>, Has<AtmosphereSettings>), With<Camera3d>>,
-    new: Query<(), Added<Camera3d>>,
+    cams: Query<(Entity, Has<Skybox>, Has<AtmosphereSettings>), crate::figure::InTheWorld>,
+    new: Query<(), (Added<Camera3d>, crate::figure::InTheWorld)>,
 ) {
     let rung = rate.rung();
     if new.is_empty() && !rate.is_changed() && !settings.is_changed() && !rtx.is_changed() && !calm.is_changed() {
@@ -294,7 +294,7 @@ fn dress_camera(
 
 /// Keep the fog box around the camera, sitting on the ground. The fog inside is even, so nothing
 /// shows as it moves.
-fn move_fog(cam: Query<&GlobalTransform, With<Camera3d>>, mut fog: Query<&mut Transform, With<FogVolume>>) {
+fn move_fog(cam: Query<&GlobalTransform, crate::figure::InTheWorld>, mut fog: Query<&mut Transform, With<FogVolume>>) {
     let (Ok(cam), Ok(mut fog)) = (cam.single(), fog.single_mut()) else { return };
     fog.translation = cam.translation();
 }
@@ -320,7 +320,7 @@ fn update_lighting(
     clock: Res<DayClock>,
     mut exposure_state: ResMut<ExposureState>,
     mut light: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Celestial>>,
-    mut cam: Query<(&mut Exposure, &mut ColorGrading, Option<&mut DistanceFog>, Option<&mut VolumetricFog>, Option<(&mut Skybox, &mut EnvironmentMapLight)>), With<Camera3d>>,
+    mut cam: Query<(&mut Exposure, &mut ColorGrading, Option<&mut DistanceFog>, Option<&mut VolumetricFog>, Option<(&mut Skybox, &mut EnvironmentMapLight)>), crate::figure::InTheWorld>,
     mut haze_box: Query<&mut FogVolume>,
 ) {
     let theta = (clock.t - 0.25) * TAU;
@@ -419,7 +419,7 @@ fn toggle_quality(
     keys: Res<ButtonInput<KeyCode>>,
     mut q: ResMut<Quality>,
     mut commands: Commands,
-    cam: Query<Entity, With<Camera3d>>,
+    cam: Query<Entity, crate::figure::InTheWorld>,
     mut notify: MessageWriter<crate::Notify>,
 ) {
     if !keys.just_pressed(KeyCode::F7) {
@@ -439,7 +439,7 @@ fn toggle_quality(
     }
 }
 
-fn debug_nofog(mut commands: Commands, cam: Query<Entity, (With<Camera3d>, With<DistanceFog>)>) {
+fn debug_nofog(mut commands: Commands, cam: Query<Entity, (crate::figure::InTheWorld, With<DistanceFog>)>) {
     for e in &cam {
         commands.entity(e).remove::<DistanceFog>();
     }

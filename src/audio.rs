@@ -319,10 +319,16 @@ fn report(gun: HandKind, loud: f32) -> (&'static str, f32) {
         HandKind::Rpk74 => ("weapons/shots/ak545", 0.92),
         HandKind::Saiga12 => ("weapons/shots/shotgun", 1.06),
         HandKind::Vityaz => ("weapons/shots/p38", 0.93),
+        HandKind::M4 => ("weapons/shots/ak545", 1.045),
+        HandKind::L85 => ("weapons/shots/ak545", 0.99),
+        HandKind::Mp5 => ("weapons/shots/p38", 0.89),
+        HandKind::Sterling => ("weapons/shots/p38", 0.84),
+        HandKind::M1911 => ("weapons/shots/pm", 0.82),
         HandKind::Stechkin => ("weapons/shots/pm", 1.07),
         // The short barrel's sharper and nastier.
         HandKind::Aks74u => ("weapons/shots/ak545", 1.09),
         HandKind::Slr => ("weapons/shots/l1a1", 1.0),
+        HandKind::No4 => ("weapons/shots/l1a1", 0.93),
         HandKind::Mr133 => ("weapons/shots/shotgun", 1.0),
         HandKind::Pistol => ("weapons/shots/p38", 1.0),
         HandKind::Makarov => ("weapons/shots/pm", 1.0),
@@ -460,10 +466,15 @@ fn works(gun: HandKind) -> &'static str {
 fn handling(mut s: Speaker, hands: Res<Hands>, players: Query<&Player>, mut was: Local<(Option<Doing>, f32)>) {
     let since = players.single().map_or(10.0, |p| p.since_shot);
     let (doing, u) = crate::gun_anim::doing(&hands);
-    // The pump after a shot goes by the clock, in seconds.
+    // The pump or the bolt after a shot goes by the clock, in seconds.
     let pump = doing == Doing::Nothing && hands.kind == HandKind::Mr133 && since < 0.8;
-    let (key, u) = if pump { (None, since) } else { (Some(doing), u) };
-    let cues: Vec<(f32, &str, f32)> = if pump { vec![(0.27, "bolt_back", 0.75), (0.47, "bolt_home", 0.8)] } else { moments(hands.kind, doing).iter().filter_map(|m| m.sound.map(|(what, vol)| (m.at, what, vol))).collect() };
+    let round = doing == Doing::Nothing && hands.kind == HandKind::No4 && since < 1.2;
+    let (key, u) = if pump || round { (None, since) } else { (Some(doing), u) };
+    let cues: Vec<(f32, &str, f32)> = if pump {
+        vec![(0.27, "bolt_back", 0.75), (0.47, "bolt_home", 0.8)]
+    } else if round {
+        vec![(0.37, "press", 0.5), (0.48, "bolt_back", 0.7), (0.76, "bolt_home", 0.7), (0.90, "press", 0.55)]
+    } else { moments(hands.kind, doing).iter().filter_map(|m| m.sound.map(|(what, vol)| (m.at, what, vol))).collect() };
     let from = if was.0 == key && was.1 <= u { was.1 } else { 0.0 };
     for (_, what, vol) in cues.into_iter().filter(|c| c.0 > from && c.0 <= u) {
         s.play(Play::new(works(hands.kind), what, vol));
@@ -737,7 +748,7 @@ fn motors(
 mod tests {
     use super::*;
 
-    const GUNS: [HandKind; 12] = [HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
+    const GUNS: [HandKind; 18] = [HandKind::L85, HandKind::No4, HandKind::M4, HandKind::Mp5, HandKind::Sterling, HandKind::M1911, HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
 
     fn files(folder: &str, take: &str) -> usize {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio").join(folder);

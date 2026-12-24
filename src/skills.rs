@@ -117,7 +117,10 @@ impl Skill {
         // (Guns made of another's parts go by what you know of that one.)
         let gun = match gun {
             HandKind::Rpk74 => HandKind::Ak74m,
-            HandKind::Vityaz => HandKind::Aks74u,
+            HandKind::Vityaz | HandKind::Mp5 | HandKind::Sterling => HandKind::Aks74u,
+            HandKind::M4 | HandKind::L85 => HandKind::Ak74m,
+            HandKind::No4 => HandKind::Vss,
+            HandKind::M1911 => HandKind::Makarov,
             HandKind::Saiga12 => HandKind::Mr133,
             HandKind::Stechkin => HandKind::Makarov,
             k => k,
@@ -603,6 +606,7 @@ pub fn lesson(d: &Deed) -> Vec<(Skill, f32)> {
         Deed::Claimed => vec![(Leadership, 6.0)],
         Deed::Held | Deed::Befriended => vec![(Leadership, 5.0)],
         Deed::Mended => vec![(Building, 1.0)],
+        Deed::Trained(what, good) => crate::gym::lesson(what, good),
         Deed::Crafted(..) => vec![(Crafting, 1.0)],
         Deed::Repaired => vec![(GunCare, 3.5)],
         Deed::Fitted => vec![(GunCare, 0.8)],

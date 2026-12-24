@@ -127,7 +127,19 @@ def truck(d):
         disc(d, x, 0.44, 0.25)
 
 
-ICONS = [you, scav, boss, home, person, task, drop, flag, camp, shot, up, down, shelter, ring, dot, truck]
+def stall(d):
+    """A market: a striped awning over a counter."""
+    poly(d, [(-1.0, -0.22), (-0.74, -0.86), (0.74, -0.86), (1.0, -0.22)])
+    for k in range(5):
+        disc(d, -0.8 + k * 0.4, -0.2, 0.2)
+    for x in (-0.56, 0.0, 0.56):
+        box(d, x - 0.03, -0.86, x + 0.03, -0.24, 0)
+    box(d, -0.86, 0.3, 0.86, 0.5)
+    box(d, -0.74, -0.1, -0.6, 0.9)
+    box(d, 0.6, -0.1, 0.74, 0.9)
+
+
+ICONS = [you, scav, boss, home, person, task, drop, flag, camp, shot, up, down, shelter, ring, dot, truck, stall]
 
 
 def cell(f):

@@ -28,6 +28,17 @@ pub enum Stuff {
     Genset,
     Radio,
     RadioBits,
+    /// The crates, cupboard and safe you can put in a base.
+    Stash,
+    Ammo,
+    Cupboard,
+    MedBox,
+    Safe,
+    /// Plain colours, from the vertices: paint, leather, leaves. And dug earth.
+    Paint,
+    Leather,
+    Leaf,
+    Soil,
 }
 
 /// How far a wall stops short of the corner posts.
@@ -57,17 +68,17 @@ pub fn round_hole(hole: Option<[f32; 4]>, half: f32) -> Vec<[f32; 4]> {
 
 /// One mesh in the making.
 #[derive(Default)]
-struct Form {
-    pos: Vec<[f32; 3]>,
-    nrm: Vec<[f32; 3]>,
-    uv: Vec<[f32; 2]>,
-    col: Vec<[f32; 4]>,
-    idx: Vec<u32>,
+pub(crate) struct Form {
+    pub pos: Vec<[f32; 3]>,
+    pub nrm: Vec<[f32; 3]>,
+    pub uv: Vec<[f32; 2]>,
+    pub col: Vec<[f32; 4]>,
+    pub idx: Vec<u32>,
     n: u32,
 }
 
 /// A number from 0 to 1 that's always the same for the same `n` and `k`.
-fn chance(n: u32, k: u32) -> f32 {
+pub fn chance(n: u32, k: u32) -> f32 {
     let mut h = n.wrapping_mul(0x9E37_79B1) ^ k.wrapping_mul(0x85EB_CA77);
     h = (h ^ (h >> 15)).wrapping_mul(0xC2B2_AE3D);
     ((h ^ (h >> 13)) & 0xFFFF) as f32 / 65535.0
@@ -98,7 +109,7 @@ impl Form {
 
     /// A length of timber. The grain follows its longest side, and each one is cut from its own
     /// plank of the photo (there are nine across it).
-    fn board(&mut self, c: Vec3, size: Vec3, rot: Quat) {
+    pub fn board(&mut self, c: Vec3, size: Vec3, rot: Quat) {
         self.n += 1;
         let n = self.n;
         let along = if size.x >= size.y && size.x >= size.z { 0 } else if size.y >= size.z { 1 } else { 2 };
@@ -128,7 +139,7 @@ impl Form {
 
     /// A block whose texture is laid out by position, so blocks side by side join up. One repeat
     /// every `metres`; `turn` runs it the other way.
-    fn block(&mut self, lo: Vec3, hi: Vec3, metres: f32, turn: bool, shade: f32) {
+    pub fn block(&mut self, lo: Vec3, hi: Vec3, metres: f32, turn: bool, shade: f32) {
         let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
         for (axis, u, v) in [(0, 2, 1), (1, 0, 2), (2, 0, 1)] {
             for sign in [-1.0f32, 1.0] {
@@ -163,7 +174,7 @@ impl Form {
     }
 
     /// A round pole from `a` to `b`, `ra` and `rb` thick at each end.
-    fn pole(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32) {
+    pub fn pole(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32) {
         self.n += 1;
         let (n, shade) = (self.n, 0.8 + 0.3 * chance(self.n, 3));
         let dir = (b - a).normalize_or(Vec3::Y);
@@ -214,7 +225,7 @@ impl Form {
 
     /// Something turned about the y axis: (height, radius) from the bottom up. `staves` gives it
     /// that many planks round.
-    fn turned(&mut self, at: Vec3, profile: &[(f32, f32)], staves: u32, shade: f32) {
+    pub fn turned(&mut self, at: Vec3, profile: &[(f32, f32)], staves: u32, shade: f32) {
         let sides = staves.max(1) * if staves > 1 { 2 } else { 20 };
         // Which way each stretch of the profile faces (outwards, up), for one that goes up its
         // outside and down its inside.
@@ -244,7 +255,7 @@ impl Form {
     }
 
     /// A stuffed bag: a box with everything rounded off, darker underneath and towards its ends.
-    fn bag(&mut self, c: Vec3, size: Vec3, yaw: f32, tint: Vec3) {
+    pub fn bag(&mut self, c: Vec3, size: Vec3, yaw: f32, tint: Vec3) {
         self.n += 1;
         let tone = 0.84 + 0.28 * chance(self.n, 3);
         let rot = Quat::from_rotation_y(yaw);
@@ -321,10 +332,10 @@ impl Form {
 
 /// A piece in the making: one form for each material it uses.
 #[derive(Default)]
-struct Work(Vec<(Stuff, Form)>);
+pub(crate) struct Work(Vec<(Stuff, Form)>);
 
 impl Work {
-    fn of(&mut self, s: Stuff) -> &mut Form {
+    pub fn of(&mut self, s: Stuff) -> &mut Form {
         let i = self.0.iter().position(|f| f.0 == s).unwrap_or_else(|| {
             // Start each material's count somewhere else, so they don't share a pattern.
             self.0.push((s, Form { n: self.0.len() as u32 * 50, ..default() }));
@@ -350,7 +361,7 @@ impl Work {
 
     /// Boards laid edge to edge over a rectangle in the xy plane, `z` their middle. `upright` runs
     /// them up instead of across.
-    fn boarding(&mut self, [x0, x1, y0, y1]: [f32; 4], z: f32, thick: f32, upright: bool) {
+    pub fn boarding(&mut self, [x0, x1, y0, y1]: [f32; 4], z: f32, thick: f32, upright: bool) {
         let (len, deep) = if upright { (y1 - y0, x1 - x0) } else { (x1 - x0, y1 - y0) };
         if len < 0.02 || deep < 0.02 {
             return;
@@ -369,16 +380,16 @@ impl Work {
         }
     }
 
-    fn beam(&mut self, a: Vec3, b: Vec3, w: f32, d: f32) {
+    pub fn beam(&mut self, a: Vec3, b: Vec3, w: f32, d: f32) {
         let dir = b - a;
         self.of(Stuff::Planks).board((a + b) * 0.5, Vec3::new(w, dir.length(), d), Quat::from_rotation_arc(Vec3::Y, dir.normalize()));
     }
 
-    fn bar(&mut self, lo: Vec3, hi: Vec3) {
+    pub fn bar(&mut self, lo: Vec3, hi: Vec3) {
         self.of(Stuff::Iron).block(lo, hi, 1.0, false, 1.0);
     }
 
-    fn done(self) -> Vec<(Stuff, Mesh)> {
+    pub fn done(self) -> Vec<(Stuff, Mesh)> {
         self.0.into_iter().map(|(s, f)| (s, f.finish())).collect()
     }
 }
@@ -498,6 +509,13 @@ pub fn post(make: Make) -> Vec<(Stuff, Mesh)> {
         Make::Stone => w.of(Stuff::Stone).block(Vec3::new(-0.18, 0.0, -0.18), Vec3::new(0.18, WALL_H, 0.18), 1.9, false, 0.95),
         Make::Steel => w.bar(Vec3::new(-0.1, 0.0, -0.1), Vec3::new(0.1, WALL_H, 0.1)),
     }
+    w.done()
+}
+
+/// A post between lengths of fence.
+pub fn fence_post(make: Make) -> Vec<(Stuff, Mesh)> {
+    let mut w = Work::default();
+    crate::homestead::fence_post(&mut w, make);
     w.done()
 }
 
@@ -727,7 +745,9 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
                 w.of(Stuff::Steel).turned(Vec3::new(x, y(x) - 0.13 - turn, 0.0), &[(0.0, 0.0), (0.0, 0.036), (0.112, 0.036), (0.112, 0.031), (0.01, 0.031), (0.01, 0.0)], 1, 1.0);
             }
         }
+        _ => {}
     }
+    crate::homestead::shape(&mut w, piece, make);
     w.done()
 }
 
@@ -928,6 +948,7 @@ pub fn boxes(piece: Piece, depth: f32) -> Vec<(Vec3, Vec3)> {
         Piece::GunRack => vec![(Vec3::new(0.0, 0.9, -0.05), Vec3::new(0.61, 0.9, 0.13))],
         Piece::Cans => [-1.29, 1.29].map(|x| (Vec3::new(x, 0.28, 0.0), Vec3::new(0.05, 0.28, 0.05))).to_vec(),
         Piece::Campfire | Piece::SleepingBag => vec![],
+        _ => crate::homestead::boxes(piece),
     }
 }
 
@@ -949,9 +970,9 @@ mod tests {
         for piece in PIECES {
             for make in piece.makes() {
                 let parts = shape(piece, *make, 1.0);
-                assert!(!parts.is_empty(), "{piece:?} is empty");
+                assert!(!parts.is_empty() || !crate::homestead::scanned(piece).is_empty(), "{piece:?} is empty");
                 for (stuff, m) in &parts {
-                    if !matches!(stuff, Stuff::Water | Stuff::Glow | Stuff::Flood) && volume(m) <= 0.0 {
+                    if !matches!(stuff, Stuff::Water | Stuff::Glow | Stuff::Flood | Stuff::Soil) && volume(m) <= 0.0 {
                         wrong.push(format!("{piece:?} {make:?} {stuff:?} is inside out"));
                     }
                     assert!(m.attribute(Mesh::ATTRIBUTE_TANGENT).is_some(), "{piece:?} {stuff:?} has no tangents");

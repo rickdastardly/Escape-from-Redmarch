@@ -210,13 +210,12 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
                     r.spawn((Text::new("BUILD MODE"), font(13.0), TextColor(GOLD), shadow()));
                     r.spawn((BuildLine::Keys, Text::new(""), font(12.0), TextColor(DIM)));
                 });
-                // The house on the first row, what goes in and round it on the second, and what
-                // keeps watch on the third.
-                for (row, pieces) in PIECES.chunks(8).enumerate() {
+                // The house on the first row, then living in it, storage, and what's outside.
+                for (row, pieces) in PIECES.chunks(crate::building::ROW).enumerate() {
                     p.spawn(Node { column_gap: px(5), ..default() }).with_children(|r| {
                         for (k, piece) in pieces.iter().enumerate() {
                             r.spawn((
-                                BuildCard(row * 8 + k),
+                                BuildCard(row * crate::building::ROW + k),
                                 Node { width: px(94), height: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(5)), ..default() },
                                 BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.05)),
                                 BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.1)),

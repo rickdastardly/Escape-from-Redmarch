@@ -98,9 +98,9 @@ pub fn trusted_with(id: ItemId) -> u32 {
     use ItemId::*;
     match id {
         FieldRucksack | ArmorCarrier | AssaultHelmet | SurgicalKit => 20,
-        Vss | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | VssMag20 | Adrenaline => 13,
+        Vss | M4 | L85 | No4 | No4Mag | Ammo303 | M4Mag | Ammo556 | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | VssMag20 | Adrenaline => 13,
         Slr | Ak74m | Saiga12 | SaigaMag | PlateCarrier | CompositeHelmet | RaidPack | Suppressor762 | Suppressor545 | SuppressorPistol | Mag762x45 | Mag545x45 | SlrMag30 | RailHandguard | Ammo9x39 | VssMag10 | FragGrenade => 8,
-        Rifle | Aks74u | Vityaz | VityazMag | Stechkin | StechkinMag | Mr133 | TacticalVest | AssaultPack | DuffelBag | SteelHelmet | RedDot | Foregrip | FoldingStock | LaserSight | WeaponLight | MuzzleBrake | RailCover | BlackFurniture | Ammo762x51 | SlrMag20 | Ammo12gSlug | SalineDrip | ShellTube => 4,
+        Rifle | Aks74u | Mp5 | Mp5Mag | Sterling | SterlingMag | M1911 | M1911Mag | Ammo45 | Vityaz | VityazMag | Stechkin | StechkinMag | Mr133 | TacticalVest | AssaultPack | DuffelBag | SteelHelmet | RedDot | Foregrip | FoldingStock | LaserSight | WeaponLight | MuzzleBrake | RailCover | BlackFurniture | Ammo762x51 | SlrMag20 | Ammo12gSlug | SalineDrip | ShellTube => 4,
         _ => 1,
     }
 }
@@ -174,6 +174,7 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
         Deed::Held => say(500, "Ground held".into()),
         Deed::Befriended => say(350, "A friend made".into()),
         Deed::Mended => (5, None),
+        Deed::Trained(_, good) => ((good * 2.4) as u32, None),
         Deed::Crafted(..) => say(10, "Crafted".into()),
         Deed::Repaired => say(25, "Repaired".into()),
         Deed::Fitted => (5, None),
@@ -369,7 +370,7 @@ fn show(
     }
     let up = news.up.as_ref().map_or(0.0, |(c, t)| (t / 0.25).min((c.secs - t) / 0.6).clamp(0.0, 1.0));
     // Out of the way of your bags, if you're looking in them.
-    let low = !matches!(*mode, UiMode::Play | UiMode::Asleep);
+    let low = !matches!(*mode, UiMode::Play | UiMode::Asleep | UiMode::Workout);
     for mut n in &mut place {
         let (top, bottom) = if low { (auto(), px(52)) } else { (px(74), auto()) };
         if n.top != top {

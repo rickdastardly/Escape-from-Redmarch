@@ -99,6 +99,12 @@ fn move_in(homes: &mut Homes, camps: &[Vec3], tasks: &[crate::story::TaskDef]) {
             None => !matches!(s, Side::Union | Side::Fen | Side::Wells | Side::Lines | Side::Yours),
         };
         // Nobody of that sort lives there yet: they've moved in on whoever did.
+        if !homes.all.iter().any(|h| at.holds(h.at, 0.0)) {
+            // (Or nobody at all: they've only just found the place themselves.)
+            if let Some(r) = at.round() {
+                homes.all.push(home(r.truncate(), (2, 4), false));
+            }
+        }
         if !homes.all.iter().any(|h| at.holds(h.at, 0.0) && suits(h.side)) {
             let to = match who {
                 Some(crate::story::Who::Tide) => Side::Tide,
@@ -218,7 +224,7 @@ fn rouse(
 
     // Somebody on their way somewhere, once in a while.
     homes.walkers -= 0.4;
-    if homes.walkers <= 0.0 && alive + 2 <= MOST {
+    if homes.walkers <= 0.0 && alive + 2 <= MOST && !crate::market::holds(p, 140.0) {
         homes.walkers = rng.random_range(80.0..200.0);
         let at = p + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * rng.random_range(130.0..160.0);
         if let Some(at) = room(at, 12.0, p, &terrain, &colliders, rng) {

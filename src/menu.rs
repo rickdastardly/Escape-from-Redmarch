@@ -724,7 +724,7 @@ fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), Wi
 /// Hide the in-game HUD behind full menus, the inventory, the journal and the modding screen.
 #[allow(clippy::type_complexity)]
 fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity, &mut Node, Has<KeepShown>, Has<ShownDead>), (Without<ChildOf>, Without<MenuRoot>, Without<crate::cinema::CineUi>)>) {
-    let over = matches!(*mode, UiMode::Talk | UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Dead);
+    let over = matches!(*mode, UiMode::Talk | UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Workout | UiMode::Dead);
     let front = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Loading | Screen::Paused | Screen::Settings);
     if front || over {
         for (e, mut n, keep, end) in &mut nodes {

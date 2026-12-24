@@ -37,7 +37,6 @@ pub fn line(id: &str) -> Option<(f32, &'static str)> {
     manifest().get(id).copied()
 }
 
-#[cfg(test)]
 pub fn exists(id: &str) -> bool {
     manifest().contains_key(id)
 }

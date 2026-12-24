@@ -185,6 +185,7 @@ pub enum Icon {
     Ring,
     Dot,
     Truck,
+    Stall,
 }
 
 /// Something worth showing.
@@ -567,6 +568,9 @@ fn gather(
     }
     for p in &PEOPLE {
         marks.all.push(still(Icon::Person, p.at, GOLD, 17.0, false, p.label));
+    }
+    for m in crate::market::markets() {
+        marks.all.push(still(Icon::Stall, m.frame.at, GOLD, 18.0, false, m.name));
     }
     marks.all.push(still(Icon::Shelter, crate::shelter::DOOR, BLUE, 16.0, false, "Shelter"));
     for (at, name) in [(Vec2::new(-95.0, 70.0), "West camp"), (Vec2::new(112.0, 92.0), "East camp"), (Vec2::new(-70.0, -112.0), "North camp")] {

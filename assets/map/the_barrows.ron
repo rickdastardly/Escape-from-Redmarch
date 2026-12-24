@@ -64,5 +64,8 @@
         (kind: Claim(Mast), name: "Heath Mast", at: (-2090, -3955), seed: 1232),
         (kind: Claim(Yard), name: "Diggers' Yard", at: (-3229, -285), seed: 1233),
         (kind: Claim(Stockade), name: "The Fold", at: (-3105, -2737), seed: 1234),
+        // Market places.
+        (kind: Market, name: "Standing Stone Market", at: (-3756, -5217), seed: 2017),
+        (kind: Market, name: "Drovers' Market", at: (-4449, -3191), seed: 2018),
     ],
 )

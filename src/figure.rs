@@ -16,7 +16,7 @@ use bevy::{
     camera::{Exposure, Hdr, RenderTarget, visibility::{NoFrustumCulling, RenderLayers}},
     core_pipeline::{prepass::{DeferredPrepass, DepthPrepass, NormalPrepass}, tonemapping::{DebandDither, Tonemapping}},
     image::ImageSampler,
-    light::{CascadeShadowConfigBuilder, EnvironmentMapLight},
+    light::{CascadeShadowConfigBuilder, EnvironmentMapLight, NotShadowCaster},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor, TextureViewDimension},
 };
@@ -34,8 +34,9 @@ pub struct FigurePlugin;
 impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Turned>()
+            .init_resource::<Lit>()
             .add_systems(Startup, build.in_set(crate::StartupSet::Late))
-            .add_systems(Update, (find_bones, (put_on, arm), keep_in, size_up).chain())
+            .add_systems(Update, (find_bones, light, (put_on, arm), keep_in, size_up).chain())
             .add_systems(PostUpdate, pose.before(TransformSystems::Propagate));
     }
 }
@@ -43,6 +44,21 @@ impl Plugin for FigurePlugin {
 /// The picture he's drawn into.
 #[derive(Resource)]
 pub struct Portrait(pub Handle<Image>);
+
+/// Whether the studio's in use: while you're looking, and for a moment as the game loads, dressed
+/// as you are, so that everything it takes to draw him is ready before you first look.
+#[derive(Resource, Default)]
+struct Lit(bool);
+
+/// Frames of being drawn while the game loads.
+const REHEARSAL: u32 = 90;
+
+fn light(mode: Res<UiMode>, figures: Query<&Figure>, inv: Option<Res<Inventory>>, a: Option<Res<ScavAssets>>, mut done: Local<u32>, mut lit: ResMut<Lit>) {
+    let ready = a.is_some() && inv.is_some() && figures.iter().any(|f| f.bones.is_some());
+    let rehearsing = ready && *done < REHEARSAL;
+    *done += rehearsing as u32;
+    lit.0 = *mode == UiMode::Inventory || rehearsing;
+}
 
 /// Which way he's facing, how fast he's still turning from the last push, and whether he's held.
 #[derive(Resource)]
@@ -78,12 +94,16 @@ struct Arms {
     is: Option<(ItemId, Vec<ItemId>)>,
 }
 
+/// The camera that draws him.
 #[derive(Component)]
-struct Eye;
+pub struct Eye;
+
+/// For finding the camera that's out in the world, and not this one.
+pub type InTheWorld = (With<Camera3d>, Without<Eye>);
 
 fn picture(size: UVec2) -> Image {
     let extent = Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 };
-    let mut img = Image::new_uninit(extent, TextureDimension::D2, TextureFormat::Bgra8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    let mut img = Image::new_uninit(extent, TextureDimension::D2, TextureFormat::Bgra8UnormSrgb, RenderAssetUsages::default());
     img.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
     img.sampler = ImageSampler::linear();
     img
@@ -131,13 +151,46 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn build(mut commands: Commands, server: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
+/// The studio's floor and its back wall, one running into the other in a curve, so there's nothing
+/// behind him to see but light falling off.
+fn backdrop() -> Mesh {
+    const WIDE: f32 = 7.0;
+    const BEND: (f32, f32) = (-1.6, 1.7);
+    // (out from the wall, up, and which way it faces), from the front to the top.
+    let mut line = vec![(3.5, 0.0, 0.0)];
+    line.extend((0..=12).map(|i| {
+        let a = i as f32 / 12.0 * FRAC_PI_2;
+        (BEND.0 - BEND.1 * a.sin(), BEND.1 * (1.0 - a.cos()), a)
+    }));
+    line.push((BEND.0 - BEND.1, 5.0, FRAC_PI_2));
+    let (mut pos, mut nor, mut uv, mut idx) = (vec![], vec![], vec![], vec![]);
+    for (i, (z, y, a)) in line.iter().enumerate() {
+        for x in [-WIDE, WIDE] {
+            pos.push([x, *y, *z]);
+            nor.push([0.0, a.cos(), a.sin()]);
+            uv.push([x, i as f32]);
+        }
+        if i > 0 {
+            let n = i as u32 * 2;
+            idx.extend([n - 2, n - 1, n + 1, n - 2, n + 1, n]);
+        }
+    }
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(bevy::mesh::Indices::U32(idx))
+}
+
+fn build(mut commands: Commands, server: Res<AssetServer>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let own = RenderLayers::layer(STUDIO);
     let portrait = images.add(picture(UVec2::new(592, 800)));
     let cube = images.add(soft_boxes());
     commands
         .spawn((Name::new("Studio"), Studio, Transform::from_translation(FLOOR), Visibility::Hidden))
         .with_children(|s| {
+            let cloth = StandardMaterial { base_color: Color::linear_rgb(0.030, 0.033, 0.031), perceptual_roughness: 0.92, reflectance: 0.25, ..default() };
+            s.spawn((Mesh3d(meshes.add(backdrop())), MeshMaterial3d(mats.add(cloth)), Transform::default(), NotShadowCaster));
             // The models face +Z.
             s.spawn((Figure::default(), Transform::default(), Visibility::Inherited)).with_child((WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("characters/soldier_05.glb"))), Transform::from_rotation(Quat::from_rotation_y(PI))));
             for slung in [false, true] {
@@ -156,7 +209,7 @@ fn build(mut commands: Commands, server: Res<AssetServer>, mut images: ResMut<As
         });
     commands.spawn((
         (Name::new("Portrait camera"), Eye, own),
-        (Camera3d::default(), Camera { order: -2, is_active: false, clear_color: ClearColorConfig::Custom(Color::NONE), ..default() }, RenderTarget::Image(portrait.clone().into())),
+        (Camera3d::default(), Camera { order: -2, is_active: false, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, RenderTarget::Image(portrait.clone().into())),
         (Hdr, Msaa::Off, Tonemapping::AgX, DebandDither::Disabled, Exposure { ev100: 9.6 }),
         (DepthPrepass, NormalPrepass, DeferredPrepass),
         Projection::from(PerspectiveProjection { fov: 21f32.to_radians(), near: 0.1, far: 30.0, ..default() }),
@@ -175,8 +228,8 @@ fn find_bones(mut figures: Query<(Entity, &mut Figure)>, children: Query<&Childr
 }
 
 /// The vest, the pack and the helmet you have on.
-fn put_on(mut commands: Commands, mode: Res<UiMode>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, mut figures: Query<&mut Figure>, children: Query<&Children>, on: Query<(), With<Gear>>) {
-    let Some(g) = a.as_ref().filter(|_| *mode == UiMode::Inventory).and_then(|a| gltfs.get(a.worn())) else { return };
+fn put_on(mut commands: Commands, lit: Res<Lit>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, mut figures: Query<&mut Figure>, children: Query<&Children>, on: Query<(), With<Gear>>) {
+    let Some(g) = a.as_ref().filter(|_| lit.0).and_then(|a| gltfs.get(a.worn())) else { return };
     for mut f in &mut figures {
         let now = [inv.rig.as_ref().map(|r| r.0.id), inv.backpack.as_ref().map(|r| r.0.id), inv.slot(Slot::Head).map(|i| i.id)];
         let Some((bones, _)) = f.bones.as_ref().filter(|_| f.worn != now) else { continue };
@@ -202,8 +255,8 @@ fn guns(inv: &Inventory) -> [Option<(ItemId, Vec<ItemId>)>; 2] {
     [held, back].map(|i| i.map(|i| (i.id, i.mods.clone())))
 }
 
-fn arm(mut commands: Commands, mode: Res<UiMode>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, mut arms: Query<(Entity, &mut Arms)>) {
-    let Some(a) = a.filter(|_| *mode == UiMode::Inventory) else { return };
+fn arm(mut commands: Commands, lit: Res<Lit>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, mut arms: Query<(Entity, &mut Arms)>) {
+    let Some(a) = a.filter(|_| lit.0) else { return };
     let want = guns(&inv);
     for (e, mut g) in &mut arms {
         let want = &want[g.slung as usize];
@@ -219,8 +272,8 @@ fn arm(mut commands: Commands, mode: Res<UiMode>, inv: Res<Inventory>, a: Option
 }
 
 /// Models arrive a piece at a time: whatever turns up in the studio stays in it.
-fn keep_in(mut commands: Commands, mode: Res<UiMode>, studios: Query<Entity, With<Studio>>, children: Query<&Children>, stray: Query<(), (With<Mesh3d>, Without<RenderLayers>)>) {
-    if *mode != UiMode::Inventory {
+fn keep_in(mut commands: Commands, lit: Res<Lit>, studios: Query<Entity, With<Studio>>, children: Query<&Children>, stray: Query<(), (With<Mesh3d>, Without<RenderLayers>)>) {
+    if !lit.0 {
         return;
     }
     for s in &studios {
@@ -231,8 +284,8 @@ fn keep_in(mut commands: Commands, mode: Res<UiMode>, studios: Query<Entity, Wit
 }
 
 /// Lights on and camera running while you're looking, at twice the pixels it's shown at.
-fn size_up(mode: Res<UiMode>, windows: Query<&Window>, portrait: Res<Portrait>, mut images: ResMut<Assets<Image>>, mut studios: Query<&mut Visibility, With<Studio>>, mut eyes: Query<&mut Camera, With<Eye>>) {
-    let on = *mode == UiMode::Inventory;
+fn size_up(lit: Res<Lit>, windows: Query<&Window>, portrait: Res<Portrait>, mut images: ResMut<Assets<Image>>, mut studios: Query<&mut Visibility, With<Studio>>, mut eyes: Query<&mut Camera, With<Eye>>) {
+    let on = lit.0;
     for mut v in &mut studios {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -253,7 +306,7 @@ fn size_up(mode: Res<UiMode>, windows: Query<&Window>, portrait: Res<Portrait>, 
 #[allow(clippy::type_complexity)]
 fn pose(
     time: Res<Time>,
-    mode: Res<UiMode>,
+    lit: Res<Lit>,
     inv: Res<Inventory>,
     mut turned: ResMut<Turned>,
     mut figures: Query<(&Figure, &mut Transform), Without<Arms>>,
@@ -261,7 +314,7 @@ fn pose(
     mut places: Query<&mut Transform, (Without<Figure>, Without<Arms>)>,
     mut m: Local<Motion>,
 ) {
-    if *mode != UiMode::Inventory {
+    if !lit.0 {
         turned.held = false;
         return;
     }
@@ -324,6 +377,16 @@ pub fn show(p: &mut ChildSpawnerCommands, portrait: Option<&Portrait>) {
             t.held = false;
             t.spin = t.spin.clamp(-6.0, 6.0);
         });
+    // The light's on him, and falls away to the edges.
+    p.spawn((
+        Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() },
+        Pickable::IGNORE,
+        BackgroundGradient::from(RadialGradient {
+            shape: RadialGradientShape::FarthestCorner,
+            stops: vec![ColorStop::percent(Color::srgba(0.02, 0.025, 0.022, 0.0), 42.0), ColorStop::percent(Color::srgba(0.02, 0.025, 0.022, 0.86), 100.0)],
+            ..default()
+        }),
+    ));
 }
 
 #[cfg(test)]

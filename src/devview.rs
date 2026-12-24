@@ -19,6 +19,8 @@
 //! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
 //! - `pinned=<0..1>` as if rounds were passing close
 //! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
+//! - `draw=<0..1>` that far through bringing up what's in your hands, `swing=<s>` that long into a
+//!   blow with an axe or a pickaxe (`bite` if it's hit something)
 //! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink)
 //! - `burst=<s>` fires the gun for that long, a second after the view changes (with `freeze` a little
 //!   over a second later, the cases are caught in the air)
@@ -32,13 +34,14 @@
 //! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
+//! - `train=<bag|bench|bar>` works out on the nearest of those, `pin=<0 to 1>` holding one moment
 //!
 //! `HOLDOUT_WALLS=<file>` writes down everything solid within 70 m of the view, for the tests.
 
 use crate::{items::{Inventory, Item, ItemId}, player::Player, rtx::RtxState, settings::Settings, sky::{DayClock, ExposureState}, terrain::Terrain, weapons::Hands};
 use bevy::prelude::*;
 
-const WEAPONS: [ItemId; 14] = [ItemId::Rpk74, ItemId::Saiga12, ItemId::Vityaz, ItemId::Stechkin, ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
+const WEAPONS: [ItemId; 20] = [ItemId::L85, ItemId::No4, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Saiga12, ItemId::Vityaz, ItemId::Stechkin, ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
 
 #[derive(Resource)]
 struct LookFile(String);
@@ -54,9 +57,31 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, sides).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
         }
     }
+}
+
+/// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.
+fn train(file: Res<LookFile>, pieces: Query<(Entity, &crate::building::Structure)>, me: Query<(&Player, &Transform)>, mut workout: ResMut<crate::gym::Workout>, mut mode: ResMut<crate::UiMode>, mut was: Local<String>) {
+    use crate::building::Piece;
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k));
+    let Some(what) = val("train=") else { return };
+    let want = match what {
+        "bag" => Piece::PunchBag,
+        "bench" => Piece::WeightBench,
+        _ => Piece::PullUpBar,
+    };
+    workout.pin = val("pin=").and_then(|p| p.parse().ok());
+    if *was != line
+        && let Ok((p, t)) = me.single()
+        && let Some((e, _)) = pieces.iter().filter(|(_, s)| s.piece == want).min_by(|a, b| a.1.plan.pos.distance(t.translation).total_cmp(&b.1.plan.pos.distance(t.translation)))
+    {
+        was.clone_from(&line);
+        workout.begin(e, want, (t.translation, p.yaw));
+    }
+    *mode = crate::UiMode::Workout;
 }
 
 /// `fly=<m>`.
@@ -108,7 +133,9 @@ fn truck(
     let all = crate::drive::doors(&trucks, &things);
     let of = |k: &str| val(k).and_then(|v| v.parse::<usize>().ok()).and_then(|i| all.get(i).copied());
     if let Some((_, _, m)) = of("bytruck=") {
-        *driving = default();
+        if driving.truck.is_some() {
+            *driving = default();
+        }
         let at = m.at + (Quat::from_rotation_y(m.yaw) * Vec3::new(x, 0.0, z)).xz();
         tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
         (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
@@ -302,6 +329,12 @@ fn look(
     if let Some(left) = part("clearjam") {
         (hands.clear, hands.reload_total) = (Some(left), 2.0);
     }
+    if let Some(v) = val("draw").and_then(|v| v.parse::<f32>().ok()) {
+        (hands.raise, hands.away) = (v, None);
+    }
+    if let Some(v) = val("swing").and_then(|v| v.parse::<f32>().ok()) {
+        (hands.swing, hands.bite) = (Some((v, true)), has("bite"));
+    }
     if let Some(v) = val("inspect").and_then(|v| v.parse::<f32>().ok()) {
         hands.inspect = Some(v);
     }
@@ -385,7 +418,8 @@ fn look(
         }
     }
     if let Some(who) = val("trade") {
-        deal.with((who == "corwin") as usize);
+        // A number: anybody, the people on the stalls included.
+        deal.with(who.parse().unwrap_or((who == "corwin") as usize));
     }
     p.want_prone = has("prone");
     p.prone = has("prone") as u8 as f32;
@@ -396,7 +430,7 @@ fn look(
     if val("inspect").is_none() {
         hands.inspect = None;
     }
-    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
+    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if val("train").is_some() { crate::UiMode::Workout } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
     inv_ui.dirty = true;
     for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
         inv.stow(Item::new(id, (id.def().stack / 2).max(1)));

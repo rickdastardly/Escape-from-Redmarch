@@ -1,4 +1,4 @@
-//! Sleeping. Your own sleeping bag takes you to the morning, or through three hours in the daytime,
+//! Sleeping. Your own sleeping bag, or any bed you come across, takes you to the morning, or through three hours in the daytime,
 //! while the world runs on: you mend faster than on your feet, you wake hungry and thirsty, and
 //! raiders or footsteps near the bag get you up early.
 
@@ -30,6 +30,8 @@ pub struct Sleep {
     /// How dark it is behind your eyelids, 0 to 1.
     pub dark: f32,
     t: f32,
+    /// In a bed, with a mattress: worth half as much sleep again.
+    bed: bool,
     /// The day of the last raid when you lay down, to notice a new one.
     raid: u32,
 }
@@ -74,10 +76,10 @@ pub fn is_yours(spawn: &SpawnPoint, bag: Vec3) -> bool {
 
 fn labels(clock: Res<DayClock>, spawn: Res<SpawnPoint>, mut q: Query<(&GlobalTransform, &mut Interactable)>) {
     for (at, mut it) in &mut q {
-        if it.kind != Interact::SleepingBag {
+        if !matches!(it.kind, Interact::SleepingBag | Interact::Bunk) {
             continue;
         }
-        let want = if !is_yours(&spawn, at.translation()) {
+        let want = if it.kind == Interact::SleepingBag && !is_yours(&spawn, at.translation()) {
             "Make this your bed (you wake here if you're killed)"
         } else if hours_from(clock.t * 24.0) > 3.0 {
             "Sleep until morning"
@@ -103,7 +105,7 @@ pub fn lie_down(
     spawn: Res<SpawnPoint>,
     dir: Res<crate::ai::Director>,
     (body, v): (Res<Body>, Res<Vitals>),
-    at: Query<&GlobalTransform>,
+    at: Query<(&GlobalTransform, Option<&crate::building::Structure>)>,
     me: Query<&Transform, With<Player>>,
     scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
     mut mode: ResMut<UiMode>,
@@ -113,16 +115,17 @@ pub fn lie_down(
     if *mode != UiMode::Play || !binds.just_pressed(&keys, Action::Interact) {
         return;
     }
-    let Some((e, Interact::SleepingBag, _)) = &focus.target else { return };
-    let (Ok(bag), Ok(me)) = (at.get(*e), me.single()) else { return };
-    if !is_yours(&spawn, bag.translation()) {
+    let Some((e, kind @ (Interact::SleepingBag | Interact::Bunk), _)) = &focus.target else { return };
+    let (Ok((bag, built)), Ok(me)) = (at.get(*e), me.single()) else { return };
+    let bunk = *kind == Interact::Bunk;
+    if !bunk && !is_yours(&spawn, bag.translation()) {
         return;
     }
     if let Some(why) = restless(&body, &v, nearest_scav(&scavs, me.translation)) {
         notify.write(Notify(why.into()));
         return;
     }
-    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, raid: dir.raided_day };
+    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, bed: bunk || built.is_some_and(|s| s.piece == crate::building::Piece::Bed), raid: dir.raided_day };
     *mode = UiMode::Asleep;
 }
 
@@ -163,7 +166,7 @@ fn asleep(
     if secs > 0.0 {
         let fed = v.energy > 15.0 && v.hydration > 15.0;
         health::passing(secs, &mut body, &mut v, false);
-        let rest = if body.pain > 40.0 && !body.numb() { 0.5 } else { 2.0 };
+        let rest = if body.pain > 40.0 && !body.numb() { 0.5 } else { 2.0 } * if sleep.bed { 1.5 } else { 1.0 };
         body.tick(secs * rest, fed);
     }
     let me = me.single().map(|t| t.translation).unwrap_or_default();

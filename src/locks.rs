@@ -18,6 +18,9 @@ pub enum Lock {
     Crate,
     /// An iron safe: a hatchet won't do.
     Safe,
+    /// The door of a room, and the key it takes (goods.rs). A marked one is steel, and stays shut
+    /// until somebody brings the key.
+    Room(ItemId),
 }
 
 impl Lock {
@@ -26,6 +29,7 @@ impl Lock {
             Lock::Cabinet => ItemId::ChemistKey,
             Lock::Crate => ItemId::CrateKey,
             Lock::Safe => ItemId::SafeKey,
+            Lock::Room(key) => key,
         }
     }
 
@@ -37,6 +41,9 @@ impl Lock {
             (Lock::Crate, _) => Some(8.0),
             (Lock::Safe, ItemId::Pickaxe) => Some(16.0),
             (Lock::Safe, _) => None,
+            (Lock::Room(key), _) if crate::goods::is_marked(key) => None,
+            (Lock::Room(_), ItemId::Pickaxe) => Some(14.0),
+            (Lock::Room(_), _) => Some(22.0),
         }
     }
 
@@ -45,7 +52,7 @@ impl Lock {
         match self {
             Lock::Cabinet => 0.3,
             Lock::Crate => 0.12,
-            Lock::Safe => 0.0,
+            Lock::Safe | Lock::Room(_) => 0.0,
         }
     }
 }
@@ -69,6 +76,7 @@ impl Locked {
     pub fn hint(&self) -> String {
         let key = self.lock.key().def().name.to_lowercase();
         match self.lock {
+            Lock::Room(id) if crate::goods::is_marked(id) => format!("A red stag, and a steel door behind it. It takes the {key}, and nothing else."),
             Lock::Safe => format!("Locked. It takes the {key}, or a pickaxe and a lot of noise."),
             _ => format!("Locked. It takes the {key}, or break it open with a hatchet or pickaxe."),
         }
@@ -83,7 +91,7 @@ pub fn strike(l: &mut Locked, tool: ItemId) -> Option<&'static str> {
     if l.holds <= 0.0 {
         return None;
     }
-    let Some(n) = l.lock.blows(tool) else { return Some("The blade only scratches it. A pickaxe might do it.") };
+    let Some(n) = l.lock.blows(tool) else { return Some(if matches!(l.lock, Lock::Room(_)) { "It rings like a bell. That door only wants its key." } else { "The blade only scratches it. A pickaxe might do it." }) };
     let was = l.holds;
     // (A hair over, so the last blow isn't lost to rounding.)
     l.holds -= 1.001 / n;
@@ -105,11 +113,75 @@ fn smash(b: &mut LootBox, chance: f64, rng: &mut impl Rng) -> usize {
     before - b.grid.items.len()
 }
 
+/// The door of a locked room. Its lock is the same as a box's, and so is what's remembered of it.
+#[derive(Component)]
+pub struct RoomDoor {
+    /// Where it hangs, which way it faces, and which way it swings.
+    pub hinge: Vec3,
+    pub yaw: f32,
+    pub into: f32,
+    /// Half its width, from the hinge to its middle.
+    pub half: f32,
+    pub open: bool,
+    /// How far round it is.
+    pub angle: f32,
+}
+
+impl RoomDoor {
+    /// Where the door is, swung as far as it is.
+    fn place(&self) -> Transform {
+        let turn = Quat::from_rotation_y(self.yaw - self.angle * self.into);
+        Transform::from_translation(self.hinge + turn * Vec3::X * self.half).with_rotation(turn)
+    }
+}
+
+/// Doors of locked rooms: what they say, and swinging when they're opened.
+fn room_doors(
+    time: Res<Time>,
+    inv: Res<Inventory>,
+    mut doors: Query<(Entity, &mut RoomDoor, &mut Transform, &mut Locked, &mut Interactable)>,
+    mut colliders: ResMut<crate::physics::Colliders>,
+    mut sfx: MessageWriter<Sfx>,
+    mut deeds: MessageWriter<crate::deeds::Deed>,
+) {
+    for (e, mut d, mut at, mut l, mut it) in &mut doors {
+        if l.holds <= 0.0 && !l.unlocked {
+            l.unlocked = true;
+            d.open = true;
+            deeds.write(crate::deeds::Deed::Unlocked);
+            sfx.write(Sfx { kind: SfxKind::Rummage, at: Some(at.translation) });
+        }
+        let to = if d.open { 1.72 } else { 0.0 };
+        if (d.angle - to).abs() > 0.002 {
+            let was = d.angle;
+            d.angle += (to - was) * (time.delta_secs() * 4.5).min(1.0);
+            *at = d.place();
+            // It's in nobody's way while it's moving, or when it's open.
+            let shut = !d.open && d.angle < 0.1;
+            colliders.set_solid(e, shut);
+        }
+        let label = if l.unlocked {
+            if d.open { "Close the door".into() } else { "Open the door".into() }
+        } else if inv.count(l.lock.key()) > 0 {
+            format!("Unlock it with the {}", l.lock.key().def().name.to_lowercase())
+        } else if l.holds < 1.0 {
+            "Locked, and giving way".into()
+        } else if crate::goods::is_marked(l.lock.key()) {
+            "Marked room: locked".into()
+        } else {
+            "Locked room".to_string()
+        };
+        if it.label != label {
+            it.label = label;
+        }
+    }
+}
+
 /// Prompts on locked things, and opening the ones that have given way.
 fn work_locks(
     mut commands: Commands,
     inv: Res<Inventory>,
-    mut locked: Query<(Entity, &GlobalTransform, &Locked, &mut LootBox, &mut Interactable)>,
+    mut locked: Query<(Entity, &GlobalTransform, &Locked, &mut LootBox, &mut Interactable), Without<RoomDoor>>,
     mut rng: ResMut<crate::WorldRng>,
     mut notify: MessageWriter<crate::Notify>,
     mut sfx: MessageWriter<Sfx>,
@@ -153,7 +225,7 @@ pub struct LocksPlugin;
 impl Plugin for LocksPlugin {
     fn build(&self, app: &mut App) {
         // After the inventory's own prompts, which don't know about locks.
-        app.add_systems(PostUpdate, work_locks);
+        app.add_systems(PostUpdate, work_locks).add_systems(Update, room_doors);
     }
 }
 
@@ -164,7 +236,7 @@ mod tests {
 
     #[test]
     fn locks_break_in_the_blows_they_say_and_safes_need_a_pickaxe() {
-        for lock in [Lock::Cabinet, Lock::Crate, Lock::Safe] {
+        for lock in [Lock::Cabinet, Lock::Crate, Lock::Safe, Lock::Room(ItemId::OfficeKey), Lock::Room(ItemId::MarkedFen)] {
             for tool in [ItemId::Hatchet, ItemId::Pickaxe] {
                 let mut l = Locked::new(lock);
                 let Some(n) = lock.blows(tool) else {

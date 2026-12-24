@@ -280,6 +280,8 @@ pub fn whereabouts(p: &Soul, b: &Bond, now: f32) -> String {
         format!("By {}. Asked you for {}", p.near, wants(p))
     } else if b.laid_up > now {
         "Laid up, hurt. Back on their feet within the day".into()
+    } else if b.post.as_deref() == Some(crate::settle::HERE) {
+        "Living at your base, and building it".into()
     } else if let Some(s) = &b.post {
         format!("Holding {s}")
     } else if b.waits.is_some() {
@@ -312,7 +314,13 @@ pub fn picks(t: &Ties, i: usize, inv: &Inventory) -> Vec<(Pick, String, bool)> {
     } else {
         (Pick::Come, "Come with me".into(), true)
     };
+    let here = b.post.as_deref() == Some(crate::settle::HERE);
     let mut out = vec![come, (Pick::Ask, "Talk for a bit".into(), true)];
+    if !here {
+        let room = crate::settle::living_here(t) < crate::settle::MOST;
+        let say = if !crate::settle::ready(t) { "Come and live at my base   (build a bit more of one first)" } else if !room { "Come and live at my base   (it's full)" } else { "Come and live at my base, and help build it" };
+        out.push((Pick::Settle, say.into(), room && crate::settle::ready(t)));
+    }
     if b.along || b.post.is_some() {
         out.push((Pick::Home, "Head home, I'll find you there".into(), true));
     }
@@ -349,6 +357,10 @@ pub fn choose(t: &mut Ties, i: usize, pick: Pick, inv: &mut Inventory, spill: &m
         Pick::Come => {
             (b.along, b.waits, b.post) = (true, None, None);
             "Right behind you.".into()
+        }
+        Pick::Settle => {
+            (b.along, b.waits, b.post) = (false, None, Some(crate::settle::HERE.into()));
+            ["A roof and something to do all day? I'll fetch my things.", "I'll make a start on the fence. You can't live with your back to an open field.", "Right. First a gate, then something growing. I'll see you there."][i % 3].into()
         }
         Pick::Wait => "I'll be here.".into(),
         Pick::Home => {
@@ -401,6 +413,8 @@ fn about(
             driving.truck.is_none().then_some(me)
         } else if let Some(w) = b.waits {
             Some(w.xz())
+        } else if b.post.as_deref() == Some(crate::settle::HERE) {
+            ties.base.map(|b| b.0.xz())
         } else if let Some(s) = b.post.as_deref().and_then(site) {
             Some(s.frame.at)
         } else {

@@ -48,6 +48,10 @@ pub fn round(id: ItemId) -> Round {
         ItemId::Ammo762x51 => r(838.0, 0.00085, 68.0, 43.0, 48.0),
         ItemId::Ammo545 => r(880.0, 0.0009, 39.0, 31.0, 26.0),
         ItemId::Ammo545Ap => Round { kick: 1.05, ..r(890.0, 0.00085, 35.0, 48.0, 40.0) },
+        ItemId::Ammo556 => r(905.0, 0.0010, 40.0, 33.0, 24.0),
+        // Big, slow and stopped by almost anything stiff.
+        ItemId::Ammo303 => r(745.0, 0.0007, 76.0, 46.0, 26.0),
+        ItemId::Ammo45 => r(255.0, 0.0013, 44.0, 12.0, 11.0),
         ItemId::Ammo9x39 => r(290.0, 0.0005, 55.0, 41.0, 30.0),
         ItemId::Ammo12g => Round { pellets: 8, ..r(400.0, 0.006, 21.0, 6.0, 4.0) },
         ItemId::Ammo12gSlug => Round { kick: 1.1, ..r(430.0, 0.0032, 105.0, 20.0, 24.0) },

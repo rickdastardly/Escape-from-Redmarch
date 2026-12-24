@@ -357,7 +357,7 @@ struct TailGlow;
 struct CabLight;
 /// The box you look at to get in, to fill it or to mend it, and to open the bed.
 #[derive(Component)]
-pub struct Bed(usize);
+pub struct Bed(pub usize);
 /// The other places to keep things: which truck's, and which of `Make::holds`.
 #[derive(Component)]
 pub struct Stow(usize, usize);
@@ -552,7 +552,7 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
                 t.spawn((spot(-1.02, 0.85, -0.45), Interactable { kind: Interact::Drive, label: "Get in".into(), radius: 0.55 }));
                 t.spawn((spot(-1.02, 0.85, 1.75), Interactable { kind: Interact::Refuel, label: "Fuel cap".into(), radius: 0.42 }));
                 t.spawn((spot(0.0, 0.85, -2.55), Interactable { kind: Interact::Mend, label: "Look at the engine".into(), radius: 0.6 }));
-                t.spawn((Bed(n), spot(0.0, 0.75, 2.6), LootBox::open("The back of the truck", make.bed.0, make.bed.1, Vec::new()), Interactable { kind: Interact::Loot, label: format!("Open the back of the {}", make.name), radius: 0.62 }));
+                t.spawn((Bed(n), spot(0.0, 0.5, 2.75), LootBox::open("The back of the truck", make.bed.0, make.bed.1, Vec::new()), Interactable { kind: Interact::Loot, label: "Access storage".into(), radius: 1.0 }));
                 for (k, h) in make.holds().enumerate() {
                     t.spawn((Stow(n, k), spot(h.at.x, h.at.y, h.at.z), LootBox::filled(h.name, h.size.0, h.size.1, make.left_in(n, k)), Interactable { kind: Interact::Loot, label: h.label.into(), radius: h.near }));
                 }
@@ -1327,7 +1327,7 @@ impl Garage<'_, '_> {
 
 /// The same things in at least this much room: a save may be older than the truck.
 fn roomy(g: &Grid, w: u8, h: u8) -> Grid {
-    Grid { w: g.w.max(w), h: g.h.max(h), items: g.items.clone() }
+    Grid { w: g.w.max(w), h: g.h.max(h), items: g.items.clone(), only: g.only }
 }
 
 /// Out of the cab, for somebody who'd otherwise be standing in the middle of a truck.

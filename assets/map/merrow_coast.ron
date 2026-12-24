@@ -76,5 +76,8 @@
         (kind: Claim(Stockade), name: "Salvage Pound", at: (4287, -234), seed: 1089),
         (kind: Claim(Hilltop), name: "Beacon Point", at: (4987, 1727), seed: 1090),
         (kind: Claim(Yard), name: "Mast Yard", at: (5863, 1560), seed: 1091),
+        // Market places.
+        (kind: Market, name: "Harbour Road Market", at: (6500, -1769), seed: 2007),
+        (kind: Market, name: "Netmakers' Market", at: (5101, -934), seed: 2008),
     ],
 )

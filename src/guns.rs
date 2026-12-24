@@ -114,6 +114,19 @@ const VITYAZ: &[PartSlot] = &[
     slot_on("Sight", "Iron sights", SIGHTS, SideRail),
     slot("Tactical", "None", TACTICAL),
 ];
+const M4A1: &[PartSlot] = &[
+    slot("Muzzle", "Flash hider", &[Suppressor545]),
+    slot("Sight", "Iron sights", SIGHTS),
+    slot("Tactical", "None", TACTICAL),
+];
+const L85A2: &[PartSlot] = &[
+    slot("Muzzle", "Flash hider", &[Suppressor545]),
+    slot("Tactical", "None", TACTICAL),
+];
+const MP5A3: &[PartSlot] = &[
+    slot("Muzzle", "Three lugs", &[SuppressorPistol]),
+    slot("Tactical", "None", TACTICAL),
+];
 const HANDGUN: &[PartSlot] = &[slot("Muzzle", "Bare barrel", &[SuppressorPistol])];
 
 /// The slots on a gun, muzzle first.
@@ -129,6 +142,10 @@ pub fn slots(gun: ItemId) -> &'static [PartSlot] {
         Rpk74 => RPK,
         Saiga12 => SAIGA,
         Vityaz => VITYAZ,
+        M4 => M4A1,
+        Mp5 => MP5A3,
+        L85 => L85A2,
+        M1911 => HANDGUN,
         Stechkin => HANDGUN,
         _ => &[],
     }
@@ -302,6 +319,14 @@ pub fn place(gun: ItemId, part: ItemId) -> Option<Transform> {
         (Rpk74, Suppressor545) => at(0.0, 0.035, -0.743),
         (Rpk74, WeaponLight | LaserSight) => at(0.0, 0.035, -0.645),
         (Saiga12, WeaponLight | LaserSight) => at(0.0, 0.035, -0.508),
+        (M4, Suppressor545) => at(0.0, 0.037, -0.5335),
+        (M4, RedDot | PrismSight) => at(0.0, 0.0695, -0.060),
+        (M4, WeaponLight | LaserSight) => at(0.0, 0.037, -0.470),
+        (L85, Suppressor545) => at(0.0, 0.042, -0.3990),
+        (L85, WeaponLight | LaserSight) => at(0.0, 0.042, -0.345),
+        (Mp5, SuppressorPistol) => at(0.0, 0.030, -0.3440),
+        (Mp5, WeaponLight | LaserSight) => at(0.0, 0.030, -0.330),
+        (M1911, SuppressorPistol) => at(0.0, 0.024, -0.1730),
         (Vityaz, SuppressorPistol) => at(0.0, 0.035, -0.470),
         (Vityaz, WeaponLight | LaserSight) => at(0.0, 0.035, -0.428),
         (Stechkin, SuppressorPistol) => at(0.0, 0.0165, -0.1515),

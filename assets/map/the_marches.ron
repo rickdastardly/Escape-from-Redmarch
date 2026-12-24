@@ -72,5 +72,8 @@
         (kind: Claim(Hilltop), name: "Watch Hill", at: (4686, -5841), seed: 1140),
         (kind: Claim(Mast), name: "Range Mast", at: (7413, -3102), seed: 1141),
         (kind: Claim(Stockade), name: "Motor Pound", at: (3496, -7499), seed: 1142),
+        // Market places.
+        (kind: Market, name: "Pikeman's Market", at: (6933, -4442), seed: 2011),
+        (kind: Market, name: "Border Market", at: (7571, -6858), seed: 2012),
     ],
 )

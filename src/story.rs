@@ -28,7 +28,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-pub const TERRITORIES: [&str; 8] = [
+pub const TERRITORIES: [&str; 12] = [
     include_str!("../assets/tasks/hollow_pines.ron"),
     include_str!("../assets/tasks/cinderlands.ron"),
     include_str!("../assets/tasks/merrow_coast.ron"),
@@ -37,6 +37,10 @@ pub const TERRITORIES: [&str; 8] = [
     include_str!("../assets/tasks/the_marches.ron"),
     include_str!("../assets/tasks/the_wells.ron"),
     include_str!("../assets/tasks/varn_flats.ron"),
+    include_str!("../assets/tasks/the_barrows.ron"),
+    include_str!("../assets/tasks/high_harrock.ron"),
+    include_str!("../assets/tasks/the_weald.ron"),
+    include_str!("../assets/tasks/greyfield.ron"),
 ];
 
 const INK: Color = Color::srgb(0.9, 0.88, 0.8);
@@ -98,9 +102,9 @@ impl Tool {
     fn is(self, b: Blow) -> bool {
         use crate::weapons::HandKind as H;
         match (self, b) {
-            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov | H::Stechkin)) => true,
+            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov | H::Stechkin | H::M1911)) => true,
             (Tool::Shotgun, Blow::Gun(H::Mr133 | H::Saiga12)) => true,
-            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74)) => true,
+            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74 | H::M4 | H::L85 | H::No4)) => true,
             (Tool::Marksman, Blow::Gun(H::Slr | H::Vss)) => true,
             (Tool::Blade, Blow::Blade) | (Tool::Blast, Blow::Blast) => true,
             _ => false,
@@ -303,7 +307,7 @@ pub struct Person {
     nothing: &'static str,
 }
 
-pub static PEOPLE: [Person; 17] = [
+pub static PEOPLE: [Person; 21] = [
     Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", side: Side::Loose, label: "Mara's camp", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
     Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", side: Side::Loose, label: "Corwin's camp", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
     // Outside St Osyth's, by the gate.
@@ -323,6 +327,10 @@ pub static PEOPLE: [Person; 17] = [
     Person { id: "barnaby", name: "Barnaby Loxley", at: Vec2::new(-5782.7, -6798.9), model: "characters/folk_porter.glb", side: Side::Loose, label: "Barnaby", greet: &["barnaby_hello_1", "barnaby_hello_2"], nothing: "barnaby_nothing" },
     Person { id: "katya", name: "Katya Orlen", at: Vec2::new(131.6, 7119.4), model: "characters/folk_fitter.glb", side: Side::Lines, label: "Katya Orlen", greet: &["katya_hello_1", "katya_hello_2"], nothing: "katya_nothing" },
     Person { id: "dez", name: "Dez", at: Vec2::new(2047.3, 6881.3), model: "characters/folk_denim.glb", side: Side::Loose, label: "The Last Station", greet: &["dez_hello_1", "dez_hello_2"], nothing: "dez_nothing" },
+    Person { id: "wynn", name: "Professor Wynn", at: Vec2::new(-3668.0, -3428.0), model: "characters/folk_doctor.glb", side: Side::Loose, label: "Professor Wynn", greet: &["wynn_hello_1", "wynn_hello_2"], nothing: "wynn_nothing" },
+    Person { id: "tam", name: "Tam Brae", at: Vec2::new(3290.0, -3400.0), model: "characters/folk_wood.glb", side: Side::Loose, label: "Tam Brae", greet: &["tam_hello_1", "tam_hello_2"], nothing: "tam_nothing" },
+    Person { id: "rowan", name: "Rowan Hask", at: Vec2::new(3732.0, 3828.0), model: "characters/folk_runner.glb", side: Side::Loose, label: "Rowan Hask", greet: &["rowan_hello_1", "rowan_hello_2"], nothing: "rowan_nothing" },
+    Person { id: "posy", name: "Posy Grist", at: Vec2::new(-3710.0, 3500.0), model: "characters/folk_nurse.glb", side: Side::Loose, label: "Posy's bakery", greet: &["posy_hello_1", "posy_hello_2"], nothing: "posy_nothing" },
 ];
 
 /// Name shown on subtitles and in the log.
@@ -1179,7 +1187,37 @@ fn markers(
 
 #[cfg(test)]
 mod tests {
+    use crate::region::REGION;
     use super::*;
+
+    /// Somewhere open and near a road for each of the four towns' people. `cargo test somewhere_to_stand -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a look round, not a check"]
+    fn somewhere_to_stand() {
+        for p in PEOPLE.iter().skip(17) {
+            let mut best: Vec<(f32, Vec2)> = Vec::new();
+            for i in -40..=40 {
+                for j in -40..=40 {
+                    let q = p.at + Vec2::new(i as f32, j as f32) * 14.0;
+                    let road = REGION.road_dist(q);
+                    if REGION.free(q, 7.0) && (11.0..26.0).contains(&road) {
+                        let near = REGION.places.iter().map(|x| x.frame.at.distance(q) - x.half.length()).fold(f32::MAX, f32::min);
+                        best.push((near.abs() + q.distance(p.at) * 0.1, q));
+                    }
+                }
+            }
+            best.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!("{}: {:?}", p.id, &best[..best.len().min(4)]);
+        }
+    }
+
+    #[test]
+    fn people_stand_in_the_open() {
+        for p in PEOPLE.iter().skip(17) {
+            assert!(REGION.free(p.at, 4.0), "{} is stood in something", p.name);
+            assert!(REGION.road_dist(p.at) < 60.0, "{} is nowhere near a road", p.name);
+        }
+    }
 
     #[test]
     fn task_files_parse_and_link() {

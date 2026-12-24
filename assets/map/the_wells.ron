@@ -69,5 +69,8 @@
         (kind: Claim(Garden), name: "The Long Garden", at: (-5367, -7395), seed: 1190),
         (kind: Claim(Ruin), name: "Hunting Lodge", at: (-6024, -4999), seed: 1191),
         (kind: Claim(Hilltop), name: "Coronation Hill", at: (-4251, -6305), seed: 1192),
+        // Market places.
+        (kind: Market, name: "Pump Market", at: (-6764, -3912), seed: 2015),
+        (kind: Market, name: "Spring Lane Market", at: (-5298, -6789), seed: 2016),
     ],
 )

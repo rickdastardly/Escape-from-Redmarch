@@ -595,7 +595,7 @@ fn setup_assets(
 const CAPS: [usize; 3] = [2, 3, 7];
 
 /// What scavs carry, and how often.
-const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.28), (ItemId::Ak74m, 0.12), (ItemId::Aks74u, 0.12), (ItemId::Mr133, 0.12), (ItemId::Pistol, 0.16), (ItemId::Vityaz, 0.08), (ItemId::Stechkin, 0.06), (ItemId::Saiga12, 0.03), (ItemId::Rpk74, 0.03)];
+const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.28), (ItemId::Ak74m, 0.12), (ItemId::Aks74u, 0.12), (ItemId::Mr133, 0.12), (ItemId::Pistol, 0.16), (ItemId::Vityaz, 0.07), (ItemId::Sterling, 0.06), (ItemId::Mp5, 0.04), (ItemId::M4, 0.04), (ItemId::L85, 0.04), (ItemId::No4, 0.06), (ItemId::M1911, 0.05), (ItemId::Stechkin, 0.06), (ItemId::Saiga12, 0.03), (ItemId::Rpk74, 0.03)];
 
 fn pick_weapon(rng: &mut impl Rng) -> ItemId {
     // `HOLDOUT_SCAV_GUN=Pistol` gives everyone that, to look at how it's held.
@@ -1249,7 +1249,7 @@ fn act(
                     let g = gun(kind);
                     let parts = crate::guns::combined(&s.mods);
                     let quiet = g.loud * parts.loud < 50.0;
-                    let round = crate::ballistics::round(s.weapon.rounds()[0]);
+                    let round = crate::ballistics::round(s.weapon.rounds().first().copied().unwrap_or(ItemId::Ammo762));
                     let muzzle = barrel(&s, pos, &colliders);
                     let mut aim = mark.eye - Vec3::Y * if mark.prone > 0.5 { 0.05 } else { 0.35 };
                     if pinning {

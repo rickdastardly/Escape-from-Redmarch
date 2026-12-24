@@ -65,5 +65,8 @@
         (kind: Claim(Mast), name: "Pike Mast", at: (5939, -4238), seed: 1275),
         (kind: Claim(Yard), name: "Wool Yard", at: (250, -3171), seed: 1276),
         (kind: Claim(Stockade), name: "The Pinfold", at: (1095, -3024), seed: 1277),
+        // Market places.
+        (kind: Market, name: "Woolpack Market", at: (3282, -750), seed: 2019),
+        (kind: Market, name: "Packhorse Market", at: (4406, -3295), seed: 2020),
     ],
 )

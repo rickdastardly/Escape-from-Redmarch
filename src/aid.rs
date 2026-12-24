@@ -113,7 +113,8 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
         Medkit => {
             // Out, tipped over to get at what's in it, and away.
             let k = ramp(u, 0.0, 0.10) * (1.0 - ramp(u, 0.20, 0.31));
-            a.held = Some(("Medkit", Quat::IDENTITY));
+            // (The right way up for you, not for whoever's opposite.)
+            a.held = Some(("Medkit", Quat::from_rotation_z(PI)));
             a.right = hand(RIGHT_REST, Vec3::new(0.05, -0.06, -0.32) + low(k), Vec3::new(-0.50, 0.42, -0.75), -0.35 * ramp(u, 0.08, 0.18));
         }
         Splint => {
@@ -362,7 +363,9 @@ fn show(
         let held = a.held.filter(|h| h.0 == thing.0);
         v.set_if_neq(seen(held.is_some()));
         if let Some((_, turn)) = held {
-            t.set_if_neq(Transform::from_rotation(turn));
+            // The medkit's held by its edge, and turned about its middle.
+            let middle = if thing.0 == "Medkit" { Vec3::NEG_X * 0.072 } else { Vec3::ZERO };
+            t.set_if_neq(Transform { translation: middle - turn * middle, rotation: turn, ..default() });
         }
     }
     for (d, mut v) in &mut dressings {

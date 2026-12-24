@@ -148,9 +148,9 @@ impl Side {
             Side::Loose => &[Rifle, Mr133, Pistol],
             Side::Garrison => &[Ak74m, Aks74u, Rifle, Rpk74],
             Side::Tide => &[Aks74u, Rifle, Saiga12, Stechkin],
-            Side::Chapter => &[Rifle, Mr133, Ak74m],
-            Side::Union => &[Mr133, Rifle, Vityaz],
-            Side::Fen => &[Mr133, Rifle],
+            Side::Chapter => &[Rifle, No4, Ak74m, L85],
+            Side::Union => &[Mr133, Rifle, Vityaz, Sterling],
+            Side::Fen => &[Mr133, Rifle, No4],
             Side::Wells => &[Pistol, Mr133, Aks74u],
             Side::Lines => &[Aks74u, Rifle, Pistol],
             Side::Yours => &[Rifle, Ak74m],
@@ -226,6 +226,11 @@ pub struct Ties {
     pub folk: BTreeMap<String, crate::folk::Bond>,
     /// The day the last attack on you was settled on.
     pub last_attack: u32,
+    /// Whoever lives at your base, and what they're making of it (settle.rs).
+    pub camp: crate::settle::Camp,
+    /// The middle of your base, and how many pieces it has.
+    #[serde(skip)]
+    pub base: Option<(Vec3, usize)>,
     /// Your rank in leadership (skills.rs keeps it up to date).
     #[serde(skip)]
     pub lead: u32,
@@ -272,6 +277,8 @@ impl Default for Ties {
             sites,
             folk: BTreeMap::new(),
             last_attack: 0,
+            camp: default(),
+            base: None,
             hot: 0.0,
             rev: 0,
         }
@@ -1063,6 +1070,8 @@ pub enum Pick {
     Come,
     Wait,
     Home,
+    /// Move in at your base.
+    Settle,
 }
 
 #[derive(Resource, Default)]
@@ -1206,7 +1215,7 @@ fn answer(
                 parley.asked += 1;
             }
             parley.said = Some(said);
-            if matches!(pick, Pick::Come | Pick::Home | Pick::Wait) {
+            if matches!(pick, Pick::Come | Pick::Home | Pick::Wait | Pick::Settle) {
                 parley.shut = true;
             }
         }

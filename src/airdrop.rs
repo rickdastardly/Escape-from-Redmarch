@@ -82,7 +82,7 @@ fn cargo(rng: &mut impl Rng) -> Vec<Item> {
     fn one<T: Copy>(of: &[T], rng: &mut impl Rng) -> T {
         of[rng.random_range(0..of.len())]
     }
-    let (gun, rounds, n) = one(&[(Slr, Ammo762x51, 20), (Ak74m, Ammo545Ap, 30), (Vss, Ammo9x39, 20), (Rifle, Ammo762Ap, 30), (Rpk74, Ammo545Ap, 45), (Saiga12, Ammo12gSlug, 8)], rng);
+    let (gun, rounds, n) = one(&[(M4, Ammo556, 60), (L85, Ammo556, 60), (Mp5, Ammo9, 60), (Slr, Ammo762x51, 20), (Ak74m, Ammo545Ap, 30), (Vss, Ammo9x39, 20), (Rifle, Ammo762Ap, 30), (Rpk74, Ammo545Ap, 45), (Saiga12, Ammo12gSlug, 8)], rng);
     let mut out = vec![Item { condition: rng.random_range(0.96..1.0), ..Item::loaded(gun, 0) }];
     out.push(Item::new(one(&[PlateCarrier, ArmorCarrier, AssaultHelmet, CompositeHelmet], rng), 1));
     out.extend([Item::new(rounds, n), Item::new(rounds, n), Item::new(SurgicalKit, 1), Item::new(one(&[SalineDrip, Adrenaline, Medkit], rng), 1)]);

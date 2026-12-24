@@ -49,11 +49,24 @@ pub enum Piece {
     Floodlight,
     Radio,
     GunRack,
+    // Added 24 Dec, build 30 (homestead.rs, gym.rs).
+    Fence,
+    Gate,
+    Bed,
+    WeaponCrate,
+    AmmoLocker,
+    MedCabinet,
+    Strongroom,
+    KeyBoard,
+    FarmPlot,
+    PunchBag,
+    WeightBench,
+    PullUpBar,
 }
 
-/// In the order of the build menu, eight to a row: the house, what goes in and round it, then
-/// what keeps watch.
-pub const PIECES: [Piece; 21] = [
+/// In the order of the build menu, `ROW` to a row: the house, what goes in it, what to keep things
+/// in, what's round it, and what keeps watch.
+pub const PIECES: [Piece; 33] = [
     Piece::Foundation,
     Piece::Wall,
     Piece::Doorway,
@@ -62,20 +75,33 @@ pub const PIECES: [Piece; 21] = [
     Piece::Loophole,
     Piece::Floor,
     Piece::Stairs,
-    Piece::Campfire,
-    Piece::Storage,
-    Piece::Workbench,
+    Piece::Fence,
+    Piece::Bed,
     Piece::SleepingBag,
+    Piece::Campfire,
+    Piece::Workbench,
+    Piece::Lantern,
+    Piece::PunchBag,
+    Piece::WeightBench,
+    Piece::PullUpBar,
+    Piece::Gate,
+    Piece::Storage,
+    Piece::GunRack,
+    Piece::WeaponCrate,
+    Piece::AmmoLocker,
+    Piece::MedCabinet,
+    Piece::Strongroom,
+    Piece::KeyBoard,
+    Piece::RainBarrel,
+    Piece::FarmPlot,
     Piece::Sandbags,
     Piece::Stakes,
-    Piece::Lantern,
-    Piece::RainBarrel,
-    Piece::GunRack,
     Piece::Cans,
     Piece::Generator,
     Piece::Floodlight,
     Piece::Radio,
 ];
+pub const ROW: usize = 9;
 
 /// What a wall or door is made of. Bullets go through timber, but not through the others.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash, Default, serde::Serialize, serde::Deserialize)]
@@ -120,6 +146,18 @@ impl Piece {
             Piece::Floodlight => "Floodlights",
             Piece::Radio => "Radio set",
             Piece::GunRack => "Gun rack",
+            Piece::Fence => "Fence",
+            Piece::Gate => "Gate",
+            Piece::Bed => "Bed",
+            Piece::WeaponCrate => "Weapon crate",
+            Piece::AmmoLocker => "Ammo crates",
+            Piece::MedCabinet => "Medicines",
+            Piece::Strongroom => "Safe",
+            Piece::KeyBoard => "Key board",
+            Piece::FarmPlot => "Farm plot",
+            Piece::PunchBag => "Punch bag",
+            Piece::WeightBench => "Weights",
+            Piece::PullUpBar => "Pull-up bar",
         }
     }
     /// What it's for, in the build menu.
@@ -142,6 +180,18 @@ impl Piece {
             Piece::Lantern => "Lights a room or a yard. Press the use key to put it out.",
             Piece::RainBarrel => "Collects clean water, about a bottle every three minutes.",
             Piece::Cans => "Tins on a string across a path. They rattle when a scav walks through.",
+            Piece::Fence => "Goes on open ground, no foundation needed. Rebuild it in stone or steel.",
+            Piece::Gate => "Fits between two lengths of fence. Wide enough to drive through.",
+            Piece::Bed => "Sleep through the night. You mend half as fast again as in a sleeping bag.",
+            Piece::WeaponCrate => "Ten by nine, for guns, their parts and their magazines.",
+            Piece::AmmoLocker => "Eight by nine, for rounds, magazines and grenades.",
+            Piece::MedCabinet => "Seven by eight, for anything medical.",
+            Piece::Strongroom => "Seven by eight, for valuables, electronics, keys and money.",
+            Piece::KeyBoard => "Forty-eight hooks. Every key you own, where you can see it.",
+            Piece::FarmPlot => "Plant seed or potatoes and pick them a day or two later. Fertiliser hurries them.",
+            Piece::PunchBag => "Train melee and endurance. Time your punches.",
+            Piece::WeightBench => "Train strength: carry more, hit harder.",
+            Piece::PullUpBar => "Train strength and vitality.",
             Piece::Generator => "Powers what's within 26 metres. A jerrycan lasts a night. Raiders hear it.",
             Piece::Floodlight => "Lights the ground in front of it. Needs a generator running nearby.",
             Piece::GunRack => "Holds four long guns where you can see them, with whatever is fitted to them.",
@@ -171,13 +221,25 @@ impl Piece {
             Piece::Floodlight => &[(Wood, 10), (MetalParts, 3), (CircuitBoard, 1)],
             Piece::Radio => &[(Wood, 12), (CircuitBoard, 2), (Batteries, 4)],
             Piece::GunRack => &[(Wood, 16), (Cloth, 1), (MetalParts, 2)],
+            Piece::Fence => &[(Wood, 12)],
+            Piece::Gate => &[(Wood, 20), (MetalParts, 3)],
+            Piece::Bed => &[(Wood, 16), (Cloth, 8)],
+            Piece::WeaponCrate => &[(Wood, 24), (MetalParts, 4), (Cloth, 2)],
+            Piece::AmmoLocker => &[(Wood, 12), (MetalParts, 6)],
+            Piece::MedCabinet => &[(Wood, 18), (MetalParts, 2), (Cloth, 2)],
+            Piece::Strongroom => &[(MetalParts, 18), (Stone, 20)],
+            Piece::KeyBoard => &[(Wood, 8), (MetalParts, 2), (Cloth, 1)],
+            Piece::FarmPlot => &[(Wood, 10), (Fiber, 8)],
+            Piece::PunchBag => &[(Wood, 14), (Cloth, 6), (Rope, 1)],
+            Piece::WeightBench => &[(Wood, 12), (MetalParts, 8), (Stone, 15)],
+            Piece::PullUpBar => &[(Wood, 12), (MetalParts, 3)],
         }
     }
     /// What it can be made of, worst first.
     pub fn makes(self) -> &'static [Make] {
         match self {
-            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => &[Make::Wood, Make::Stone, Make::Steel],
-            Piece::Door => &[Make::Wood, Make::Steel],
+            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole | Piece::Fence => &[Make::Wood, Make::Stone, Make::Steel],
+            Piece::Door | Piece::Gate => &[Make::Wood, Make::Steel],
             _ => &[Make::Wood],
         }
     }
@@ -189,6 +251,7 @@ impl Piece {
             next,
             match (self, next) {
                 (Piece::Door, _) => &[(MetalParts, 5)],
+                (Piece::Gate, _) => &[(MetalParts, 9)],
                 (_, Make::Stone) => &[(Stone, 25)],
                 _ => &[(MetalParts, 6)],
             },
@@ -219,7 +282,8 @@ impl Piece {
             Piece::Foundation => 1500.0,
             Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => 600.0,
             Piece::Floor | Piece::Stairs => 500.0,
-            Piece::Door => 350.0,
+            Piece::Door | Piece::Strongroom => 350.0,
+            Piece::Fence | Piece::Gate => 500.0,
             Piece::Sandbags => 900.0,
             Piece::Stakes => 400.0,
             _ => 200.0,
@@ -242,6 +306,8 @@ pub enum Slot {
     Edge(i32, i32, u8),
     Roof(i32, i32),
     Door(i32, i32, u8),
+    /// On the edge of a cell, as a wall is, but on the ground.
+    Fence(i32, i32, u8),
     Free,
 }
 
@@ -284,7 +350,15 @@ struct FloodGlass;
 
 /// The timbers, piers or girders where walls meet, by grid corner.
 #[derive(Resource, Default)]
-struct Corners(HashMap<(i32, i32), (Entity, Make, f32)>);
+struct Corners(HashMap<(i32, i32), (Entity, Post)>);
+
+/// A post's make, how high it stands, and whether it's only a fence's.
+#[derive(Clone, Copy, PartialEq)]
+struct Post {
+    make: Make,
+    y: f32,
+    fence: bool,
+}
 
 #[derive(Resource, Default)]
 pub struct BaseGrid {
@@ -363,7 +437,7 @@ pub struct BuildAssets {
     shapes: HashMap<(Piece, Make), Built>,
     /// Foundations a quarter of a metre deeper each time: they stretch down to the ground.
     foundations: Vec<Built>,
-    posts: HashMap<Make, Built>,
+    posts: HashMap<(Make, bool), Built>,
     /// Flights of one to `MOST_STEPS` doorsteps.
     doorsteps: Vec<Built>,
 }
@@ -378,6 +452,10 @@ fn depth_step(depth: f32) -> u8 {
 }
 
 impl BuildAssets {
+    pub fn of(&self, stuff: Stuff) -> Handle<StandardMaterial> {
+        self.stuff[&stuff].clone()
+    }
+
     fn shape(&self, piece: Piece, make: Make, depth: f32) -> &Built {
         if piece == Piece::Foundation { &self.foundations[depth_step(depth) as usize - 2] } else { &self.shapes[&(piece, make)] }
     }
@@ -446,7 +524,7 @@ fn scanned(piece: Piece) -> Vec<(Stuff, Mesh)> {
             let set = |n: &str| n == "vintage_radio_transceiver" || n == "vintage_radio_transceiver_dial";
             vec![(Stuff::Radio, lift(whole(&RADIO_SET, set), carpentry::RADIO_TOP)), (Stuff::RadioBits, lift(whole(&RADIO_SET, |n| !set(n)), carpentry::RADIO_TOP))]
         }
-        _ => vec![],
+        _ => crate::homestead::scanned(piece),
     }
 }
 
@@ -463,7 +541,7 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         }
     }
     let foundations = (2..=18).map(|i| store(carpentry::shape(Piece::Foundation, Make::Wood, i as f32 * DEPTH_STEP))).collect();
-    let posts = [Make::Wood, Make::Stone, Make::Steel].into_iter().map(|m| (m, store(carpentry::post(m)))).collect();
+    let posts = [Make::Wood, Make::Stone, Make::Steel].into_iter().flat_map(|m| [((m, false), carpentry::post(m)), ((m, true), carpentry::fence_post(m))]).map(|(k, p)| (k, store(p))).collect();
     let doorsteps = (1..=MOST_STEPS).map(|n| store(carpentry::doorsteps(n))).collect();
     let mut steel = material(&SHUTTER_PAINTED, &mut images, 0.62);
     // The photo is a blue-grey shutter; this is older and duller.
@@ -481,6 +559,15 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         (Stuff::Radio, crate::models::material(&crate::models::RADIO_SET.tex, &mut images, Color::WHITE)),
         (Stuff::RadioBits, crate::models::material(&crate::models::RADIO_BITS.tex, &mut images, Color::WHITE)),
         (Stuff::Flood, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(3.4, 3.2, 2.8)), unlit: true, ..default() }),
+        (Stuff::Stash, crate::models::material(&crate::models::STASH_CRATE.tex, &mut images, Color::WHITE)),
+        (Stuff::Ammo, crate::models::material(&crate::models::MILITARY_CRATE.tex, &mut images, Color::WHITE)),
+        (Stuff::Cupboard, crate::models::material(&crate::models::CUPBOARD.tex, &mut images, Color::WHITE)),
+        (Stuff::MedBox, crate::models::material(&crate::models::MED_BOX.tex, &mut images, Color::WHITE)),
+        (Stuff::Safe, crate::models::material(&crate::models::SAFE.tex, &mut images, Color::WHITE)),
+        (Stuff::Paint, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.55, reflectance: 0.45, ..default() }),
+        (Stuff::Leather, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.42, reflectance: 0.45, ..default() }),
+        (Stuff::Leaf, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.7, reflectance: 0.2, diffuse_transmission: 0.3, cull_mode: None, double_sided: true, ..default() }),
+        (Stuff::Soil, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(0.42, 0.3, 0.2)), ..material(&crate::textures::FOREST_GROUND, &mut images, 1.0) }),
         // Unlit, so it's the same picture of a lit lamp by day and by night.
         (Stuff::Glow, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(2.6, 1.75, 0.85)), unlit: true, ..default() }),
     ];
@@ -497,12 +584,19 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
     });
 }
 
-fn edge_pose(i: i32, j: i32, d: u8) -> (Vec3, f32) {
+pub fn edge_pose(i: i32, j: i32, d: u8) -> (Vec3, f32) {
     if d == 0 {
         (Vec3::new(i as f32 * CELL + CELL * 0.5, 0.0, j as f32 * CELL), 0.0)
     } else {
         (Vec3::new(i as f32 * CELL, 0.0, j as f32 * CELL + CELL * 0.5), FRAC_PI_2)
     }
+}
+
+/// Where the foot of a fence along an edge goes, and how much the ground rises along it.
+pub fn fence_foot(terrain: &Terrain, i: i32, j: i32, d: u8) -> (f32, f32) {
+    let [a, b] = edge_ends(i, j, d).map(|(x, z)| terrain.height(x as f32 * CELL, z as f32 * CELL));
+    // As high as it can go without showing daylight under the lower end.
+    ((a + b) * 0.5, (a - b).abs())
 }
 
 fn edge_cells(i: i32, j: i32, d: u8) -> [(i32, i32); 2] {
@@ -556,16 +650,19 @@ pub fn spawn_made(
         let e = spawn_campfire(commands, world, pos, true);
         commands.entity(e).insert(structure);
         e
-    } else if piece == Piece::Door {
+    } else if matches!(piece, Piece::Door | Piece::Gate) {
+        let gate = piece == Piece::Gate;
         // The hinge sits at the left edge of the doorway opening.
-        let hinge = pos + rot * Vec3::new(-0.6, 0.0, 0.0);
+        let hinge = pos + rot * Vec3::new(if gate { crate::homestead::GATE_HINGE } else { -0.6 }, 0.0, 0.0);
         let e = commands
-            .spawn((Name::new("Door"), Transform::from_translation(hinge).with_rotation(rot), Visibility::default(), structure, DoorHinge { open: false, angle: 0.0, base_yaw: yaw }))
+            .spawn((Name::new(piece.name()), Transform::from_translation(hinge).with_rotation(rot), Visibility::default(), structure, DoorHinge { open: false, angle: 0.0, base_yaw: yaw }))
             .id();
         commands.entity(e).with_children(|p| {
-            p.spawn((Transform::from_xyz(0.59, 1.08, 0.0), Visibility::default(), DoorPanel(e), Interactable { kind: Interact::Door, label: "Open / close door".into(), radius: 0.55 })).with_children(|p| {
+            let (middle, foot, radius) = if gate { (crate::homestead::GATE.x * 0.5, Vec3::new(-crate::homestead::GATE.x * 0.5, -1.05, 0.0), 1.25) } else { (0.59, Vec3::ZERO, 0.55) };
+            let label = if gate { "Open / close gate" } else { "Open / close door" };
+            p.spawn((Transform::from_xyz(middle, if gate { 1.05 } else { 1.08 }, 0.0), Visibility::default(), DoorPanel(e), Interactable { kind: Interact::Door, label: label.into(), radius })).with_children(|p| {
                 for (mesh, stuff) in a.shape(piece, make, depth) {
-                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone()), Transform::from_translation(foot)));
                 }
             });
         });
@@ -587,23 +684,31 @@ pub fn spawn_made(
                 if let (Some(light), Stuff::Glow) = (light, stuff) {
                     part.insert((Lamp(light), NotShadowCaster));
                 }
+                if crate::gym::moves(piece, *stuff) {
+                    part.insert(crate::gym::Moves);
+                }
                 if *stuff == Stuff::Flood {
                     part.insert((FloodGlass, NotShadowCaster));
                 }
             }
         });
         match piece {
-            Piece::Storage => {
-                ec.insert((loot.unwrap_or_else(|| LootBox::open("Storage box", 6, 5, vec![])), Interactable { kind: Interact::Loot, label: "Open storage box".into(), radius: 0.7 }));
+            _ if crate::homestead::storage(piece).is_some() => {
+                if let Some(b) = loot.or_else(|| crate::homestead::stored(piece, None)) {
+                    let label = format!("Open {}", b.name.to_lowercase());
+                    ec.insert((b, Interactable { kind: Interact::Loot, label, radius: 0.8 }));
+                }
             }
-            Piece::GunRack => {
-                let (w, h) = crate::rack::GRID;
-                ec.insert((loot.unwrap_or_else(|| LootBox::open("Gun rack", w, h, vec![])), Interactable { kind: Interact::Loot, label: "Open gun rack".into(), radius: 0.8 }));
+            Piece::FarmPlot => {
+                ec.insert(Interactable { kind: Interact::Farm, label: String::new(), radius: 1.1 });
+            }
+            Piece::PunchBag | Piece::WeightBench | Piece::PullUpBar => {
+                ec.insert(Interactable { kind: Interact::Train, label: crate::gym::label(piece).into(), radius: 0.9 });
             }
             Piece::Workbench => {
                 ec.insert(Interactable { kind: Interact::Workbench, label: "Use workbench".into(), radius: 0.8 });
             }
-            Piece::SleepingBag => {
+            Piece::SleepingBag | Piece::Bed => {
                 ec.insert(Interactable { kind: Interact::SleepingBag, label: "Set respawn point".into(), radius: 0.7 });
             }
             Piece::Lantern => {
@@ -808,6 +913,31 @@ fn plan_placement(
                 Plan { piece, pos: pos.with_y(base.unwrap_or(p.y)), yaw, depth: 0.0, slot: Slot::Edge(ei, ej, ed) }
             }
         }
+        Piece::Fence | Piece::Gate => {
+            let (fx, fz) = (p.x / CELL, p.z / CELL);
+            let (i, j) = (fx.floor() as i32, fz.floor() as i32);
+            let (u, v) = (fx - i as f32, fz - j as f32);
+            let options = [(v, (i, j, 0u8)), (1.0 - v, (i, j + 1, 0)), (u, (i, j, 1)), (1.0 - u, (i + 1, j, 1))];
+            let (_, (ei, ej, ed)) = options.iter().cloned().fold((f32::MAX, (0, 0, 0)), |b, o| if o.0 < b.0 { o } else { b });
+            let (pos, yaw) = edge_pose(ei, ej, ed);
+            let (y, slope) = fence_foot(&terrain, ei, ej, ed);
+            if grid.slots.contains_key(&Slot::Fence(ei, ej, ed)) {
+                st.reason = Some(BUILT);
+            } else if grid.slots.contains_key(&Slot::Edge(ei, ej, ed)) {
+                st.reason = Some("There's a wall here");
+            } else if slope > 1.9 {
+                st.reason = Some("Too steep");
+            } else if colliders.near(pos.xz(), CELL).iter().any(|c| {
+                let d = Quat::from_rotation_y(-yaw) * (c.pos - pos);
+                matches!(c.kind, ColKind::Tree | ColKind::Rock | ColKind::Ore) && d.z.abs() < 0.35 && d.x.abs() < CELL * 0.5
+            }) {
+                st.reason = Some("Something is in the way");
+            }
+            // It faces away from you, or towards you if you turn it.
+            let away = Quat::from_rotation_y(yaw) * Vec3::Z;
+            let yaw = yaw + if away.dot(d) < 0.0 { PI } else { 0.0 } + (st.rot % 2) as f32 * PI;
+            Plan { piece, pos: pos.with_y(y), yaw, depth: 0.0, slot: Slot::Fence(ei, ej, ed) }
+        }
         Piece::Floor | Piece::Stairs => {
             let (i, j) = ((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32);
             let top = grid.tops.get(&(i, j)).cloned();
@@ -854,10 +984,14 @@ fn update_ghost(mut commands: Commands, mut st: ResMut<BuildState>, a: Res<Build
         }
         if let (Some(plan), Some((piece, step))) = (st.plan, want) {
             let e = commands.spawn((Ghost, Transform::from_translation(plan.pos).with_rotation(Quat::from_rotation_y(plan.yaw)), Visibility::default())).id();
-            let lift = if piece == Piece::Door { 1.08 } else { 0.0 };
+            let lift = match piece {
+                Piece::Door => Vec3::Y * 1.08,
+                Piece::Gate => Vec3::X * crate::homestead::GATE_HINGE,
+                _ => Vec3::ZERO,
+            };
             commands.entity(e).with_children(|p| {
                 for (mesh, _) in a.shape(piece, Make::Wood, plan.depth) {
-                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.ghost_ok.clone()), Transform::from_xyz(0.0, lift, 0.0), NotShadowCaster, NotShadowReceiver));
+                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.ghost_ok.clone()), Transform::from_translation(lift), NotShadowCaster, NotShadowReceiver));
                 }
             });
             st.ghost = Some((e, piece, step));
@@ -1040,7 +1174,7 @@ fn hold_up(grid: Res<BaseGrid>, q: Query<(Entity, &Structure)>, mut breaks: Mess
             Slot::Edge(i, j, d) => edge_cells(i, j, d).iter().any(|c| grid.tops.contains_key(c)),
             Slot::Roof(i, j) => grid.tops.contains_key(&(i, j)),
             Slot::Door(i, j, d) => grid.slots.contains_key(&Slot::Edge(i, j, d)),
-            Slot::Cell(..) | Slot::Free => true,
+            Slot::Cell(..) | Slot::Fence(..) | Slot::Free => true,
         };
         if !held {
             breaks.write(StructureDamage { entity: e, amount: f32::MAX });
@@ -1053,36 +1187,46 @@ fn corners(mut commands: Commands, a: Res<BuildAssets>, grid: Res<BaseGrid>, q: 
     if !grid.is_changed() && added.is_empty() {
         return;
     }
-    let mut want: HashMap<(i32, i32), (Make, f32)> = HashMap::new();
+    let mut want: HashMap<(i32, i32), Post> = HashMap::new();
     for s in &q {
-        let Slot::Edge(i, j, d) = s.slot else { continue };
+        let (i, j, d, fence) = match s.slot {
+            Slot::Edge(i, j, d) => (i, j, d, false),
+            Slot::Fence(i, j, d) => (i, j, d, true),
+            _ => continue,
+        };
         if !grid.slots.contains_key(&s.slot) {
             continue;
         }
         for c in edge_ends(i, j, d) {
-            let w = want.entry(c).or_insert((s.make, s.plan.pos.y));
-            *w = (w.0.max(s.make), w.1.max(s.plan.pos.y));
+            let new = Post { make: s.make, y: s.plan.pos.y, fence };
+            let w = want.entry(c).or_insert(new);
+            // A fence that runs up to a house ends at the house's own corner.
+            *w = match (w.fence, fence) {
+                (true, false) => new,
+                (false, true) => *w,
+                _ => Post { make: w.make.max(s.make), y: w.y.max(new.y), fence },
+            };
         }
     }
-    posts.0.retain(|c, (e, make, y)| {
-        let stays = want.get(c) == Some(&(*make, *y));
+    posts.0.retain(|c, (e, post)| {
+        let stays = want.get(c) == Some(post);
         if !stays {
             commands.entity(*e).despawn();
         }
         stays
     });
-    for (c, (make, y)) in want {
+    for (c, post) in want {
         posts.0.entry(c).or_insert_with(|| {
-            let at = Vec3::new(c.0 as f32 * CELL, y, c.1 as f32 * CELL);
+            let at = Vec3::new(c.0 as f32 * CELL, post.y, c.1 as f32 * CELL);
             let e = commands
                 .spawn((Name::new("Corner post"), Transform::from_translation(at), Visibility::default()))
                 .with_children(|p| {
-                    for (mesh, stuff) in &a.posts[&make] {
+                    for (mesh, stuff) in &a.posts[&(post.make, post.fence)] {
                         p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
                     }
                 })
                 .id();
-            (e, make, y)
+            (e, post)
         });
     }
 }
@@ -1197,7 +1341,7 @@ fn stakes(time: Res<Time>, q: Query<(&Structure, &Transform), Without<crate::ai:
 fn settle(terrain: Res<Terrain>, new: Query<(&Structure, &Transform, &Children), Added<Structure>>, mut parts: Query<&mut Transform, (With<Mesh3d>, Without<Structure>)>) {
     for (s, t, parts_of) in &new {
         let at = t.translation;
-        if !matches!(s.piece, Piece::Sandbags | Piece::Generator | Piece::SleepingBag | Piece::Stakes) || (at.y - terrain.height(at.x, at.z)).abs() > 0.08 {
+        if !matches!(s.piece, Piece::Sandbags | Piece::Generator | Piece::SleepingBag | Piece::Stakes | Piece::Bed | Piece::WeaponCrate | Piece::AmmoLocker | Piece::WeightBench) || (at.y - terrain.height(at.x, at.z)).abs() > 0.08 {
             continue;
         }
         let up = t.rotation.inverse() * terrain.normal(at.x, at.z);
@@ -1391,6 +1535,17 @@ fn spawn_yard(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, col
     let floor = yard(terrain, at)[0].0.pos;
     let plan = Plan { piece: Piece::GunRack, pos: floor + Vec3::new(-1.22, 0.0, 0.35), yaw: FRAC_PI_2, depth: 0.0, slot: Slot::Free };
     spawn_made(commands, a, world, colliders, grid, plan, Make::Wood, true, Some(LootBox::open("Gun rack", crate::rack::GRID.0, crate::rack::GRID.1, guns)));
+    // Everything for a home, in a row to the north of it.
+    use Piece::*;
+    let row = [Fence, Gate, Fence, Bed, WeaponCrate, AmmoLocker, MedCabinet, Strongroom, KeyBoard, PunchBag, WeightBench, PullUpBar, FarmPlot];
+    let mut x = 0.0;
+    for piece in row {
+        x += 2.2;
+        let (px, pz) = (at.0 + x, at.1 - 9.0);
+        let y = if matches!(piece, KeyBoard | MedCabinet) { 1.3 } else { 0.0 };
+        spawn_made(commands, a, world, colliders, grid, Plan { piece, pos: Vec3::new(px, terrain.height(px, pz) + y, pz), yaw: 0.0, depth: 0.0, slot: Slot::Free }, Make::Wood, true, None);
+        x += 2.0;
+    }
     // What keeps watch, with the engine running.
     let ground = |x: f32, z: f32| Vec3::new(at.0 + x, terrain.height(at.0 + x, at.1 + z), at.1 + z);
     for (piece, x, z, yaw) in [(Piece::Generator, -1.6, 4.4, 1.4), (Piece::Floodlight, 2.4, 9.8, PI + 0.25), (Piece::Radio, -1.3, 2.4, -FRAC_PI_2), (Piece::Cans, 1.4, 11.5, 0.1)] {

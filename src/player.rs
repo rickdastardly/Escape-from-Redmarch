@@ -319,7 +319,7 @@ fn cursor_lock(mode: Res<UiMode>, showcase: Option<Res<crate::showcase::Showcase
     }
     *was = Some(*mode);
     for mut c in &mut cursor {
-        let play = *mode == UiMode::Play;
+        let play = matches!(*mode, UiMode::Play | UiMode::Workout);
         c.visible = !play;
         c.grab_mode = if play { CursorGrabMode::Locked } else { CursorGrabMode::None };
     }
@@ -980,7 +980,9 @@ fn focus(
         if c.distance(o) > reach + it.radius {
             continue;
         }
-        if let Some(t) = crate::physics::ray_sphere(o, d, c, it.radius) {
+        // (Standing right up against something big, you're inside its reach already.)
+        let inside = (c.distance(o) < it.radius && d.dot(c - o) > 0.0).then_some(0.0);
+        if let Some(t) = inside.or_else(|| crate::physics::ray_sphere(o, d, c, it.radius)) {
             if t < reach && best.as_ref().is_none_or(|b| t < b.0) {
                 best = Some((t, e, it.kind, it.label.clone()));
             }
@@ -1018,10 +1020,10 @@ pub(crate) fn interact(
     mut fibers: Query<(&mut FiberPlant, &mut Visibility)>,
     transforms: Query<&GlobalTransform>,
     (mut notify, mut reach): (MessageWriter<Notify>, ResMut<crate::reach::Reach>),
-    mut doors: MessageWriter<DoorToggle>,
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
-    (mut structures, mut locks): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>),
-    mut truck: MessageWriter<crate::drive::Use>,
+    (mut structures, mut locks, mut rooms): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>, Query<&mut crate::locks::RoomDoor>),
+    (mut truck, mut train, mut doors): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>),
+    (mut commands, fed): (Commands, crate::homestead::IsFed),
 ) {
     if *mode != UiMode::Play {
         return;
@@ -1057,10 +1059,17 @@ pub(crate) fn interact(
     if let Some((e, kind)) = &touched {
         match kind {
             Interact::Loot => {
-                if let Ok(mut l) = locks.get_mut(*e) {
+                let room = rooms.get_mut(*e).ok();
+                if let Ok(mut l) = locks.get_mut(*e)
+                    && !l.unlocked
+                {
                     notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
                     l.unlocked = true;
                     deeds.write(Deed::Unlocked);
+                }
+                if let Some(mut d) = room {
+                    d.open = !d.open;
+                    return;
                 }
                 looting.0 = Some(*e);
                 *mode = UiMode::Inventory;
@@ -1086,6 +1095,15 @@ pub(crate) fn interact(
             }
             Interact::Drive | Interact::Refuel | Interact::Mend | Interact::Take | Interact::Wear => {
                 truck.write(crate::drive::Use(*e, *kind));
+            }
+            Interact::Farm => {
+                if let Ok(mut s) = structures.get_mut(*e) {
+                    let fed = fed.get(*e).unwrap_or(false);
+                    notify.write(Notify(crate::homestead::tend(&mut commands, *e, &mut s, fed, &mut inv, &mut rng.0).into()));
+                }
+            }
+            Interact::Train => {
+                train.write(crate::gym::Train(*e));
             }
             Interact::Lantern => {
                 if let Ok(mut s) = structures.get_mut(*e) {
@@ -1130,6 +1148,8 @@ pub(crate) fn interact(
                     notify.write(Notify("You drink your fill (+30 hydration)".into()));
                 }
             }
+            // (rest.rs has you lie down.)
+            Interact::Bunk => {}
             Interact::SleepingBag => {
                 // (On a bag that's yours already, rest.rs has you lie down.)
                 if let Some(at) = transforms.get(*e).ok().map(|t| t.translation()).filter(|t| !crate::rest::is_yours(&spawn, *t)) {

@@ -75,5 +75,8 @@
         (kind: Claim(Ruin), name: "The Lost Priory", at: (-1537, -7067), seed: 1064),
         (kind: Claim(Stockade), name: "Tithe Pound", at: (796, -5346), seed: 1065),
         (kind: Claim(Mast), name: "Bell Mast", at: (2475, -5984), seed: 1066),
+        // Market places.
+        (kind: Market, name: "Pilgrim Market", at: (-1, -7891), seed: 2005),
+        (kind: Market, name: "Tithe Market", at: (1926, -6762), seed: 2006),
     ],
 )

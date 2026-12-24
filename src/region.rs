@@ -6,7 +6,7 @@
 //! for the same file. terrain.rs shapes the ground to it, land.rs and town.rs put it up round you as
 //! you walk, and carto.rs draws it on the map.
 
-use crate::{cities, street::Kind, terrain::HALF, village};
+use crate::{cities, market::{self, Line}, outposts::{HUT, Made}, street::Kind, terrain::HALF, village};
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::Deserialize;
@@ -46,6 +46,11 @@ pub const MIDDLE: f32 = 200.0;
 pub const CORE: f32 = 3000.0;
 /// Seeds from here on are of places that came with the wide map, in demo build 30.
 const LATER: u64 = 1000;
+
+/// Which lot of new places this came with: the wide map's have seeds from 1000, the markets from 2000.
+fn later(seed: u64) -> u8 {
+    (seed / LATER).min(2) as u8
+}
 
 /// Where somewhere in a save from before the map was made wider is now: everything outside Hollow
 /// Pines went further out along with its city.
@@ -144,6 +149,8 @@ pub enum SpotKind {
     Depot,
     Church,
     Camp,
+    /// Stalls, and a yard to park in (market.rs).
+    Market,
     /// Good ground to build on, with something about it that's worth having (`Ground`).
     Claim(Claim),
 }
@@ -377,6 +384,13 @@ pub enum Build {
     /// Sandbags in a ring, and stone and iron lying loose (the claims').
     Sandbags { r: f32 },
     Boulders { n: u8 },
+    // What a faction lives behind (outposts.rs).
+    Palisade { len: f32, made: Made },
+    Gateway { wide: f32, made: Made },
+    Watchtower,
+    Hut,
+    /// One of a market's stalls (market.rs).
+    Stall(Line),
 }
 
 /// What a public building is for.
@@ -462,7 +476,12 @@ impl Site {
             Build::Platform { len } => Some((len * 0.5, -2.0, 2.0)),
             Build::Shell { w, .. } => Some((w * 0.5, 0.0, DEPTH + 0.5)),
             Build::Stand { len, rows } => Some((len * 0.5, 0.0, rows as f32 * 0.8 + 0.4)),
+            Build::Palisade { len, made } => Some((len * 0.5, -made.half(), made.half())),
+            Build::Watchtower => Some((1.7, -1.6, 6.3)),
+            Build::Hut => Some((HUT.0 * 0.5, -0.6, HUT.1)),
+            Build::Stall(_) => Some((2.3, -0.2, 3.6)),
             // (A carriage stands on its rails.)
+            Build::Gateway { .. } => None,
             Build::Carriage { .. } | Build::Market { .. } | Build::Sandbags { .. } | Build::Boulders { .. } => None,
             Build::Lot { .. } | Build::Wall { .. } | Build::Green { .. } | Build::Graves { .. } | Build::Yard { .. } | Build::Crates { .. } => None,
         }
@@ -470,7 +489,7 @@ impl Site {
 
     /// Something with a door and a roof.
     pub fn roofed(&self) -> bool {
-        matches!(self.build, Build::House { .. } | Build::Shed { .. } | Build::Church | Build::Block { .. } | Build::Hall { .. } | Build::Works { .. } | Build::Cathedral | Build::Palace | Build::Keep)
+        matches!(self.build, Build::House { .. } | Build::Shed { .. } | Build::Church | Build::Block { .. } | Build::Hall { .. } | Build::Works { .. } | Build::Cathedral | Build::Palace | Build::Keep | Build::Hut)
     }
 
     /// A building, for the map and for finding a way: its middle, its half width and half depth.
@@ -495,6 +514,7 @@ impl Site {
             Build::Carriage { .. } => of(10.0, -1.6, 1.6),
             Build::Sandbags { r } => (self.at, r + 1.0),
             Build::Boulders { .. } => (self.at, 9.0),
+            Build::Gateway { wide, .. } => of(wide * 0.5 + 0.5, -0.5, 1.7 + wide * 0.5),
             Build::Circus { r, .. } => (self.at, r),
             _ => self.floor().map_or((self.at, 1.0), |(w, a, b)| of(w, a, b)),
         }
@@ -537,6 +557,11 @@ pub enum PlaceKind {
     Spot(SpotKind),
 }
 
+/// Whether a camp has a wall round it.
+fn walled(seed: u64) -> bool {
+    seed % 3 != 2
+}
+
 /// Somewhere with a name.
 #[derive(Clone, Debug)]
 pub struct Place {
@@ -546,7 +571,7 @@ pub struct Place {
     /// Half its size, in its own frame.
     pub half: Vec2,
     /// It came with the wide map, so it's counted after everywhere that was there before.
-    pub later: bool,
+    pub later: u8,
 }
 
 impl Place {
@@ -780,7 +805,7 @@ impl Region {
             let wanted: Vec<Side> = gates.iter().filter(|g| g.0 == c.name).map(|g| g.1).collect();
             let name = leak(&c.name);
             let made = cities::lay(c, &wanted);
-            r.places.push(Place { name, kind: PlaceKind::City, frame: made.frame, half: made.half, later: c.seed >= LATER });
+            r.places.push(Place { name, kind: PlaceKind::City, frame: made.frame, half: made.half, later: later(c.seed) });
             r.shelves.extend(made.shelves);
             r.sites.extend(made.sites);
             r.roads.extend(made.roads.into_iter().map(|p| Road { name, way: Way::Tarmac, points: curve(&p) }));
@@ -823,7 +848,7 @@ impl Region {
         let (f, city) = (t.frame, t.streets * t.blocks > 20);
         let half = Vec2::new(t.half_u(), t.street(t.streets - 1) + STREET + crate::street::DEPTH + 2.0);
         self.shelves.push(Shelf { frame: f, half: half + 6.0, fade: 70.0, lift: 0.0, base: Base::Own, bay: None });
-        self.places.push(Place { name: t.name, kind: if city { PlaceKind::City } else { PlaceKind::Town }, frame: f, half, later: spec.seed >= LATER });
+        self.places.push(Place { name: t.name, kind: if city { PlaceKind::City } else { PlaceKind::Town }, frame: f, half, later: later(spec.seed) });
         let mut n = 0u64;
         let mut put = |sites: &mut Vec<Site>, build: Build, l: Vec2, turn: f32| {
             n += 1;
@@ -982,7 +1007,7 @@ impl Region {
         let v = village::generate(&village::Spec { name: leak(&s.name), seed: s.seed, centre: s.at, heading: s.heading, length: s.length, bend: 0.3 + (s.seed % 5) as f32 * 0.06, track });
         let frame = Frame { at: v.centre, turn: 0.0 };
         self.shelves.push(Shelf { frame, half: Vec2::splat(v.r), fade: 34.0, lift: 0.0, base: Base::Own, bay: None });
-        self.places.push(Place { name: v.name, kind: PlaceKind::Village, frame, half: Vec2::splat(v.r * 0.8), later: s.seed >= LATER });
+        self.places.push(Place { name: v.name, kind: PlaceKind::Village, frame, half: Vec2::splat(v.r * 0.8), later: later(s.seed) });
         for (i, c) in v.cottages.iter().enumerate() {
             let (at, yaw) = v.site(c);
             let kind = match c.kind {
@@ -1091,15 +1116,24 @@ impl Region {
                 put(sites, Build::Shed { w: 13.0, d: 22.0, h: 5.2 }, -17.0, 0.0, 0.0);
                 put(sites, Build::Shed { w: 13.0, d: 22.0, h: 5.2 }, 17.0, 0.0, 0.0);
                 put(sites, Build::Shed { w: 9.0, d: 9.0, h: 3.4 }, 0.0, 16.0, 0.0);
-                put(sites, Build::Tent, -4.0, -8.0, 0.4);
-                put(sites, Build::Tent, 1.5, -9.0, -0.3);
+                let made = Made::of(s.seed);
+                put(sites, Build::Tent, -9.0, -4.0, 0.4);
+                // Where they sleep, behind the sheds, and somewhere to watch from at each corner.
+                for side in [-1.0, 1.0] {
+                    put(sites, Build::Hut, side * 10.5, -7.0 - 9.5, 0.0);
+                    put(sites, Build::Watchtower, side * 28.0, -18.8, 0.0);
+                    put(sites, Build::Sandbags { r: 2.3 }, side * 6.4, -26.4, PI);
+                }
+                put(sites, Build::Watchtower, -28.0 * flip, 28.8, PI);
                 put(sites, Build::Fire, 0.0, -3.0, 0.0);
                 put(sites, Build::Crates { n: 3 }, 6.0, 4.0, 0.3);
                 put(sites, Build::Crates { n: 2 }, -6.5, 10.0, 1.2);
-                // A wall all round, open at the front.
-                for (u, v, len, turn) in [(0.0, 32.0, 64.0, 0.0), (-32.0, 5.0, 54.0, PI * 0.5), (32.0, 5.0, 54.0, PI * 0.5), (-19.0, -22.0, 26.0, 0.0), (19.0, -22.0, 26.0, 0.0)] {
-                    put(sites, Build::Wall { len, h: 2.4 }, u, v, turn);
+                // A wall all round, and one way through it at the front. (Each stretch's outside
+                // is its front.)
+                for (u, v, len, turn) in [(0.0, 32.0, 64.0, PI), (-32.0, 5.0, 54.0, PI * 0.5), (32.0, 5.0, 54.0, -PI * 0.5), (-18.0, -22.0, 28.0, 0.0), (18.0, -22.0, 28.0, 0.0)] {
+                    put(sites, Build::Palisade { len, made }, u, v, turn);
                 }
+                put(sites, Build::Gateway { wide: 7.6, made }, 0.0, -22.0, 0.0);
                 put(sites, Build::Yard { kind: s.kind, w: 40.0, d: 30.0 }, 0.0, -8.0, 0.0);
                 Vec2::new(33.0, 33.0)
             }
@@ -1112,6 +1146,21 @@ impl Region {
                 }
                 Vec2::new(22.0, 24.0)
             }
+            // Two in three have been there long enough to put a wall round it.
+            SpotKind::Camp if walled(s.seed) => {
+                let made = Made::of(s.seed);
+                put(sites, Build::Fire, 0.0, -2.0, 0.0);
+                put(sites, Build::Hut, -1.5 * flip, 2.6, 0.0);
+                put(sites, Build::Watchtower, 9.6 * flip, -9.8, 0.0);
+                put(sites, Build::Tent, -7.6 * flip, -3.6, -1.1 * flip);
+                put(sites, Build::Tent, 7.6 * flip, 5.6, 1.3 * flip);
+                put(sites, Build::Crates { n: 3 }, -7.8 * flip, 8.0, 1.5);
+                for (u, v, len, turn) in [(0.0, 13.0, 26.0, PI), (-13.0, 0.0, 26.0, PI * 0.5), (13.0, 0.0, 26.0, -PI * 0.5), (-7.75, -13.0, 10.5, 0.0), (7.75, -13.0, 10.5, 0.0)] {
+                    put(sites, Build::Palisade { len, made }, u, v, turn);
+                }
+                put(sites, Build::Gateway { wide: 4.6, made }, 0.0, -13.0, 0.0);
+                Vec2::new(14.0, 14.0)
+            }
             SpotKind::Camp => {
                 put(sites, Build::Fire, 0.0, 0.0, 0.0);
                 put(sites, Build::Tent, -4.6, 2.2, -1.1);
@@ -1120,6 +1169,25 @@ impl Region {
                 }
                 put(sites, Build::Crates { n: 2 }, 3.4, -2.6, 0.4);
                 Vec2::new(9.0, 9.0)
+            }
+            SpotKind::Market => {
+                put(sites, Build::Gateway { wide: 9.0, made: Made::Logs }, 0.0, -26.0, 0.0);
+                for (u, v, len, turn) in [(0.0, 26.0, 60.0, PI), (-30.0, 0.0, 52.0, PI * 0.5), (30.0, 0.0, 52.0, -PI * 0.5), (-17.4, -26.0, 25.2, 0.0), (17.4, -26.0, 25.2, 0.0)] {
+                    put(sites, Build::Palisade { len, made: Made::Logs }, u, v, turn);
+                }
+                put(sites, Build::CarPark { w: 42.0, d: 13.0 }, 0.0, -15.5, 0.0);
+                for (i, line) in market::LINES.into_iter().enumerate() {
+                    let l = market::stall_at(i);
+                    put(sites, Build::Stall(line), l.x, l.y, 0.0);
+                }
+                put(sites, Build::Shed { w: 13.0, d: 15.0, h: 4.8 }, -14.0 * flip, 8.0, 0.0);
+                put(sites, Build::Hut, 6.0 * flip, 13.0, 0.0);
+                put(sites, Build::Fire, 17.5 * flip, 13.0, 0.0);
+                put(sites, Build::Tent, 22.5 * flip, 16.5, -1.2 * flip);
+                put(sites, Build::Tent, 14.5 * flip, 20.0, 0.4);
+                put(sites, Build::Logs { n: 3 }, 25.5 * flip, 7.5, PI * 0.5);
+                put(sites, Build::Watchtower, 26.6 * flip, -19.6, 0.0);
+                market::HALF
             }
             SpotKind::Claim(c) => {
                 claim(c, s.seed, &mut rng, &mut |build, u, v, turn| put(sites, build, u, v, turn));
@@ -1134,7 +1202,7 @@ impl Region {
         };
         self.shelves.push(Shelf { frame: f, half, fade: if s.kind == SpotKind::Camp { 16.0 } else { 34.0 }, lift, base: Base::Own, bay: None });
         let name = leak(&s.name);
-        self.places.push(Place { name, kind: PlaceKind::Spot(s.kind), frame: f, half, later: s.seed >= LATER });
+        self.places.push(Place { name, kind: PlaceKind::Spot(s.kind), frame: f, half, later: later(s.seed) });
         if !matches!(s.kind, SpotKind::Camp) {
             let away = f.out(-Vec2::Y) - f.at;
             self.way_out(name, f.out(Vec2::new(0.0, -half.y * 0.72)), away, 1.0);
@@ -1142,9 +1210,12 @@ impl Region {
         let home = |u: f32, v: f32, many, hard| Home { at: f.out(Vec2::new(u, v)), many, hard };
         match s.kind {
             SpotKind::Depot => self.homes.extend([home(0.0, -5.0, (3, 4), true), home(0.0, 11.0, (2, 3), true)]),
+            SpotKind::Camp if walled(s.seed) => self.homes.push(home(0.0, -4.6, (3, 5), false)),
             SpotKind::Camp => self.homes.push(home(0.0, 0.0, (2, 4), false)),
             // Somebody's always there first, now and then.
             SpotKind::Claim(_) => self.homes.extend((s.seed % 3 == 0).then(|| home(0.0, 0.0, (1, 3), false))),
+            // (Nobody makes trouble where they buy their bread.)
+            SpotKind::Market => {}
             SpotKind::Church => self.homes.extend((s.seed % 2 == 1).then(|| home(0.0, -7.0, (1, 2), false))),
             _ => self.homes.push(home(0.0, -8.0, (1, 3), false)),
         }
@@ -1351,7 +1422,7 @@ mod tests {
         for (i, (a, ca)) in all.iter().enumerate() {
             for (b, cb) in &all[i + 1..] {
                 // (A city's wall does run into its towers, and one quay into the next.)
-                let joined = |a: &Site, b: &Site| matches!((&a.build, &b.build), (Build::Rampart { .. }, Build::Tall(_)) | (Build::Quay { .. }, Build::Quay { .. }));
+                let joined = |a: &Site, b: &Site| matches!((&a.build, &b.build), (Build::Rampart { .. }, Build::Tall(_)) | (Build::Quay { .. }, Build::Quay { .. }) | (Build::Palisade { .. }, Build::Palisade { .. }));
                 if a.at.distance(b.at) < 110.0 && !joined(a, b) && !joined(b, a) && overlap(ca, cb) {
                     wrong.push(format!("{:?} at {} and {:?} at {}", a.build, a.at, b.build, b.at));
                 }

@@ -72,5 +72,8 @@
         (kind: Claim(Quarry), name: "Slagstone Quarry", at: (-5476, 577), seed: 1038),
         (kind: Claim(Ruin), name: "Old Forge", at: (-6335, 1628), seed: 1039),
         (kind: Claim(Yard), name: "Rail Yard", at: (-5508, -491), seed: 1040),
+        // Market places.
+        (kind: Market, name: "Clinker Market", at: (-4909, 163), seed: 2003),
+        (kind: Market, name: "Ember Market", at: (-6790, 3004), seed: 2004),
     ],
 )

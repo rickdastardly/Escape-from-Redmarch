@@ -119,7 +119,7 @@ fn widen(f: &mut SaveFile, ground: impl Fn(Vec2) -> f32) {
         let Some(base) = bases.iter().find(|b| b.0 == cells) else { continue };
         s.pos = [s.pos[0] + cells.x as f32 * CELL, s.pos[1] + base.1, s.pos[2] + cells.y as f32 * CELL];
         match &mut s.slot {
-            Slot::Cell(i, j) | Slot::Edge(i, j, _) | Slot::Roof(i, j) | Slot::Door(i, j, _) => {
+            Slot::Cell(i, j) | Slot::Edge(i, j, _) | Slot::Roof(i, j) | Slot::Door(i, j, _) | Slot::Fence(i, j, _) => {
                 *i += cells.x;
                 *j += cells.y;
             }
@@ -296,7 +296,7 @@ fn save_game(
                 make: s.make,
                 fill: s.fill,
                 on: s.on,
-                storage: loot.filter(|_| matches!(s.piece, Piece::Storage | Piece::GunRack)).map(|l| l.grid.clone()),
+                storage: loot.filter(|_| crate::homestead::storage(s.piece).is_some()).map(|l| l.grid.clone()),
             })
             .collect(),
         tasks: story.save(),
@@ -404,24 +404,26 @@ fn load_game(
 
     // Item ids must stay unique after loading.
     let mut max_uid = 0;
-    let mut note = |g: &Grid| g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
+    let mut note = |g: &Grid| g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
     note(&file.inventory.pockets);
     note(&file.inventory.pouch);
     file.inventory.slots.iter().flatten().for_each(|it| max_uid = max_uid.max(it.uid));
     for (it, g) in file.inventory.rig.iter().chain(file.inventory.backpack.iter()) {
         max_uid = max_uid.max(it.uid);
-        g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
+        g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
     }
-    file.dropped.iter().flat_map(|b| b.items()).for_each(|i| max_uid = max_uid.max(i.uid));
-    file.trucks.iter().flat_map(|t| t.items()).for_each(|i| max_uid = max_uid.max(i.uid));
-    file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.uid));
+    file.dropped.iter().flat_map(|b| b.items()).for_each(|i| max_uid = max_uid.max(i.top_uid()));
+    file.trucks.iter().flat_map(|t| t.items()).for_each(|i| max_uid = max_uid.max(i.top_uid()));
+    file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.top_uid()));
     for s in &file.structures {
         if let Some(g) = &s.storage {
-            g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
+            g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
         }
     }
     reserve_uids_above(max_uid);
     *inv = file.inventory;
+    // The prison pocket was smaller before demo build 30.
+    (inv.pouch.w, inv.pouch.h) = (inv.pouch.w.max(3), inv.pouch.h.max(3));
     // From before there were magazines to carry: one spare for each gun, already loaded.
     if old {
         let guns: Vec<_> = inv.slots.iter().flatten().map(|i| i.id).collect();
@@ -459,7 +461,7 @@ fn load_game(
     let mut list = file.structures;
     list.sort_by_key(|s| match s.slot {
         Slot::Cell(..) => 0,
-        Slot::Edge(..) | Slot::Door(..) => 1,
+        Slot::Edge(..) | Slot::Door(..) | Slot::Fence(..) => 1,
         Slot::Roof(..) => 2,
         Slot::Free => 3,
     });
@@ -467,7 +469,7 @@ fn load_game(
     info!("Loading {SAVE_FILE}: day {}, {count} built pieces", clock.day);
     for s in list {
         let plan = Plan { piece: s.piece, pos: Vec3::from_array(s.pos), yaw: s.yaw, depth: s.depth, slot: s.slot };
-        let loot = s.storage.map(|grid| LootBox { name: if s.piece == Piece::GunRack { "Gun rack" } else { "Storage box" }.into(), grid, hidden: Vec::new(), search_t: 0.0 });
+        let loot = s.storage.and_then(|g| crate::homestead::stored(s.piece, Some(g)));
         let e = spawn_made(&mut commands, &ba, &wa, &mut colliders, &mut grid, plan, s.make, true, loot);
         commands.entity(e).insert(Structure { piece: s.piece, make: s.make, hp: s.hp, fill: s.fill, on: s.on, slot: s.slot, player_built: true, plan });
     }

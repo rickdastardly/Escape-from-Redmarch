@@ -66,5 +66,8 @@
         (kind: Claim(Yard), name: "Timber Yard", at: (4288, 4905), seed: 1319),
         (kind: Claim(Garden), name: "The Walled Orchard", at: (3099, 1776), seed: 1320),
         (kind: Claim(Stockade), name: "Deer Pound", at: (6245, 5560), seed: 1321),
+        // Market places.
+        (kind: Market, name: "Greenwood Market", at: (3403, 761), seed: 2021),
+        (kind: Market, name: "Charcoal Market", at: (5817, 4270), seed: 2022),
     ],
 )

@@ -144,7 +144,7 @@ fn setup(mut commands: Commands) {
 
 /// Guns whose bolt or slide stays back on an empty magazine: you can see they're done.
 fn stays_open(k: HandKind) -> bool {
-    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::Slr)
+    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 | HandKind::Slr)
 }
 
 /// What the line at the bottom says, if anything.
@@ -237,7 +237,7 @@ fn show(
         let (want, tint) = match s {
             Say::Name => (if cap.is_some() { it.id.def().short.to_string() } else { it.id.def().name.to_string() }.to_uppercase(), PALE),
             Say::Calibre => (cap.and_then(|_| it.round()).map_or(String::new(), |r| r.def().short.into()), DIM),
-            Say::Mode => (if it.id == ItemId::Mr133 { "PUMP" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
+            Say::Mode => (if it.id == ItemId::Mr133 { "PUMP" } else if it.id == ItemId::No4 { "BOLT" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
             Say::Zero => (format!("{:.0} m", hands.zeroed()), DIM),
             Say::Count if hands.jam => ("JAM".into(), RED),
             Say::Count if !look => (String::new(), PALE),

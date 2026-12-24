@@ -39,7 +39,7 @@ impl Part {
         match self {
             Part::Head => "Head",
             Part::Chest => "Chest",
-            Part::Belly => "Belly",
+            Part::Belly => "Stomach",
             Part::LeftArm => "Left arm",
             Part::RightArm => "Right arm",
             Part::LeftLeg => "Left leg",

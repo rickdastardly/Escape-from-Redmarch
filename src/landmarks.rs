@@ -8,8 +8,9 @@
 //! domes and lighthouses.
 
 use crate::{
+    goods,
     ground::Ground,
-    items::LootTable,
+    items::{ItemId, LootTable},
     locks::Lock,
     mason::Builder,
     region::Office,
@@ -17,7 +18,7 @@ use crate::{
     town::{Spot, spire_mesh},
 };
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
-use rand::{Rng, rngs::StdRng};
+use rand::{Rng, SeedableRng, rngs::StdRng};
 use std::f32::consts::{PI, TAU};
 
 /// A material, and how many metres to a repeat of it.
@@ -130,6 +131,24 @@ enum Fit {
     Cells,
     Suite,
     Hall,
+    /// Behind a red stag: no window, and everything somebody thought worth hiding.
+    Marked,
+}
+
+impl Fit {
+    /// Whose key opens a room like this, in territory `land`.
+    fn key(self, land: usize) -> ItemId {
+        match self {
+            Fit::Flat => goods::FLATS[land % goods::FLATS.len()],
+            Fit::Ward => ItemId::WardKey,
+            Fit::Class => ItemId::SchoolKey,
+            Fit::Desks => ItemId::OfficeKey,
+            Fit::Cells => ItemId::CellKey,
+            Fit::Bunks | Fit::Hall => ItemId::BarracksKey,
+            Fit::Suite => ItemId::HotelKey,
+            Fit::Marked => goods::MARKED[land % goods::MARKED.len()],
+        }
+    }
 }
 
 enum Top {
@@ -213,6 +232,34 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
         let k = rng.random_range(0..nr);
         open[(f * nr + k) * 2] = true;
     }
+    // Some of the rest are only locked: one for every three floors, and in one big building in
+    // three there's a marked room as high up as it goes.
+    let mut keyed: Vec<Option<ItemId>> = vec![None; open.len()];
+    {
+        let mut pick = StdRng::seed_from_u64(o.origin.x.to_bits() as u64 ^ (o.origin.z.to_bits() as u64) << 32 ^ 0x57a6);
+        let shut = |keyed: &[Option<ItemId>], open: &[bool], f: usize, pick: &mut StdRng| {
+            let free: Vec<usize> = (0..nr).filter(|k| *k != mid).flat_map(|k| [(f * nr + k) * 2, (f * nr + k) * 2 + 1]).filter(|i| keyed[*i].is_none()).collect();
+            // (If they're all open, one of them was locked after all.)
+            free.iter().copied().filter(|i| !open[*i]).nth(pick.random_range(0..3)).or_else(|| free.get(pick.random_range(0..free.len().max(1))).copied())
+        };
+        let fit = |i: usize| p.back.filter(|_| i % 2 == 1 && i < nr * 2).unwrap_or(p.fit);
+        if pick.random_bool(0.34)
+            && let Some(i) = shut(&keyed, &open, p.floors as usize - 1, &mut pick)
+        {
+            keyed[i] = Some(Fit::Marked.key(b.land));
+        }
+        for n in 0..1 + p.floors as usize / 3 {
+            if let Some(i) = shut(&keyed, &open, (n * 3 + pick.random_range(0..3)) % p.floors as usize, &mut pick) {
+                keyed[i] = Some(fit(i).key(b.land));
+            }
+        }
+    }
+    let locked = |f: usize, k: usize, back: bool| keyed[(f * nr + k) * 2 + back as usize];
+    let marked = |f: usize, k: usize, back: bool| locked(f, k, back).is_some_and(goods::is_marked);
+    // (You can go into a locked one, once you've the key.)
+    for (o, k) in open.iter_mut().zip(&keyed) {
+        *o |= k.is_some();
+    }
     let is_open = |f: usize, k: usize, back: bool| open[(f * nr + k) * 2 + back as usize];
 
     // The outside: every window, floor by floor, with the door in the middle of the front.
@@ -224,7 +271,7 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
         let y = f as f32 * p.storey;
         for k in 0..nr {
             for (s, side) in sides.iter_mut().enumerate() {
-                let open = is_open(f, k, s == 1);
+                let open = is_open(f, k, s == 1) && !marked(f, k, s == 1);
                 if k == mid {
                     // (The windows over the door are as wide as it is.)
                     if s == 0 && f > 0 {
@@ -413,7 +460,11 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
                     bx(b, o, [hole.0 + s * 0.52, y + 1.05, z], [0.06, 2.1, 0.14], &frame, false);
                 }
                 bx(b, o, [hole.0, y + 2.12, z], [1.1, 0.06, 0.14], &frame, false);
-                if is_open(f, k, back) {
+                if let Some(key) = locked(f, k, back) {
+                    let steel = marked(f, k, back);
+                    let mat = if steel { b.kit.steel[3].clone() } else { leaf.0.clone() };
+                    b.door(o.at(hole.0, y + 0.01, z + into * 0.02), o.yaw, Vec3::new(0.98, 2.06, if steel { 0.08 } else { 0.05 }), into, mat, key);
+                } else if is_open(f, k, back) {
                     // Swung in, out of the way.
                     let a = rng.random_range(1.5..1.9f32);
                     let c = Vec2::new(hole.0 - 0.48, z) + Vec2::new(a.cos(), into * a.sin()) * 0.46;
@@ -450,13 +501,20 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
                     (true, _) => vec![(0.0, dw, sill, (sill + wh).min(clear - 0.05))],
                     _ => (0..p.per_room).map(|i| (gap * (i as f32 + 0.5 - p.per_room as f32 * 0.5), ww, sill, (sill + wh).min(clear - 0.05))).collect(),
                 };
+                let lined = if marked(f, k, back) { vec![] } else { lined };
                 wall(b, o, [rx(k), y, outer], (rw - 0.12, clear, 0.02), &lined, &walls, false);
                 if k == mid && f == 0 {
                     lobby(b, o, y, (xa, xc, ra, rc), p.fit, rng, loot);
                     continue;
                 }
-                let fit = p.back.filter(|_| back && f == 0).unwrap_or(p.fit);
+                let fit = if marked(f, k, back) { Fit::Marked } else { p.back.filter(|_| back && f == 0).unwrap_or(p.fit) };
                 furnish(b, o, &Room { x: (xa, xc), z: (ra, rc), y, h: clear, out }, fit, rng, loot);
+                if locked(f, k, back).is_some() && fit != Fit::Marked {
+                    // What it was locked for, by the door.
+                    let (x, turn) = (xc - 0.42, o.yaw - PI * 0.5);
+                    let z = if out > 0.0 { ra + 0.95 } else { rc - 0.95 };
+                    b.place(if rng.random_bool(0.5) { "stash" } else { "drawers" }, o.at(x, y + 0.01, z), turn, Some(("Locked-up things", 5, 4, LootTable::Locked, 0.85)), loot);
+                }
             }
         }
         for s in [-1.0f32, 1.0] {
@@ -595,6 +653,11 @@ pub fn bed(b: &mut Builder, o: &Spot, at: [f32; 3], head: f32, iron: bool, rng: 
     let sheet = plain(&b.kit.curtains[4]);
     let cover = plain(&b.kit.curtains[rng.random_range(0..4)]);
     let (l, w) = (2.0, 0.92);
+    // (The bottom one, of two.)
+    let here = o.at(x, y + 0.5, z);
+    if !b.shell && b.out.beds.iter().all(|p| p.distance(here) > 1.3) {
+        b.out.beds.push(here);
+    }
     bx(b, o, [x, y + 0.3, z], [l, 0.07, w], &frame, true);
     bx(b, o, [x, y + 0.42, z], [l - 0.06, 0.18, w - 0.05], &sheet, true);
     bx(b, o, [x - head * 0.22, y + 0.5, z], [l * 0.7, 0.05, w + 0.03], &cover, false);
@@ -776,6 +839,26 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
             if deep > 4.8 {
                 b.place("sofa", o.at(opposite + s * 0.2, y, z(deep - 2.0)), into, None, loot);
                 b.place("suitcase", o.at(x, y, z(deep - 1.4)), rng.random_range(0.0..TAU), Some(("Guest's case", 4, 3, LootTable::Suitcase, 0.55)), loot);
+            }
+        }
+        Fit::Marked => {
+            // Bricked up, and lit by whoever was here last. The chest's at the far end, under the
+            // stag; what they traded in is stacked down the sides.
+            let turn = if r.out > 0.0 { o.rot * Quat::from_rotation_y(PI) } else { o.rot };
+            b.emblem(o.at(xm, y + 1.75, z(0.03)), turn, 1.3);
+            b.place("weapon_crate", o.at(xm, y, z(0.55)), inward, Some(("Marked chest", 8, 6, LootTable::Marked, 0.95)), loot);
+            b.place("stash", o.at(xa + 0.6, y, z(0.6)), inward, Some(("Gun crate", 6, 4, LootTable::Military, 0.9)), loot);
+            b.place("safe", o.at(xc - 0.45, y, z(0.5)), inward, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
+            if deep > 3.4 {
+                b.place("shelves", o.at(xa + 0.3, y, z(deep - 1.7)), px, Some(("Shelves", 6, 4, LootTable::Locked, 0.8)), loot);
+                b.place("cupboard", o.at(xc - 0.36, y, z(deep - 1.9)), nx, Some(("Medicine cupboard", 4, 4, LootTable::MedCabinet, 0.8)), loot);
+            }
+            // Candles, round the chest.
+            let wax = plain(&b.kit.trim);
+            for i in 0..9 {
+                let a = PI * (0.08 + 0.84 * i as f32 / 8.0);
+                let (cx, cz, h) = (xm + a.cos() * 1.05, 0.62 + a.sin() * 0.95, 0.08 + 0.1 * ((i * 5) % 4) as f32 / 3.0);
+                bx(b, o, [cx, y + h * 0.5, z(cz)], [0.05, h, 0.05], &wax, false);
             }
         }
         Fit::Hall => {

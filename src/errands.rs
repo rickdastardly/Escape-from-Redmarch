@@ -233,7 +233,7 @@ fn hold(
     if *mode == UiMode::Dead {
         errands.holding = None;
     }
-    if matches!(*mode, UiMode::Menu | UiMode::Dead | UiMode::Asleep) {
+    if matches!(*mode, UiMode::Menu | UiMode::Dead | UiMode::Asleep | UiMode::Workout) {
         return;
     }
     let dt = time.delta_secs();

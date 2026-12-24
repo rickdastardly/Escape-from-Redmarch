@@ -77,5 +77,8 @@
         (kind: Claim(Ruin), name: "Sunken Manor", at: (-7471, 3990), seed: 1165),
         (kind: Claim(Garden), name: "Eelman's Garden", at: (-7240, 4505), seed: 1166),
         (kind: Claim(Hilltop), name: "The Island", at: (-7482, 5475), seed: 1167),
+        // Market places.
+        (kind: Market, name: "Reedcutters' Market", at: (-6773, 7989), seed: 2013),
+        (kind: Market, name: "Causeway Market", at: (-5766, 6773), seed: 2014),
     ],
 )

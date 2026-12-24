@@ -89,6 +89,8 @@ enum MenuAct {
     Insert,
     /// See how many rounds are in it.
     Count,
+    /// Look in a case.
+    Open,
 }
 
 /// How full a magazine feels.
@@ -247,6 +249,7 @@ fn toggle(
         ui.examine = None;
         ui.hover_gear = None;
         ui.held_slot = None;
+        inv.bypass_change_detection().open = None;
         // Put back anything still on the cursor (an equipped item goes back to its empty slot).
         if let Some((item, origin)) = ui.held.take() {
             let mut rest = Some(item);
@@ -387,9 +390,9 @@ fn rebuild(
                             container(c, it.id.def().name, g, GridRef::Rig);
                         }
                     });
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(110), ..default() }).with_children(|c| {
-                        container(c, "POUCH", &inv.pouch, GridRef::Pouch);
-                        c.spawn((Text::new("You keep this even if you're killed"), font(11.0), TextColor(MUTED)));
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(158), ..default() }).with_children(|c| {
+                        container(c, "PRISON POCKET", &inv.pouch, GridRef::Pouch);
+                        c.spawn((Text::new("Whatever's in here is still yours if you're killed"), font(11.0), TextColor(MUTED)));
                     });
                 });
                 if let Some((it, g)) = &inv.backpack {
@@ -427,6 +430,10 @@ fn rebuild(
                 });
             }
         });
+        // A case, open over whatever's on the right.
+        if let (Some(g), Some(id)) = (inv.grid(GridRef::Case), inv.grid(GridRef::Case).and_then(|g| g.only)) {
+            case_window(p, id, g);
+        }
         // Item tooltip, beside the mouse.
         p.spawn((
             Node { position_type: PositionType::Absolute, max_width: px(360), padding: UiRect::axes(px(12), px(8)), flex_direction: FlexDirection::Column, row_gap: px(3), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
@@ -619,6 +626,27 @@ fn column(p: &mut ChildSpawnerCommands, title: &str, width: Val, grow: f32, extr
     });
 }
 
+/// The inside of a case: what it is, what it takes, and what's in it.
+fn case_window(p: &mut ChildSpawnerCommands, id: ItemId, g: &Grid) {
+    p.spawn((
+        Node { position_type: PositionType::Absolute, right: px(40), bottom: px(56), padding: UiRect::all(px(14)), flex_direction: FlexDirection::Column, row_gap: px(6), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+        BackgroundColor(Color::srgb(0.035, 0.042, 0.038)),
+        BorderColor::all(ACCENT.with_alpha(0.45)),
+        BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.7), px(0), px(8), px(0), px(24)),
+        GlobalZIndex(20),
+    ))
+    .with_children(|w| {
+        w.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(18), ..default() }).with_children(|t| {
+            t.spawn((Text::new(id.def().name.to_uppercase()), font(15.0), TextColor(ACCENT)));
+            button(t, "CLOSE".into(), false, ()).observe(|_: On<PointerClick>, mut inv: ResMut<Inventory>| {
+                (inv.open, inv.dirty) = (None, true);
+            });
+        });
+        container(w, id.def().desc.split(". ").last().unwrap_or("").trim_end_matches('.'), g, GridRef::Case);
+        w.spawn((Text::new("Ctrl-click puts things in and takes them out"), font(11.0), TextColor(MUTED)));
+    });
+}
+
 fn section(c: &mut ChildSpawnerCommands, title: &str) {
     c.spawn((Text::new(title), font(11.0), TextColor(MUTED), Node { margin: UiRect::top(px(6)), ..default() }));
 }
@@ -626,7 +654,7 @@ fn section(c: &mut ChildSpawnerCommands, title: &str) {
 /// Something you're carrying things in: its name, how full it is, a sort button and its cells.
 fn container(c: &mut ChildSpawnerCommands, name: &str, g: &Grid, r: GridRef) {
     let (used, all) = g.used();
-    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
+    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch | GridRef::Case => 0.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
         t.spawn((Text::new(name.to_uppercase()), font(11.0), TextColor(TEXT.with_alpha(0.8))));
         t.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
             t.spawn((Text::new(format!("{used} / {all}")), font(11.0), TextColor(if used == all { Color::srgb(0.95, 0.55, 0.25) } else { MUTED })));
@@ -1417,7 +1445,8 @@ pub(crate) fn consume(id: ItemId, v: &mut Vitals, body: &mut Body) -> Option<Str
     Some(match id {
         ItemId::LakeWater => "Your stomach cramps. Boil it first next time.".into(),
         ItemId::HotStew | ItemId::PineTea => "Warm all the way down".into(),
-        _ if w > 0.0 => format!("Drank {}", id.def().name.to_lowercase()),
+        ItemId::Lemonade => "Flat, warm and wonderful".into(),
+        _ if w > e => format!("Drank {}", id.def().name.to_lowercase()),
         _ => format!("Ate {}", id.def().name.to_lowercase()),
     })
 }
@@ -1431,7 +1460,7 @@ pub(crate) fn effects(id: ItemId) -> Option<(f32, f32)> {
         ItemId::LakeWater => (0.0, 40.0),
         ItemId::HotStew => (70.0, 10.0),
         ItemId::PineTea => (8.0, 45.0),
-        _ => return None,
+        _ => return crate::goods::feeds(id),
     })
 }
 
@@ -1476,6 +1505,17 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
             ui.dirty = true;
             return;
         }
+        // Dropped on a case it goes inside, if it's something that case is for.
+        if let Some(case) = under.inside.as_mut().filter(|c| c.takes(item.id)) {
+            ui.held = case.insert(item).map(|it| (it, origin));
+            if ui.held.is_some() {
+                notify.write(Notify("There's no room left in there".into()));
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+            inv.dirty = true;
+            ui.dirty = true;
+            return;
+        }
         if crate::mags::goes_in(under.id, item.id) {
             let mut out = crate::mags::swap(under, item).into_iter();
             ui.held = out.next().map(|it| (it, None));
@@ -1497,7 +1537,7 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
             if let Some(i) = g.at(x, y) {
                 let under = g.items.remove(i);
                 let (w, h) = item.size();
-                if g.fits(w, h, x, y) && under.item.id != item.id {
+                if g.takes(item.id) && g.fits(w, h, x, y) && under.item.id != item.id {
                     g.items.push(crate::items::Placed { item: item.clone(), x, y });
                     swapped = Some(under.item);
                 } else {
@@ -1510,8 +1550,8 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
                     true
                 }
                 None => {
+                    notify.write(Notify(if g.takes(item.id) { "Doesn't fit there" } else { "That isn't what this case is for" }.into()));
                     ui.held = Some((item, origin));
-                    notify.write(Notify("Doesn't fit there".into()));
                     false
                 }
             }
@@ -1689,8 +1729,10 @@ fn on_cell_click(
             let Some(i) = g.at(x, y) else { return };
             let placed = g.items.remove(i);
             if shift {
-                let rest = if r == GridRef::Loot {
+                let rest = if matches!(r, GridRef::Loot | GridRef::Case) {
                     inv.add(placed.item)
+                } else if let Some(case) = inv.grid_mut(GridRef::Case).filter(|c| c.takes(placed.item.id)) {
+                    case.insert(placed.item)
                 } else if let Some(lb) = loot_box.as_mut() {
                     lb.grid.insert(placed.item)
                 } else {
@@ -1734,7 +1776,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     let mut v = vec![(MenuAct::Examine, "Examine")];
     let in_loot = r == GridRef::Loot;
     match it.id.def().cat {
-        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea) => v.push((MenuAct::Use, "Drink")),
+        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea | ItemId::Lemonade) => v.push((MenuAct::Use, "Drink")),
         Category::Food => v.push((MenuAct::Use, "Eat")),
         Category::Medical if !in_loot => v.push((MenuAct::Use, "Use")),
         Category::Ammo if matches!(it.id, ItemId::FragGrenade | ItemId::SmokeGrenade) => {}
@@ -1746,6 +1788,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
         }
         Category::Weapon | Category::Tool | Category::Helmet if !in_loot => v.push((MenuAct::Equip, "Equip")),
         Category::Backpack | Category::Rig => v.push((MenuAct::Use, "Equip")),
+        Category::Case if !in_loot => v.push((MenuAct::Open, "Open")),
         _ => {}
     }
     if !in_loot && !crate::guns::slots(it.id).is_empty() {
@@ -2022,6 +2065,7 @@ fn on_menu(
             }
         }
         MenuAct::Unequip => {}
+        MenuAct::Open => inv.open = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.uid)),
         MenuAct::Load | MenuAct::LoadAll => {
             let Some(it) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.clone())) else { return };
             let jobs = if act == MenuAct::Load {
@@ -2274,7 +2318,7 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
             v.push((if it.id == ItemId::Medkit { "HEALING LEFT" } else { "USES LEFT" }.into(), format!("{c} / {max}")));
         }
     }
-    if let Some((rating, covers)) = it.id.armour().map(|(r, belly)| (r, if belly { "chest and belly" } else { "chest" })).or(it.id.helmet().map(|r| (r, "head"))) {
+    if let Some((rating, covers)) = it.id.armour().map(|(r, belly)| (r, if belly { "chest and stomach" } else { "chest" })).or(it.id.helmet().map(|r| (r, "head"))) {
         v.push(("ARMOUR".into(), format!("{rating:.0}, {covers}")));
         v.push((if covers == "head" { "SHELL" } else { "PLATES" }.into(), format!("{:.0}%", it.condition * 100.0)));
         let stops: Vec<&str> = AMMO.into_iter().filter(|a| crate::ballistics::pen_chance(crate::ballistics::round(*a).pen, rating, it.condition) < 0.35).map(|a| a.def().short).collect();
@@ -2480,4 +2524,4 @@ fn still_hidden(lb: Option<&LootBox>, x: u8, y: u8) -> bool {
 pub use crate::drops::drop_at;
 
 /// Every kind of round, for the armour panel.
-const AMMO: [ItemId; 10] = [ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];
+const AMMO: [ItemId; 13] = [ItemId::Ammo303, ItemId::Ammo556, ItemId::Ammo45, ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];

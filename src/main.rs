@@ -37,6 +37,8 @@ mod figure;
 mod fire;
 mod folk;
 mod fonts;
+mod goods;
+mod gym;
 mod grass;
 mod grenade;
 mod ground;
@@ -48,6 +50,7 @@ mod guns;
 mod health;
 mod hearing;
 mod homes;
+mod homestead;
 mod hud;
 mod icons;
 mod inventory_ui;
@@ -57,6 +60,7 @@ mod menu;
 mod minimap;
 mod nav;
 mod optics;
+mod outposts;
 mod own_body;
 mod physics;
 mod player;
@@ -78,6 +82,7 @@ mod rtx;
 mod scans;
 mod safety;
 mod save;
+mod settle;
 mod settings;
 mod shelter;
 mod showcase;
@@ -86,6 +91,7 @@ mod limbs;
 mod loading;
 mod locks;
 mod mags;
+mod market;
 mod dry_run;
 mod monkey;
 mod skills;
@@ -132,6 +138,8 @@ pub enum UiMode {
     Trade,
     /// In your sleeping bag, with the clock running fast (rest.rs).
     Asleep,
+    /// At the weights, the punch bag or the pull-up bar (gym.rs).
+    Workout,
 }
 
 pub fn in_play(mode: Res<UiMode>) -> bool {
@@ -157,6 +165,8 @@ pub enum Interact {
     Door,
     Workbench,
     SleepingBag,
+    /// Somebody else's bed, for the night (rest.rs).
+    Bunk,
     /// Light it or put it out.
     Lantern,
     /// Fill a bottle, or drink.
@@ -167,6 +177,10 @@ pub enum Interact {
     Floodlight,
     /// Says what it has heard.
     Radio,
+    /// Plant it, feed it or pick it (homestead.rs).
+    Farm,
+    /// Lift it, hit it or hang from it (gym.rs).
+    Train,
     /// Talk to a person (story.rs).
     Talk,
     /// Something a task wants seen to (errands.rs).
@@ -312,8 +326,8 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), (grenade::GrenadePlugin, felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
-        .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), (grenade::GrenadePlugin, felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))

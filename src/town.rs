@@ -10,7 +10,7 @@
 //! What you've had out of a cupboard stays out of it for a few days (see [`Looted`]).
 
 use crate::{
-    landmarks, works,
+    landmarks, outposts, works,
     items::{Item, LootBox, LootTable, roll_loot},
     locks::{Lock, Locked},
     mason::{Builder, Geo, Recipe, Refills, Stocked},
@@ -275,6 +275,7 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
     let y = t.height(site.at.x, site.at.y);
     let o = Spot { rot: Quat::from_rotation_y(site.yaw), origin: Vec3::new(site.at.x, y, site.at.y), yaw: site.yaw };
     let mut b = Builder::new(kit, o.origin, shell);
+    b.land = REGION.land_at(site.at);
     let mut rng = StdRng::seed_from_u64(site.seed ^ 0x9e37_79b9_7f4a_7c15);
     // What's in the cupboards is another matter from where they stand.
     let mut loot = StdRng::seed_from_u64(site.seed ^ (epoch as u64) << 48 ^ 0x5bd1_e995);
@@ -420,6 +421,11 @@ fn landmark(b: &mut Builder, extras: &mut Vec<Extra>, build: &Build, o: &Spot, t
         Build::Stand { len, rows } => works::stand(b, o, len, rows),
         Build::Sandbags { r } => works::sandbags(b, o, r, ground, rng),
         Build::Boulders { n } => works::boulders(b, o, n, ground, rng),
+        Build::Palisade { len, made } => outposts::palisade(b, o, len, made, rng),
+        Build::Gateway { wide, made } => outposts::gateway(b, o, wide, made, rng),
+        Build::Watchtower => outposts::watchtower(b, o, rng, loot),
+        Build::Hut => outposts::hut(b, o, rng, loot),
+        Build::Stall(line) => crate::market::stall(b, o, line, rng),
         _ => {}
     }
 }

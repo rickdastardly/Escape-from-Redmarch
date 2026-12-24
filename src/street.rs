@@ -179,6 +179,8 @@ pub struct Kit {
     pub grime: Handle<StandardMaterial>,
     /// Posters and graffiti (`tools/make_notices.py`).
     pub notices: Handle<StandardMaterial>,
+    /// What's painted on the doors of marked rooms (`tools/make_stag.py`).
+    pub stag: Handle<StandardMaterial>,
     /// A dark painted plinth (the concrete photo read as speckled up close).
     pub plinth: Handle<StandardMaterial>,
     /// Indoor ambient light: a soft, warm cube map for the light probe in each room.
@@ -621,6 +623,10 @@ pub fn spawn_street(
         let sheet = sheet_of(include_bytes!("../assets/textures/weather/notices.png"));
         mats.add(StandardMaterial { base_color: Color::srgb(0.86, 0.86, 0.86), base_color_texture: Some(sheet), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.92, reflectance: 0.2, ..default() })
     };
+    let stag = {
+        let sheet = sheet_of(include_bytes!("../assets/textures/weather/stag.png"));
+        mats.add(StandardMaterial { base_color_texture: Some(sheet), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.55, reflectance: 0.35, ..default() })
+    };
     let scans = Scans::load(&mut worn, &mut mats, &mut meshes, &mut images);
     let ironwork: HashMap<&str, _> = [("manhole", 0.8), ("inspection", 0.7), ("gully", 0.56)]
         .into_iter()
@@ -678,7 +684,7 @@ pub fn spawn_street(
         Prop { close: world.mil_crate.clone(), far, mat: world.mil_crate_mat.clone(), size: Vec3::new(1.2, 0.55, 0.62) }
     };
     props.insert("weapon_crate", mil);
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, notices, stag, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
@@ -992,6 +998,11 @@ const SIGN_PNGS: &[(&str, &[u8])] = &[
     ("auto", include_bytes!("../assets/signs/auto.png")),
     ("tyres", include_bytes!("../assets/signs/tyres.png")),
     ("garage", include_bytes!("../assets/signs/garage.png")),
+    ("stall_scrap", include_bytes!("../assets/signs/stall_scrap.png")),
+    ("stall_food", include_bytes!("../assets/signs/stall_food.png")),
+    ("stall_guns", include_bytes!("../assets/signs/stall_guns.png")),
+    ("stall_medicine", include_bytes!("../assets/signs/stall_medicine.png")),
+    ("stall_curios", include_bytes!("../assets/signs/stall_curios.png")),
 ];
 
 /// Which sign the `nth` building of a kind gets.

@@ -158,7 +158,7 @@ pub fn wide() -> bool {
 }
 
 /// Aim each new camera at the middle strip of the full picture, so the framing doesn't change.
-fn letterbox(mut cams: Query<&mut Camera, Added<Camera3d>>) {
+fn letterbox(mut cams: Query<&mut Camera, (Added<Camera3d>, crate::figure::InTheWorld)>) {
     for mut cam in &mut cams {
         cam.sub_camera_view = Some(SubCameraView {
             full_size: UVec2::new(1600, 900),
@@ -310,6 +310,12 @@ struct Plan {
     /// The gun is dry by this saved frame, and R is pressed.
     #[serde(default)]
     reload: Option<u32>,
+    /// Something else in your hands from this saved frame on.
+    #[serde(default)]
+    swap: Vec<(u32, ItemId)>,
+    /// The jump key's pressed on this saved frame (with `walk`, you go over what's ahead).
+    #[serde(default)]
+    jump: Option<u32>,
     /// Rounds pressed into the gun's magazine in your lap: one goes in on each of these saved
     /// frames, and the hands stay on it to the end of the shot.
     #[serde(default)]
@@ -776,6 +782,15 @@ fn direct(
             keys.press(KeyCode::KeyR);
         } else {
             keys.release(KeyCode::KeyR);
+        }
+        if let Some((_, id)) = plan.swap.iter().find(|s| Some(s.0) == saved) {
+            inv.hands = inv.first_of(*id);
+            inv.dirty = true;
+        }
+        if plan.jump.is_some() && saved == plan.jump {
+            keys.press(KeyCode::Space);
+        } else {
+            keys.release(KeyCode::Space);
         }
         if trigger {
             mouse.press(MouseButton::Left);

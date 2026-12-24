@@ -262,15 +262,17 @@ pub fn lit(s: &Structure, at: Vec3, power: &Power) -> bool {
 }
 
 
+/// A piece that isn't anywhere.
+#[cfg(test)]
+pub fn piece(p: Piece) -> Structure {
+    use crate::building::{Make, Plan, Slot};
+    Structure { piece: p, make: Make::Wood, hp: 200.0, fill: 0.0, on: false, slot: Slot::Free, player_built: true, plan: Plan { piece: p, pos: Vec3::ZERO, yaw: 0.0, depth: 0.0, slot: Slot::Free } }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building::{Make, Plan, Slot};
     use crate::items::Item;
-
-    fn piece(p: Piece) -> Structure {
-        Structure { piece: p, make: Make::Wood, hp: 200.0, fill: 0.0, on: false, slot: Slot::Free, player_built: true, plan: Plan { piece: p, pos: Vec3::ZERO, yaw: 0.0, depth: 0.0, slot: Slot::Free } }
-    }
 
     #[test]
     fn a_generator_needs_fuel_and_takes_two_cans() {

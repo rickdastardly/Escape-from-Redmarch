@@ -7,7 +7,7 @@ use crate::{
     Interact, Interactable,
     dress::Dressed,
     ground::Ground,
-    items::{Item, LootBox, LootTable, roll_loot},
+    items::{Item, LootBox, LootTable, roll_loot_in, ItemId},
     locks::{Lock, Locked},
     physics::{ColKind, Collider, Colliders, Shape},
     street::{InteriorLight, Kit},
@@ -136,6 +136,10 @@ struct Thing {
     loot: Option<Loot>,
     lock: Option<Lock>,
     metal: bool,
+    /// The door of a locked room: its size and finish, and which way it opens.
+    door: Option<(Vec3, Mat, f32)>,
+    /// Which of the building's containers it's counted with, if it's a door.
+    nth: u16,
 }
 
 #[derive(Clone)]
@@ -174,6 +178,8 @@ pub struct Recipe {
     solids: Vec<(Option<usize>, Vec3, Shape, ColKind)>,
     floor: Option<Ground>,
     rooms: Vec<Transform>,
+    /// Beds you could sleep in.
+    pub beds: Vec<Vec3>,
     /// Overhead cables.
     wires: Geo,
 }
@@ -217,6 +223,35 @@ impl Recipe {
                 let (swap, end) = reach(p.size * t.at.scale);
                 e.insert(Dressed::new(p.close.clone(), p.far.clone(), p.mat.clone(), swap, end, true));
             }
+            if let Some((size, mat, into)) = t.door {
+                let id = site.map(|site| Stocked { site, nth: t.nth });
+                let was = id.and_then(|id| {
+                    e.insert(id);
+                    then(id, "Door", 1, 1)
+                });
+                let open = was.is_some_and(|w| w.1);
+                let turn = t.at.rotation;
+                let (yaw, half) = (turn.to_euler(EulerRot::YXZ).0, size.x * 0.5);
+                e.insert((
+                    crate::locks::RoomDoor { hinge: t.at.translation - turn * Vec3::X * half, yaw, into, half, open, angle: 0.0 },
+                    LootBox::open("Door", 1, 1, vec![]),
+                    Interactable { kind: Interact::Loot, label: "Locked room".into(), radius: 0.75 },
+                    Visibility::default(),
+                ));
+                if let Some(lock) = t.lock {
+                    e.insert(Locked { unlocked: open, ..Locked::new(lock) });
+                }
+                let mut leaf = Geo::default();
+                leaf.top = 99.0;
+                leaf.slab(Vec3::Y * size.y * 0.5, Quat::IDENTITY, size, 2.0);
+                e.with_child((Mesh3d(meshes.add(leaf.mesh())), MeshMaterial3d(mat)));
+                if let Some(Lock::Room(key)) = t.lock
+                    && crate::goods::is_marked(key)
+                {
+                    // The stag, on whichever side you come from.
+                    e.with_child((Mesh3d(meshes.add(Rectangle::new(0.62, 0.62))), MeshMaterial3d(kit.stag.clone()), Transform::from_xyz(0.0, 1.42, -into * (size.z * 0.5 + 0.004)).with_rotation(Quat::from_rotation_y(if into > 0.0 { std::f32::consts::PI } else { 0.0 })), NotShadowCaster));
+                }
+            }
             if let Some(l) = t.loot {
                 e.insert(Interactable { kind: Interact::Loot, label: format!("Search {}", l.label.to_lowercase()), radius: l.radius });
                 let id = site.map(|site| Stocked { site, nth: l.nth });
@@ -238,6 +273,10 @@ impl Recipe {
                 colliders.paint(id, Ground::Metal);
             }
             ids.push(id);
+        }
+        for at in self.beds {
+            let sleep = crate::Interactable { kind: crate::Interact::Bunk, label: "Sleep here".into(), radius: 0.8 };
+            all.push(commands.spawn((Name::new("Bed"), Transform::from_translation(at), sleep)).id());
         }
         for (of, pos, shape, kind) in self.solids {
             colliders.add(Collider { entity: of.map_or(body, |i| ids[i]), pos, shape, kind, solid: true });
@@ -263,11 +302,13 @@ pub struct Builder<'a> {
     /// How high its eaves are above the ground, if that's to show on its walls.
     pub top: Option<f32>,
     boxes: u16,
+    /// Which territory it's in, for whose keys turn up in it.
+    pub land: usize,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(kit: &'a Kit, centre: Vec3, shell: bool) -> Self {
-        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0 }
+        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0, land: 0 }
     }
 
     fn part(&mut self, mat: &Mat, shadow: bool) -> &mut Geo {
@@ -316,7 +357,7 @@ impl<'a> Builder<'a> {
     /// A manhole cover or a drain, let into the ground.
     pub fn iron(&mut self, name: &'static str, at: Vec3, yaw: f32) {
         let (mesh, mat) = self.kit.ironwork[name].clone();
-        self.thing(Thing { prop: Some(Prop { close: mesh.clone(), far: mesh, mat, size: Vec3::splat(0.7) }), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot: None, lock: None, metal: false });
+        self.thing(Thing { prop: Some(Prop { close: mesh.clone(), far: mesh, mat, size: Vec3::splat(0.7) }), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot: None, lock: None, metal: false, door: None, nth: 0 });
     }
 
     /// A cable hanging between two points.
@@ -403,6 +444,14 @@ impl<'a> Builder<'a> {
         self.film(&mat, c, rot, size, Rect::from_corners(uv.min / 2048.0, uv.max / 2048.0));
     }
 
+    /// The red stag, `size` across, on something that faces `rot * +Z`.
+    pub fn emblem(&mut self, c: Vec3, rot: Quat, size: f32) {
+        if !self.shell {
+            let mat = self.kit.stag.clone();
+            self.film(&mat, c, rot, Vec2::splat(size), Rect::new(0.0, 0.0, 1.0, 1.0));
+        }
+    }
+
     /// A flat picture lying on a wall, `size` across, showing `uv` of its texture.
     fn film(&mut self, mat: &Mat, c: Vec3, rot: Quat, size: Vec2, uv: Rect) {
         let half = size * 0.5;
@@ -431,14 +480,14 @@ impl<'a> Builder<'a> {
 
     pub fn decor_as(&mut self, name: &'static str, at: Transform) {
         if !self.shell {
-            self.thing(Thing { prop: Some(self.kit.props[name].clone()), at, name, loot: None, lock: None, metal: false });
+            self.thing(Thing { prop: Some(self.kit.props[name].clone()), at, name, loot: None, lock: None, metal: false, door: None, nth: 0 });
         }
     }
 
     /// Something to bump into that `decor` has already drawn: a heap of tyres, a stack of crates.
     pub fn block(&mut self, name: &'static str, at: Vec3, half: Vec3, yaw: f32) {
         if !self.shell {
-            let i = self.thing(Thing { prop: None, at: Transform::from_translation(at - Vec3::Y * half.y), name, loot: None, lock: None, metal: false });
+            let i = self.thing(Thing { prop: None, at: Transform::from_translation(at - Vec3::Y * half.y), name, loot: None, lock: None, metal: false, door: None, nth: 0 });
             self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
         }
     }
@@ -453,12 +502,25 @@ impl<'a> Builder<'a> {
         let size = prop.size;
         let loot = loot.map(|(label, w, h, table, radius)| {
             self.boxes += 1;
-            Loot { label: label.into(), grid: (w, h), table, items: roll_loot(table, rng), radius, nth: self.boxes - 1 }
+            Loot { label: label.into(), grid: (w, h), table, items: roll_loot_in(table, Some(self.land), rng), radius, nth: self.boxes - 1 }
         });
         let metal = !matches!(name, "box" | "cupboard" | "desk" | "drawers" | "low_table" | "sideboard" | "sofa" | "suitcase" | "weapon_crate");
-        let i = self.thing(Thing { prop: Some(prop), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot, lock: None, metal });
+        let i = self.thing(Thing { prop: Some(prop), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot, lock: None, metal, door: None, nth: 0 });
         self.out.solids.push((Some(i), at + Vec3::Y * size.y * 0.5, Shape::Box { half: size * 0.5, yaw }, ColKind::Prop));
         i
+    }
+
+    /// The locked door of a room, `at` the bottom of its middle, opening towards `into` along its
+    /// own z.
+    pub fn door(&mut self, at: Vec3, yaw: f32, size: Vec3, into: f32, mat: Mat, key: ItemId) {
+        if self.shell {
+            return;
+        }
+        self.boxes += 1;
+        let metal = crate::goods::is_marked(key);
+        let i = self.out.things.len();
+        self.out.things.push(Thing { prop: None, at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name: "Locked door", loot: None, lock: Some(Lock::Room(key)), metal, door: Some((size, mat, into)), nth: self.boxes - 1 });
+        self.out.solids.push((Some(i), at + Vec3::Y * size.y * 0.5, Shape::Box { half: size * 0.5, yaw }, ColKind::Masonry));
     }
 
     pub fn lock(&mut self, thing: usize, lock: Lock) {
