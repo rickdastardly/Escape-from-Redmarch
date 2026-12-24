@@ -50,6 +50,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - Names and counts on items stay readable over any picture.
 - Windmills turn over the farms out on the flats, and far-off fields run to the horizon where there used to be a pale band.
 - The setup program shows your build beside the newest one, and pictures of the game while it downloads.
+- Double-clicking Uninstall in the game's folder now takes the game off, folder and all, and still keeps your saves if you want them.
 
 **Speed and crashes**
 
