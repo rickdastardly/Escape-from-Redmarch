@@ -111,9 +111,20 @@ fn frames(plan: &Plan) -> u32 {
 
 /// `HOLDOUT_TRAILER=scavs_firing:69` stops that shot after frame 69, when the edit needs no more.
 fn last_frame(name: &str) -> Option<u32> {
+    let part = part_wanted(name)?;
+    part.split_once('-').map_or(part, |p| p.1).parse().ok()
+}
+
+/// `HOLDOUT_TRAILER=fp_reload:72-108` only draws and saves from frame 72, when the edit comes in
+/// late. (What's heard before then still goes in the shot's list.)
+fn first_frame(name: &str) -> u32 {
+    if preview() { 1 } else { part_wanted(name).and_then(|p| p.split_once('-')?.0.parse().ok()).unwrap_or(1) }
+}
+
+fn part_wanted(name: &str) -> Option<&'static str> {
     static WANT: OnceLock<String> = OnceLock::new();
     let want = WANT.get_or_init(|| std::env::var("HOLDOUT_TRAILER").unwrap_or_default());
-    want.split(',').filter_map(|w| w.trim().split_once(':')).find(|w| w.0 == name)?.1.parse().ok()
+    want.split(',').filter_map(|w| w.trim().split_once(':')).find(|w| w.0 == name).map(|w| w.1)
 }
 
 fn warm(plan: &Plan) -> u32 {
@@ -472,7 +483,7 @@ fn hold_still(
 /// Most warm-up frames are only there for the scavs to get going, so they aren't drawn: that's a
 /// third of the filming time saved. Drawing starts again a few frames before the first saved one.
 fn rest_camera(st: Res<Trailer>, mut cam: Query<&mut Camera, With<PlayerCamera>>) {
-    let draw = st.staged && !st.raising && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 10 >= warm(&plans()[i])));
+    let draw = st.staged && !st.raising && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 11 >= warm(&plans()[i]) + first_frame(&plans()[i].name)));
     for mut c in &mut cam {
         if c.is_active != draw {
             c.is_active = draw;
@@ -830,7 +841,9 @@ fn direct(
             let _ = std::fs::create_dir_all(format!("{}/{}", st.out, plan.name));
             let _ = std::fs::remove_file(format!("{}/{}/shots.txt", st.out, plan.name));
         }
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        if k >= first_frame(&plan.name) {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
     }
     st.last = saved.map(|k| (plan_i, k));
     st.k += 1;
@@ -857,7 +870,8 @@ fn drive_pickup(
         return;
     };
     // (`direct` has just set the shot up, and time stands still until the place is there.)
-    if st.k == 1 && *going != Some(cur) {
+    // (The trucks may be a few frames behind the place itself.)
+    if st.k >= 1 && !st.raising && *going != Some(cur) && trucks.p0().iter().any(|t| t.1.is(d.which)) {
         let door = crate::drive::doors(&trucks.p0(), &things).get(d.which).map(|d| d.1);
         let c = crate::drive::Chauffeur::new(d.which, d.from, d.to, d.speed);
         for (mut t, mut tr) in &mut trucks.p1() {
