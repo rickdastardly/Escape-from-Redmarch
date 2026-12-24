@@ -68,6 +68,8 @@ pub struct ExposureState {
     pub daylight: f32,
     /// Go straight to the right exposure next frame instead of easing to it.
     pub snap: bool,
+    /// How much of the usual mist has been left out (0 to 1), for filming from the air.
+    pub thinned: f32,
 }
 
 /// The overcast sky (`tools/tex_pipeline`): the picture itself, and its light prefiltered for
@@ -98,12 +100,13 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(DayClock { t: 0.31, day: 1, day_length: 32.0 * 60.0, speed: 1.0 })
             .insert_resource(Quality::High)
-            .insert_resource(ExposureState { ev100: 13.8, daylight: lux::RAW_SUNLIGHT, snap: false })
+            .insert_resource(ExposureState { ev100: 13.8, daylight: lux::RAW_SUNLIGHT, ..default() })
             .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(ClearColor(Color::BLACK))
             .add_systems(Startup, setup_sky)
             .add_systems(Update, (advance_clock, update_lighting).chain())
             .add_systems(Update, (toggle_quality, dress_camera, move_fog))
+            .add_systems(Last, rest_sky)
             .add_systems(Update, debug_nofog.run_if(|| std::env::var("HOLDOUT_NOFOG").is_ok()));
     }
 }
@@ -219,6 +222,24 @@ fn reflections(steps: u32) -> ScreenSpaceReflections {
     }
 }
 
+/// The clear sky's light on everything.
+fn sky_light() -> AtmosphereEnvironmentMapLight {
+    AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() }
+}
+
+/// The clear sky's light is put away while the camera isn't drawing: the window is minimised, say.
+/// The renderer carries on lighting from a sky that isn't there otherwise, and fails every frame.
+fn rest_sky(mut commands: Commands, cams: Query<(Entity, &Camera, Has<AtmosphereEnvironmentMapLight>), With<AtmosphereSettings>>) {
+    for (e, cam, lit) in &cams {
+        let drawing = cam.is_active && cam.physical_target_size().is_some_and(|s| s.x > 0 && s.y > 0);
+        if lit && !drawing {
+            commands.entity(e).remove::<AtmosphereEnvironmentMapLight>();
+        } else if drawing && !lit {
+            commands.entity(e).insert(sky_light());
+        }
+    }
+}
+
 /// Put the sky, ambient occlusion, reflections and fog on the camera to match the settings. Ray
 /// tracing does its own occlusion and reflections, so those come off while it's on.
 #[allow(clippy::type_complexity)]
@@ -249,7 +270,7 @@ fn dress_camera(
                 ));
             }
             None => {
-                cam.remove::<(Skybox, EnvironmentMapLight)>().insert((AtmosphereSettings::default(), AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() }));
+                cam.remove::<(Skybox, EnvironmentMapLight)>().insert((AtmosphereSettings::default(), sky_light()));
             }
         }
         if settings.ambient_occlusion && rung.occlusion > 0 && !rtx.enabled && calm.ok("ssao") {
@@ -380,9 +401,10 @@ fn update_lighting(
         }
         // Thicker mist early and late, thinning by mid morning, when you can see right across a town.
         let thick = 1.0 - smooth(0.05, 0.5, h);
-        fog.falloff = FogFalloff::Exponential { density: 0.0027 + 0.0015 * thick };
+        let mist = 1.0 - exposure_state.thinned;
+        fog.falloff = FogFalloff::Exponential { density: (0.0027 + 0.0015 * thick) * mist };
         for mut f in &mut haze_box {
-            f.density_factor = 0.0016 + 0.005 * thick;
+            f.density_factor = (0.0016 + 0.005 * thick) * mist;
             f.light_intensity = if overcast { 1.6 } else { 0.5 };
         }
         // In-scattering toward the sun is multiplied by the light's colour and the exposure in

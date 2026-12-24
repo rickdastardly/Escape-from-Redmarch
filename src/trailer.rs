@@ -309,6 +309,9 @@ struct Plan {
     /// Your banner is up over the site nearest `camp`.
     #[serde(default)]
     own: bool,
+    /// Under the clear sky instead of the overcast one, with this share of the usual mist.
+    #[serde(default)]
+    clear: Option<f32>,
     /// The pickup goes along the road by itself.
     #[serde(default)]
     drive: Option<Outing>,
@@ -491,7 +494,7 @@ fn look_angles(from: Vec3, to: Vec3) -> (f32, f32) {
 fn direct(
     mut commands: Commands,
     mut tr_state: ResMut<Trailer>,
-    (mut clock, mut exposure, mut vitals): (ResMut<DayClock>, ResMut<ExposureState>, ResMut<Vitals>),
+    (mut clock, mut exposure, mut vitals, mut settings): (ResMut<DayClock>, ResMut<ExposureState>, ResMut<Vitals>, ResMut<crate::settings::Settings>),
     terrain: Res<Terrain>,
     mut player: Query<(&mut Player, &mut Transform), Without<Scav>>,
     mut scavs: Query<(Entity, &mut Transform, &mut Scav), Without<Player>>,
@@ -584,6 +587,8 @@ fn direct(
         info!("trailer: setting up {}", plan.name);
         clock.t = plan.time;
         exposure.snap = true;
+        exposure.thinned = 1.0 - plan.clear.unwrap_or(1.0);
+        settings.overcast = plan.clear.is_none();
         if plan.own && let Some(c) = crate::factions::claims().min_by(|a, b| a.frame.at.distance(plan.camp).total_cmp(&b.frame.at.distance(plan.camp))) {
             ties.sites.insert(c.name.into(), crate::factions::Held { by: crate::factions::Side::Yours, guards: 2, since: -5.0, attack: None });
             ties.founded = true;

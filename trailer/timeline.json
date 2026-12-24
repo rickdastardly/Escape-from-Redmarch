@@ -17,8 +17,9 @@
     { "at": 0.7,     "shot": "hook_rounds",    "from": 1, "until": 4.8, "zoom": [1.35, 1.42], "centre": [0.5, 0.86] },
 
     { "at": "0:0",   "shot": "queenswell_over", "zoom": [1.0, 1.03], "fade": 0.6 },
-    { "at": "1:2",   "shot": "orrin_over",     "zoom": [1.0, 1.03] },
-    { "at": "2:2",   "shot": "aldous_over",    "zoom": [1.0, 1.03] },
+    { "at": "1:0",   "shot": "merrow_over",    "zoom": [1.0, 1.03] },
+    { "at": "2:0",   "shot": "orrin_over",     "zoom": [1.0, 1.03] },
+    { "at": "2:3",   "shot": "aldous_over",    "zoom": [1.0, 1.03] },
     { "at": "3:2",   "shot": "day_pass",       "from": 20, "zoom": [1.0, 1.02] },
 
     { "at": "4:0",   "shot": "day_drive" },

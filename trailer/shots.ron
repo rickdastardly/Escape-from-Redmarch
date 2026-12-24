@@ -316,7 +316,7 @@
     // Build 29 ---------------------------------------------------------------------------------
     // Four of the cities from the air, each a different shape.
     (
-        name: "queenswell_over", time: 0.40, warm: 24, frames: 100,
+        name: "queenswell_over", time: 0.33, clear: Some(0.35), warm: 24, frames: 100,
         view: Rail([
             (at: (-2850.0, -2262.0, 66.0), look: (-2850.0, -2470.0, 4.0)),
             (at: (-2850.0, -2310.0, 50.0), look: (-2850.0, -2500.0, 4.0)),
@@ -324,7 +324,7 @@
         camp: (-2850.0, -2400.0),
     ),
     (
-        name: "orrin_over", time: 0.62, warm: 24, frames: 80,
+        name: "orrin_over", time: 0.69, clear: Some(0.35), warm: 24, frames: 80,
         view: Rail([
             (at: (-560.0, -2712.0, 52.0), look: (-470.0, -2930.0, 14.0)),
             (at: (-500.0, -2716.0, 46.0), look: (-468.0, -2930.0, 14.0)),
@@ -332,7 +332,7 @@
         camp: (-470.0, -2850.0),
     ),
     (
-        name: "aldous_over", time: 0.42, warm: 24, frames: 80,
+        name: "aldous_over", time: 0.33, clear: Some(0.4), warm: 24, frames: 80,
         view: Rail([
             (at: (2712.0, -2510.0, 74.0), look: (2782.0, -2724.0, 2.0)),
             (at: (2752.0, -2536.0, 64.0), look: (2782.0, -2730.0, 2.0)),
@@ -340,7 +340,7 @@
         camp: (2780.0, -2640.0),
     ),
     (
-        name: "merrow_over", time: 0.36, warm: 24, frames: 80,
+        name: "merrow_over", time: 0.69, clear: Some(0.35), warm: 24, frames: 80,
         view: Rail([
             (at: (2700.0, 1096.0, 50.0), look: (2900.0, 900.0, 6.0)),
             (at: (2738.0, 1066.0, 44.0), look: (2910.0, 890.0, 6.0)),
@@ -348,22 +348,22 @@
         camp: (2860.0, 930.0),
     ),
     (
-        name: "varnholt_over", time: 0.70, warm: 24, frames: 80,
+        name: "varnholt_over", time: 0.33, clear: Some(0.35), warm: 24, frames: 80,
         view: Rail([
-            (at: (190.0, 3126.0, 52.0), look: (190.0, 2890.0, 16.0)),
-            (at: (190.0, 3090.0, 46.0), look: (190.0, 2880.0, 18.0)),
+            (at: (262.0, 3118.0, 82.0), look: (190.0, 2880.0, 8.0)),
+            (at: (246.0, 3084.0, 74.0), look: (186.0, 2870.0, 10.0)),
         ]),
         camp: (190.0, 2940.0),
     ),
     // A truck in daylight: at the wheel, and going by.
     (
-        name: "day_drive", time: 0.42, warm: 40, frames: 80,
+        name: "day_drive", time: 0.36, clear: Some(0.5), warm: 40, frames: 80,
         view: Fp(at: (-2850.0, -2300.0), look: (-2820.0, -1880.0, 1.3)),
         camp: (-2850.0, -2300.0),
         drive: Some((from: (-2822.0, -1900.0), to: (-2850.0, -2300.0), speed: 15.0, inside: true, look: -0.05, which: 27)),
     ),
     (
-        name: "day_pass", time: 0.42, warm: 48, frames: 80,
+        name: "day_pass", time: 0.36, clear: Some(0.5), warm: 48, frames: 80,
         view: Rail([
             (at: (-2829.0, -1956.0, 0.9), look: (-2820.0, -1915.0, 1.3), lens: Some(38.0)),
             (at: (-2829.4, -1957.0, 0.95), look: (-2822.0, -1925.0, 1.3), lens: Some(38.0)),
@@ -373,7 +373,7 @@
     ),
     // Your own banner, up on Beacon Hill.
     (
-        name: "your_banner", time: 0.72, warm: 24, frames: 80, own: true,
+        name: "your_banner", time: 0.7, clear: Some(0.5), warm: 24, frames: 80, own: true,
         view: Rail([
             (at: (-2168.0, -214.0, 1.6), look: (-2180.0, -232.0, 6.0)),
             (at: (-2164.0, -222.0, 2.6), look: (-2180.0, -232.0, 6.0)),
