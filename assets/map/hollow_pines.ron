@@ -6,6 +6,9 @@
 // The middle 400 metres (the shelter, Market Row, Ashcombe, Thornby and three camps) are laid out by
 // hand elsewhere: keep things here clear of them.
 (
+    name: "Hollow Pines",
+    about: "Pine forest, Pinewick, and the shelter you woke up in.",
+    at: (0, 0),
     lakes: [
         (name: "The lake", at: (62, -48), r: 30),
         (name: "Coldwater Mere", at: (-960, -1130), r: 135),

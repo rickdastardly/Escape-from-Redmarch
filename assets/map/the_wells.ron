@@ -1,0 +1,47 @@
+// The Wells, one of the territories round Hollow Pines. The same kind of file as hollow_pines.ron.
+(
+    name: "The Wells",
+    about: "Avenues, a palace, and springs under everything.",
+    at: (-2800, -2500),
+    lakes: [
+        (name: "Lady's Well", at: (-3370, -2020), r: 58),
+        (name: "Spa Water", at: (-2220, -2330), r: 76),
+    ],
+    cities: [
+        (name: "Queenswell", at: (-2850, -2480), heading: 0.12, plan: Capital, seed: 202),
+    ],
+    towns: [
+        (name: "Brindle Cross", at: (-1620, -2720), heading: -0.1, streets: 3, blocks: 2, floors: 3, seed: 213),
+    ],
+    villages: [
+        (name: "Fairspring", at: (-1989, -2193), heading: 0.89, length: 82, seed: 450),
+        (name: "Queen's Acre", at: (-3231, -1696), heading: 1.13, length: 69, seed: 451),
+        (name: "Whitlow", at: (-2220, -2926), heading: -0.81, length: 77, seed: 452),
+    ],
+    roads: [
+        (name: "Iron Road", points: [Gate("Ironholt", West), At(-2800, -1620), At(-2820, -1880), Gate("Queenswell", South)]),
+        (name: "Spa Road", points: [Gate("Queenswell", East), At(-2200, -2590), At(-1960, -2660), Gate("Brindle Cross", West)]),
+        (name: "Spa Road", points: [Gate("Queenswell", West), At(-3560, -2560), At(-3800, -2600), At(-4084, -2620)]),
+    ],
+    spots: [
+        (kind: Farm, name: "Orchard Farm", at: (-2481, -1451), seed: 453),
+        (kind: Farm, name: "Walnut Farm", at: (-3038, -1957), seed: 454),
+        (kind: Farm, name: "Dairy Farm", at: (-2023, -2479), seed: 455),
+        (kind: Station, name: "Spa Fuel", at: (-3387, -2477), seed: 456),
+        (kind: Sawmill, name: "Limewood Mill", at: (-3326, -2853), seed: 457),
+        (kind: Depot, name: "Highgate Post", at: (-2880, -1506), seed: 458),
+        (kind: Church, name: "St Helen's Well", at: (-2486, -1772), seed: 459),
+        (kind: Camp, name: "Scav camp", at: (-1775, -3067), seed: 460),
+        (kind: Camp, name: "Scav camp", at: (-2226, -1975), seed: 461),
+        (kind: Camp, name: "Scav camp", at: (-3360, -2135), seed: 462),
+        (kind: Camp, name: "Scav camp", at: (-2508, -2891), seed: 463),
+        (kind: Camp, name: "Scav camp", at: (-2377, -2725), seed: 464),
+        (kind: Claim(Garden), name: "The Rose Garden", at: (-3183, -3065), seed: 465),
+        (kind: Claim(Garden), name: "Physic Garden", at: (-3145, -1362), seed: 466),
+        (kind: Claim(Garden), name: "Kitchen Garden", at: (-2802, -3111), seed: 467),
+        (kind: Claim(Ruin), name: "Bath House Ruin", at: (-2244, -1608), seed: 468),
+        (kind: Claim(Ruin), name: "Lodge Ruin", at: (-3418, -3264), seed: 469),
+        (kind: Claim(Shore), name: "Wellside", at: (-2275, -2471), seed: 470),
+        (kind: Claim(Hilltop), name: "Queen's Mount", at: (-2180, -1228), seed: 471),
+    ],
+)

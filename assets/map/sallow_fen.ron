@@ -1,0 +1,53 @@
+// Sallow Fen, one of the territories round Hollow Pines. The same kind of file as hollow_pines.ron.
+(
+    name: "Sallow Fen",
+    about: "A long street that burned, and the fen coming up it.",
+    at: (-2800, 2700),
+    lakes: [
+        (name: "Sallow Mere", at: (-3340, 2180), r: 88),
+        (name: "Drowned Fields", at: (-2160, 2420), r: 96),
+        (name: "Leech Pool", at: (-3300, 3230), r: 54),
+    ],
+    cities: [
+        (name: "Sallowmere", at: (-2780, 2720), heading: 0.18, plan: Burnt, seed: 207),
+    ],
+    towns: [
+        (name: "Fenwick Cross", at: (-1330, 2800), heading: 0.12, streets: 3, blocks: 2, floors: 2, seed: 219),
+    ],
+    villages: [
+        (name: "Reedham End", at: (-2345, 3267), heading: 1.16, length: 70, seed: 424),
+        (name: "Osier", at: (-1789, 2604), heading: -0.40, length: 60, seed: 425),
+        (name: "Mireside", at: (-2144, 2630), heading: -0.21, length: 89, seed: 426),
+        (name: "Sedgeley", at: (-2942, 3302), heading: -0.38, length: 82, seed: 427),
+    ],
+    roads: [
+        (name: "Iron Road", points: [Gate("Slagton", East), At(-2990, 1960), At(-2860, 2250), Gate("Sallowmere", North)]),
+        (name: "Fen Road", points: [Gate("Sallowmere", East), At(-2080, 2830), At(-1700, 2790), Gate("Fenwick Cross", West)]),
+        (name: "Fen Road", points: [Gate("Fenwick Cross", East), At(-900, 2880), At(-500, 2890), Gate("Varnholt", West)]),
+        (name: "Fen Road", points: [Gate("Sallowmere", South), At(-2760, 3420), At(-2750, 3700), At(-2750, 4084)]),
+    ],
+    spots: [
+        (kind: Farm, name: "Withy Farm", at: (-2114, 2969), seed: 428),
+        (kind: Farm, name: "Drain Farm", at: (-2771, 1894), seed: 429),
+        (kind: Station, name: "Fen Fuel", at: (-3028, 2006), seed: 430),
+        (kind: Sawmill, name: "Osier Mill", at: (-2610, 2095), seed: 431),
+        (kind: Depot, name: "Pumping Post", at: (-1727, 3106), seed: 432),
+        (kind: Church, name: "St Guthric's", at: (-3316, 1854), seed: 433),
+        (kind: Church, name: "The Drowned Chapel", at: (-2612, 3400), seed: 434),
+        (kind: Camp, name: "Scav camp", at: (-3286, 2569), seed: 435),
+        (kind: Camp, name: "Scav camp", at: (-1352, 2204), seed: 436),
+        (kind: Camp, name: "Scav camp", at: (-1985, 2251), seed: 437),
+        (kind: Camp, name: "Scav camp", at: (-1333, 3223), seed: 438),
+        (kind: Camp, name: "Scav camp", at: (-1649, 2134), seed: 439),
+        (kind: Camp, name: "Scav camp", at: (-1814, 3435), seed: 440),
+        (kind: Camp, name: "Scav camp", at: (-3289, 2828), seed: 441),
+        (kind: Claim(Ruin), name: "Shelled Manor", at: (-2419, 2305), seed: 442),
+        (kind: Claim(Ruin), name: "Burnt Grange", at: (-2265, 2107), seed: 443),
+        (kind: Claim(Ruin), name: "The Schoolhouse", at: (-2541, 1740), seed: 444),
+        (kind: Claim(Shore), name: "Eel Landing", at: (-3202, 3164), seed: 445),
+        (kind: Claim(Shore), name: "Mere Landing", at: (-3194, 2268), seed: 446),
+        (kind: Claim(Hilltop), name: "Dry Hill", at: (-3427, 3426), seed: 447),
+        (kind: Claim(Stockade), name: "Relief Pound", at: (-1973, 3280), seed: 448),
+        (kind: Claim(Garden), name: "Vicarage Garden", at: (-1439, 2422), seed: 449),
+    ],
+)

@@ -1,0 +1,53 @@
+// Merrow Coast, one of the territories round Hollow Pines. The same kind of file as hollow_pines.ron.
+(
+    name: "Merrow Coast",
+    about: "Painted houses round a deep harbour.",
+    at: (2900, 900),
+    lakes: [
+        (name: "Merrow Bay", at: (2880, 1290), r: 312, full: true),
+        (name: "Gull Lagoon", at: (3330, 180), r: 66),
+        (name: "Saltern", at: (2400, 1900), r: 52),
+    ],
+    cities: [
+        (name: "Port Merrow", at: (2880, 910), heading: 0.0, plan: Harbour, seed: 205),
+    ],
+    towns: [
+        (name: "Stanmoor", at: (2560, -420), heading: 1.6, streets: 3, blocks: 2, floors: 3, seed: 216),
+        (name: "Gullhaven", at: (3060, 2150), heading: 0.1, streets: 3, blocks: 3, floors: 3, seed: 217),
+    ],
+    villages: [
+        (name: "Netherquay", at: (2186, 1361), heading: -1.29, length: 84, seed: 351),
+        (name: "Driftwick", at: (1937, 2402), heading: 1.45, length: 78, seed: 352),
+        (name: "Cobble Cove", at: (2339, 15), heading: 0.59, length: 66, seed: 353),
+        (name: "Sandle", at: (3381, 2430), heading: -0.97, length: 90, seed: 354),
+    ],
+    roads: [
+        (name: "Ridge Road", points: [At(2036, -600), At(2150, -560), At(2360, -590), Gate("Stanmoor", West)]),
+        (name: "Coast Road", points: [Gate("Highmoor", East), At(2500, -1080), At(2360, -820), At(2360, -590)]),
+        (name: "Coast Road", points: [Gate("Stanmoor", East), At(2640, -80), At(2800, 180), Gate("Port Merrow", North)]),
+        (name: "Border Road", points: [At(2036, 900), At(2230, 900), At(2500, 1000), Gate("Port Merrow", West)]),
+        (name: "Bay Road", points: [Gate("Port Merrow", East), At(3260, 1010), At(3400, 1120), At(3450, 1330), At(3380, 1640), At(3130, 1860), Gate("Gullhaven", North)]),
+    ],
+    spots: [
+        (kind: Farm, name: "Samphire Farm", at: (2250, -708), seed: 355),
+        (kind: Farm, name: "Windward Farm", at: (2974, 2568), seed: 356),
+        (kind: Station, name: "Harbour Fuel", at: (2164, 983), seed: 357),
+        (kind: Sawmill, name: "Shipwright's Mill", at: (2466, 2458), seed: 358),
+        (kind: Depot, name: "Customs Post", at: (2636, 372), seed: 359),
+        (kind: Church, name: "The Mariners' Chapel", at: (2953, 2), seed: 360),
+        (kind: Camp, name: "Scav camp", at: (2596, 3200), seed: 361),
+        (kind: Camp, name: "Scav camp", at: (2640, 2789), seed: 362),
+        (kind: Camp, name: "Scav camp", at: (3267, -25), seed: 363),
+        (kind: Camp, name: "Scav camp", at: (2893, 2975), seed: 364),
+        (kind: Camp, name: "Scav camp", at: (2373, 2956), seed: 365),
+        (kind: Camp, name: "Scav camp", at: (3121, 1659), seed: 366),
+        (kind: Claim(Shore), name: "Lagoon Side", at: (3392, 301), seed: 367),
+        (kind: Claim(Shore), name: "Saltern Hut", at: (2327, 1989), seed: 368),
+        (kind: Claim(Stockade), name: "Container Pound", at: (2208, 493), seed: 369),
+        (kind: Claim(Stockade), name: "Wharf Pound", at: (3049, -450), seed: 370),
+        (kind: Claim(Hilltop), name: "Lookout Point", at: (3248, 2804), seed: 371),
+        (kind: Claim(Yard), name: "Net Yard", at: (3299, -447), seed: 372),
+        (kind: Claim(Yard), name: "Kelp Yard", at: (3031, -704), seed: 373),
+        (kind: Claim(Mast), name: "Coast Mast", at: (2643, 1747), seed: 374),
+    ],
+)

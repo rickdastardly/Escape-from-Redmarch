@@ -156,6 +156,8 @@ pub struct Kit {
     /// Dark aluminium for shop window and door frames, and see-through glass.
     pub frame: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
+    /// Church windows, in six colours.
+    pub stained: Vec<Handle<StandardMaterial>>,
     pub skirting: Handle<StandardMaterial>,
     /// Painted shop signs by name (see `tools/make_signs.py`).
     pub signs: HashMap<&'static str, Handle<StandardMaterial>>,
@@ -657,7 +659,7 @@ pub fn spawn_street(
         Prop { close: world.mil_crate.clone(), far, mat: world.mil_crate_mat.clone(), size: Vec3::new(1.2, 0.55, 0.62) }
     };
     props.insert("weapon_crate", mil);
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, pipe, awnings, steel, streaks, grime, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), chalk, trim, wire: wire.clone() };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;

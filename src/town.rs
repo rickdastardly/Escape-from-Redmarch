@@ -10,6 +10,7 @@
 //! What you've had out of a cupboard stays out of it for a few days (see [`Looted`]).
 
 use crate::{
+    landmarks, works,
     items::{Item, LootBox, LootTable, roll_loot},
     locks::{Lock, Locked},
     mason::{Builder, Geo, Recipe, Refills, Stocked},
@@ -65,14 +66,14 @@ pub struct Plans {
 const CARS: [&str; 10] = ["sedan_a", "sedan_b", "fiat", "bmw", "pirozhok", "pickup", "van", "crashed", "burned_a", "burned_b"];
 
 /// Where a site's own spots are in the world, `y` up from its ground.
-struct Spot {
-    rot: Quat,
-    origin: Vec3,
-    yaw: f32,
+pub struct Spot {
+    pub rot: Quat,
+    pub origin: Vec3,
+    pub yaw: f32,
 }
 
 impl Spot {
-    fn at(&self, x: f32, y: f32, z: f32) -> Vec3 {
+    pub fn at(&self, x: f32, y: f32, z: f32) -> Vec3 {
         self.origin + self.rot * Vec3::new(x, y, z)
     }
 }
@@ -112,8 +113,48 @@ fn ways(seed: u64) -> &'static Ways {
         Ways { bricks: &[4, 3], renders: &[0, 9, 6], roofs: &[1] },
         Ways { bricks: &[1, 7], renders: &[3, 11, 2], roofs: &[1, 2] },
     ];
+    // The seven cities further out, in the order of their seeds.
+    const CITIES: [Ways; 7] = [
+        // Cinderbrook: soot-dark brick terraces under slate, painted where somebody could afford it.
+        Ways { bricks: &[0, 4, 0, 6], renders: &[5, 8, 1], roofs: &[0] },
+        // Queenswell: cut stone and cream, everything matching because the queen said so.
+        Ways { bricks: &[8, 1, 8], renders: &[0, 4, 9, 0], roofs: &[0, 0, 0, 1] },
+        // Saint Orrin: old rubble stone, limewash and moss.
+        Ways { bricks: &[7, 9, 5, 7], renders: &[11, 4, 6], roofs: &[2, 1, 2] },
+        // Fort Aldous: army grey and moor stone.
+        Ways { bricks: &[9, 2, 7], renders: &[10, 3, 5], roofs: &[0, 0, 2] },
+        // Port Merrow: a different colour every door along the front.
+        Ways { bricks: &[5, 6, 3], renders: &[7, 9, 11, 6, 3, 0], roofs: &[1, 0, 1] },
+        // Varnholt: what was here before the tower blocks, in grey brick and concrete.
+        Ways { bricks: &[2, 1], renders: &[1, 5, 10, 1], roofs: &[0] },
+        // Sallowmere: fire-black brick and render coming off it.
+        Ways { bricks: &[0, 2, 4], renders: &[2, 8, 10, 5], roofs: &[0, 2] },
+    ];
+    // And the towns between them.
+    const OUTER: [Ways; 9] = [
+        // Ironholt: orange pit brick.
+        Ways { bricks: &[3, 0, 3, 4], renders: &[6, 2], roofs: &[0, 1] },
+        // Slagton: cast concrete and dark brick.
+        Ways { bricks: &[0, 2], renders: &[1, 5, 8, 10], roofs: &[0] },
+        // Brindle Cross: buff brick and pink wash.
+        Ways { bricks: &[1, 4, 8], renders: &[9, 0, 6], roofs: &[1, 1, 0] },
+        // Thornwick: stone blocks and sage.
+        Ways { bricks: &[9, 8, 7], renders: &[3, 11, 4], roofs: &[2, 0] },
+        // Highmoor: whitewash on a bare hill.
+        Ways { bricks: &[5, 9, 5], renders: &[11, 4, 10], roofs: &[0, 0, 2] },
+        // Stanmoor: old red in pale mortar with blue shops.
+        Ways { bricks: &[4, 1, 6], renders: &[7, 0, 2], roofs: &[0, 1] },
+        // Gullhaven: painted boards and pastel.
+        Ways { bricks: &[6, 5, 1], renders: &[7, 9, 3, 11], roofs: &[1, 2] },
+        // Marlow End: orange brick estates.
+        Ways { bricks: &[3, 1, 2], renders: &[0, 1, 6], roofs: &[1] },
+        // Fenwick Cross: damp grey, green at the foot.
+        Ways { bricks: &[2, 7, 0], renders: &[8, 3, 5], roofs: &[2] },
+    ];
     match (seed >> 32) as usize {
         n @ 11..=16 => &TOWNS[n - 11],
+        n @ 201..=207 => &CITIES[n - 201],
+        n @ 211..=219 => &OUTER[n - 211],
         n => &VILLAGES[n % VILLAGES.len()],
     }
 }
@@ -228,11 +269,46 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
                 }
             }
         }
+        big => landmark(&mut b, &mut extras, big, &o, t, site.seed, &mut rng, &mut loot),
     }
     if shell {
         extras.retain(|e| matches!(e, Extra::Stand { id, .. } if id.starts_with("pole")));
     }
     Plans { recipe: b.out, extras }
+}
+
+/// What only the cities (and the claims) have.
+#[allow(clippy::too_many_arguments)]
+fn landmark(b: &mut Builder, extras: &mut Vec<Extra>, build: &Build, o: &Spot, t: &Terrain, seed: u64, rng: &mut StdRng, loot: &mut StdRng) {
+    let (kit, ways, nth) = (b.kit, ways(seed), (seed & 0xffff_ffff) as usize);
+    let of = |from: &[landmarks::Finish], list: &[usize]| from[list[nth % list.len()] % from.len()].clone();
+    let pal = landmarks::Palette { brick: of(&kit.bricks, ways.bricks), render: of(&kit.renders, ways.renders), roof: of(&kit.roofs, ways.roofs), nth };
+    let ground = |p: Vec3| t.height(p.x, p.z);
+    match *build {
+        Build::Circus { ref spokes, r } => works::circus(b, o, spokes, r, rng),
+        Build::Block { w, d, floors } => landmarks::block(b, o, (w, d, floors), &pal, rng, loot),
+        Build::Hall { w, d, floors, of } => landmarks::hall(b, o, (w, d, floors), of, &pal, rng, loot),
+        Build::Works { w, d, h } => works::works(b, extras, o, (w, d, h), &pal, rng, loot),
+        Build::Tall(what) => works::tall(b, o, what, &pal, rng),
+        Build::Rampart { len, h } => works::rampart(b, o, len, h, (seed >> 32) as usize),
+        Build::Gatehouse => works::gatehouse(b, o),
+        Build::Quay { len } => works::quay(b, extras, o, len, rng, loot),
+        Build::Crane => works::crane(b, o, rng),
+        Build::Containers { n } => works::containers(b, o, n, rng, loot),
+        Build::Cathedral => landmarks::cathedral(b, o, rng, loot),
+        Build::Palace => landmarks::palace(b, o, rng, loot),
+        Build::Keep => landmarks::keep(b, o, rng, loot),
+        Build::Market { w, d } => works::market(b, o, w, d, rng, loot),
+        Build::Monument { kind } => works::monument(b, o, kind),
+        Build::Rails { len } => works::rails(b, o, len, rng),
+        Build::Carriage { goods } => works::carriage(b, o, goods, nth, rng, loot),
+        Build::Platform { len } => works::platform(b, o, len, rng, loot),
+        Build::Shell { w, floors } => works::burnt(b, o, w, floors, &pal, rng, loot),
+        Build::Stand { len, rows } => works::stand(b, o, len, rows),
+        Build::Sandbags { r } => works::sandbags(b, o, r, ground, rng),
+        Build::Boulders { n } => works::boulders(b, o, n, ground, rng),
+        _ => {}
+    }
 }
 
 /// Pavements, kerbs, and what's been left on them. (The road itself is painted on the ground by
@@ -665,7 +741,7 @@ fn church(b: &mut Builder, o: &Spot, nth: usize, rng: &mut StdRng, loot: &mut St
 }
 
 /// Four triangles leaning in to a point, `half` wide and `tall`, standing on the origin.
-fn spire_mesh(half: f32, tall: f32, tex: f32) -> Mesh {
+pub fn spire_mesh(half: f32, tall: f32, tex: f32) -> Mesh {
     let (mut pos, mut nrm, mut uv) = (Vec::new(), Vec::new(), Vec::new());
     for k in 0..4 {
         let turn = Quat::from_rotation_y(k as f32 * PI * 0.5);
@@ -1006,7 +1082,7 @@ fn stand(
     // What there ought to be, and how close up.
     let want = |i: u16| {
         let s = &REGION.sites[i as usize];
-        let reach = if matches!(s.build, Build::House { .. } | Build::Church | Build::Shed { .. } | Build::Lot { .. }) { INDOORS } else { STREETS };
+        let reach = if s.roofed() || matches!(s.build, Build::Lot { .. } | Build::Shell { .. }) { INDOORS } else { STREETS };
         let d = near(s, p);
         let full = d < reach || d < reach + 14.0 && sites.get(&i).is_some_and(|s| s.level == Some(Level::Full));
         if full { Level::Full } else { Level::Shell }

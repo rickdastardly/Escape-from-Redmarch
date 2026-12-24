@@ -113,6 +113,10 @@ pub fn soil(x: f32, z: f32, terrain: &Terrain) -> Ground {
         let l = s.local(p);
         match s.build {
             Build::Street { len, .. } if l.x.abs() < len * 0.5 && l.y.abs() < street::ROAD_HALF => return Ground::Tarmac,
+            Build::Circus { ref spokes, r } if l.length() < r && spokes.iter().any(|a| {
+                let d = Vec2::from_angle(*a);
+                l.dot(d) > 0.0 && l.perp_dot(d).abs() < street::ROAD_HALF
+            }) => return Ground::Tarmac,
             Build::Junction { .. } if l.abs().max_element() < street::ROAD_HALF + street::WALK => return Ground::Tarmac,
             _ => {}
         }

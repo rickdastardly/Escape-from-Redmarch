@@ -30,7 +30,7 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var path_tex: texture_2d<f32>;
 // x: metres from the map's middle to its edge. y: how far out `path_tex` goes.
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> map_size: vec4<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(106) var road_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var road_tex: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var tar_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var tar_normal: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var tar_surface: texture_2d<f32>;
@@ -135,18 +135,34 @@ const STREET_WIDER: f32 = 1.4;
 
 fn path_at(p: vec2<f32>) -> Path {
     if (max(abs(p.x), abs(p.y)) < map_size.y - 1.0) {
-        return path_in(path_tex, map_size.y, p);
+        return path_in(false, map_size.y, p);
     }
-    return path_in(road_tex, map_size.x, p);
+    return path_in(true, map_size.x, p);
 }
 
-fn path_in(map: texture_2d<f32>, half: f32, p: vec2<f32>) -> Path {
-    let size = vec2<f32>(textureDimensions(map));
+/// What the road map says at a pixel, unpacked (see `pack` in terrain_mat.rs).
+fn road_at(i: vec2<i32>) -> vec4<f32> {
+    let t = textureLoad(road_tex, i, 0).xy;
+    let side = t.y & 2047u;
+    let turn = (f32((t.y >> 11u) & 4095u) / 4096.0 - 0.5) * 6.2831853;
+    let v = vec2<f32>(cos(turn), sin(turn)) * (f32(t.y >> 23u) / 100.0);
+    return vec4<f32>(select(f32(side) / 100.0 - 10.0, 99.0, side == 2047u), bitcast<f32>(t.x), v);
+}
+
+fn path_at(whole: bool, i: vec2<i32>) -> vec4<f32> {
+    if (whole) {
+        return road_at(i);
+    }
+    return textureLoad(path_tex, i, 0);
+}
+
+fn path_in(whole: bool, half: f32, p: vec2<f32>) -> Path {
+    let size = select(vec2<f32>(textureDimensions(path_tex)), vec2<f32>(textureDimensions(road_tex)), whole);
     let metres = half * 2.0 / size.x;
     let g = clamp((p + half) / metres - 0.5, vec2<f32>(0.0), size - 1.001);
     let i = floor(g);
     let f = g - i;
-    let near = textureLoad(map, vec2<i32>(round(g)), 0);
+    let near = path_at(whole, vec2<i32>(round(g)));
     var out: Path;
     out.across = near.x;
     out.along = near.y;
@@ -164,7 +180,7 @@ fn path_in(map: texture_2d<f32>, half: f32, p: vec2<f32>) -> Path {
     let reference = near.y + dot(off0, out.dir);
     for (var k = 0; k < 4; k++) {
         let c = vec2<f32>(f32(k & 1), f32(k >> 1));
-        let t = textureLoad(map, vec2<i32>(i + c), 0);
+        let t = path_at(whole, vec2<i32>(i + c));
         let kind = length(t.zw) - 1.0;
         let d = normalize(t.zw + vec2<f32>(1e-5, 0.0));
         let off = p - ((i + c + 0.5) * metres - half);

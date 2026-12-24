@@ -14,7 +14,7 @@ use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use std::sync::{Arc, LazyLock};
 
 /// From the middle of the map to its edge.
-pub const HALF: f32 = 2048.0;
+pub const HALF: f32 = 4096.0;
 const STEP: f32 = 2.0;
 pub const LAKE: Vec2 = Vec2::new(62.0, -48.0);
 /// How far a lake's surface reaches from its centre, for each metre of its size.
@@ -89,7 +89,7 @@ impl Terrain {
         let r = &*REGION;
         let n = (HALF * 2.0 / STEP) as usize + 1;
         // Where roads leave the map there's a pass through the mountains.
-        let passes: Vec<Vec2> = r.roads.iter().filter(|w| w.way == Way::Tarmac).flat_map(|w| w.points.iter().step_by(4)).copied().filter(|p| p.abs().max_element() > 1500.0).collect();
+        let passes: Vec<Vec2> = r.roads.iter().filter(|w| w.way == Way::Tarmac).flat_map(|w| w.points.iter().step_by(4)).copied().filter(|p| p.abs().max_element() > HALF - 548.0).collect();
         // (The middle, and the ground just round it, is as it always was.)
         let raw = |p: Vec2| {
             let at = [p.x as f64, p.y as f64];
@@ -99,9 +99,9 @@ impl Terrain {
                 h += smoothstep(230.0, 800.0, from) * wide.get(at) as f32 * 74.0;
             }
             let edge = p.abs().max_element();
-            if edge > 1560.0 {
+            if edge > HALF - 488.0 {
                 let c = crags.get(at) as f32;
-                let up = smoothstep(1620.0, 2010.0, edge + c * 90.0);
+                let up = smoothstep(HALF - 428.0, HALF - 38.0, edge + c * 90.0);
                 if up > 0.0 {
                     let pass = passes.iter().map(|q| q.distance_squared(p)).fold(f32::MAX, f32::min).sqrt();
                     h += up * up * (120.0 + 90.0 * (1.0 - c.abs() * 2.4)) * (0.06 + 0.94 * smoothstep(30.0, 260.0, pass));
@@ -142,8 +142,25 @@ impl Terrain {
             .collect();
         // The same for every place beyond the middle, and round each lake.
         let mean = |f: &dyn Fn(Vec2) -> Vec2| (0..144).map(|k| between(n, &heights, f(Vec2::new((k % 12) as f32 + 0.5, (k / 12) as f32 + 0.5) / 6.0 - 1.0))).sum::<f32>() / 144.0;
-        let shelf_ys: Vec<f32> = r.shelves.iter().map(|s| mean(&|q| s.frame.out(q * s.half))).collect();
         let lake_ys: Vec<f32> = r.lakes.iter().map(|l| mean(&|q| l.at + q * l.r * 1.2)).collect();
+        // A full lake's surface, this far under the ground round it.
+        const BANK: f32 = 5.0;
+        let mut shelf_ys: Vec<f32> = Vec::with_capacity(r.shelves.len());
+        for (i, s) in r.shelves.iter().enumerate() {
+            use crate::region::Base;
+            let from = match s.base {
+                Base::Own => mean(&|q| s.frame.out(q * s.half)),
+                Base::Before => shelf_ys[i - 1],
+                Base::Shore => {
+                    let near = |l: &crate::region::Lake| l.at.distance(s.frame.at) - l.r;
+                    let k = (0..r.lakes.len()).min_by(|a, b| near(&r.lakes[*a]).total_cmp(&near(&r.lakes[*b]))).unwrap();
+                    lake_ys[k] - BANK + 1.7
+                }
+            };
+            // Nothing round a full lake is lower than its water.
+            let wet = r.lakes.iter().zip(&lake_ys).filter(|(l, _)| l.full && l.at.distance(s.frame.at) < l.r * 2.1).map(|(_, y)| y - BANK + 1.5).fold(f32::MIN, f32::max);
+            shelf_ys.push(from.max(wet) + s.lift);
+        }
         rows(n, &mut heights, |p, mut h| {
             let (x, z) = (p.x, p.y);
             // Keep the spawn clearing gentle.
@@ -174,7 +191,11 @@ impl Terrain {
         let waters: Vec<f32> = r
             .lakes
             .iter()
-            .map(|l| {
+            .zip(&lake_ys)
+            .map(|(l, y)| {
+                if l.full {
+                    return y - BANK;
+                }
                 let rim = (0..96).map(|k| k as f32 / 96.0 * std::f32::consts::TAU).map(|a| between(n, &heights, l.at + Vec2::from_angle(a) * l.r * l.reach(a) * 1.15)).fold(f32::MAX, f32::min);
                 (rim - 0.6).min(between(n, &heights, l.at) + 4.0 + l.r / 40.0)
             })
@@ -292,7 +313,7 @@ impl Terrain {
         // Out in the country there are great woods and open moors as well as thickets and glades.
         let far = smoothstep(170.0, 420.0, p.length());
         let wide = if far > 0.0 { self.forest.get([x as f64 * 0.16 + 900.0, z as f64 * 0.16]) as f32 * 1.5 * far } else { 0.0 };
-        smoothstep(-0.15, 0.35, v + wide) * (1.0 - REGION.levelled(p))
+        smoothstep(-0.15, 0.35, v + wide) * (1.0 - REGION.levelled(p)) + REGION.grove(p)
     }
 
     /// What covers the ground at `q`, `y` up and with its normal pointing up by `up`: meadow,
@@ -608,7 +629,8 @@ mod tests {
             for w in road.points.windows(2) {
                 let steep = (t.at(w[0]) - t.at(w[1])).abs() / w[0].distance(w[1]).max(0.5);
                 if steep > if road.way == Way::Tarmac { 0.27 } else { 0.42 } {
-                    wrong.push(format!("{} ({:?}) climbs {steep:.2} at {}", road.name, road.way, w[0]));
+                    let by: std::collections::BTreeSet<_> = r.ways_near(w[0]).iter().map(|(k, _)| r.roads[*k as usize].name).filter(|n| *n != road.name).collect();
+                    wrong.push(format!("{} ({:?}) climbs {steep:.2} at {}, by {by:?}", road.name, road.way, w[0]));
                 }
                 if t.at(w[0]) < t.water_at(w[0].x, w[0].y) + 0.2 {
                     wrong.push(format!("{} is under water at {}", road.name, w[0]));
@@ -624,6 +646,6 @@ mod tests {
         }
         let highest = t.heights.iter().copied().fold(f32::MIN, f32::max);
         println!("the highest ground is {highest:.0} m");
-        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     }
 }

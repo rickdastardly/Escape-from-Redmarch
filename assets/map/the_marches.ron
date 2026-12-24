@@ -1,0 +1,48 @@
+// The Marches, one of the territories round Hollow Pines. The same kind of file as hollow_pines.ron.
+(
+    name: "The Marches",
+    about: "A ring of barracks and the Garrison's keep.",
+    at: (2750, -2700),
+    lakes: [
+        (name: "Sentry Water", at: (2210, -2160), r: 74),
+        (name: "Cannon Pool", at: (3330, -2060), r: 56),
+    ],
+    cities: [
+        (name: "Fort Aldous", at: (2780, -2720), heading: -0.15, plan: Citadel, seed: 204),
+    ],
+    towns: [
+        (name: "Highmoor", at: (2560, -1420), heading: 1.5, streets: 3, blocks: 2, floors: 3, seed: 215),
+    ],
+    villages: [
+        (name: "Bastion Green", at: (2876, -1910), heading: 0.40, length: 74, seed: 401),
+        (name: "Muster", at: (2263, -1114), heading: -1.26, length: 75, seed: 402),
+        (name: "Drumlow", at: (2579, -2055), heading: 0.68, length: 84, seed: 403),
+    ],
+    roads: [
+        (name: "Pilgrim Road", points: [Gate("Thornwick", East), At(1600, -2760), At(2000, -2650), Gate("Fort Aldous", West)]),
+        (name: "March Road", points: [Gate("Fort Aldous", South), At(2740, -2050), At(2600, -1800), Gate("Highmoor", West)]),
+        (name: "March Road", points: [Gate("Fort Aldous", East), At(3500, -2830), At(3760, -2850), At(4084, -2860)]),
+    ],
+    spots: [
+        (kind: Farm, name: "Ration Farm", at: (1229, -2447), seed: 404),
+        (kind: Farm, name: "Colonel's Farm", at: (1897, -3049), seed: 405),
+        (kind: Station, name: "Garrison Fuel", at: (3387, -2748), seed: 406),
+        (kind: Sawmill, name: "Palisade Mill", at: (2213, -2873), seed: 407),
+        (kind: Depot, name: "Battery Point", at: (1956, -2742), seed: 408),
+        (kind: Depot, name: "Depot Twenty", at: (1540, -2911), seed: 409),
+        (kind: Depot, name: "Redoubt Camp", at: (1694, -2557), seed: 410),
+        (kind: Church, name: "Garrison Chapel", at: (3347, -3054), seed: 411),
+        (kind: Camp, name: "Scav camp", at: (3036, -1473), seed: 412),
+        (kind: Camp, name: "Scav camp", at: (2720, -3343), seed: 413),
+        (kind: Camp, name: "Scav camp", at: (3265, -1548), seed: 414),
+        (kind: Camp, name: "Scav camp", at: (3212, -3235), seed: 415),
+        (kind: Camp, name: "Scav camp", at: (2879, -1138), seed: 416),
+        (kind: Claim(Mast), name: "Signal Hill", at: (3346, -2455), seed: 417),
+        (kind: Claim(Mast), name: "Relay Mast", at: (1478, -3372), seed: 418),
+        (kind: Claim(Hilltop), name: "Gunner's Knoll", at: (3373, -1822), seed: 419),
+        (kind: Claim(Hilltop), name: "The Redoubt", at: (3201, -2046), seed: 420),
+        (kind: Claim(Stockade), name: "Supply Pound", at: (2745, -937), seed: 421),
+        (kind: Claim(Yard), name: "Parade Yard", at: (3428, -3396), seed: 422),
+        (kind: Claim(Quarry), name: "Rampart Quarry", at: (2958, -3295), seed: 423),
+    ],
+)

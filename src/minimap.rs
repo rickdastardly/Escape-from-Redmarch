@@ -791,7 +791,7 @@ pub fn place_name(p: Vec2) -> &'static str {
     if let Some(l) = REGION.lakes.iter().find(|l| p.distance(l.at) < l.r + 22.0) {
         return l.name;
     }
-    if REGION.road(p).is_some_and(|r| r.0.way == Way::Tarmac) { REGION.road(p).unwrap().0.name } else { "Hollow Pines" }
+    if REGION.road(p).is_some_and(|r| r.0.way == Way::Tarmac) { REGION.road(p).unwrap().0.name } else { REGION.lands[REGION.land_at(p)].name }
 }
 
 fn whereabouts(players: Query<(&Transform, &Player)>, mut lines: Query<(&Whereabouts, &mut Text)>) {

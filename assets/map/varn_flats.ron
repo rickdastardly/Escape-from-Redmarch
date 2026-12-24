@@ -1,0 +1,53 @@
+// Varn Flats, one of the territories round Hollow Pines. The same kind of file as hollow_pines.ron.
+(
+    name: "Varn Flats",
+    about: "Tower blocks, tram lines and flat wind.",
+    at: (200, 2950),
+    lakes: [
+        (name: "Cooling Pond", at: (900, 2420), r: 72),
+        (name: "Willow Water", at: (-620, 3380), r: 64),
+        (name: "Long Reach", at: (1370, 3310), r: 90),
+    ],
+    cities: [
+        (name: "Varnholt", at: (190, 2900), heading: 0.0, plan: Heights, seed: 206),
+    ],
+    towns: [
+        (name: "Marlow End", at: (1960, 2800), heading: -0.12, streets: 3, blocks: 3, floors: 4, seed: 218),
+    ],
+    villages: [
+        (name: "Flatwick", at: (-437, 3112), heading: 0.06, length: 75, seed: 375),
+        (name: "Pylon Row", at: (1499, 3085), heading: 0.34, length: 86, seed: 376),
+        (name: "Broadacre", at: (641, 3400), heading: -1.11, length: 58, seed: 377),
+        (name: "Sluice", at: (566, 2369), heading: 1.30, length: 76, seed: 378),
+    ],
+    roads: [
+        (name: "Gate Road", points: [At(100, 2036), At(110, 2230), Gate("Varnholt", North)]),
+        (name: "Flats Road", points: [Gate("Varnholt", East), At(900, 2860), At(1400, 2900), Gate("Marlow End", West)]),
+        (name: "Flats Road", points: [Gate("Marlow End", East), At(2420, 2660), At(2700, 2420), Gate("Gullhaven", West)]),
+        (name: "Flats Road", points: [Gate("Varnholt", South), At(260, 3500), At(250, 3750), At(250, 4084)]),
+    ],
+    spots: [
+        (kind: Farm, name: "Collective Farm", at: (-234, 2414), seed: 379),
+        (kind: Farm, name: "Number Nine Farm", at: (980, 3217), seed: 380),
+        (kind: Farm, name: "Polder Farm", at: (1138, 2626), seed: 381),
+        (kind: Station, name: "Ring Road Fuel", at: (1231, 2961), seed: 382),
+        (kind: Station, name: "Varn Fuel", at: (-443, 2831), seed: 383),
+        (kind: Sawmill, name: "Board Mill", at: (-708, 2517), seed: 384),
+        (kind: Depot, name: "Transformer Post", at: (365, 2130), seed: 385),
+        (kind: Church, name: "St Varn's", at: (921, 2926), seed: 386),
+        (kind: Camp, name: "Scav camp", at: (-93, 3420), seed: 387),
+        (kind: Camp, name: "Scav camp", at: (-809, 3292), seed: 388),
+        (kind: Camp, name: "Scav camp", at: (763, 2675), seed: 389),
+        (kind: Camp, name: "Scav camp", at: (-1006, 3409), seed: 390),
+        (kind: Camp, name: "Scav camp", at: (1597, 2297), seed: 391),
+        (kind: Camp, name: "Scav camp", at: (2066, 3173), seed: 392),
+        (kind: Claim(Mast), name: "Television Mast", at: (-1094, 2210), seed: 393),
+        (kind: Claim(Yard), name: "Tram Yard", at: (1575, 2527), seed: 394),
+        (kind: Claim(Yard), name: "Builders' Yard", at: (-1153, 2454), seed: 395),
+        (kind: Claim(Yard), name: "Brickworks Yard", at: (2332, 3256), seed: 396),
+        (kind: Claim(Stockade), name: "Freight Pound", at: (1258, 2395), seed: 397),
+        (kind: Claim(Garden), name: "The Allotments", at: (-521, 2143), seed: 398),
+        (kind: Claim(Shore), name: "Willow Landing", at: (1035, 2364), seed: 399),
+        (kind: Claim(Quarry), name: "Clay Pit", at: (-34, 2183), seed: 400),
+    ],
+)

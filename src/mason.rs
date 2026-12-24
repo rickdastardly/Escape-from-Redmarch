@@ -312,6 +312,19 @@ impl<'a> Builder<'a> {
         self.out.solids.push((None, pos, Shape::Box { half, yaw }, ColKind::Masonry));
     }
 
+    /// Something round to bump into, standing on `pos`. Its top can be stood on.
+    pub fn pillar(&mut self, pos: Vec3, r: f32, h: f32) {
+        self.out.solids.push((None, pos, Shape::Cyl { r, h }, ColKind::Masonry));
+    }
+
+    /// Coloured glass: no shadow, like any other pane.
+    pub fn glass(&mut self, c: Vec3, size: Vec3, yaw: f32, mat: &Mat) {
+        if !self.shell {
+            let at = c - self.out.centre;
+            self.part(mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+        }
+    }
+
     /// A see-through pane: no shadow (sunlight comes through), kept out of the ray tracer.
     pub fn pane(&mut self, c: Vec3, size: Vec3, yaw: f32, solid: bool) {
         if self.shell {

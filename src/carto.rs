@@ -256,7 +256,15 @@ fn roads(paper: &mut Paper) {
     let at = paper.at;
     let near: Vec<_> = REGION.sites.iter().filter(|s| (s.at - at).abs().max_element() < half).collect();
     let (side, road) = (street::ROAD_HALF + street::WALK, street::ROAD_HALF);
+    // (Where streets meet at any angle, each way out of it is a street of its own.)
+    let ways = |s: &crate::region::Site, wide: f32| -> Vec<Stamp> {
+        let Build::Circus { spokes, r } = &s.build else { return Vec::new() };
+        spokes.iter().map(|a| Stamp { at: s.spot(Vec2::from_angle(*a) * r * 0.5), half: Vec2::new(r * 0.5 + 0.1, wide), yaw: s.yaw - a, round: 0.0 }).collect()
+    };
     for s in &near {
+        for w in ways(s, side) {
+            paper.fill(&w, PAVING, 1.0);
+        }
         let half = match s.build {
             Build::Street { len, .. } => Vec2::new(len * 0.5, side),
             Build::Junction { .. } => Vec2::splat(side),
@@ -274,7 +282,16 @@ fn roads(paper: &mut Paper) {
                     paper.fill(&Stamp { at: s.spot(d * side * 0.5), half: along + 0.05, yaw: s.yaw, round: 0.0 }, TARMAC, 1.0);
                 }
             }
-            Build::Forecourt | Build::CarPark { .. } => {
+            Build::Circus { .. } => ways(s, road).iter().for_each(|w| paper.fill(w, TARMAC, 1.0)),
+            Build::Rails { len } => {
+                paper.fill(&Stamp { at: s.at, half: Vec2::new(len * 0.5, 0.35 * mpp.max(2.0)), yaw: s.yaw, round: 0.0 }, DARK, 0.8);
+            }
+            Build::Rampart { len, .. } => paper.fill(&Stamp { at: s.at, half: Vec2::new(len * 0.5, 0.5 * mpp.max(2.6)), yaw: s.yaw, round: 0.0 }, WALL, 1.0),
+            Build::Tall(what) => {
+                let r = what.foot().max(mpp);
+                paper.fill(&Stamp { at: s.at, half: Vec2::splat(r), yaw: s.yaw, round: r }, WALL, 1.0);
+            }
+            Build::Forecourt | Build::CarPark { .. } | Build::Quay { .. } | Build::Platform { .. } => {
                 let (at, half) = s.floor().map(|(w, a, b)| (s.spot(Vec2::new(0.0, (a + b) * 0.5)), Vec2::new(w, (b - a) * 0.5))).unwrap();
                 paper.fill(&Stamp { at, half, yaw: s.yaw, round: 0.0 }, PAVING, 1.0);
             }

@@ -29,7 +29,7 @@ struct MapView {
 @group(1) @binding(5) var close: texture_2d<f32>;
 @group(1) @binding(6) var close_s: sampler;
 
-const LAND: f32 = 4096.0;
+const LAND: f32 = 8192.0;
 const GOLD = vec3<f32>(0.85, 0.53, 0.10);
 const INK = vec3<f32>(0.78, 0.75, 0.62);
 

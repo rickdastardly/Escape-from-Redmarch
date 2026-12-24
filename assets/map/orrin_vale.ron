@@ -1,0 +1,51 @@
+// Orrin Vale, one of the territories round Hollow Pines. The same kind of file as hollow_pines.ron.
+(
+    name: "Orrin Vale",
+    about: "A walled city round its cathedral.",
+    at: (-500, -2900),
+    lakes: [
+        (name: "Chapter Water", at: (240, -2560), r: 70),
+        (name: "Pilgrim Mere", at: (-1080, -3280), r: 82),
+    ],
+    cities: [
+        (name: "Saint Orrin", at: (-470, -2920), heading: 0.2, plan: Walled, seed: 203),
+    ],
+    towns: [
+        (name: "Thornwick", at: (1060, -2800), heading: 0.15, streets: 3, blocks: 3, floors: 3, seed: 214),
+    ],
+    villages: [
+        (name: "Abbotsley", at: (-1217, -3146), heading: -0.86, length: 83, seed: 326),
+        (name: "Candlewick", at: (-1125, -2511), heading: -1.01, length: 66, seed: 327),
+        (name: "Monk's Halt", at: (4, -3273), heading: 0.32, length: 70, seed: 328),
+        (name: "Vesper", at: (-813, -2398), heading: -1.42, length: 73, seed: 329),
+    ],
+    roads: [
+        (name: "North Road", points: [At(-300, -2036), At(-330, -2240), Gate("Saint Orrin", South)]),
+        (name: "Spa Road", points: [Gate("Brindle Cross", East), At(-1250, -2830), At(-1000, -2960), Gate("Saint Orrin", West)]),
+        (name: "Pilgrim Road", points: [Gate("Saint Orrin", East), At(100, -2830), At(420, -2880), Gate("Thornwick", West)]),
+        (name: "Pilgrim Road", points: [Gate("Saint Orrin", North), At(-540, -3400), At(-520, -3700), At(-520, -4084)]),
+    ],
+    spots: [
+        (kind: Farm, name: "Glebe Farm", at: (-111, -2238), seed: 330),
+        (kind: Farm, name: "Tithe Farm", at: (-661, -2132), seed: 331),
+        (kind: Farm, name: "Priory Farm", at: (-501, -2380), seed: 332),
+        (kind: Station, name: "Pilgrim Fuel", at: (-1180, -2806), seed: 333),
+        (kind: Sawmill, name: "Abbey Mill", at: (-1500, -3127), seed: 334),
+        (kind: Depot, name: "Watchtower Post", at: (326, -3212), seed: 335),
+        (kind: Church, name: "The Hermitage", at: (-69, -2504), seed: 336),
+        (kind: Church, name: "St Orrin's Rest", at: (-808, -3416), seed: 337),
+        (kind: Camp, name: "Scav camp", at: (1041, -3317), seed: 338),
+        (kind: Camp, name: "Scav camp", at: (790, -3164), seed: 339),
+        (kind: Camp, name: "Scav camp", at: (758, -2368), seed: 340),
+        (kind: Camp, name: "Scav camp", at: (-1554, -2269), seed: 341),
+        (kind: Camp, name: "Scav camp", at: (573, -2151), seed: 342),
+        (kind: Camp, name: "Scav camp", at: (340, -2180), seed: 343),
+        (kind: Claim(Hilltop), name: "Gallows Hill", at: (-1027, -2149), seed: 344),
+        (kind: Claim(Hilltop), name: "Bell Hill", at: (668, -2596), seed: 345),
+        (kind: Claim(Ruin), name: "Old Abbey", at: (-1669, -3427), seed: 346),
+        (kind: Claim(Ruin), name: "Tithe Barn", at: (424, -2648), seed: 347),
+        (kind: Claim(Garden), name: "Cloister Garden", at: (187, -2713), seed: 348),
+        (kind: Claim(Yard), name: "Mason's Yard", at: (869, -2171), seed: 349),
+        (kind: Claim(Quarry), name: "Chapel Quarry", at: (607, -3426), seed: 350),
+    ],
+)

@@ -37,7 +37,7 @@ pub struct TerrainLayers {
     /// x: metres from the middle of the map to its edge. y: how far out `paths` goes.
     #[uniform(105)]
     pub map: Vec4,
-    #[texture(106, filterable = false)]
+    #[texture(106, sample_type = "u_int")]
     pub roads: Handle<Image>,
     /// Tarmac: colour, normal, and occlusion and roughness.
     #[texture(107)]
@@ -89,8 +89,8 @@ pub fn terrain_material(surfaces: &mut SurfaceKit, images: &mut Assets<Image>) -
             colour: surfaces.tiling("textures/ground/colour.ktx2", true),
             normal: surfaces.tiling("textures/ground/normal.ktx2", false),
             surface: surfaces.tiling("textures/ground/surface.ktx2", false),
-            paths: images.add(path_map(&paths(), MIDDLE, 1024)),
-            roads: images.add(path_map(&paths(), HALF, 2048)),
+            paths: images.add(path_image(&path_map(&paths(), MIDDLE, 1024))),
+            roads: images.add(road_image(&path_map(&paths(), HALF, 4096))),
             map: Vec4::new(HALF, MIDDLE, 0.0, 0.0),
             tar: surfaces.tiling("textures/pbr/Road015C/albedo.ktx2", true),
             tar_normal: surfaces.tiling("textures/pbr/Road015C/normal.ktx2", false),
@@ -148,6 +148,11 @@ fn paths() -> Vec<Path> {
                 let ends = [-0.5, 0.5].map(|e| s.spot(Vec2::new(e * len, 0.0)));
                 all.push(Path { points: ends.to_vec(), lane: 0.0, tarmac: Some(if busy { Tar::Street } else { Tar::Plain }) });
             }
+            Build::Circus { ref spokes, r } => {
+                for a in spokes {
+                    all.push(Path { points: vec![s.at, s.spot(Vec2::from_angle(*a) * r)], lane: 0.0, tarmac: Some(Tar::Plain) });
+                }
+            }
             Build::Junction { .. } => {
                 let out = crate::street::ROAD_HALF + crate::street::WALK;
                 for d in [Vec2::X, Vec2::Y] {
@@ -182,7 +187,7 @@ const REACH: f32 = 9.0;
 /// For each spot on the map: metres right of the nearest path (negative is left), metres along it,
 /// and its direction, whose length is 1 for dirt up to 2 for stony, and 3 for tarmac. The map is
 /// `size` pixels wide and goes `half` metres out from the middle.
-fn path_map(paths: &[Path], half: f32, size: usize) -> Image {
+fn path_map(paths: &[Path], half: f32, size: usize) -> Vec<[f32; 4]> {
     let metres = half * 2.0 / size as f32;
     let mut texels = vec![[99.0f32, 0.0, 1.0, 0.0]; size * size];
     let mut start = 0.0;
@@ -234,8 +239,41 @@ fn path_map(paths: &[Path], half: f32, size: usize) -> Image {
         // Keep one path's distances clear of the next one's.
         start += walked + 50.0;
     }
-    let bytes = texels.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
-    Image::new(Extent3d { width: size as u32, height: size as u32, depth_or_array_layers: 1 }, TextureDimension::D2, bytes, TextureFormat::Rgba32Float, RenderAssetUsages::RENDER_WORLD)
+    texels
+}
+
+fn square(bytes: Vec<u8>, count: usize, format: TextureFormat) -> Image {
+    let size = count.isqrt() as u32;
+    Image::new(Extent3d { width: size, height: size, depth_or_array_layers: 1 }, TextureDimension::D2, bytes, format, RenderAssetUsages::RENDER_WORLD)
+}
+
+fn path_image(texels: &[[f32; 4]]) -> Image {
+    square(texels.iter().flatten().flat_map(|v| v.to_le_bytes()).collect(), texels.len(), TextureFormat::Rgba32Float)
+}
+
+/// The same in half the room, for the map of everywhere: how far along as it is, then how far to
+/// the side in centimetres (11 bits), which way it goes (12 bits) and what it's made of (9 bits).
+fn road_image(texels: &[[f32; 4]]) -> Image {
+    square(texels.iter().flat_map(|t| pack(*t)).flat_map(u32::to_le_bytes).collect(), texels.len(), TextureFormat::Rg32Uint)
+}
+
+/// What the side reads when there's no road.
+const NOWHERE: u32 = 2047;
+
+fn pack(t: [f32; 4]) -> [u32; 2] {
+    let v = Vec2::new(t[2], t[3]);
+    let side = if t[0].abs() > 10.0 { NOWHERE } else { ((t[0] + 10.0) * 100.0).round() as u32 };
+    let turn = ((v.to_angle() / std::f32::consts::TAU + 0.5) * 4096.0).round() as u32 % 4096;
+    [t[1].to_bits(), side | turn << 11 | ((v.length() * 100.0).round() as u32).min(511) << 23]
+}
+
+/// As the shader reads it back.
+#[cfg(test)]
+fn unpack(p: [u32; 2]) -> [f32; 4] {
+    let side = p[1] & 2047;
+    let turn = ((p[1] >> 11 & 4095) as f32 / 4096.0 - 0.5) * std::f32::consts::TAU;
+    let v = Vec2::from_angle(turn) * ((p[1] >> 23) as f32 / 100.0);
+    [if side == NOWHERE { 99.0 } else { side as f32 / 100.0 - 10.0 }, f32::from_bits(p[0]), v.x, v.y]
 }
 
 #[cfg(test)]
@@ -244,12 +282,10 @@ mod tests {
 
     #[test]
     fn the_path_map_knows_both_sides_and_the_way_along() {
-        let img = path_map(&[Path { points: vec![Vec2::new(-50.0, 10.0), Vec2::new(50.0, 10.0)], lane: 80.0, tarmac: None }], 200.0, 1024);
+        let map = path_map(&[Path { points: vec![Vec2::new(-50.0, 10.0), Vec2::new(50.0, 10.0)], lane: 80.0, tarmac: None }], 200.0, 1024);
         let at = |x: f32, z: f32| {
             let i = |v: f32| ((v + 200.0) / 400.0 * 1024.0) as usize;
-            let k = (i(z) * 1024 + i(x)) * 16;
-            let d = img.data.as_ref().unwrap();
-            [0, 4, 8, 12].map(|o| f32::from_le_bytes(d[k + o..k + o + 4].try_into().unwrap()))
+            map[i(z) * 1024 + i(x)]
         };
         // Facing east, south (+z) is on the right.
         let (south, north) = (at(0.0, 12.0), at(0.0, 8.0));
@@ -277,10 +313,9 @@ mod tests {
     /// The shader's own sums (`path_in`), done here: along every road it has to find the middle.
     #[test]
     fn the_shader_finds_the_middle_of_every_road() {
-        let (all, size) = (paths(), 2048usize);
-        let img = path_map(&all, HALF, size);
-        let data: Vec<f32> = img.data.as_ref().unwrap().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
-        let texel = |x: i32, y: i32| <[f32; 4]>::try_from(&data[(y as usize * size + x as usize) * 4..][..4]).unwrap();
+        let (all, size) = (paths(), 4096usize);
+        let data = path_map(&all, HALF, size);
+        let texel = |x: i32, y: i32| unpack(pack(data[y as usize * size + x as usize]));
         let metres = HALF * 2.0 / size as f32;
         let at = |p: Vec2| {
             let g = (p + HALF) / metres - 0.5;
@@ -323,7 +358,7 @@ mod tests {
         for p in paths() {
             for q in &p.points {
                 let d = crate::street::track_dist(q.x, q.y).min(crate::village::path_dist(q.x, q.y)).min(REGION.road_dist(*q).max(0.0));
-                let on_street = REGION.sites_near(*q).any(|s| matches!(s.build, Build::Street { .. } | Build::Junction { .. }) && s.round().0.distance(*q) < s.round().1);
+                let on_street = REGION.sites_near(*q).any(|s| matches!(s.build, Build::Street { .. } | Build::Junction { .. } | Build::Circus { .. }) && s.round().0.distance(*q) < s.round().1);
                 assert!(d < 1.2 || on_street, "{q:?} is {d} m off");
             }
         }
