@@ -27,19 +27,19 @@
     { "at": "6:0",   "shot": "your_banner",    "zoom": [1.0, 1.03] },
     { "at": "7:0",   "shot": "mara_camp",      "zoom": [1.0, 1.03] },
 
-    { "at": "8:0",   "shot": "faction_fight",  "zoom": [1.0, 1.04] },
-    { "at": "9:2",   "shot": "scavs_firing",   "zoom": [1.02, 1.04], "until": "9:3" },
+    { "at": "8:0",   "shot": "faction_fight",  "speed": 0.82, "zoom": [1.0, 1.04] },
 
     { "at": "10:0",  "shot": "fp_red_dot" },
     { "at": "11:1",  "shot": "scavs_firing",   "from": 20, "zoom": [1.0, 1.03] },
     { "at": "12:0",  "shot": "frag_street",    "from": 7, "land": ["blast", "13:0"], "zoom": [1.0, 1.03] },
-    { "at": "13:2",  "shot": "hook_payoff" },
+    { "at": "13:2",  "shot": "fp_red_dot",     "from": 50 },
+    { "at": "14:0",  "shot": "hook_payoff" },
     { "at": "15:0",  "shot": "night_raid",     "zoom": [1.0, 1.03] },
 
     { "at": "16:0",  "shot": "fp_reload",      "from": 72, "zoom": [1.04, 1.06], "hit": true },
     { "at": "16:2",  "shot": "fp_breaking",    "from": 100, "zoom": [1.04, 1.06], "hit": true },
     { "at": "17:0",  "shot": "fp_red_dot",     "from": 50, "zoom": [1.04, 1.06], "hit": true },
-    { "at": "17:2",  "shot": "night_raid",     "from": 60, "zoom": [1.04, 1.06], "hit": true },
+    { "at": "17:2",  "shot": "night_raid",     "from": 32, "zoom": [1.04, 1.06], "hit": true },
     { "at": "18:0",  "shot": "frag_street",    "from": 70, "land": ["blast", "18:0.1"], "speed": 0.6, "zoom": [1.04, 1.08], "hit": true },
     { "at": "18:2",  "shot": "faction_fight",  "from": 70, "zoom": [1.1, 1.14], "hit": true },
 
