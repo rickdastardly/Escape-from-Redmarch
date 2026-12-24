@@ -15,7 +15,7 @@ use crate::{
     building::Piece,
     deeds::{Blow, Foe},
     hud::font,
-    items::{Inventory, Item, ItemId},
+    items::{GridRef, Inventory, Item, ItemId},
     player::{Player, PlayerCamera},
     factions::{Side, Ties},
     sky::DayClock,
@@ -23,7 +23,7 @@ use crate::{
     voice::{self, Say, Speaking},
     world::WorldAssets,
 };
-use bevy::{prelude::*, text::LetterSpacing};
+use bevy::{animation::{AnimatedBy, AnimationTargetId}, prelude::*, text::LetterSpacing};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -179,6 +179,14 @@ pub enum Objective {
     Drive { at: Spot, #[serde(default)] load: Vec<(ItemId, u32)>, label: String },
     /// Pick up this many after taking the task (chopping, mining, picking or looting).
     Gather { item: ItemId, count: u32 },
+    /// Bring a gun with all of these on it, and maybe more (taken then, parts and all).
+    Kit { gun: ItemId, with: Vec<ItemId> },
+    /// Sell this many notes' worth, to anybody.
+    Sell { worth: u32, label: String },
+    /// Open this many things that were locked, with a key.
+    Unlock { count: u32, label: String },
+    /// Repetitions at the bag, the bench or the bar (gym.rs).
+    Train { count: u32, label: String },
     Survive { nights: u32 },
     /// Put your banner up over this many sites, or win this many people over (factions.rs).
     Take { count: u32, label: String },
@@ -194,7 +202,9 @@ fn leaving() -> f32 {
 impl Objective {
     pub(crate) fn target(&self) -> u32 {
         match self {
-            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } | Objective::Drive { .. } => 1,
+            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } | Objective::Drive { .. } | Objective::Kit { .. } => 1,
+            Objective::Sell { worth, .. } => *worth,
+            Objective::Unlock { count, .. } | Objective::Train { count, .. } => *count,
             Objective::Have { count, .. } | Objective::Deliver { count, .. } | Objective::Kill { count, .. } | Objective::Build { count, .. } => *count,
             Objective::Craft { count, .. } | Objective::Search { count, .. } | Objective::Gather { count, .. } => *count,
             Objective::Survive { nights } => *nights,
@@ -218,6 +228,11 @@ impl Objective {
         match self {
             Objective::Reach { label, .. } | Objective::Kill { label, .. } | Objective::Search { label, .. } | Objective::Talk { label } => label.clone(),
             Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } | Objective::Drive { label, .. } | Objective::Take { label, .. } | Objective::Befriend { label, .. } => label.clone(),
+            Objective::Sell { label, .. } | Objective::Unlock { label, .. } | Objective::Train { label, .. } => label.clone(),
+            Objective::Kit { gun, with } => {
+                let parts: Vec<_> = with.iter().map(|p| p.def().name.to_lowercase()).collect();
+                format!("Bring {}: {}, fitted with {}", contact.map_or("back", name_of), gun.def().name, parts.join(", "))
+            }
             Objective::Have { item: i, count } => format!("Carry {}", n(*count, i)),
             Objective::Deliver { item: i, count } => match contact {
                 Some(c) => format!("Bring {} {}", name_of(c), n(*count, i)),
@@ -417,6 +432,7 @@ impl Story {
         match o {
             Objective::Have { item, count } | Objective::Deliver { item, count } => carried(inv, *item) >= *count,
             Objective::Survive { nights } => day.saturating_sub(self.start_day[i]) >= *nights,
+            Objective::Kit { gun, with } => kitted(inv, *gun, with).is_some(),
             _ => self.progress[i][k] >= o.target(),
         }
     }
@@ -427,6 +443,7 @@ impl Story {
         let have = match o {
             Objective::Have { item, .. } | Objective::Deliver { item, .. } => carried(inv, *item),
             Objective::Survive { .. } => day.saturating_sub(self.start_day[i]),
+            Objective::Kit { gun, with } => kitted(inv, *gun, with).is_some() as u32,
             _ => self.progress[i][k],
         };
         (have.min(o.target()), o.target())
@@ -478,6 +495,47 @@ impl Story {
 pub fn carried(inv: &Inventory, id: ItemId) -> u32 {
     let worn = [&inv.rig, &inv.backpack].iter().filter(|w| w.as_ref().is_some_and(|(it, _)| it.id == id)).count() as u32;
     inv.count(id) + inv.slots.iter().flatten().filter(|i| i.id == id).map(|i| i.count as u32).sum::<u32>() + worn
+}
+
+/// A gun you're carrying with everything on it that's asked for.
+fn kitted(inv: &Inventory, gun: ItemId, with: &[ItemId]) -> Option<u32> {
+    let bags = [GridRef::Pockets, GridRef::Rig, GridRef::Backpack].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter().map(|p| &p.item));
+    inv.slots.iter().flatten().chain(bags).find(|i| i.id == gun && with.iter().all(|p| i.mods.contains(p))).map(|i| i.uid)
+}
+
+/// This very one, out of your hands or your bags.
+fn hand_over(inv: &mut Inventory, uid: u32) {
+    for s in inv.slots.iter_mut() {
+        if s.as_ref().is_some_and(|i| i.uid == uid) {
+            *s = None;
+        }
+    }
+    for r in [GridRef::Pockets, GridRef::Rig, GridRef::Backpack] {
+        if let Some(g) = inv.grid_mut(r) {
+            g.items.retain(|p| p.item.uid != uid);
+        }
+    }
+    inv.dirty = true;
+}
+
+/// Selling, unlocking and training, which other parts of the game say you've done.
+fn practised(mut deeds: MessageReader<crate::deeds::Deed>, mut story: ResMut<Story>, mut notify: MessageWriter<Notify>) {
+    use crate::deeds::Deed;
+    for d in deeds.read() {
+        for i in 0..story.defs.len() {
+            if story.status[i] != Status::Active {
+                continue;
+            }
+            for k in 0..story.defs[i].objectives.len() {
+                let add = match (&story.defs[i].objectives[k], d) {
+                    (Objective::Sell { .. }, Deed::Sold(n)) => *n,
+                    (Objective::Unlock { .. }, Deed::Unlocked) | (Objective::Train { .. }, Deed::Trained(..)) => 1,
+                    _ => continue,
+                };
+                story.advance((i, k), add, &mut notify);
+            }
+        }
+    }
 }
 
 /// Take `n` of `id`: from the grids first, then equipped slots, then worn gear (whose contents are
@@ -559,6 +617,7 @@ pub struct Npc(pub usize);
 
 /// On the person's model root.
 #[derive(Component)]
+#[require(Idler)]
 struct NpcBody {
     rigged: bool,
 }
@@ -579,8 +638,8 @@ impl Plugin for StoryPlugin {
             .add_message::<Opened>()
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
-            .add_systems(Update, (track, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
-            .add_systems(Update, (in_sight, rig_people).chain());
+            .add_systems(Update, (track, practised, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
+            .add_systems(Update, (in_sight, string_up, rig_people).chain());
     }
 }
 
@@ -670,6 +729,31 @@ fn in_sight(mut commands: Commands, player: Query<&Transform, With<Player>>, mut
                 (l.up, b.rigged) = (None, false);
             }
             _ => {}
+        }
+    }
+}
+
+/// Somebody who stands about and moves to a clip out of another model's file.
+#[derive(Component, Default)]
+pub struct Idler;
+
+/// Most of the townspeople's models have no moves of their own, so nothing in them is set up to be
+/// moved, and left alone they'd stand with their arms out. Everybody shares a skeleton: this ties
+/// its bones to a player by the same names the clips know them by.
+fn string_up(mut commands: Commands, hips: Query<(Entity, &Name), (Added<Name>, Without<AnimationPlayer>)>, parents: Query<&ChildOf>, idlers: Query<(), With<Idler>>, kids: Query<&Children>, names: Query<&Name>) {
+    for (top, name) in hips.iter().filter(|(_, n)| n.as_str() == "Bip01") {
+        if !parents.iter_ancestors(top).any(|e| idlers.contains(e)) {
+            continue;
+        }
+        commands.entity(top).insert(AnimationPlayer::default());
+        let mut todo = vec![(top, vec![name.clone()])];
+        while let Some((e, path)) = todo.pop() {
+            commands.entity(e).insert((AnimationTargetId::from_names(path.iter()), AnimatedBy(top)));
+            for k in kids.get(e).into_iter().flatten() {
+                if let Ok(n) = names.get(*k) {
+                    todo.push((*k, path.iter().cloned().chain([n.clone()]).collect()));
+                }
+            }
         }
     }
 }
@@ -867,6 +951,11 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
     for o in &def.objectives {
         if let Objective::Deliver { item, count } = o {
             take(inv, *item, *count, spill);
+        }
+        if let Objective::Kit { gun, with } = o
+            && let Some(uid) = kitted(inv, *gun, with)
+        {
+            hand_over(inv, uid);
         }
     }
     let mut got = Vec::new();
@@ -1234,6 +1323,15 @@ mod tests {
             }
             assert!(!d.objectives.is_empty(), "{} has objectives", d.id);
             for o in &d.objectives {
+                if let Objective::Kit { gun, with } = o {
+                    // Every part of it has somewhere to go on that gun, and a place of its own.
+                    let slots = crate::guns::slots(*gun);
+                    let mut used = HashSet::new();
+                    for p in with {
+                        let at = slots.iter().position(|s| s.takes.contains(p));
+                        assert!(at.is_some_and(|k| used.insert(k)), "{}: {p:?} on {gun:?}", d.id);
+                    }
+                }
                 assert!(o.spot().is_none_or(|s| s.round().is_some()), "{}: no such place as {:?}", d.id, o.spot());
             }
             assert!(["narrator", "kestrel"].contains(&d.giver.as_str()) || PEOPLE.iter().any(|p| p.id == d.giver), "{} giver", d.id);

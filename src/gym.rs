@@ -287,9 +287,13 @@ fn eyes(n: &Now, secs: f32) -> Transform {
             Transform::from_xyz(side * 0.05 - side * 0.09 * k, 1.56 + breath + 0.012 * (secs * 5.0).sin(), 0.86 - 0.07 * k)
                 .with_rotation(Quat::from_euler(EulerRot::YXZ, side * 0.10 * k, -0.13, -side * 0.035 * k))
         }
-        Piece::PullUpBar => Transform::from_xyz(0.0, PULL_UP - 0.60 + 0.70 * n.k + breath, 0.26 - 0.03 * n.k).with_rotation(Quat::from_rotation_x(0.42 - 0.50 * n.k)),
+        Piece::PullUpBar => Transform::from_xyz(0.0, PULL_UP - 0.60 + 0.70 * n.k + breath, 0.26 - 0.03 * n.k).with_rotation(Quat::from_rotation_x(0.86 - 1.14 * n.k)),
         // On your back with your head under the bar, looking up at it and a little down your chest.
-        _ => Transform::from_xyz(0.0, 0.66 + breath, -0.46).with_rotation(Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_X, Vec3::new(0.0, 0.42, -0.9075), Vec3::new(0.0, -0.9075, -0.42)))),
+        // (Your chin goes down after it as it comes to your chest.)
+        _ => {
+            let (sin, cos) = (0.434 + 0.42 * n.k.clamp(0.0, 1.0)).sin_cos();
+            Transform::from_xyz(0.0, 0.66 + breath, -0.46).with_rotation(Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_X, Vec3::new(0.0, sin, -cos), Vec3::new(0.0, -cos, -sin))))
+        }
     }
 }
 
@@ -333,11 +337,11 @@ fn hands(n: &Now) -> [Transform; 2] {
             let k = if turn { n.k } else { 0.0 };
             // Up by your chin, then straight out into the leather, turning palm down as it goes.
             let guard = eye.transform_point(Vec3::new(side * 0.125, -0.15, -0.33 + if side < 0.0 { -0.05 } else { 0.0 }));
-            let hit = Vec3::new(side * 0.03, PUNCH.y + 0.13, 0.245);
+            let hit = Vec3::new(side * 0.03, PUNCH.y + 0.06, 0.245);
             let at = if k >= 0.0 { guard.lerp(hit, k) } else { guard + Vec3::new(side * 0.03, -0.015, 0.2) * -k };
             let k = k.max(0.0);
             let axis = Vec3::new(-side * (0.35 + 0.65 * k), 0.9 * (1.0 - k) + 0.05, 0.15 * (1.0 - k));
-            grip(side, at, axis, Vec3::new(-side * 0.18, 0.35 * (1.0 - k), -1.0))
+            grip(side, at, axis, Vec3::new(-side * (0.18 + 0.10 * k), 0.35 + 0.05 * k, -1.0))
         }
         // Over the bar, thumbs in.
         Piece::PullUpBar => grip(side, Vec3::new(side * 0.30, PULL_UP, 0.0), Vec3::NEG_X * side, Vec3::new(0.0, 1.0, -0.25 + 0.75 * n.k)),
@@ -346,8 +350,9 @@ fn hands(n: &Now) -> [Transform; 2] {
     })
 }
 
+/// Which side it's on, and its two shapes: closed round a bar, and made into a fist (tools/make_fist.py).
 #[derive(Component)]
-struct Fist(f32);
+struct Fist(f32, [Handle<Mesh>; 2]);
 
 /// A mesh seen in a mirror.
 fn mirrored(m: &Mesh) -> Mesh {
@@ -365,15 +370,15 @@ fn mirrored(m: &Mesh) -> Mesh {
 }
 
 /// Makes the two fists once the arms have loaded.
-fn furnish(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResMut<Assets<Mesh>>, sleeves: Query<&MeshMaterial3d<StandardMaterial>, With<ViewArms>>, mut right: Local<Option<Handle<Mesh>>>, made: Query<(), With<Fist>>) {
+fn furnish(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResMut<Assets<Mesh>>, sleeves: Query<&MeshMaterial3d<StandardMaterial>, With<ViewArms>>, mut right: Local<Option<[Handle<Mesh>; 2]>>, made: Query<(), With<Fist>>) {
     if !made.is_empty() {
         return;
     }
-    let right = right.get_or_insert_with(|| server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{ARMS}/aid_thin.glb"))));
-    let (Some(sleeve), Some(left)) = (sleeves.iter().next(), meshes.get(&*right).map(mirrored)) else { return };
-    let left = meshes.add(left);
-    for (side, mesh) in [(1.0, right.clone()), (-1.0, left)] {
-        commands.spawn((Fist(side), Mesh3d(mesh), sleeve.clone(), NotShadowCaster, Transform::default(), Visibility::Hidden));
+    let right = right.get_or_insert_with(|| ["aid_thin", "fist"].map(|n| server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{ARMS}/{n}.glb")))));
+    let (Some(sleeve), Some(open), Some(shut)) = (sleeves.iter().next(), meshes.get(&right[0]).map(mirrored), meshes.get(&right[1]).map(mirrored)) else { return };
+    let left = [open, shut].map(|m| meshes.add(m));
+    for (side, both) in [(1.0, right.clone()), (-1.0, left)] {
+        commands.spawn((Fist(side, both.clone()), Mesh3d(both[0].clone()), sleeve.clone(), NotShadowCaster, Transform::default(), Visibility::Hidden));
     }
 }
 
@@ -384,7 +389,7 @@ fn show(
     w: Res<Workout>,
     pieces: Query<(&Structure, Option<&Children>)>,
     mut cam: Query<&mut Transform, (With<PlayerCamera>, Without<Fist>, Without<Moves>)>,
-    mut fists: Query<(&Fist, &mut Transform, &mut Visibility), Without<Moves>>,
+    mut fists: Query<(&Fist, &mut Transform, &mut Visibility, &mut Mesh3d), Without<Moves>>,
     mut parts: Query<&mut Transform, With<Moves>>,
     mut gun: Query<&mut Visibility, (With<ViewRoot>, Without<Fist>)>,
     mut last: Local<Option<Entity>>,
@@ -396,7 +401,7 @@ fn show(
     }
     let Some(n) = &w.now else {
         *under = 0.0;
-        for (_, _, mut v) in &mut fists {
+        for (_, _, mut v, _) in &mut fists {
             v.set_if_neq(Visibility::Hidden);
         }
         // Put it back where it belongs.
@@ -420,7 +425,11 @@ fn show(
     }
     let place = Transform::from_translation(s.plan.pos).with_rotation(Quat::from_rotation_y(s.plan.yaw));
     let both = hands(n);
-    for (f, mut t, mut v) in &mut fists {
+    for (f, mut t, mut v, mut mesh) in &mut fists {
+        let shape = &f.1[(n.piece == Piece::PunchBag) as usize];
+        if mesh.0 != *shape {
+            mesh.0 = shape.clone();
+        }
         *t = place * both[(f.0 < 0.0) as usize];
         v.set_if_neq(if *under > 0.55 { Visibility::Inherited } else { Visibility::Hidden });
     }

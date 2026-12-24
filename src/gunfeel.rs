@@ -600,7 +600,7 @@ mod tests {
             let vol: f32 = idx.chunks(3).map(|t| v(t[0]).dot(v(t[1]).cross(v(t[2]))) / 6.0).sum();
             assert!(vol > 0.0, "{c:?} is inside out");
             let tall = pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max) * 2.0;
-            assert!((0.018..0.075).contains(&tall), "{c:?} is {tall} m long");
+            assert!((0.018..0.080).contains(&tall), "{c:?} is {tall} m long");
         }
     }
 

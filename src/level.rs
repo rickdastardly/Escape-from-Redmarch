@@ -180,7 +180,7 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
         Deed::Fitted => (5, None),
         Deed::Treated => say(15, "Wound treated".into()),
         Deed::Cleared => (5, None),
-        Deed::Traded(n) => ((n / 20).min(40), None),
+        Deed::Traded(n) | Deed::Sold(n) => ((n / 20).min(40), None),
         _ => (0, None),
     }
 }

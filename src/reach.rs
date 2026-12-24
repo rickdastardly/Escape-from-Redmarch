@@ -135,7 +135,9 @@ fn pose(how: How, to: Vec3, t: f32) -> (Vec3, Quat, f32) {
         How::Open | How::Key => 1.2,
         How::Dip => 0.2,
     };
-    let held = Quat::from_axis_angle(FOREARM.normalize(), roll) * Quat::from_euler(EulerRot::XYZ, turn.x, turn.y, turn.z);
+    // (A key and a handle turn with the wrist, about the forearm: swinging the elbow round instead
+    // would bring the sleeve up in front of your eyes.)
+    let held = Quat::from_axis_angle(FOREARM.normalize(), roll + turn.z) * Quat::from_euler(EulerRot::XYZ, turn.x, turn.y, 0.0);
     (spot + shift, held, out)
 }
 
@@ -178,7 +180,8 @@ fn advance(time: Res<Time>, mode: Res<UiMode>, players: Query<&crate::player::Pl
 
 fn furnish(mut commands: Commands, root: Query<Entity, With<ViewRoot>>, lefts: Query<(&LeftArm, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, made: Query<(), With<FreeHand>>) {
     let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m), made.is_empty()) else { return };
-    commands.spawn((FreeHand, Transform::default(), Visibility::Hidden, ChildOf(root))).with_child((hand.clone(), sleeve.clone(), Transform::from_translation(-left.anchor), NotShadowCaster));
+    let straight = Quat::from_rotation_arc(left.forearm, FOREARM.normalize());
+    commands.spawn((FreeHand, Transform::default(), Visibility::Hidden, ChildOf(root))).with_child((hand.clone(), sleeve.clone(), Transform::from_translation(straight * -left.anchor).with_rotation(straight), NotShadowCaster));
 }
 
 /// Puts the hand where it should be: the free one, or the one that was on the gun, on top of what
@@ -213,7 +216,8 @@ fn show(
         gun.rotation *= Quat::from_euler(EulerRot::XYZ, -0.12 * out, 0.0, -0.10 * out);
         let to_gun = (*root * *gun).compute_affine().inverse();
         let there = to_gun.transform_point3(at);
-        let turned = Quat::from_mat3a(&to_gun.matrix3).normalize() * turn;
+        // (Each gun has its own way of being held: the arm's straightened to the one `pose` knows.)
+        let turned = Quat::from_mat3a(&to_gun.matrix3).normalize() * turn * Quat::from_rotation_arc(arm.forearm, FOREARM.normalize());
         let held = t.transform_point(arm.anchor);
         let rotation = t.rotation.slerp(turned, out);
         *t = Transform { translation: held.lerp(there, out) + dip - rotation * arm.anchor, rotation, ..default() };

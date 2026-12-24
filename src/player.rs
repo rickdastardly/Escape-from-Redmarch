@@ -989,6 +989,14 @@ fn focus(
         }
     }
     let wall = colliders.raycast(o, d, reach);
+    // What you're looking straight at counts wherever on it you look: a door is taller than the
+    // reach of its handle.
+    if best.is_none()
+        && let Some(w) = &wall
+        && let Some((e, _, it, _)) = w.entity.and_then(|e| things.get(e).ok()).filter(|q| !matches!(q.3, Some(Visibility::Hidden)))
+    {
+        best = Some((w.dist, e, it.kind, it.label.clone()));
+    }
     if let Some((t, e, kind, label)) = best {
         let blocked = wall.as_ref().is_some_and(|w| w.dist + 0.25 < t && w.entity != Some(e));
         if !blocked {

@@ -139,7 +139,7 @@
         requires: ["gf_02"],
         brief: "The old rector made a fruit loaf that people walked miles for, and he took it to the grave. Except he didn't. He'd have written it down. He wrote everything down. Try The Rectory.",
         objectives: [
-            Search(count: 3, near: In("The Rectory"), label: "Search The Rectory"),
+            Search(count: 2, near: In("The Rectory"), label: "Search The Rectory"),
             Find(near: In("The Rectory"), what: "the rector's recipe", label: "Find the rector's recipe"),
         ],
         done: "Brandy. That's the secret. It's just brandy. Half a bottle. God rest him, no wonder he sang.",

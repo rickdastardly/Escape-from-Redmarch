@@ -369,7 +369,19 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
         Build::Forecourt => forecourt(&mut b, &mut extras, &o, nth, &mut rng),
         &Build::Logs { n } => logs(&mut b, &o, n, &mut rng),
         &Build::Yard { kind, w, d } => yard(&mut b, &mut extras, site, t, kind, w, d, &mut rng, &mut loot),
-        Build::Tent => extras.push(Extra::Tent { at: o.origin, yaw: o.yaw }),
+        Build::Tent => {
+            extras.push(Extra::Tent { at: o.origin, yaw: o.yaw });
+            // Whoever sleeps there has a bag beside the bedroll.
+            let level = |x: f32, z: f32| {
+                let p = o.at(x, 0.0, z);
+                p.with_y(t.height(p.x, p.z))
+            };
+            let (what, label) = if rng.random_bool(0.6) { ("suitcase", "Suitcase") } else { ("toolbox", "Toolbox") };
+            b.place(what, level(0.55, 0.45), o.yaw + PI * 0.5 + rng.random_range(-0.3..0.3), Some((label, 4, 3, LootTable::Civilian, 0.6)), &mut loot);
+            if !shell {
+                b.out.beds.push(level(-0.62, 0.35) + Vec3::Y * 0.2);
+            }
+        }
         Build::Fire => extras.push(Extra::Fire { at: o.origin }),
         &Build::Crates { n } => {
             for i in 0..n {
@@ -398,6 +410,7 @@ fn landmark(b: &mut Builder, extras: &mut Vec<Extra>, build: &Build, o: &Spot, t
     let of = |from: &[landmarks::Finish], list: &[usize]| from[list[nth % list.len()] % from.len()].clone();
     let pal = landmarks::Palette { brick: of(&kit.bricks, ways.bricks), render: of(&kit.renders, ways.renders), roof: of(&kit.roofs, ways.roofs), nth };
     let ground = |p: Vec3| t.height(p.x, p.z);
+    let ground_at = |p: Vec3| p.with_y(ground(p));
     match *build {
         Build::Circus { ref spokes, r } => works::circus(b, o, spokes, r, rng),
         Build::Block { w, d, floors } => landmarks::block(b, o, (w, d, floors), &pal, rng, loot),
@@ -405,7 +418,13 @@ fn landmark(b: &mut Builder, extras: &mut Vec<Extra>, build: &Build, o: &Spot, t
         Build::Works { w, d, h } => works::works(b, extras, o, (w, d, h), &pal, rng, loot),
         Build::Tall(what) => works::tall(b, o, what, &pal, rng),
         Build::Rampart { len, h } => works::rampart(b, o, len, h, (seed >> 32) as usize),
-        Build::Gatehouse => works::gatehouse(b, o),
+        Build::Gatehouse => {
+            works::gatehouse(b, o);
+            // The watch's own box, at the foot of a tower.
+            let i = b.place("weapon_crate", ground_at(o.at(4.5, 0.0, 3.6)), o.yaw + 0.5, Some(("Guard's crate", 6, 4, LootTable::Military, 0.9)), loot);
+            b.lock(i, crate::locks::Lock::Crate);
+            b.place("stash", ground_at(o.at(-4.4, 0.0, 3.5)), o.yaw - 0.4, Some(("Lookout's stash", 5, 3, LootTable::Stash, 0.9)), loot);
+        }
         Build::Quay { len } => works::quay(b, extras, o, len, rng, loot),
         Build::Crane => works::crane(b, o, rng),
         Build::Containers { n } => works::containers(b, o, n, rng, loot),
@@ -1170,6 +1189,11 @@ impl Plugin for TownPlugin {
 pub fn boxes_at(site: &Site, kit: &Kit, t: &Terrain) -> usize {
     let p = draw(site, kit, t, false, 0);
     p.recipe.boxes() + p.extras.iter().filter(|e| matches!(e, Extra::Car { .. })).count()
+}
+
+/// The locked rooms in what stands there.
+pub fn doors_at(site: &Site, kit: &Kit, t: &Terrain) -> Vec<(crate::items::ItemId, Vec3, f32)> {
+    draw(site, kit, t, false, 0).recipe.doors().collect()
 }
 
 #[allow(clippy::too_many_arguments)]

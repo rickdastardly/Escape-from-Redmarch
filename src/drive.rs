@@ -33,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
 
 /// What a jerrycan holds, litres.
+/// What the storage in the back of one is called.
+pub const TRUCK_BED: &str = "The back of the truck";
 const CAN: f32 = 20.0;
 /// Metal parts it takes to get a wreck of an engine going again.
 const PARTS: u32 = 4;
@@ -552,7 +554,7 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
                 t.spawn((spot(-1.02, 0.85, -0.45), Interactable { kind: Interact::Drive, label: "Get in".into(), radius: 0.55 }));
                 t.spawn((spot(-1.02, 0.85, 1.75), Interactable { kind: Interact::Refuel, label: "Fuel cap".into(), radius: 0.42 }));
                 t.spawn((spot(0.0, 0.85, -2.55), Interactable { kind: Interact::Mend, label: "Look at the engine".into(), radius: 0.6 }));
-                t.spawn((Bed(n), spot(0.0, 0.5, 2.75), LootBox::open("The back of the truck", make.bed.0, make.bed.1, Vec::new()), Interactable { kind: Interact::Loot, label: "Access storage".into(), radius: 1.0 }));
+                t.spawn((Bed(n), spot(0.0, 0.5, 2.75), LootBox::open(TRUCK_BED, make.bed.0, make.bed.1, Vec::new()), Interactable { kind: Interact::Loot, label: "Access storage".into(), radius: 1.0 }));
                 for (k, h) in make.holds().enumerate() {
                     t.spawn((Stow(n, k), spot(h.at.x, h.at.y, h.at.z), LootBox::filled(h.name, h.size.0, h.size.1, make.left_in(n, k)), Interactable { kind: Interact::Loot, label: h.label.into(), radius: h.near }));
                 }

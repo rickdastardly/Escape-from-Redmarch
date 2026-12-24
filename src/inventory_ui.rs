@@ -1671,7 +1671,12 @@ fn loot_labels(mut q: Query<(&LootBox, &mut Interactable), (Changed<LootBox>, Wi
             continue;
         }
         let name = lb.name.to_lowercase();
-        let label = if !lb.hidden.is_empty() {
+        let label = if lb.name == crate::drive::TRUCK_BED {
+            match lb.grid.items.len() {
+                0 => "Access storage: empty".to_string(),
+                n => format!("Access storage ({n})"),
+            }
+        } else if !lb.hidden.is_empty() {
             format!("Search {name}")
         } else if lb.grid.items.is_empty() {
             format!("{}: empty", lb.name)

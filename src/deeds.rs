@@ -73,6 +73,8 @@ pub enum Deed {
     Fitted,
     /// Banknotes that changed hands.
     Traded(u32),
+    /// And what you were paid for something of yours.
+    Sold(u32),
     Task { main: bool },
     /// Somewhere you hadn't been.
     Discovered(usize),

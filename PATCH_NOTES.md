@@ -20,9 +20,36 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - Cornices, corner stones, ledges, chimneys, aerials and roof lights, so the tops of buildings are worth looking at.
 - **Back yards:** fences, sheds, washing still on the line, and tool chests to go through.
 
+**Markets**
+
+- **Twenty-four market places,** two to a territory, by the main roads. Each has five traders under striped awnings, a covered hall, a fire and a yard to park in, and they're marked on your map.
+- **Haul it there in a truck.** Park in the yard and sell straight out of the back, one thing at a time or the whole load at once.
+- **Prices move.** Every day each market cries out for something and has too much of something else, so it's worth knowing where to take what.
+- **Access storage:** walk up to the back of any truck.
+
+**Loot**
+
+- **Nearly a hundred new things to find,** from tins and tools to watches, icons and medals, and something to search in every building.
+- **Locked rooms.** Some have a mark on the door and the best of everything behind it. Each opens to its own key, and somebody out there has it in a pocket.
+- **Cases:** a key case, and boxes that take up less room than what goes in them.
+- **A hidden pocket.** Nine small squares that stay yours when you die.
+
+**Your base**
+
+- **Twelve more things to build:** fences and gates, a bed, a weapon crate, ammo crates, a medicine cabinet, a strongroom, a key board, vegetable plots, and a gym.
+- **Work out.** A punch bag, a weight bench and a pull-up bar, each good for different skills. Get the rhythm right and it's worth more.
+- **Sleep the night away** in your own bed or any bed you come across. A real mattress mends you half as fast again as a bag on the floor.
+- **They'll build round you.** People you've won over put up a fence and gates round your place, build cabins of their own beside it, dig vegetable plots, and others come to live there.
+- Camps and depots out in the country have proper walls now: logs or sheet, gateways with a walk over them, watchtowers and huts.
+
+**Tasks**
+
+- **Sixty-eight more, from four new people,** each with a story that runs from one job to the next. A gunsmith wants rifles built to order, the market wants goods sold, a locksmith wants doors opened, and somebody wants you in better shape.
+
 **Guns**
 
-- **Four more:** the RPK-74, the Saiga-12, the PP-19-01 and the Stechkin, with magazines of their own.
+- **Six from the West:** the American M4A1 and M1911A1, the German MP5, and from Britain the L85A2, the Sterling and the bolt-action Lee-Enfield No.4. They take 5.56, .45, 9x19 and .303.
+- **Four more from the East:** the RPK-74, the Saiga-12, the PP-19-01 and the Stechkin, with magazines of their own.
 - **Loading a magazine** is done by hand from start to finish: the thumb presses each round down, and the spring gets stiffer as it fills.
 - **Gun fights** have more to them. Rounds kick up what they really hit, near misses crack past, and smoke hangs about after a long burst.
 - The gun in your hands stays rock steady wherever you are on the map.

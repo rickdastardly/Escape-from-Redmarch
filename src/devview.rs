@@ -33,7 +33,8 @@
 //!   and `clash=<side>/<side>` stands three of each across from one another
 //! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
-//!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
+//!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
+//!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
 //! - `train=<bag|bench|bar>` works out on the nearest of those, `pin=<0 to 1>` holding one moment
 //!
 //! `HOLDOUT_WALLS=<file>` writes down everything solid within 70 m of the view, for the tests.
@@ -448,7 +449,15 @@ fn look(
         if let Some(id) = item(name).filter(|i| WEAPONS.contains(i)) {
             if inv.first_of(id).is_none() {
                 let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
-                inv.add(Item::new(id, 1));
+                // (No room for yet another: this one instead of the last.)
+                if inv.add(Item::new(id, 1)).is_some() {
+                    for r in [crate::items::GridRef::Backpack, crate::items::GridRef::Rig] {
+                        if let Some(g) = inv.grid_mut(r) {
+                            g.items.clear();
+                        }
+                    }
+                    inv.add(Item::new(id, 1));
+                }
             }
             inv.hands = inv.first_of(id);
         }

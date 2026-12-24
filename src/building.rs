@@ -788,8 +788,12 @@ fn spawn_cabin(mut commands: Commands, a: Res<BuildAssets>, world: Res<WorldAsse
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece: Piece::Door, pos: dp.with_y(top), yaw: dyaw, depth: 0.0, slot: Slot::Door(ci, cj, 0) }, false, None);
     let inside = Vec3::new((ci + 1) as f32 * CELL, top, (cj + 1) as f32 * CELL);
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece: Piece::Workbench, pos: inside + Vec3::new(0.9, 0.0, 1.9), yaw: 0.0, depth: 0.0, slot: Slot::Free }, false, None);
-    if let Some(at) = std::env::var("HOLDOUT_YARD").ok().and_then(|v| v.split_once(',').and_then(|(x, z)| Some((x.parse().ok()?, z.parse().ok()?)))) {
+    let spot = |name: &str| std::env::var(name).ok().and_then(|v| v.split_once(',').and_then(|(x, z)| Some((x.parse().ok()?, z.parse().ok()?))));
+    if let Some(at) = spot("HOLDOUT_YARD") {
         spawn_yard(&mut commands, &a, &world, &mut colliders, &mut grid, &terrain, at);
+    }
+    if let Some(at) = spot("HOLDOUT_ROW") {
+        spawn_row(&mut commands, &a, &world, &mut colliders, &mut grid, &terrain, at);
     }
     let loot = LootBox::filled("Storage box", 6, 5, crate::items::roll_loot(crate::items::LootTable::Civilian, &mut rng.0));
     spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, Plan { piece: Piece::Storage, pos: inside + Vec3::new(-1.6, 0.0, 1.8), yaw: 0.0, depth: 0.0, slot: Slot::Free }, false, Some(loot));
@@ -1535,17 +1539,6 @@ fn spawn_yard(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, col
     let floor = yard(terrain, at)[0].0.pos;
     let plan = Plan { piece: Piece::GunRack, pos: floor + Vec3::new(-1.22, 0.0, 0.35), yaw: FRAC_PI_2, depth: 0.0, slot: Slot::Free };
     spawn_made(commands, a, world, colliders, grid, plan, Make::Wood, true, Some(LootBox::open("Gun rack", crate::rack::GRID.0, crate::rack::GRID.1, guns)));
-    // Everything for a home, in a row to the north of it.
-    use Piece::*;
-    let row = [Fence, Gate, Fence, Bed, WeaponCrate, AmmoLocker, MedCabinet, Strongroom, KeyBoard, PunchBag, WeightBench, PullUpBar, FarmPlot];
-    let mut x = 0.0;
-    for piece in row {
-        x += 2.2;
-        let (px, pz) = (at.0 + x, at.1 - 9.0);
-        let y = if matches!(piece, KeyBoard | MedCabinet) { 1.3 } else { 0.0 };
-        spawn_made(commands, a, world, colliders, grid, Plan { piece, pos: Vec3::new(px, terrain.height(px, pz) + y, pz), yaw: 0.0, depth: 0.0, slot: Slot::Free }, Make::Wood, true, None);
-        x += 2.0;
-    }
     // What keeps watch, with the engine running.
     let ground = |x: f32, z: f32| Vec3::new(at.0 + x, terrain.height(at.0 + x, at.1 + z), at.1 + z);
     for (piece, x, z, yaw) in [(Piece::Generator, -1.6, 4.4, 1.4), (Piece::Floodlight, 2.4, 9.8, PI + 0.25), (Piece::Radio, -1.3, 2.4, -FRAC_PI_2), (Piece::Cans, 1.4, 11.5, 0.1)] {
@@ -1556,6 +1549,16 @@ fn spawn_yard(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, col
                 (s.fill, s.on) = (crate::power::TANK, true);
             }
         });
+    }
+}
+
+/// `HOLDOUT_ROW=x,z`: everything for a home (homestead.rs, gym.rs) in a line to the south from there.
+fn spawn_row(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, colliders: &mut Colliders, grid: &mut BaseGrid, terrain: &Terrain, at: (f32, f32)) {
+    use Piece::*;
+    for (i, piece) in [Fence, Gate, Fence, Bed, WeaponCrate, AmmoLocker, MedCabinet, Strongroom, KeyBoard, PunchBag, WeightBench, PullUpBar, FarmPlot].into_iter().enumerate() {
+        let (x, z) = (at.0, at.1 + i as f32 * 4.0);
+        let up = if piece == KeyBoard { 1.3 } else { 0.0 };
+        spawn_made(commands, a, world, colliders, grid, Plan { piece, pos: Vec3::new(x, terrain.height(x, z) + up, z), yaw: FRAC_PI_2, depth: 0.0, slot: Slot::Free }, Make::Wood, true, None);
     }
 }
 

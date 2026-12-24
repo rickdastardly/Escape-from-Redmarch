@@ -191,6 +191,14 @@ fn reach(size: Vec3) -> (f32, f32) {
 }
 
 impl Recipe {
+    /// The locked rooms: the key each takes, and the bottom of its door and which way it faces.
+    pub fn doors(&self) -> impl Iterator<Item = (ItemId, Vec3, f32)> + '_ {
+        self.things.iter().filter_map(|t| match (t.lock, &t.door) {
+            (Some(Lock::Room(key)), Some((_, _, into))) => Some((key, t.at.translation, (t.at.rotation * Vec3::Z * *into).xz().to_angle())),
+            _ => None,
+        })
+    }
+
     /// How many things in it can be searched.
     pub fn boxes(&self) -> usize {
         self.things.iter().filter(|t| t.loot.is_some()).count()

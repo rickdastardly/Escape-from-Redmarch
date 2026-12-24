@@ -289,7 +289,7 @@ fn come_and_go(mut commands: Commands, server: Res<AssetServer>, terrain: Res<Te
             continue;
         }
         let at = Vec3::new(h.at.x, terrain.height(h.at.x, h.at.y) + 0.08, h.at.y);
-        commands.spawn((Name::new(h.name.clone()), Stallholder { who: i, rigged: false }, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(h.yaw)), Visibility::default())).with_children(|c| {
+        commands.spawn((Name::new(h.name.clone()), Stallholder { who: i, rigged: false }, crate::story::Idler, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(h.yaw)), Visibility::default())).with_children(|c| {
             c.spawn((WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{}.glb", h.face)))), Transform::from_rotation(Quat::from_rotation_y(PI))));
             c.spawn((Counter(i), Transform::from_xyz(0.0, 1.0, -0.35), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Trade with {} ({})", h.name, h.line.was()), radius: 0.95 }));
         });

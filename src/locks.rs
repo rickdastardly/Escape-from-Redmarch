@@ -163,7 +163,7 @@ fn room_doors(
         let label = if l.unlocked {
             if d.open { "Close the door".into() } else { "Open the door".into() }
         } else if inv.count(l.lock.key()) > 0 {
-            format!("Unlock it with the {}", l.lock.key().def().name.to_lowercase())
+            format!("Unlock it with the {}", l.lock.key().def().name.split(':').next().unwrap_or_default().to_lowercase())
         } else if l.holds < 1.0 {
             "Locked, and giving way".into()
         } else if crate::goods::is_marked(l.lock.key()) {

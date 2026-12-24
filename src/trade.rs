@@ -366,7 +366,7 @@ fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::P
         }
     }
     deal.dirty = true;
-    deeds.write(Deed::Traded(paid));
+    deeds.write(Deed::Sold(paid));
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
 }
 
@@ -392,7 +392,7 @@ fn on_sell_load(_: On<PointerClick>, knack: Query<&crate::player::Player>, mut d
     }
     deal.dirty = true;
     notify.write(Notify(format!("Sold {sold} things out of the truck for {paid} notes")));
-    deeds.write(Deed::Traded(paid));
+    deeds.write(Deed::Sold(paid));
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
 }
 
@@ -517,7 +517,7 @@ fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, in
                             note += &format!("  +{} parts", it.mods.len());
                         }
                         if !deals_in(who, it.id.def().cat) {
-                            note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, format!("{name}'s"));
+                            note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, format!("{}'s", name_of(who).split(' ').next().unwrap_or_default()));
                         }
                         let up = if deals_in(who, it.id.def().cat) { extra(who, day, it.id.def().cat) } else { 0.0 };
                         if up > 0.0 {

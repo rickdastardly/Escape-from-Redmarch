@@ -610,7 +610,7 @@ pub fn lesson(d: &Deed) -> Vec<(Skill, f32)> {
         Deed::Crafted(..) => vec![(Crafting, 1.0)],
         Deed::Repaired => vec![(GunCare, 3.5)],
         Deed::Fitted => vec![(GunCare, 0.8)],
-        Deed::Traded(n) => vec![(Bartering, (n as f32 / 90.0).clamp(0.15, 2.0))],
+        Deed::Traded(n) | Deed::Sold(n) => vec![(Bartering, (n as f32 / 90.0).clamp(0.15, 2.0))],
         Deed::Discovered(_) => vec![(Awareness, 3.0)],
         Deed::Task { .. } | Deed::Lived | Deed::HeldOff => vec![],
     }

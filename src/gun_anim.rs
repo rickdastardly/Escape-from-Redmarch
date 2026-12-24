@@ -34,6 +34,8 @@ pub struct Moving(pub Role);
 pub struct LeftArm {
     pub kind: HandKind,
     pub anchor: Vec3,
+    /// Which way the forearm runs back from the hand, as it's posed on this gun.
+    pub forearm: Vec3,
 }
 
 /// The right arm, and where its hand is on the grip.
@@ -160,11 +162,13 @@ fn split_arms(
             hand.iter().sum::<Vec3>() / hand.len().max(1) as f32
         };
         let (left, right_at) = (middle(1 - right), middle(right));
+        let sleeve: Vec<Vec3> = idx.chunks_exact(3).zip(&of).filter(|(_, i)| **i != right).map(|(t, _)| pos[t[0] as usize]).filter(|p| (0.18..0.32).contains(&p.distance(left))).collect();
+        let forearm = (sleeve.iter().sum::<Vec3>() / sleeve.len().max(1) as f32 - left).normalize_or(Vec3::Z);
         let (r, l) = (only(m, &idx, &of, |id| id == right), only(m, &idx, &of, |id| id != right));
         let (r, l) = (meshes.add(r), meshes.add(l));
         commands.entity(e).remove::<Mesh3d>().with_children(|p| {
             p.spawn((RightArm { kind, anchor: right_at }, Mesh3d(r), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
-            p.spawn((LeftArm { kind, anchor: left }, Mesh3d(l), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
+            p.spawn((LeftArm { kind, anchor: left, forearm }, Mesh3d(l), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
         });
     }
 }

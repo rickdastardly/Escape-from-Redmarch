@@ -181,9 +181,9 @@ impl Form {
         let rot = Quat::from_rotation_arc(Vec3::Y, dir);
         let u0 = plank(chance(n, 1));
         let base = self.pos.len() as u32;
-        const SIDES: u32 = 10;
-        for i in 0..=SIDES {
-            let t = i as f32 / SIDES as f32;
+        let sides: u32 = if ra.max(rb) > 0.09 { 28 } else { 10 };
+        for i in 0..=sides {
+            let t = i as f32 / sides as f32;
             let out = rot * Vec3::new((t * TAU).cos(), 0.0, (t * TAU).sin());
             // Out along one plank of the photo and back, so there's no seam.
             let u = u0 + 0.1 * (1.0 - (2.0 * t - 1.0).abs());
@@ -194,7 +194,7 @@ impl Form {
                 self.col.push([shade, shade, shade, 1.0]);
             }
         }
-        for i in 0..SIDES {
+        for i in 0..sides {
             let k = base + i * 2;
             self.idx.extend_from_slice(&[k, k + 1, k + 2, k + 2, k + 1, k + 3]);
         }
@@ -208,16 +208,16 @@ impl Form {
     /// A round end.
     fn cap(&mut self, c: Vec3, x: Vec3, z: Vec3, n: Vec3, u0: f32, shade: f32) {
         let base = self.pos.len() as u32;
-        const SIDES: u32 = 14;
-        for i in 0..SIDES {
-            let (s, k) = (i as f32 / SIDES as f32 * TAU).sin_cos();
+        let sides: u32 = if x.length() > 0.09 { 28 } else { 14 };
+        for i in 0..sides {
+            let (s, k) = (i as f32 / sides as f32 * TAU).sin_cos();
             self.pos.push((c + x * k + z * s).to_array());
             self.nrm.push(n.to_array());
             self.uv.push([u0 + 0.05 + 0.04 * k, 0.04 * s]);
             self.col.push([shade, shade, shade, 1.0]);
         }
         let out = z.cross(x).dot(n) > 0.0;
-        for i in 1..SIDES - 1 {
+        for i in 1..sides - 1 {
             let (p, q) = if out { (i, i + 1) } else { (i + 1, i) };
             self.idx.extend_from_slice(&[base, base + q, base + p]);
         }

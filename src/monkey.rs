@@ -4,7 +4,7 @@
 //!
 //! Run it on a copy of the game's folder: it saves, builds and dies like any player.
 
-use crate::{UiMode, items::{Inventory, Item}, physics::Colliders, player::Player, settings::{Action, Binds, NONE}, sky::DayClock, terrain::Terrain};
+use crate::{UiMode, items::{Inventory, Item, ItemId}, physics::Colliders, player::Player, settings::{Action, Binds, NONE}, sky::DayClock, terrain::Terrain};
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin},
     input::{ButtonState, keyboard::{Key, KeyboardInput}, mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel}},
@@ -73,7 +73,7 @@ impl Plugin for MonkeyPlugin {
         app
             .insert_resource(Monkey { rng: StdRng::seed_from_u64(seed), seed, left: (mins * 60.0 / STEP) as u32, frame: 0, held: Vec::new(), at: Vec2::new(640.0, 360.0), modes: default() })
             .add_systems(First, act.after(bevy::ecs::message::MessageUpdateSystems))
-            .add_systems(Last, (watch, piling_up, (tasks_can_be_done, everywhere_has_loot).run_if(resource_added::<crate::street::Masonry>)));
+            .add_systems(Last, (watch, piling_up, (tasks_can_be_done, everywhere_has_loot, every_key_has_a_door).run_if(resource_added::<crate::street::Masonry>)));
     }
 }
 
@@ -287,6 +287,22 @@ fn everywhere_has_loot(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>) 
         info!("MONKEY loot {what}: {all} of them, {:.1} to search in each, {bare} with nothing", boxes as f32 / all as f32);
         if let Some(at) = at {
             error!("MONKEY {bare} {what} have nothing in them to search, one at {at}");
+        }
+    }
+}
+
+/// Every key opens something, and there's a marked room in every territory to find.
+fn every_key_has_a_door(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>) {
+    let mut doors: std::collections::HashMap<ItemId, Vec<(Vec3, f32)>> = default();
+    for s in &crate::region::REGION.sites {
+        for (key, at, face) in crate::town::doors_at(s, &kit.0, &terrain) {
+            doors.entry(key).or_default().push((at, face));
+        }
+    }
+    for key in crate::goods::FLATS.into_iter().chain(crate::goods::MARKED).chain([ItemId::WardKey, ItemId::SchoolKey, ItemId::OfficeKey, ItemId::CellKey, ItemId::BarracksKey, ItemId::HotelKey]) {
+        match doors.get(&key) {
+            Some(d) => info!("MONKEY key {key:?}: {} doors, one at {:.1} facing {:.2}", d.len(), d[0].0, d[0].1),
+            None => error!("MONKEY key {key:?} opens nothing"),
         }
     }
 }

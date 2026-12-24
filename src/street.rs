@@ -171,7 +171,7 @@ pub struct Kit {
     pub curtains: Vec<Handle<StandardMaterial>>,
     pub pipe: Handle<StandardMaterial>,
     pub awnings: Vec<Handle<StandardMaterial>>,
-    /// Painted steel for back doors (green, oxblood, grey-blue, dark grey).
+    /// Painted steel for back doors (green, oxblood, grey-blue, grey).
     pub steel: Vec<Handle<StandardMaterial>>,
     /// Weathering decals (`tools/make_weather.py`): rain streaks under sills and copings, and
     /// dirt rising from the ground. Soft alpha-blended stains laid just off the wall.
@@ -486,7 +486,7 @@ pub fn spawn_street(
         .map(|c| flat(c, 0.95, &mut mats))
         .collect();
     let pipe = mats.add(StandardMaterial { base_color: Color::srgb(0.2, 0.205, 0.2), perceptual_roughness: 0.75, reflectance: 0.3, ..default() });
-    let steel = [Color::srgb(0.09, 0.15, 0.11), Color::srgb(0.2, 0.06, 0.05), Color::srgb(0.19, 0.23, 0.26), Color::srgb(0.17, 0.17, 0.17)]
+    let steel = [Color::srgb(0.09, 0.15, 0.11), Color::srgb(0.2, 0.06, 0.05), Color::srgb(0.19, 0.23, 0.26), Color::srgb(0.27, 0.28, 0.27)]
         .into_iter()
         .map(|c| mats.add(StandardMaterial { base_color: c, perceptual_roughness: 0.62, reflectance: 0.3, ..default() }))
         .collect();
@@ -2001,6 +2001,78 @@ pub(crate) fn crate_stack(b: &mut Builder, at: Vec3, yaw: f32, rng: &mut StdRng)
     b.block("crates", at + Vec3::Y * h * n as f32 * 0.5, Vec3::new(s.x * 0.5, h * n as f32 * 0.5, s.z * 0.5), yaw);
 }
 
+/// How big the locked room at the back of a house is.
+const ROOM_W: f32 = 2.7;
+const ROOM_D: f32 = 2.75;
+
+/// Whether a home has a room somebody locked, and whether it's a marked one. Decided by where it
+/// stands, with dice of its own, so it's the same house every time.
+fn locked_room(pl: &Plot, at: Vec3) -> Option<bool> {
+    if !matches!(pl.kind, Kind::Flats | Kind::House) || pl.w < 7.0 {
+        return None;
+    }
+    let mut dice = StdRng::seed_from_u64(at.x.to_bits() as u64 ^ (at.z.to_bits() as u64) << 32 ^ 0x10cc);
+    match dice.random_range(0..1000) {
+        0..24 => Some(true),
+        24..120 => Some(false),
+        _ => None,
+    }
+}
+
+/// A partition across the back corner on side `s`, a door in it that takes a key, and what they
+/// thought was worth the lock.
+fn back_room(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, (s, inner, back): (f32, f32, f32), (marked, kind): (bool, Kind), rng: &mut StdRng, loot: &mut StdRng) {
+    let (z0, x0) = (back - ROOM_D, inner - ROOM_W);
+    let mid = s * (inner - ROOM_W * 0.5);
+    let h = STOREY - 0.1;
+    let paint = b.kit.paint[kind as usize].clone();
+    let skirt = b.kit.skirting.clone();
+    let frame = b.kit.frame.clone();
+    for (c, size) in wall_pieces(ROOM_W + 0.1, h, &[(0.0, 1.0, 0.0, 2.1)]) {
+        b.slab(at(Vec3::new(mid + c.x, c.y, z0)), Vec3::new(size.x, size.y, 0.12), yaw, paint.clone(), 2.5, true);
+        if c.y < h * 0.6 {
+            b.slab(at(Vec3::new(mid + c.x, 0.06, z0)), Vec3::new(size.x, 0.12, 0.15), yaw, skirt.clone(), 1.0, false);
+        }
+    }
+    b.slab(at(Vec3::new(s * x0, h * 0.5, z0 + ROOM_D * 0.5 + 0.05)), Vec3::new(0.12, h, ROOM_D + 0.1), yaw, paint, 2.5, true);
+    b.slab(at(Vec3::new(s * x0, 0.06, z0 + ROOM_D * 0.5 + 0.05)), Vec3::new(0.15, 0.12, ROOM_D + 0.1), yaw, skirt, 1.0, false);
+    for e in [-1.0f32, 1.0] {
+        b.slab(at(Vec3::new(mid + e * 0.52, 1.05, z0)), Vec3::new(0.06, 2.1, 0.16), yaw, frame.clone(), 1.0, false);
+    }
+    b.slab(at(Vec3::new(mid, 2.12, z0)), Vec3::new(1.1, 0.06, 0.16), yaw, frame, 1.0, false);
+    let land = b.land;
+    let (key, leaf, thick) = if marked {
+        (crate::goods::MARKED[land % crate::goods::MARKED.len()], b.kit.steel[3].clone(), 0.08)
+    } else {
+        (crate::goods::FLATS[land % crate::goods::FLATS.len()], b.kit.boards.clone(), 0.05)
+    };
+    b.door(at(Vec3::new(mid, 0.01, z0 + 0.02)), yaw, Vec3::new(0.98, 2.06, thick), 1.0, leaf, key);
+    // Down the wall furthest from the hinge, and along the back.
+    let (to_street, wall_x) = (yaw + PI, if s > 0.0 { yaw - PI * 0.5 } else { yaw + PI * 0.5 });
+    let far = |d: f32, z: f32| at(Vec3::new(s * (inner - d), 0.0, back - z));
+    if marked {
+        b.emblem(at(Vec3::new(mid, 1.75, back - 0.03)), Quat::from_rotation_y(to_street), 1.2);
+        b.place("weapon_crate", at(Vec3::new(mid, 0.0, back - 0.5)), to_street, Some(("Marked chest", 8, 6, LootTable::Marked, 0.95)), loot);
+        b.place("safe", far(0.32, 1.35), wall_x, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
+        b.place("stash", at(Vec3::new(s * (x0 + 0.5), 0.0, back - 1.5)), wall_x + PI, Some(("Gun crate", 6, 4, LootTable::Military, 0.9)), loot);
+        let wax = b.kit.trim.clone();
+        for i in 0..9 {
+            let a = PI * (0.08 + 0.84 * i as f32 / 8.0);
+            let tall = 0.08 + 0.1 * ((i * 5) % 4) as f32 / 3.0;
+            b.slab(at(Vec3::new(mid + a.cos() * 0.95, tall * 0.5, back - 0.55 - a.sin() * 0.55)), Vec3::new(0.05, tall, 0.05), yaw, wax.clone(), 1.0, false);
+        }
+    } else {
+        b.place("cupboard", at(Vec3::new(mid - s * 0.55, 0.0, back - 0.34)), to_street, Some(("Locked wardrobe", 5, 4, LootTable::Locked, 0.9)), loot);
+        b.place("drawers", at(Vec3::new(mid + s * 0.72, 0.0, back - 0.3)), to_street, Some(("Chest of drawers", 4, 3, LootTable::Wardrobe, 0.75)), loot);
+        if rng.random_bool(0.45) {
+            let i = b.place("safe", far(0.32, 1.45), wall_x, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
+            b.lock(i, Lock::Safe);
+        } else {
+            b.place("suitcase", far(0.5, 1.5), wall_x + 0.3, Some(("Packed case", 4, 3, LootTable::Suitcase, 0.55)), loot);
+        }
+    }
+}
+
 /// Furniture, fittings and stock for one ground floor, by kind of business. `at` maps the
 /// building's local frame to the world; `back_door_x` is the back door's local x.
 #[allow(clippy::too_many_arguments)]
@@ -2019,6 +2091,8 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
     let face_street = yaw + PI;
     let face_px = yaw + PI * 0.5;
     let face_nx = yaw - PI * 0.5;
+
+    let shut = locked_room(pl, at(Vec3::ZERO));
 
     let table = match pl.kind {
         Kind::Pharmacy => LootTable::Medical,
@@ -2155,14 +2229,21 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let dx = -s * (inner - 1.8);
             b.place("desk", at(Vec3::new(dx, 0.0, back - 0.5)), face_street, Some(("Desk", 4, 2, LootTable::Desk, 0.9)), loot_rng);
             taken.push((Vec2::new(dx - 1.1, back - 1.1), Vec2::new(dx + 1.1, DEPTH)));
-            let cx = s * (inner - 0.7);
-            b.place("drawers", at(Vec3::new(cx, 0.0, back - 0.3)), face_street, Some(("Cabinet", 4, 3, LootTable::Desk, 0.75)), loot_rng);
-            taken.push((Vec2::new(cx - 0.65, back - 0.6), Vec2::new(cx + 0.65, DEPTH)));
-            let pos = at(Vec3::new(s * (inner - 0.25), 0.0, 5.6));
-            let f = if s > 0.0 { face_nx } else { face_px };
-            b.place("shelves", pos, f, shelf_loot, loot_rng);
-            stock(b, pos, f, goods, 0.6, rng);
-            taken.push((Vec2::new(s * inner - 0.6, 5.0), Vec2::new(s * inner + 0.6, 6.2)));
+            if let Some(marked) = shut {
+                // Somebody's locked the room at the back.
+                back_room(b, at, yaw, (s, inner, back), (marked, pl.kind), rng, loot_rng);
+                taken.push((Vec2::new((s * inner).min(s * (inner - ROOM_W - 0.2)), back - ROOM_D - 1.0), Vec2::new((s * inner).max(s * (inner - ROOM_W - 0.2)), DEPTH)));
+            }
+            if shut.is_none() {
+                let cx = s * (inner - 0.7);
+                b.place("drawers", at(Vec3::new(cx, 0.0, back - 0.3)), face_street, Some(("Cabinet", 4, 3, LootTable::Desk, 0.75)), loot_rng);
+                taken.push((Vec2::new(cx - 0.65, back - 0.6), Vec2::new(cx + 0.65, DEPTH)));
+                let pos = at(Vec3::new(s * (inner - 0.25), 0.0, 5.6));
+                let f = if s > 0.0 { face_nx } else { face_px };
+                b.place("shelves", pos, f, shelf_loot, loot_rng);
+                stock(b, pos, f, goods, 0.6, rng);
+                taken.push((Vec2::new(s * inner - 0.6, 5.0), Vec2::new(s * inner + 0.6, 6.2)));
+            }
             // A long sideboard down the other wall: clothes, bags, the family silver.
             let (sx, sz) = (-s * (inner - 0.36), 3.4);
             let (lo, hi) = (Vec2::new(sx - 0.4, sz - 1.25), Vec2::new(sx + 0.4, sz + 1.25));
