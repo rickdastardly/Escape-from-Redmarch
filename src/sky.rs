@@ -338,6 +338,7 @@ fn update_lighting(
     mut light: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Celestial>>,
     mut cam: Query<(&mut Exposure, &mut ColorGrading, Option<&mut DistanceFog>, Option<&mut VolumetricFog>, Option<(&mut Skybox, &mut EnvironmentMapLight)>), crate::figure::InTheWorld>,
     mut haze_box: Query<&mut FogVolume>,
+    mut bounced: ResMut<GlobalAmbientLight>,
 ) {
     let theta = (clock.t - 0.25) * TAU;
     let tilt = 35f32.to_radians();
@@ -372,6 +373,14 @@ fn update_lighting(
         dl.illuminance *= if h > -0.02 { OVERCAST_SUN } else { 0.4 };
         // Through cloud the sun is a broad patch, not a disc: no hot highlights, softer shadows.
         dl.color = Color::srgb(1.0, 0.97, 0.93);
+    }
+
+    // Sunlit walls and ground throw warm light back into the shade, which would be all sky blue
+    // without it. (Under cloud there's no such difference.)
+    let sunny = if overcast { 0.0 } else { smooth(0.02, 0.35, h) };
+    let level = 1500.0 * sunny;
+    if (bounced.brightness - level).abs() > 4.0 {
+        *bounced = GlobalAmbientLight { color: Color::linear_rgb(1.0, 0.76, 0.50), brightness: level, ..default() };
     }
 
     // Exposure follows the light level, but nights still read as dark.

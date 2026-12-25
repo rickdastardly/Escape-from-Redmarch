@@ -296,7 +296,7 @@ fn look(
     (mut ui, mut hidden): (Query<(Entity, &mut Visibility), (With<Node>, Without<ChildOf>)>, Local<Vec<(Entity, Visibility)>>),
     (mut last, mut frames): (Local<String>, Local<u32>),
     (mut reach, mut throws, mut vtime, mut stop, mut build): (ResMut<crate::reach::Reach>, MessageWriter<crate::grenade::Throw>, ResMut<Time<Virtual>>, Local<Option<f32>>, ResMut<crate::building::BuildState>),
-    (mut buttons, mut burst, mut sleep, colliders): (ResMut<ButtonInput<MouseButton>>, Local<Option<(f32, f32)>>, ResMut<crate::rest::Sleep>, Res<crate::physics::Colliders>),
+    (mut buttons, mut burst, mut sleep, colliders, mut lob): (ResMut<ButtonInput<MouseButton>>, Local<Option<(f32, f32)>>, ResMut<crate::rest::Sleep>, Res<crate::physics::Colliders>, ResMut<crate::throw_hand::ThrowHand>),
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     if stop.is_some_and(|t| vtime.elapsed_secs() >= t) {
@@ -391,6 +391,12 @@ fn look(
     } else {
         hands.thumb = None;
     }
+    // `lob=hold/<seconds>` a grenade held that long, `lob=thrown/<seconds>` that long after a hard throw.
+    lob.pin = val("lob").and_then(|v| v.split_once('/')).and_then(|(how, t)| {
+        use crate::throw_hand::Going;
+        let t = t.parse().ok()?;
+        Some((ItemId::FragGrenade, if how == "hold" { Going::Holding(t) } else { Going::Thrown { ago: t, held: crate::grenade::READY } }))
+    });
     if let Some((what, u)) = val("aid").and_then(|v| v.split_once('@')) {
         use ItemId::*;
         let all = [Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, PineTea, CannedStew, Crackers];

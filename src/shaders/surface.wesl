@@ -231,7 +231,7 @@ fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) 
     f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.40, 0.25), weep * 0.8);
     if (bare > 0.0) {
         let stones = lumps(p * 55.0) * 0.6 + lumps(p * 120.0) * 0.4;
-        var under = vec3<f32>(0.175, 0.160, 0.140) * mix(0.55 + 0.9 * stones, 1.0, smoothstep(0.004, 0.012, px));
+        var under = vec3<f32>(0.120, 0.106, 0.090) * mix(0.55 + 0.9 * stones, 1.0, smoothstep(0.004, 0.012, px));
         let rod = max(line(bar, 0.007, px), line(tied, 0.004, px));
         under = mix(under, vec3<f32>(0.115, 0.045, 0.020), rod);
         under *= mix(0.40, 1.0, smoothstep(0.0, 0.030, letting_go(p - vec2<f32>(0.006, 0.022), high, hold)));

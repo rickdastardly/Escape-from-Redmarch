@@ -299,7 +299,7 @@ fn furnish(
                 });
             }
         });
-        for (gauze, width, c) in [(true, 0.026, Color::linear_rgb(0.60, 0.58, 0.52)), (false, 0.0045, Color::linear_rgb(0.55, 0.62, 0.66))] {
+        for (gauze, width, c) in [(true, 0.026, Color::linear_rgb(0.50, 0.46, 0.37)), (false, 0.0045, Color::linear_rgb(0.55, 0.62, 0.66))] {
             let mat = mats.add(StandardMaterial { base_color: c, perceptual_roughness: if gauze { 0.95 } else { 0.3 }, ..default() });
             r.spawn((Strand(gauze), Mesh3d(meshes.add(ribbon(width))), MeshMaterial3d(mat), Transform::default(), Visibility::Hidden, NotShadowCaster));
         }

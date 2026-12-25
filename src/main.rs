@@ -111,6 +111,7 @@ mod story;
 mod street;
 mod surface;
 mod terrain;
+mod throw_hand;
 mod trade;
 mod terrain_mat;
 mod models;
@@ -335,7 +336,7 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), (grenade::GrenadePlugin, felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, scans::ScansPlugin, devview::DevViewPlugin))

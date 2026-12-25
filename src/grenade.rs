@@ -29,7 +29,7 @@ use rand::Rng;
 use std::f32::consts::{PI, TAU};
 
 /// Holding this long gives the hardest throw.
-const READY: f32 = 0.65;
+pub const READY: f32 = 0.65;
 const FUSE: f32 = 3.6;
 /// Fragments are dangerous out to here.
 pub const REACH: f32 = 15.0;
@@ -111,7 +111,15 @@ pub(crate) struct Puff {
 
 /// Holding one ready: which, for how long, and the key that's down.
 #[derive(Resource, Default)]
-pub struct Arm(pub Option<(ItemId, f32, KeyCode)>);
+pub struct Arm {
+    pub held: Option<(ItemId, f32, KeyCode)>,
+    /// Whether the last one was thrown, not put away.
+    pub threw: bool,
+}
+
+/// The systems that throw them and move them.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GrenadeSet;
 
 #[derive(Component)]
 struct Warning;
@@ -125,7 +133,7 @@ impl Plugin for GrenadePlugin {
         app.init_resource::<Arm>()
             .add_message::<Throw>()
             .add_systems(Startup, warning_ui.in_set(crate::StartupSet::Late))
-            .add_systems(Update, (throw_yours, spawn_thrown, fly, clouds, puffs, warn).chain());
+            .add_systems(Update, (throw_yours, spawn_thrown, fly, clouds, puffs, warn).chain().in_set(GrenadeSet));
     }
 }
 
@@ -137,7 +145,7 @@ fn throw_yours(
     time: Res<Time>,
     mode: Res<UiMode>,
     (keys, mouse, binds): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<Binds>),
-    (build, quick): (Res<crate::building::BuildState>, Res<crate::quick::Quick>),
+    (build, quick, hand): (Res<crate::building::BuildState>, Res<crate::quick::Quick>, Res<crate::throw_hand::ThrowHand>),
     mut arm: ResMut<Arm>,
     mut inv: ResMut<Inventory>,
     mut hands: ResMut<Hands>,
@@ -148,34 +156,35 @@ fn throw_yours(
     (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<Sfx>, MessageWriter<crate::deeds::Deed>),
 ) {
     if *mode != UiMode::Play || build.active {
-        arm.0 = None;
+        (arm.held, arm.threw) = (None, false);
         hands.throwing = false;
         return;
     }
     let (Ok(p), Ok(c)) = (players.single(), cam.single()) else { return };
-    if arm.0.is_none() {
+    if arm.held.is_none() {
         let numbers = crate::quick::KEYS.into_iter().zip(quick.0).filter_map(|(a, id)| Some((a, id?))).filter(|(_, id)| KEYS.iter().any(|k| k.1 == *id));
         for (a, id) in KEYS.into_iter().chain(numbers) {
             if binds.just_pressed(&keys, a) {
                 if inv.count(id) == 0 {
                     notify.write(Notify(format!("No {}s", id.def().name.to_lowercase())));
                 } else {
-                    arm.0 = Some((id, 0.0, binds.key(a)));
+                    arm.held = Some((id, 0.0, binds.key(a)));
                     hands.leave_off();
                     sfx.write(Sfx { kind: SfxKind::Pin, at: None });
                 }
             }
         }
     }
-    if let Some((id, t, key)) = arm.0 {
+    if let Some((id, t, key)) = arm.held {
         if mouse.just_pressed(MouseButton::Right) || p.sprinting && t > 0.4 {
-            arm.0 = None;
+            (arm.held, arm.threw) = (None, false);
         } else if keys.pressed(key) || t < 0.25 {
             // (However quick the tap, it takes a moment to get the pin out.)
-            arm.0 = Some((id, t + time.delta_secs(), key));
+            arm.held = Some((id, t + time.delta_secs(), key));
         } else {
-            arm.0 = None;
+            (arm.held, arm.threw) = (None, false);
             if inv.take(id, 1) == 1 {
+                arm.threw = true;
                 let power = if p.knack.top.throw { 1.0 } else { (t / READY).min(1.0) } / body.clumsy() * p.knack.throw;
                 let f = c.forward().as_vec3();
                 let from = c.translation() + f * 0.35 + c.right() * 0.18;
@@ -185,7 +194,7 @@ fn throw_yours(
             }
         }
     }
-    hands.throwing = arm.0.is_some();
+    hands.throwing = arm.held.is_some() || hand.busy();
 }
 
 fn spawn_thrown(mut commands: Commands, mut thrown: MessageReader<Throw>, art: Res<PartArt>, mut rng: ResMut<WorldRng>) {
