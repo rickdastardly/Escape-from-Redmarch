@@ -32,7 +32,7 @@
         camp: (100.0, 6990.0),
     ),
     (
-        name: "pic_market", time: 0.765, clear: Some(0.5), warm: 14, frames: 2,
+        name: "pic_market", time: 0.738, clear: Some(0.5), warm: 14, frames: 2,
         view: Rail([(at: (-441.3, -294.4, 1.75), look: (-437.4, -281.0, 1.95), lens: Some(60.0)), (at: (-441.3, -294.4, 1.75), look: (-437.4, -281.0, 1.95), lens: Some(60.0))]),
         camp: (-436.0, -283.0),
     ),
