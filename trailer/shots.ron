@@ -398,7 +398,7 @@
         camp: (-2850.0, -2400.0),
     ),
     (
-        name: "orrin_over", time: 0.718, clear: Some(0.2), warm: 24, frames: 80,
+        name: "orrin_over", time: 0.40, clear: Some(0.4), warm: 24, frames: 80,
         view: Rail([
             (at: (-546.0, -2996.0, 36.0), look: (-462.0, -2850.0, 11.0)),
             (at: (-526.0, -2990.0, 31.0), look: (-460.0, -2850.0, 12.0)),
@@ -406,7 +406,7 @@
         camp: (-470.0, -2850.0),
     ),
     (
-        name: "aldous_over", time: 0.718, clear: Some(0.2), warm: 24, frames: 80,
+        name: "aldous_over", time: 0.35, clear: Some(0.4), warm: 24, frames: 80,
         view: Rail([
             (at: (2686.0, -2846.0, 44.0), look: (2786.0, -2690.0, 4.0)),
             (at: (2704.0, -2830.0, 38.0), look: (2790.0, -2690.0, 5.0)),
@@ -471,5 +471,30 @@
             (at: (11.5, 1.5), free: true, raid: true, side: Some(Tide), gun: Some(Mr133)),
             (at: (8.5, 3.2), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
         ],
+    ),
+    // Down a city street in the sun, rifle low.
+    (
+        name: "city_walk", time: 0.46, clear: Some(0.4), warm: 30, frames: 100,
+        view: Fp(at: (836.0, 750.0), look: (822.0, 787.4, 1.9), gun: Some(L85)),
+        camp: (829.0, 768.0),
+        walk: Some((0, 999)),
+    ),
+    // The last of a magazine, and a fresh one into an L85.
+    (
+        name: "l85_reload", time: 0.46, clear: Some(0.4), warm: 24, frames: 120,
+        view: Fp(at: (804.6, 717.8), look: (832.0, 745.0, 1.9), gun: Some(L85)),
+        camp: (822.0, 735.0),
+        fire: [(3, 13)],
+        reload: Some(18),
+    ),
+    // Somebody else's fire, from the long grass.
+    (
+        name: "camp_grass", time: 0.44, clear: Some(0.4), warm: 40, frames: 100,
+        view: Rail([
+            (at: (121.5, 98.5, 0.75), look: (111.0, 91.0, 1.2), lens: Some(40.0)),
+            (at: (120.2, 98.9, 0.85), look: (111.0, 91.0, 1.2), lens: Some(40.0)),
+        ]),
+        camp: (112.0, 92.0),
+        foes: [(at: (-1.4, -1.6)), (at: (1.8, 0.4)), (at: (-2.4, 1.2))],
     ),
 ]

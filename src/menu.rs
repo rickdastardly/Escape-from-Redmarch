@@ -67,7 +67,7 @@ const NEWS: [(&str, &str); 8] = [
     ("They build round you", "People you've won over put up fences, cabins and vegetable plots beside your base."),
     ("Sleep, and work out", "A bed takes you to morning. A bench, a bar and a bag make you stronger."),
     ("Sixty-eight more tasks", "From four new people, each with a story to tell."),
-    ("See yourself", "The character screen shows you in all you're wearing."),
+    ("Weather, and better roads", "Drifting clouds, clear days and grey ones, and flat tarmac with holes to steer round."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.

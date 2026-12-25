@@ -14,9 +14,9 @@ A first-person survival game about scavenging, base building and combat, written
 
 ## Download and play (Windows)
 
-### [Download the installer](../../releases/latest/download/EscapeFromRedmarch-Setup.exe) (4 MB)
+### [Download the installer](../../releases/latest/download/EscapeFromRedmarch-Setup.exe) (5 MB)
 
-That's the only file you need. Run it and it puts the launcher on your Start menu. The launcher downloads the game (1.9 GB), checks it, and keeps it up to date, with the news, the patch notes and the trailer in it. Your saves stay. Run the installer again to mend the launcher, or to remove the game.
+That's the only file you need. Run it and it puts the launcher on your Start menu. The launcher downloads the game (2 GB), checks it, and keeps it up to date, with the news, the patch notes and the trailer in it. Your saves stay. Run the installer again to mend the launcher, or to remove the game.
 
 If you'd rather do it by hand, [the complete game is also there as one zip](../../releases/latest/download/EscapeFromRedmarch-Windows.zip). Unzip it anywhere and run `EscapeFromRedmarch.exe`. Keep the `assets` folder next to the exe.
 

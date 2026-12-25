@@ -14,6 +14,27 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - The map is the same on every PC, down to the last house.
 - Your old saves still work: your base, your trucks and what you'd dropped have moved with the ground they stood on.
 
+**Roads**
+
+- **Flat roads, with holes in them.** Tarmac runs smooth and level now, but nobody has mended it: there are over 4,600 potholes and nearly a thousand mortar craters, some with rain in them. There's always room to go round.
+- **A calmer ride.** The truck settles quicker after a bump, and its tyres roll over small holes instead of dropping into them.
+- Parked cars stand square to what you bump into, on wheels of their own.
+
+**Sky and light**
+
+- **Clouds.** White heaps and high thin streaks drift over, turn gold and then red with the sun, and never look the same twice.
+- **Weather.** Some days are clear and some are grey, and everybody in a shared world has the same one. If you'd rather have it one way all the time, it's under Settings.
+- Brighter days, richer colour, and warm light in the shade beside a sunny wall.
+- **Walls show their age.** Render has cracked and dropped off to leave the bricks bare, and concrete has the marks of its boards and the odd rusting bar.
+
+**Hands and feet**
+
+- **Reloading comes up where you can see it,** on every rifle and pistol.
+- **You throw a grenade with your arm:** up with the pin out, back over your shoulder, and through.
+- **A pickaxe takes two hands,** and has a steel head on it.
+- Anybody stepping sideways shuffles properly, without crossing their legs.
+- The AK-74M and its family are matt black, as they should be.
+
 **Cities**
 
 - **Streets that have been through something.** Rain has run down the walls, plaster has come away, there are puddles in the road and patches where it's been dug up. Notices and posters, most of them out of date.
