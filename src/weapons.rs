@@ -40,6 +40,17 @@ pub enum HandKind {
     Vss,
     Makarov,
     Slr,
+    // Made out of two of those (tools/build_family.py).
+    Rpk74,
+    Saiga12,
+    Vityaz,
+    M4,
+    L85,
+    No4,
+    Mp5,
+    Sterling,
+    M1911,
+    Stechkin,
 }
 
 impl HandKind {
@@ -55,6 +66,16 @@ impl HandKind {
             ItemId::Vss => HandKind::Vss,
             ItemId::Slr => HandKind::Slr,
             ItemId::Makarov => HandKind::Makarov,
+            ItemId::Rpk74 => HandKind::Rpk74,
+            ItemId::Saiga12 => HandKind::Saiga12,
+            ItemId::Vityaz => HandKind::Vityaz,
+            ItemId::M4 => HandKind::M4,
+            ItemId::L85 => HandKind::L85,
+            ItemId::No4 => HandKind::No4,
+            ItemId::Mp5 => HandKind::Mp5,
+            ItemId::Sterling => HandKind::Sterling,
+            ItemId::M1911 => HandKind::M1911,
+            ItemId::Stechkin => HandKind::Stechkin,
             _ => HandKind::Empty,
         }
     }
@@ -62,7 +83,7 @@ impl HandKind {
         !matches!(self, HandKind::Empty | HandKind::Hatchet | HandKind::Pickaxe)
     }
     pub fn is_handgun(self) -> bool {
-        matches!(self, HandKind::Pistol | HandKind::Makarov)
+        matches!(self, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911)
     }
 }
 
@@ -105,15 +126,13 @@ pub struct GunStats {
     pub loud: f32,
     /// Distances the sights can be set to.
     pub zeros: &'static [f32],
-    /// How much the sight fitted magnifies.
-    pub zoom: f32,
 }
 
 const RIFLE_ZEROS: &[f32] = &[50.0, 100.0, 200.0, 300.0, 400.0];
 
 const BASE: GunStats = GunStats {
     interval: 0.14, barrel: 1.0, spread_hip: 1.9, spread: 0.14, rise: 1.35, drift: 0.1, wander: 0.35, reload: 1.8, ads_fov: 60.0, ergo: 86.0, ads_time: 0.17, shove: 0.016, flip: 3.6, auto: false,
-    pellet_spread: 0.0, per_shell: 0.0, length: 0.55, heft: 0.525, loud: 95.0, zeros: &[25.0], zoom: 1.0,
+    pellet_spread: 0.0, per_shell: 0.0, length: 0.55, heft: 0.525, loud: 95.0, zeros: &[25.0],
 };
 
 pub fn gun(kind: HandKind) -> GunStats {
@@ -132,6 +151,26 @@ pub fn gun(kind: HandKind) -> GunStats {
         HandKind::Mr133 => GunStats { interval: 0.85, spread_hip: 1.4, spread: 0.2, rise: 3.3, drift: 0.3, wander: 0.7, reload: 0.4, ads_fov: 58.0, ergo: 48.0, shove: 0.05, flip: 3.8, pellet_spread: 2.2, per_shell: 0.55, length: 1.05, loud: 130.0, ..BASE },
         // PM, 9x18.
         HandKind::Makarov => GunStats { interval: 0.13, spread: 0.18, rise: 1.15, reload: 1.7, ergo: 90.0, shove: 0.014, flip: 3.2, ..BASE },
+        // RPK-74, 600 rpm from a long heavy barrel: slow to bring up, and then it stays there.
+        HandKind::Rpk74 => GunStats { interval: 0.1, barrel: 1.06, spread_hip: 3.0, spread: 0.036, rise: 0.34, drift: 0.07, wander: 0.14, reload: 3.3, ads_fov: 48.0, ergo: 30.0, shove: 0.012, flip: 0.55, auto: true, length: 1.06, loud: 135.0, zeros: RIFLE_ZEROS, ..BASE },
+        // Saiga-12: every pull's a shell, and every shell lifts it further.
+        HandKind::Saiga12 => GunStats { interval: 0.2, spread_hip: 1.7, spread: 0.22, rise: 3.0, drift: 0.42, wander: 0.8, reload: 2.9, ads_fov: 57.0, ergo: 44.0, shove: 0.046, flip: 3.2, pellet_spread: 2.5, length: 0.95, loud: 135.0, ..BASE },
+        // PP-19-01, 9x19, 750 rpm.
+        HandKind::Vityaz => GunStats { interval: 0.08, barrel: 1.12, spread_hip: 1.5, spread: 0.11, rise: 0.32, drift: 0.07, wander: 0.17, reload: 2.2, ads_fov: 55.0, ergo: 78.0, shove: 0.010, flip: 0.6, auto: true, length: 0.76, loud: 100.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
+        // M4A1, 5.56x45, 800 rpm: hardly climbs, and quick to bring up.
+        HandKind::M4 => GunStats { interval: 0.075, spread_hip: 2.1, spread: 0.038, rise: 0.46, drift: 0.08, wander: 0.2, reload: 2.35, ads_fov: 50.0, ergo: 62.0, shove: 0.014, flip: 0.78, auto: true, length: 0.86, loud: 128.0, zeros: RIFLE_ZEROS, ..BASE },
+        // L85A2, 5.56x45, 650 rpm: a lot of weight close to you, so slow up and hardly moving after.
+        HandKind::L85 => GunStats { interval: 0.0923, spread_hip: 1.7, spread: 0.030, rise: 0.40, drift: 0.06, wander: 0.18, reload: 2.7, ads_fov: 48.0, ergo: 56.0, shove: 0.013, flip: 0.7, auto: true, length: 0.80, loud: 128.0, zeros: RIFLE_ZEROS, ..BASE },
+        // Lee-Enfield No.4, .303: as long as it takes to work the bolt.
+        HandKind::No4 => GunStats { interval: 1.25, spread_hip: 2.4, spread: 0.022, rise: 2.6, drift: 0.2, wander: 0.5, reload: 2.8, ads_fov: 46.0, ergo: 44.0, shove: 0.040, flip: 3.0, length: 1.12, loud: 136.0, zeros: RIFLE_ZEROS, ..BASE },
+        // MP5A3, 9x19, 800 rpm from a closed bolt.
+        HandKind::Mp5 => GunStats { interval: 0.075, barrel: 1.12, spread_hip: 1.4, spread: 0.075, rise: 0.29, drift: 0.05, wander: 0.15, reload: 2.4, ads_fov: 55.0, ergo: 80.0, shove: 0.009, flip: 0.55, auto: true, length: 0.66, loud: 100.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
+        // Sterling, 9x19, 550 rpm: a heavy bolt going slowly back and forth.
+        HandKind::Sterling => GunStats { interval: 0.109, barrel: 1.09, spread_hip: 1.6, spread: 0.12, rise: 0.36, drift: 0.09, wander: 0.2, reload: 2.35, ads_fov: 55.0, ergo: 74.0, shove: 0.011, flip: 0.7, auto: true, length: 0.66, loud: 98.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
+        // M1911A1, .45.
+        HandKind::M1911 => GunStats { interval: 0.14, spread: 0.15, rise: 1.75, drift: 0.14, wander: 0.4, reload: 1.75, ergo: 82.0, shove: 0.019, flip: 4.4, ..BASE },
+        // APS, 9x18, 750 rpm if you let it.
+        HandKind::Stechkin => GunStats { interval: 0.08, barrel: 1.07, spread_hip: 2.0, spread: 0.15, rise: 0.92, drift: 0.2, wander: 0.5, reload: 1.8, ergo: 80.0, shove: 0.012, flip: 2.4, auto: true, ..BASE },
         // P38 service pistol, 9x19.
         _ => BASE,
     })
@@ -177,7 +216,6 @@ pub fn stats_of(it: &Item) -> Option<GunStats> {
         length: g.length + f.length,
         loud: g.loud * f.loud,
         pellet_spread: g.pellet_spread * f.pattern,
-        zoom: f.zoom,
         ..g
     }))
 }
@@ -203,8 +241,11 @@ pub struct Hands {
     /// Where the gun has got to on its springs (rig.rs).
     pub rig: Rig,
     pub raise: f32,
+    /// What you've just let go of, and how far down it still has to go (1 to 0).
+    pub away: Option<(HandKind, f32)>,
+    /// The blow under way has struck something, so the blade stops there.
+    pub bite: bool,
     pub flash: f32,
-    pub empty_click: bool,
     /// Lets the showcase camera hold aim without a mouse.
     pub force_ads: bool,
     /// Sights up by a single press, for those who'd rather not hold the button.
@@ -248,8 +289,6 @@ pub struct Hands {
     /// Seconds the HUD goes on showing what you've just looked at: the magazine, the chamber.
     pub known: f32,
     pub seen: f32,
-    /// You know how many rounds are in the gun, not having fired since you last saw them.
-    pub sure: bool,
     /// Which of the gun's `zeros` the sights are set to.
     pub zero: usize,
     /// The round to load next, chosen in the inventory.
@@ -317,7 +356,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, flash: 0.0, empty_click: false, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, sure: false, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 
@@ -549,7 +588,14 @@ fn spawn_view_models(
         let grip = m.grip();
         commands.entity(vm).with_children(|p| {
             p.spawn((PlayerGun, GunKit::new(m.item(), &[]), scene(m.path), Transform::from_translation(grip)));
-            p.spawn(arms(m.path.trim_start_matches("guns/").trim_end_matches(".glb")));
+            // (The guns made from another's pieces are held just as that one is.)
+            p.spawn(arms(match m.kind {
+                HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => "ak74m",
+                HandKind::M4 | HandKind::L85 | HandKind::Mp5 | HandKind::Sterling => "aks74u",
+                HandKind::No4 => "vss",
+                HandKind::Stechkin | HandKind::M1911 => "makarov",
+                _ => m.path.trim_start_matches("guns/").trim_end_matches(".glb"),
+            }));
             spawn_flash(p, grip + m.muzzle);
         });
     }
@@ -579,8 +625,8 @@ fn spawn_view_models(
 
 pub fn hip_pose(kind: HandKind) -> Transform {
     match kind {
-        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
-        HandKind::Pistol | HandKind::Makarov => Transform::from_xyz(0.10, -0.125, -0.32),
+        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz | HandKind::M4 | HandKind::L85 | HandKind::No4 | HandKind::Mp5 | HandKind::Sterling => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
+        HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 => Transform::from_xyz(0.10, -0.125, -0.32),
         HandKind::Hatchet => Transform::from_xyz(0.22, -0.27, -0.42).with_rotation(Quat::from_euler(EulerRot::XYZ, 0.25, 0.25, -0.35)),
         // The pickaxe is long: lean it forward and in towards the middle so the head is in view.
         HandKind::Pickaxe => Transform::from_xyz(0.22, -0.28, -0.40).with_rotation(Quat::from_euler(EulerRot::XYZ, -0.45, 0.3, 0.22)),
@@ -616,6 +662,8 @@ fn bench_frame(kind: HandKind) -> (Vec3, f32) {
         HandKind::Rifle => (crate::guns::AK_MUZZLE.z + crate::guns::AK_NOTCH_Z, 0.47, -0.08),
         HandKind::Pistol => (-0.318, -0.10, -0.045),
         HandKind::Makarov => (-0.255, -0.095, -0.06),
+        HandKind::M1911 => (-0.306, -0.095, -0.065),
+        HandKind::Stechkin => (-0.285, -0.095, -0.065),
         k => match crate::arsenal::model(k) {
             Some(m) => (m.grip().z + m.muzzle.z, m.grip().z + if k == HandKind::Slr { 0.314 } else { 0.29 }, m.grip().y),
             None => (-0.6, 0.3, 0.0),
@@ -628,10 +676,12 @@ fn bench_frame(kind: HandKind) -> (Vec3, f32) {
 fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&ViewModel, &mut Visibility)>) {
     let kind = inv.hand_item().map(|i| HandKind::from_item(i.id)).unwrap_or(HandKind::Empty);
     if kind != hands.kind {
+        // Whatever was up goes down first, from as high as it had got.
+        hands.away = Some((hands.kind, hands.raise)).filter(|(k, up)| *k != HandKind::Empty && *up > 0.05);
         hands.kind = kind;
         hands.raise = 0.0;
         hands.leave_off();
-        (hands.sure, hands.known, hands.seen) = (false, 0.0, 0.0);
+        (hands.known, hands.seen) = (0.0, 0.0);
         hands.swing = None;
         hands.ads = 0.0;
         hands.clear = None;
@@ -639,12 +689,13 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
         hands.jam = false;
         hands.next_round = None;
         hands.zero = default_zero(kind);
-        hands.known = 4.0;
     }
     hands.zoom = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
     let seen = !hands.scoped();
+    // One thing in your hands at a time: the new one comes up once the old one's gone.
+    let shown = hands.away.map_or(kind, |(k, _)| k);
     for (vm, mut vis) in &mut vms {
-        vis.set_if_neq(if vm.0 == kind && seen { Visibility::Inherited } else { Visibility::Hidden });
+        vis.set_if_neq(if vm.0 == shown && seen { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -803,8 +854,16 @@ fn load_tube(inv: &mut Inventory, uid: u32, round: ItemId) {
     let room = cap.saturating_sub(loaded);
     let got = inv.take(round, room as u32) as u16;
     if let Some(it) = inv.find_mut(uid) {
+        it.known = (it.known == Some(it.loaded) || loaded == 0 || loaded + got == cap).then_some(loaded + got);
         it.loaded = loaded + got;
         it.round = Some(round);
+    }
+}
+
+/// You know what's in it now.
+fn look_at(inv: &mut Inventory, uid: u32) {
+    if let Some(it) = inv.find_mut(uid) {
+        it.known = Some(it.loaded);
     }
 }
 
@@ -842,8 +901,13 @@ pub(crate) fn aim_and_fire(
     let Ok(mut player) = players.single_mut() else { return };
     let kind = hands.kind;
     hands.cooldown -= dt;
-    hands.raise = (hands.raise + dt * 3.0).min(1.0);
     let stats = inv.hand_item().and_then(stats_of);
+    match &mut hands.away {
+        // (It's out of sight well before it's all the way down.)
+        Some((_, up)) if *up > 0.3 => *up -= dt * STOW,
+        Some(_) => hands.away = None,
+        None => hands.raise = (hands.raise + dt / draw_secs(kind, stats.as_ref())).min(1.0),
+    }
     let free = crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing && hands.busy < 0.3;
     if mouse.just_pressed(MouseButton::Right) {
         hands.sights_on = !hands.sights_on;
@@ -912,12 +976,13 @@ pub(crate) fn aim_and_fire(
         *t -= dt;
         if *t <= 0.0 {
             hands.check = None;
-            hands.known = 9.0;
-            hands.sure = true;
+            hands.known = 7.0;
+            look_at(&mut inv, uid);
             deeds.write(Deed::Checked);
         } else if *t < 0.55 * hands.reload_total {
             // You've seen it by now, before it's back in.
-            hands.known = 9.0;
+            hands.known = 7.0;
+            look_at(&mut inv, uid);
         }
         return;
     }
@@ -938,7 +1003,7 @@ pub(crate) fn aim_and_fire(
         *t -= dt;
         if *t <= 0.0 {
             hands.seat = None;
-            (hands.known, hands.sure) = (5.0, true);
+            hands.known = 4.0;
         }
         return;
     }
@@ -967,8 +1032,8 @@ pub(crate) fn aim_and_fire(
             }
         }
         if left <= 0.0 {
-            hands.known = 6.0;
-            hands.sure = true;
+            // (What you know of what's in it is what you knew of the magazine.)
+            hands.known = 3.0;
             hands.jam = false;
             if let (true, Some(r)) = (tube, round_to_load(&inv, &held, hands.next_round.take())) {
                 load_tube(&mut inv, uid, r);
@@ -1097,7 +1162,8 @@ pub(crate) fn aim_and_fire(
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
             notify.write(Notify(format!("Click. Empty ({} to reload)", crate::settings::key_name(binds.key(Action::Reload)))));
-            (hands.known, hands.sure) = (4.0, true);
+            look_at(&mut inv, uid);
+            hands.known = 4.0;
         }
         hands.cooldown = 0.25;
         return;
@@ -1111,7 +1177,7 @@ pub(crate) fn aim_and_fire(
     }
     if let Some(it) = inv.find_mut(uid) {
         it.loaded -= 1;
-        hands.sure = false;
+        it.known = None;
         it.condition = (it.condition - SHOT_WEAR * player.knack.wear).max(0.02);
     }
     hands.cooldown = stats.interval;
@@ -1318,7 +1384,7 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx, mut locks): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>),
+    (mut notify, mut sfx, mut locks, mut chopped): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
@@ -1326,14 +1392,15 @@ fn melee(
     }
     let dt = time.delta_secs();
     if hands.swing.is_none() && mouse.pressed(MouseButton::Left) && vitals.arms > 4.0 && hands.raise > 0.8 && hands.busy < 0.3 && hands.run < 0.5 {
-        hands.swing = Some((0.0, false));
+        (hands.swing, hands.bite) = (Some((0.0, false)), false);
         sfx.write(Sfx { kind: SfxKind::Swing, at: None });
         vitals.arms -= 6.0 * players.single().map_or(1.0, |p| p.knack.swing);
         vitals.winded = vitals.winded.max(0.5);
     }
+    let mut bit = false;
     let Some((t, done)) = hands.swing.as_mut() else { return };
     *t += dt;
-    if *t >= 0.24 && !*done {
+    if *t >= STRIKE && !*done {
         *done = true;
         let Ok(ct) = cam.single() else { return };
         let (o, d) = (ct.translation(), ct.forward().as_vec3());
@@ -1341,12 +1408,16 @@ fn melee(
         let tool = if kind == HandKind::Hatchet { ItemId::Hatchet } else { ItemId::Pickaxe };
         let reach = 2.3;
         if let Some(h) = cast_shot(o, d, reach, &colliders, &terrain, &mut scavs) {
+            bit = true;
             if let Ok(mut p) = players.single_mut() {
                 p.shake = 0.35;
             }
             match h.target {
                 ShotTarget::Scav(e, head) => {
-                    if let Ok((_, tr, mut s)) = scavs.get_mut(e) {
+                    // Your own people get out of the way of it.
+                    if let Ok((_, tr, mut s)) = scavs.get_mut(e)
+                        && s.side != crate::factions::Side::Yours
+                    {
                         use crate::health::Part;
                         let (strong, assassin) = players.single().map_or((1.0, false), |p| (p.knack.blow, p.knack.top.backstab));
                         // From behind, someone who doesn't know you're there can't brace for it.
@@ -1380,7 +1451,13 @@ fn melee(
                                 p.clatter = p.clatter.max(heard);
                             }
                             if let Ok((mut node, tr, look)) = nodes.get_mut(e) {
-                                match harvest_hit(&mut commands, &mut colliders, e, &mut node, tr, look, o, tool, &world, rng) {
+                                let was = node.hp;
+                                let knack = players.single().map_or((1.0, 1.0), |p| (p.knack.haul, if p.knack.top.fell { 2.0 } else { 1.0 }));
+                                let got = harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut node, tr, look, o, tool, &world, knack, rng);
+                                if node.hp < was {
+                                    chopped.write(crate::felling::Blow { node: e, kind: node.kind, at: h.point, normal: h.normal, dir: d, left: (node.hp / node.max).max(0.0), theirs: false });
+                                }
+                                match got {
                                     Ok(yields) => {
                                         for (id, n) in yields {
                                             if inv.add(Item::new(id, n)).is_some() {
@@ -1402,9 +1479,102 @@ fn melee(
             }
         }
     }
-    if *t >= 0.62 {
+    let over = *t >= SWING;
+    hands.bite |= bit;
+    if over {
         hands.swing = None;
     }
+}
+
+/// When a blow lands, and when the arm is back where it was.
+const STRIKE: f32 = 0.24;
+const SWING: f32 = 0.66;
+
+/// How fast things go down out of your hands: an eighth of a second and they're gone.
+const STOW: f32 = 5.5;
+
+/// How long something takes to come up: a pistol's quick, a machine gun has to be hauled.
+fn draw_secs(kind: HandKind, stats: Option<&GunStats>) -> f32 {
+    match stats {
+        Some(_) if kind.is_handgun() => 0.34,
+        Some(g) => 0.36 + 0.16 * (crate::rig::heft(g.ergo) - 0.35).clamp(0.0, 1.25),
+        None => 0.36,
+    }
+}
+
+/// How far off its place something is on the way up, or down again (`up` from 0 to 1), as you see
+/// it. A long gun comes off your back: butt first, muzzle low and rolled over, turning in towards
+/// the front as it rises. A pistol comes up from the hip and is pushed out. A tool swings up by
+/// its handle.
+fn drawn(kind: HandKind, up: f32) -> Transform {
+    use crate::terrain::smoothstep as ramp;
+    // It rises first, then turns to the front, and settles a touch past its place.
+    let rise = (1.0 - up / 0.78).max(0.0).powi(2);
+    let turn = 1.0 - ramp(0.12, 0.92, up);
+    let past = (ramp(0.55, 0.8, up) - ramp(0.8, 1.0, up)) * 0.5;
+    let (from, tip) = if kind.is_handgun() {
+        (Vec3::new(0.10, -0.40, 0.16), Vec3::new(-0.95, -0.12, -0.35))
+    } else if kind.is_gun() {
+        (Vec3::new(0.16, -0.46, 0.10), Vec3::new(-0.62, -0.42, -0.70))
+    } else {
+        (Vec3::new(0.12, -0.55, 0.06), Vec3::new(-0.80, 0.10, -0.45))
+    };
+    let at = from * rise + Vec3::new(0.0, 0.010, 0.0) * past;
+    let r = tip * turn + Vec3::new(0.05, 0.0, 0.03) * past;
+    // Turned about the hands, not about your eye.
+    let hold = hip_pose(kind).translation;
+    let q = Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
+    Transform { translation: at + hold - q * hold, rotation: q, ..default() }
+}
+
+/// A blow with the hatchet or the pickaxe, `t` seconds in, as you see it: back over the shoulder,
+/// down and across with all your weight, then either stopped dead in what it hit and pulled free,
+/// or carried on past and brought round again.
+fn swing_pose(kind: HandKind, t: f32, bite: bool) -> (Vec3, Quat) {
+    use crate::terrain::smoothstep as ramp;
+    // (place, turn) with it wound up, at the moment it lands, and at the end of a miss.
+    let (back, hit, past) = if kind == HandKind::Pickaxe {
+        // Up over your head and down in front.
+        (
+            (Vec3::new(-0.02, 0.16, 0.04), Vec3::new(0.75, -0.10, -0.25)),
+            (Vec3::new(-0.12, -0.03, -0.16), Vec3::new(-0.80, 0.90, 0.20)),
+            (Vec3::new(-0.18, -0.17, -0.12), Vec3::new(-0.95, 1.0, 0.35)),
+        )
+    } else {
+        // From over the right shoulder, down to the left, the edge landing where you're looking. The arm
+        // comes in from low on the right, so where the sleeve ends stays out of a 21:9 picture too.
+        (
+            (Vec3::new(0.06, 0.15, 0.06), Vec3::new(0.75, -0.30, -0.40)),
+            (Vec3::new(-0.13, 0.027, -0.108), Vec3::new(-0.59, 0.485, 0.54)),
+            (Vec3::new(-0.20, -0.24, -0.05), Vec3::new(-0.95, 0.75, 0.70)),
+        )
+    };
+    let mix = |a: (Vec3, Vec3), b: (Vec3, Vec3), k: f32| (a.0.lerp(b.0, k), a.1.lerp(b.1, k));
+    let still = (Vec3::ZERO, Vec3::ZERO);
+    const WOUND: f32 = 0.145;
+    let (at, r) = if t < WOUND {
+        mix(still, back, ramp(0.0, WOUND, t))
+    } else if t < STRIKE {
+        // Slow to start and fastest as it lands.
+        let k = (t - WOUND) / (STRIKE - WOUND);
+        mix(back, hit, k * k)
+    } else {
+        let u = t - STRIKE;
+        if bite {
+            // Stuck: it shudders, then has to be worked loose before it comes back.
+            let ring = (u * 95.0).sin() * (-u * 22.0).exp() * 0.05;
+            let (mut p, mut q) = mix(hit, still, ramp(0.13, SWING - STRIKE, u));
+            let loose = ramp(0.07, 0.14, u) * (1.0 - ramp(0.14, 0.26, u));
+            q += Vec3::new(ring + 0.10 * loose, 0.0, ring * 0.6 - 0.10 * loose);
+            p += Vec3::new(0.0, 0.0, 0.03 * loose);
+            (p, q)
+        } else {
+            let on = 1.0 - (1.0 - (u / 0.13).min(1.0)).powi(2);
+            let (p, q) = mix(hit, past, on);
+            mix((p, q), still, ramp(0.12, SWING - STRIKE, u))
+        }
+    };
+    (at, Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z))
 }
 
 /// How long looking a gun over takes.
@@ -1454,6 +1624,10 @@ pub fn animate_view_model(
     }
     *was = (what, u);
     for (vm, mut tr) in &mut vms {
+        if let Some((old, up)) = hands.away.filter(|(k, _)| *k == vm.0) {
+            *tr = drawn(old, up).mul_transform(hip_pose(old));
+            continue;
+        }
         if vm.0 != kind {
             continue;
         }
@@ -1506,13 +1680,13 @@ pub fn animate_view_model(
             t.rotation *= Quat::from_rotation_x(-0.5 * hands.busy);
         }
         if let Some((s, _)) = hands.swing {
-            // Wind up, strike, recover.
-            let ang = if s < 0.16 { -0.9 * (s / 0.16) } else if s < 0.3 { -0.9 + 2.2 * ((s - 0.16) / 0.14) } else { 1.3 * (1.0 - ((s - 0.3) / 0.32).min(1.0)) };
-            t.rotation *= Quat::from_rotation_x(-ang) * Quat::from_rotation_z(ang * 0.2);
-            t.translation += Vec3::new(-0.08 * ang.max(0.0), 0.05 * ang, -0.05 * ang.max(0.0));
+            let (at, turn) = swing_pose(kind, s, hands.bite);
+            t.translation += at;
+            t.rotation = turn * t.rotation;
         }
-        let lower = 1.0 - hands.raise;
-        t.translation.y -= lower * lower * 0.35;
+        if hands.raise < 1.0 {
+            t = drawn(kind, hands.raise).mul_transform(t);
+        }
         if bench.open && kind.is_gun() {
             // On the modding bench: side-on in front of you, muzzle to the right.
             let (mut mid, mut len) = bench_frame(kind);
@@ -1595,6 +1769,28 @@ mod tests {
             c.add(Collider { entity: Entity::from_raw_u32(i as u32 + 1).unwrap(), pos: *pos, shape: Shape::Box { half: *half, yaw: 0.0 }, kind: ColKind::Rampart, solid: true });
         }
         c
+    }
+
+    #[test]
+    fn weapons_come_up_and_blows_go_round_without_a_jump() {
+        let tip = |t: Transform| t.transform_point(Vec3::NEG_Z * 0.5);
+        for k in [HandKind::Rifle, HandKind::Pistol, HandKind::Hatchet, HandKind::Pickaxe] {
+            let up = |i: i32| tip(drawn(k, i as f32 / 200.0).mul_transform(hip_pose(k)));
+            for i in 0..200 {
+                assert!(up(i).distance(up(i + 1)) < 0.03, "{k:?} jumps at {i} on the way up");
+            }
+            assert!(up(0).y < -0.6 && up(200).distance(tip(hip_pose(k))) < 1e-4, "{k:?} starts out of sight and ends in its place");
+        }
+        for (k, bite) in [(HandKind::Hatchet, false), (HandKind::Hatchet, true), (HandKind::Pickaxe, false), (HandKind::Pickaxe, true)] {
+            let at = |i: i32| {
+                let (p, q) = swing_pose(k, SWING * i as f32 / 400.0, bite);
+                tip(Transform { translation: p, rotation: q, ..default() })
+            };
+            for i in 0..400 {
+                assert!(at(i).distance(at(i + 1)) < 0.05, "{k:?} jumps at {i} ({bite})");
+            }
+            assert!(at(0).distance(at(400)) < 0.01);
+        }
     }
 
     #[test]

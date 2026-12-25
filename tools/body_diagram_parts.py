@@ -13,7 +13,7 @@ h,w=ids.shape[:2]
 y,x=np.mgrid[0:h,0:w].astype(float); x/=6.0; y/=6.0   # in 240x480 units
 dx=np.abs(x-120)
 part=np.full((h,w),2)
-part[y>240+22*(1-dx/47)]=np.where(x>120,5,6)[y>240+22*(1-dx/47)]
+part[y>253]=np.where(x>120,5,6)[y>253]          # at the hem of the jacket
 part[y<176+7*(1-(dx/45)**2)]=1
 arm=np.where(y<143, dx>54-(y-92)*10/51, dx>47.5)&(y<300)&(y>84)
 part[arm]=np.where(x>120,3,4)[arm]
@@ -24,7 +24,11 @@ L=np.array(clay.convert('L')).astype(float); A=np.array(clay)[...,3]
 # keep the clay's luminance in a range the tint reads through
 lum=np.array(clay)[...,0].astype(float)
 inside=A>200
-lo,hi=np.percentile(lum[inside],[3,97]); lum=np.clip((lum-lo)/(hi-lo),0,1); lum=(0.52+0.48*lum)
+lo,hi=np.percentile(lum[inside],[3,97]); lum=np.clip((lum-lo)/(hi-lo),0,1)
+# folds and pockets drawn out, and a brighter edge, as if lit from behind
+lum=lum+1.1*(lum-nd.gaussian_filter(lum,18))
+rim=np.exp(-nd.distance_transform_edt(A>128)/9.0)
+lum=np.clip(0.34+0.50*np.clip(lum,0,1)+0.30*rim,0,1)
 # fill outside by dilation so edges aren't dark
 idx=nd.distance_transform_edt(~(A>250),return_distances=False,return_indices=True)
 lum=lum[idx[0],idx[1]]

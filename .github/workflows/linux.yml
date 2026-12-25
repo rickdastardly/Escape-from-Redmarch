@@ -1,0 +1,44 @@
+name: Linux
+
+# Builds the Linux version on an old Ubuntu, so that it runs on anything newer, and plays it.
+
+on:
+  push:
+    branches: ["build-*"]
+    paths: ['src/**', 'Cargo.*', 'tools/linux/**', '.github/workflows/linux.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  game:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-${{ hashFiles('Cargo.lock') }}
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - run: cargo build --release --locked --features rtx
+      - name: Play it
+        run: |
+          mkdir game && cp target/release/holdout game/EscapeFromRedmarch && ln -s "$PWD/assets" game/assets
+          for what in drops beds 11,3; do HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=$what game/EscapeFromRedmarch 2>&1 | tee play.log | tail -3; ! grep -a "panicked\|: [1-9][0-9]* failed" play.log; done
+          objdump -T game/EscapeFromRedmarch | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-game
+          path: target/release/holdout
+          compression-level: 9

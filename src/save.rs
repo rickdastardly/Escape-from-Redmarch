@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 const SAVE_DIR: &str = "saves";
 pub const SAVE_FILE: &str = "saves/holdout.ron";
 const VERSION: u32 = 1;
-const AUTOSAVE_SECS: f32 = 180.0;
+const AUTOSAVE_SECS: f32 = 90.0;
 
 #[derive(Serialize, Deserialize)]
 struct SaveFile {
@@ -70,6 +70,73 @@ struct SaveFile {
     /// What's lying about, your gear where you were killed included (drops.rs).
     #[serde(default)]
     dropped: Vec<crate::drops::BagSave>,
+    /// Who thinks what of you, what you hold and who's with you (factions.rs).
+    #[serde(default)]
+    ties: Option<crate::factions::Ties>,
+    /// It was saved on the wide map. (See `widen`.)
+    #[serde(default)]
+    wide: bool,
+}
+
+/// The map was made wider in demo build 30, and everything outside Hollow Pines went further out.
+/// What a save from before says about anywhere out there goes with it: you, your bases, your
+/// trucks and whatever you left lying about.
+fn widen(f: &mut SaveFile, ground: impl Fn(Vec2) -> f32) {
+    use crate::{building::CELL, region::moved};
+    if std::mem::replace(&mut f.wide, true) {
+        return;
+    }
+    // In whole cells, so what's built still fits together.
+    let went = |p: Vec2| ((moved(p) - p) / CELL).round();
+    let mut bases: Vec<(IVec2, f32)> = Vec::new();
+    // A base sits as high over the ground in its new place as it did, going by its lowest piece.
+    for s in &f.structures {
+        let cells = went(Vec2::new(s.pos[0], s.pos[2]));
+        if cells == Vec2::ZERO {
+            continue;
+        }
+        let at = Vec2::new(s.pos[0], s.pos[2]) + cells * CELL;
+        let up = ground(at) + 0.25 - s.pos[1];
+        match bases.iter_mut().find(|b| b.0 == cells.as_ivec2()) {
+            Some(b) => b.1 = b.1.max(up),
+            None => bases.push((cells.as_ivec2(), up)),
+        }
+    }
+    let shift = |p: &mut [f32; 3]| {
+        let cells = went(Vec2::new(p[0], p[2]));
+        if cells != Vec2::ZERO {
+            p[0] += cells.x * CELL;
+            p[2] += cells.y * CELL;
+            // On your floor if you've one there, or on the ground.
+            let up = bases.iter().find(|b| b.0 == cells.as_ivec2()).map_or(f32::MIN, |b| p[1] + b.1);
+            p[1] = up.max(ground(Vec2::new(p[0], p[2])) + 0.1);
+        }
+    };
+    shift(&mut f.player.pos);
+    shift(&mut f.spawn);
+    for s in &mut f.structures {
+        let cells = went(Vec2::new(s.pos[0], s.pos[2])).as_ivec2();
+        let Some(base) = bases.iter().find(|b| b.0 == cells) else { continue };
+        s.pos = [s.pos[0] + cells.x as f32 * CELL, s.pos[1] + base.1, s.pos[2] + cells.y as f32 * CELL];
+        match &mut s.slot {
+            Slot::Cell(i, j) | Slot::Edge(i, j, _) | Slot::Roof(i, j) | Slot::Pitch(i, j) | Slot::Door(i, j, _) | Slot::Fence(i, j, _) => {
+                *i += cells.x;
+                *j += cells.y;
+            }
+            Slot::Free => {}
+        }
+    }
+    let flat = |p: &mut Vec2| *p += went(*p) * CELL;
+    f.flags.iter_mut().for_each(flat);
+    f.trucks.iter_mut().for_each(|t| flat(&mut t.at));
+    for at in f.dropped.iter_mut().map(|b| &mut b.at).chain(f.ties.iter_mut().flat_map(|t| t.folk.values_mut().filter_map(|b| b.waits.as_mut()))) {
+        let mut p = at.to_array();
+        shift(&mut p);
+        *at = Vec3::from_array(p);
+    }
+    // Trees and camps are numbered by where they are.
+    f.taken.clear();
+    f.empty.clear();
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,23 +152,61 @@ struct PlayerSave {
     body: Option<crate::health::Body>,
 }
 
+/// Something you built.
 #[derive(Serialize, Deserialize)]
-struct StructureSave {
-    piece: Piece,
-    pos: [f32; 3],
-    yaw: f32,
-    depth: f32,
-    slot: Slot,
-    hp: f32,
+pub struct StructureSave {
+    pub piece: Piece,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub depth: f32,
+    pub slot: Slot,
+    pub hp: f32,
     // Added in build 20; older saves are all timber.
     #[serde(default)]
-    make: Make,
+    pub make: Make,
     #[serde(default)]
-    fill: f32,
+    pub fill: f32,
     #[serde(default)]
-    on: bool,
+    pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    storage: Option<Grid>,
+    pub storage: Option<Grid>,
+}
+
+impl StructureSave {
+    pub fn of(s: &Structure, loot: Option<&LootBox>) -> Self {
+        Self {
+            piece: s.piece,
+            pos: s.plan.pos.to_array(),
+            yaw: s.plan.yaw,
+            depth: s.plan.depth,
+            slot: s.slot,
+            hp: s.hp,
+            make: s.make,
+            fill: s.fill,
+            on: s.on,
+            storage: loot.filter(|_| crate::homestead::storage(s.piece).is_some()).map(|l| l.grid.clone()),
+        }
+    }
+
+    /// Put it back up.
+    pub fn raise(self, commands: &mut Commands, ba: &BuildAssets, wa: &WorldAssets, colliders: &mut Colliders, grid: &mut BaseGrid) -> Entity {
+        let s = self;
+        let plan = Plan { piece: s.piece, pos: Vec3::from_array(s.pos), yaw: s.yaw, depth: s.depth, slot: s.slot };
+        let loot = s.storage.and_then(|g| crate::homestead::stored(s.piece, s.make, Some(g)));
+        let e = spawn_made(commands, ba, wa, colliders, grid, plan, s.make, true, loot);
+        commands.entity(e).insert(Structure { piece: s.piece, make: s.make, hp: s.hp, fill: s.fill, on: s.on, slot: s.slot, player_built: true, plan });
+        e
+    }
+
+    /// Foundations first, so walls and floors find the cell heights they sit on.
+    pub fn rank(slot: &Slot) -> u8 {
+        match slot {
+            Slot::Cell(..) => 0,
+            Slot::Edge(..) | Slot::Door(..) | Slot::Fence(..) => 1,
+            Slot::Roof(..) => 2,
+            Slot::Pitch(..) | Slot::Free => 3,
+        }
+    }
 }
 
 /// What the main menu shows of the last game.
@@ -116,26 +221,160 @@ pub struct Summary {
     pub inventory: Inventory,
     pub built: usize,
     pub tasks_done: usize,
-    pub tracked: Option<String>,
+}
+
+fn read(path: &str) -> Result<SaveFile, String> {
+    std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| ron::from_str::<SaveFile>(&t).map_err(|e| e.to_string()))
+}
+
+/// The save, or the one before it if there's something wrong with it.
+fn latest(path: &str) -> Result<SaveFile, String> {
+    read(path).or_else(|e| {
+        if std::path::Path::new(path).exists() {
+            warn!("{path} can't be read ({e}), trying the one before it");
+        }
+        read(&format!("{path}.bak")).map_err(|_| e)
+    })
+}
+
+/// Write one down, and only put it in place once it's known to read back. The one that was there
+/// stays as a spare; one that can't be read is put aside, not written over.
+fn write(path: &str, file: &SaveFile) -> Result<(), String> {
+    use std::io::Write;
+    let text = ron::ser::to_string_pretty(file, ron::ser::PrettyConfig::default()).map_err(|e| e.to_string())?;
+    if let Err(e) = ron::from_str::<SaveFile>(&text) {
+        _ = std::fs::write(format!("{path}.odd"), &text);
+        return Err(format!("it wouldn't load again: {e}"));
+    }
+    if let Some(dir) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = format!("{path}.tmp");
+    let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    f.write_all(text.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| e.to_string())?;
+    drop(f);
+    if std::path::Path::new(path).exists() {
+        let aside = if read(path).is_ok() { "bak" } else { "broken" };
+        _ = std::fs::rename(path, format!("{path}.{aside}"));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
 /// Look at the saved game without loading it.
 pub fn peek() -> Option<Summary> {
-    let f: SaveFile = ron::from_str(&std::fs::read_to_string(SAVE_FILE).ok()?).ok()?;
+    let f = latest(SAVE_FILE).ok()?;
     let mins = (f.time_of_day.rem_euclid(1.0) * 24.0 * 60.0) as u32;
     let hp = f.player.body.as_ref().map_or(f.player.health / 100.0, |b| b.overall() / 100.0);
     Some(Summary {
         day: f.day,
         time: (mins / 60, mins % 60),
-        at: Vec2::new(f.player.pos[0], f.player.pos[2]),
+        at: {
+            let at = Vec2::new(f.player.pos[0], f.player.pos[2]);
+            if f.wide { at } else { crate::region::moved(at) }
+        },
         health: hp.clamp(0.0, 1.0),
         energy: f.player.energy / 100.0,
         hydration: f.player.hydration / 100.0,
         built: f.structures.len(),
         tasks_done: f.tasks.iter().filter(|t| t.status == crate::story::Status::Done).count(),
-        tracked: f.tracked,
         inventory: f.inventory,
     })
+}
+
+// --- With friends -------------------------------------------------------------------------------
+
+/// What's yours alone. The rest of a save is the world, which is everybody's.
+const OWN: [&str; 11] = ["player", "spawn", "inventory", "tasks", "tracked", "practice", "level", "been", "flags", "slots", "wide"];
+
+/// A world shared with friends is kept on the server (line.rs), in two parts: the world, which
+/// whoever runs it saves for everybody, and each player's own. There's a copy of the lot here too.
+#[derive(Resource, Default)]
+pub struct Kept {
+    /// Which world, if you're in one.
+    world: Option<String>,
+    /// What came down the line: the world, and you.
+    parts: Option<(Vec<u8>, Vec<u8>)>,
+    /// It's been loaded, so what's here is newer than anything that comes after.
+    pub begun: bool,
+    /// A game's under way, so there's something to save when you go.
+    pub playing: bool,
+    /// Saves on their way up.
+    pub sent: u8,
+    /// You're off, once they've got there: seconds since you said so.
+    pub leaving: Option<f32>,
+}
+
+impl Kept {
+    /// Whether you're in a shared world and have yet to hear how it stands.
+    pub fn waiting(&self) -> bool {
+        self.world.is_some() && !self.begun && self.parts.is_none()
+    }
+
+    /// Save, if there's a game under way, and then out.
+    pub fn go(&mut self, req: &mut MessageWriter<SaveRequest>) {
+        if self.leaving.is_none() {
+            if self.playing {
+                req.write(SaveRequest::Save { auto: true });
+            }
+            self.leaving = Some(0.0);
+        }
+    }
+
+    pub fn shared(&self) -> bool {
+        self.world.is_some()
+    }
+
+    pub fn arrived(&mut self, world: Vec<u8>, own: Vec<u8>) {
+        if !self.begun {
+            self.parts = Some((world, own));
+        }
+    }
+
+    fn path(&self) -> String {
+        self.world.as_ref().map_or_else(|| SAVE_FILE.into(), |w| format!("{SAVE_DIR}/world-{w}.ron"))
+    }
+}
+
+type Part = serde_json::Map<String, serde_json::Value>;
+
+fn pack(part: &Part) -> Vec<u8> {
+    use std::io::Write;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+    let done = serde_json::to_vec(part).map_err(|e| e.to_string()).and_then(|t| z.write_all(&t).map_err(|e| e.to_string()));
+    if let Err(e) = done {
+        error!("couldn't pack a save: {e}");
+        return Vec::new();
+    }
+    z.finish().unwrap_or_default()
+}
+
+/// `None` if there's nothing in it, or nothing that makes sense.
+fn unpack(data: &[u8]) -> Option<Part> {
+    use std::io::Read;
+    if data.is_empty() {
+        return None;
+    }
+    let mut text = Vec::new();
+    // (A great deal more than any world comes to.)
+    flate2::read::ZlibDecoder::new(data).take(64 << 20).read_to_end(&mut text).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
+/// A save in its two parts: the world, and you.
+fn halves(f: &SaveFile) -> Option<(Part, Part)> {
+    let serde_json::Value::Object(mut all) = serde_json::to_value(f).ok()? else { return None };
+    let own: Part = OWN.iter().filter_map(|k| Some((k.to_string(), all.remove(*k)?))).collect();
+    Some((all, own))
+}
+
+/// The two of them together, with `now` for whatever isn't there yet: a new world, or your first
+/// time in it.
+fn whole(now: &SaveFile, world: Option<Part>, own: Option<Part>) -> Result<SaveFile, String> {
+    let (w, o) = halves(now).ok_or("nothing to go by")?;
+    let mut all = world.unwrap_or(w);
+    all.extend(own.unwrap_or(o));
+    all.insert("wide".into(), true.into());
+    serde_json::from_value(all.into()).map_err(|e| e.to_string())
 }
 
 #[derive(Message, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +387,25 @@ pub struct SavePlugin;
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SaveRequest>().add_systems(Update, (keys_and_autosave, save_game, load_game).chain());
+        app.insert_resource(Kept { world: crate::line::Call::asked().map(|c| c.world), ..default() });
+        app.add_message::<SaveRequest>().add_systems(Update, (close, keys_and_autosave, save_game, load_game, leave).chain());
+    }
+}
+
+/// Whichever way you go, the game's saved first.
+fn close(mut asked: MessageReader<bevy::window::WindowCloseRequested>, mut kept: ResMut<Kept>, mut req: MessageWriter<SaveRequest>) {
+    if asked.read().next().is_some() {
+        kept.go(&mut req);
+    }
+}
+
+/// Out of a shared world only once it's safely on the server, or it's plain that it won't be.
+fn leave(mut kept: ResMut<Kept>, time: Res<Time<Real>>, mut exit: MessageWriter<bevy::app::AppExit>) {
+    let sent = kept.sent;
+    let Some(t) = &mut kept.leaving else { return };
+    *t += time.delta_secs();
+    if *t > 0.3 && sent == 0 || *t > 5.0 {
+        exit.write(bevy::app::AppExit::Success);
     }
 }
 
@@ -158,6 +415,7 @@ fn keys_and_autosave(
     time: Res<Time>,
     mode: Res<UiMode>,
     showcase: Option<Res<crate::showcase::Showcase>>,
+    mut kept: ResMut<Kept>,
     mut timer: Local<f32>,
     mut started: Local<bool>,
     mut req: MessageWriter<SaveRequest>,
@@ -171,18 +429,28 @@ fn keys_and_autosave(
         // The main menu's Continue loads the last session; the showcase starts fresh.
         return;
     }
+    // Straight into play with no menu to do it (HOLDOUT_SKIP_MENU).
+    if kept.shared() && !kept.begun && !kept.waiting() && *mode == UiMode::Play {
+        req.write(SaveRequest::Load);
+    }
     if binds.just_pressed(&keys, crate::settings::Action::QuickSave) {
         req.write(SaveRequest::Save { auto: false });
     }
-    if binds.just_pressed(&keys, crate::settings::Action::QuickLoad) {
+    // (There's no going back in a world that others are in.)
+    if binds.just_pressed(&keys, crate::settings::Action::QuickLoad) && !kept.shared() {
         req.write(SaveRequest::Load);
     }
     // Autosave only while alive and playing, never mid-death.
     if *mode == UiMode::Play {
+        if !kept.playing {
+            kept.playing = true;
+        }
         *timer += time.delta_secs();
-        if *timer >= AUTOSAVE_SECS {
+        if *timer >= if kept.shared() { 60.0 } else { AUTOSAVE_SECS } {
             *timer = 0.0;
-            req.write(SaveRequest::Save { auto: true });
+            if !crate::monkey::by_rote() {
+                req.write(SaveRequest::Save { auto: true });
+            }
         }
     }
 }
@@ -200,7 +468,8 @@ fn save_game(
     mut notify: MessageWriter<Notify>,
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
     (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
-    bags: crate::drops::Bags,
+    (bags, ties): (crate::drops::Bags, Res<crate::factions::Ties>),
+    (mut kept, line, friends): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if *mode == UiMode::Dead {
@@ -218,18 +487,7 @@ fn save_game(
         structures: structures
             .iter()
             .filter(|(s, _)| s.player_built)
-            .map(|(s, loot)| StructureSave {
-                piece: s.piece,
-                pos: s.plan.pos.to_array(),
-                yaw: s.plan.yaw,
-                depth: s.plan.depth,
-                slot: s.slot,
-                hp: s.hp,
-                make: s.make,
-                fill: s.fill,
-                on: s.on,
-                storage: loot.filter(|_| matches!(s.piece, Piece::Storage | Piece::GunRack)).map(|l| l.grid.clone()),
-            })
+            .map(|(s, loot)| StructureSave::of(s, loot))
             .collect(),
         tasks: story.save(),
         tracked: story.tracked_id(),
@@ -244,19 +502,22 @@ fn save_game(
         empty: homes.save(clock.now()),
         trucks: garage.save(),
         dropped: bags.save(),
+        ties: Some(ties.clone()),
+        wide: true,
     };
-    let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
-        .map_err(|e| e.to_string())
-        .and_then(|text| {
-            std::fs::create_dir_all(SAVE_DIR).map_err(|e| e.to_string())?;
-            // Write to a temp file first so a crash mid-save can't corrupt the last good save.
-            let tmp = format!("{SAVE_FILE}.tmp");
-            std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-            std::fs::rename(&tmp, SAVE_FILE).map_err(|e| e.to_string())
-        });
-    match result {
+    if let (true, Some(line), Some((world, own))) = (kept.shared() && kept.begun, line, halves(&file)) {
+        if friends.yours() {
+            line.say(crate::line::Say::World(pack(&world)));
+            kept.sent += 1;
+        }
+        line.say(crate::line::Say::Own(pack(&own)));
+        kept.sent += 1;
+    }
+    let path = kept.path();
+    let began = std::time::Instant::now();
+    match write(&path, &file) {
         Ok(()) => {
-            info!("Saved {} built pieces to {SAVE_FILE}", file.structures.len());
+            info!("Saved {} built pieces to {path} in {:.1} ms", file.structures.len(), began.elapsed().as_secs_f32() * 1e3);
             notify.write(Notify(if auto { "Autosaved".into() } else { "Game saved".into() }));
         }
         Err(e) => {
@@ -280,16 +541,53 @@ fn load_game(
     mut notify: MessageWriter<Notify>,
     (mut story, mut skills, mut level, mut been, mut quick, mut flags): (ResMut<crate::story::Story>, ResMut<Skills>, ResMut<crate::level::Level>, ResMut<crate::deeds::Been>, ResMut<crate::quick::Quick>, ResMut<crate::minimap::Flags>),
     (mut shelves, land, mut homes, mut director, scavs, time): (crate::town::Shelves, Option<ResMut<crate::land::Land>>, ResMut<crate::homes::Homes>, ResMut<crate::ai::Director>, Query<Entity, With<crate::ai::Scav>>, Res<Time>),
-    (mut garage, terrain, bags): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags),
+    (mut garage, terrain, bags, mut ties, mut kept): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags, ResMut<crate::factions::Ties>, ResMut<Kept>),
 ) {
     if !reqs.read().any(|r| *r == SaveRequest::Load) {
         return;
     }
     let (Some(ba), Some(wa)) = (ba, wa) else { return };
-    let file: SaveFile = match std::fs::read_to_string(SAVE_FILE).map_err(|e| e.to_string()).and_then(|t| ron::from_str(&t).map_err(|e| e.to_string())) {
+    let path = kept.path();
+    let read = || latest(&path);
+    let found = if kept.shared() {
+        kept.begun = true;
+        let Ok((p, tr)) = player.single() else { return };
+        let now = SaveFile {
+            version: VERSION,
+            day: clock.day,
+            time_of_day: clock.t,
+            player: PlayerSave { pos: tr.translation.to_array(), yaw: p.yaw, pitch: p.pitch, health: vitals.health, energy: vitals.energy, hydration: vitals.hydration, body: Some(body.clone()) },
+            spawn: spawn.0.to_array(),
+            inventory: inv.clone(),
+            structures: Vec::new(),
+            tasks: story.save(),
+            tracked: story.tracked_id(),
+            skills: [0.0; 8],
+            practice: skills.to_save(),
+            level: level.clone(),
+            been: Vec::new(),
+            flags: Vec::new(),
+            slots: Some(quick.0),
+            looted: Vec::new(),
+            taken: Vec::new(),
+            empty: Vec::new(),
+            trucks: Vec::new(),
+            dropped: Vec::new(),
+            ties: None,
+            wide: true,
+        };
+        match kept.parts.take() {
+            Some((world, own)) => whole(&now, unpack(&world), unpack(&own)),
+            // The server's not to be reached: the copy that's here, or a new one.
+            None => read().or(Ok(now)),
+        }
+    } else {
+        read()
+    };
+    let mut file: SaveFile = match found {
         Ok(f) => f,
         Err(e) => {
-            warn!("Couldn't load {SAVE_FILE}: {e}");
+            warn!("Couldn't load {path}: {e}");
             notify.write(Notify("No save to load".into()));
             return;
         }
@@ -299,6 +597,7 @@ fn load_game(
         return;
     }
 
+    widen(&mut file, |p| terrain.height(p.x, p.y));
     clock.day = file.day;
     clock.t = file.time_of_day;
     if let Ok((mut p, mut tr)) = player.single_mut() {
@@ -325,30 +624,34 @@ fn load_game(
     *level = file.level.clone();
     been.0 = file.been.iter().copied().collect();
     flags.0.clone_from(&file.flags);
+    *ties = file.ties.clone().unwrap_or_default();
+    ties.settle();
     if let Some(q) = file.slots {
         quick.0 = q;
     }
 
     // Item ids must stay unique after loading.
     let mut max_uid = 0;
-    let mut note = |g: &Grid| g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
+    let mut note = |g: &Grid| g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
     note(&file.inventory.pockets);
     note(&file.inventory.pouch);
     file.inventory.slots.iter().flatten().for_each(|it| max_uid = max_uid.max(it.uid));
     for (it, g) in file.inventory.rig.iter().chain(file.inventory.backpack.iter()) {
         max_uid = max_uid.max(it.uid);
-        g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
+        g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
     }
-    file.dropped.iter().flat_map(|b| b.items()).for_each(|i| max_uid = max_uid.max(i.uid));
-    file.trucks.iter().flat_map(|t| t.items()).for_each(|i| max_uid = max_uid.max(i.uid));
-    file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.uid));
+    file.dropped.iter().flat_map(|b| b.items()).for_each(|i| max_uid = max_uid.max(i.top_uid()));
+    file.trucks.iter().flat_map(|t| t.items()).for_each(|i| max_uid = max_uid.max(i.top_uid()));
+    file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.top_uid()));
     for s in &file.structures {
         if let Some(g) = &s.storage {
-            g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.uid));
+            g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
         }
     }
     reserve_uids_above(max_uid);
     *inv = file.inventory;
+    // The prison pocket was smaller before demo build 30.
+    (inv.pouch.w, inv.pouch.h) = (inv.pouch.w.max(3), inv.pouch.h.max(3));
     // From before there were magazines to carry: one spare for each gun, already loaded.
     if old {
         let guns: Vec<_> = inv.slots.iter().flatten().map(|i| i.id).collect();
@@ -382,29 +685,45 @@ fn load_game(
             destroy(&mut commands, &mut colliders, &mut grid, e, s);
         }
     }
-    // Foundations first, so walls and floors find the cell heights they sit on.
     let mut list = file.structures;
-    list.sort_by_key(|s| match s.slot {
-        Slot::Cell(..) => 0,
-        Slot::Edge(..) | Slot::Door(..) => 1,
-        Slot::Roof(..) => 2,
-        Slot::Free => 3,
-    });
+    list.sort_by_key(|s| StructureSave::rank(&s.slot));
     let count = list.len();
-    info!("Loading {SAVE_FILE}: day {}, {count} built pieces", clock.day);
+    info!("Loading {path}: day {}, {count} built pieces", clock.day);
     for s in list {
-        let plan = Plan { piece: s.piece, pos: Vec3::from_array(s.pos), yaw: s.yaw, depth: s.depth, slot: s.slot };
-        let loot = s.storage.map(|grid| LootBox { name: if s.piece == Piece::GunRack { "Gun rack" } else { "Storage box" }.into(), grid, hidden: Vec::new(), search_t: 0.0 });
-        let e = spawn_made(&mut commands, &ba, &wa, &mut colliders, &mut grid, plan, s.make, true, loot);
-        commands.entity(e).insert(Structure { piece: s.piece, make: s.make, hp: s.hp, fill: s.fill, on: s.on, slot: s.slot, player_built: true, plan });
+        s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
     }
-    notify.write(Notify(format!("Loaded day {} ({} built pieces)", clock.day, count)));
+    if kept.shared() {
+        notify.write(Notify(format!("Day {}. Everything here is saved on the server as you go.", clock.day)));
+    } else {
+        notify.write(Notify(format!("Loaded day {} ({} built pieces)", clock.day, count)));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::{Item, ItemId};
+    use crate::{building::CELL, items::{Item, ItemId}};
+
+    /// One that's been cut short doesn't cost you your game: the one before it loads, and it's kept.
+    #[test]
+    fn a_spoilt_save_falls_back_to_the_last() {
+        let dir = std::env::temp_dir().join(format!("redmarch-saves-{}", std::process::id()));
+        let path = dir.join("holdout.ron").to_string_lossy().into_owned();
+        let text = r#"(version: 1, day: 4, time_of_day: 0.5, player: (pos: (1.0, 2.0, 3.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
+            spawn: (0.0, 5.0, 4.0), inventory: (pockets: (w: 4, h: 1, items: []), rig: None, backpack: None, hands: None), structures: [], tasks: [], tracked: None)"#;
+        let mut f: SaveFile = ron::from_str(text).unwrap();
+        write(&path, &f).unwrap();
+        f.day = 5;
+        write(&path, &f).unwrap();
+        assert_eq!(latest(&path).unwrap().day, 5);
+        std::fs::write(&path, "(version: 1, day: 6, time_").unwrap();
+        assert_eq!(latest(&path).unwrap().day, 4);
+        f.day = 7;
+        write(&path, &f).unwrap();
+        assert_eq!(latest(&path).unwrap().day, 7);
+        assert!(std::path::Path::new(&format!("{path}.broken")).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A save as demo build 18.1 wrote it: no wounds, wear, gun parts or skills.
     #[test]
@@ -462,9 +781,21 @@ mod tests {
             empty: vec![(4, 3.9)],
             trucks: Vec::new(),
             dropped: Vec::new(),
+            ties: None,
+            wide: true,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();
+        // In two halves by way of the server, and somebody else's first time in the same world.
+        let (world, own) = halves(&file).unwrap();
+        let there = |p: &Part| unpack(&pack(p));
+        let mine = whole(&back, there(&world), there(&own)).unwrap();
+        assert_eq!(ron::to_string(&mine).unwrap(), ron::to_string(&file).unwrap());
+        let new = SaveFile { player: PlayerSave { pos: [9.0; 3], yaw: 0.0, pitch: 0.0, health: 100.0, energy: 90.0, hydration: 90.0, body: None }, tasks: Vec::new(), structures: Vec::new(), day: 1, ..ron::from_str(&text).unwrap() };
+        let theirs = whole(&new, there(&world), unpack(&[])).unwrap();
+        assert_eq!((theirs.day, theirs.structures.len(), theirs.tasks.len(), theirs.player.pos), (3, 2, 0, [9.0; 3]));
+        assert!(!world.contains_key("inventory") && !own.contains_key("structures"));
+        assert!(unpack(b"not one of ours").is_none());
         assert_eq!(back.day, 3);
         assert_eq!(back.structures.len(), 2);
         assert_eq!((back.looted[0].0.nth, back.looted[0].1.items.len(), back.empty[0]), (3, 1, (4, 3.9)));
@@ -476,5 +807,33 @@ mod tests {
         assert_eq!(back.inventory.count(ItemId::Ammo9), inv.count(ItemId::Ammo9));
         assert_eq!(back.inventory.hands, Some(pistol));
         assert_eq!(back.inventory.hand_item().unwrap().loaded, 7);
+    }
+
+    /// A base outside Hollow Pines goes out with its city, all in one piece, and the player in it.
+    #[test]
+    fn a_base_from_before_the_wide_map_moves_with_its_city() {
+        let old = r#"(
+            version: 1, day: 4, time_of_day: 0.5,
+            player: (pos: (-2700.0, 21.0, 900.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
+            spawn: (0.0, 5.0, 4.0),
+            inventory: (pockets: (w: 4, h: 1, items: []), rig: None, backpack: None, slots: (None, None, None, None, None), hands: None),
+            structures: [
+                (piece: Foundation, pos: (-2700.0, 20.0, 900.0), yaw: 0.0, depth: 1.2, slot: Cell(-900, 300), hp: 1400.0),
+                (piece: Foundation, pos: (3.0, 1.0, 3.0), yaw: 0.0, depth: 1.2, slot: Cell(1, 1), hp: 1400.0),
+            ],
+            flags: [(-2700.0, 900.0), (10.0, 10.0)], tasks: [], tracked: None,
+        )"#;
+        let mut f: SaveFile = ron::from_str(old).unwrap();
+        widen(&mut f, |_| 50.0);
+        let (away, home) = (&f.structures[0], &f.structures[1]);
+        let to = crate::region::moved(Vec2::new(-2700.0, 900.0));
+        assert!(Vec2::new(away.pos[0], away.pos[2]).distance(to) < 2.2 && away.pos[1] == 50.25, "{:?}", away.pos);
+        assert!(matches!(away.slot, Slot::Cell(i, j) if (i as f32 * CELL, j as f32 * CELL) == (away.pos[0], away.pos[2])));
+        assert_eq!(f.player.pos, [away.pos[0], 51.25, away.pos[2]]);
+        assert_eq!((home.pos, f.spawn, f.flags[1]), ([3.0, 1.0, 3.0], [0.0, 5.0, 4.0], Vec2::splat(10.0)));
+        // Only the once.
+        let was = f.player.pos;
+        widen(&mut f, |_| 0.0);
+        assert_eq!(f.player.pos, was);
     }
 }

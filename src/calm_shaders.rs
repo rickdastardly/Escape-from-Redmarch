@@ -1,4 +1,4 @@
-//! Fixes to four of Bevy 0.20.1's own shaders, swapped in as they load.
+//! Fixes to some of Bevy 0.20.1's own shaders, swapped in as they load.
 //!
 //! The standing rule is no film grain, and Bevy's screen-space effects get their quality from
 //! noise that changes every frame and is meant to be blurred away later. On the move it isn't,
@@ -15,6 +15,12 @@
 //!   would be smaller than a pixel. Stock Bevy always reads the full-size map, so distant walls
 //!   shimmer and pay full price.
 //!
+//! One more is about distance, not noise:
+//!
+//! * **Where things are drawn**: worked out from the eye, not from the middle of the map. Eight
+//!   kilometres out, stock Bevy rounds every corner to the nearest half a millimetre, and the edges
+//!   of the gun in your hands crawl (see `steady`).
+//!
 //! Each patch replaces exact pieces of the shader source. A Bevy upgrade that changes those lines
 //! leaves the effect switched off with an error in the log rather than letting the noise back in
 //! (see `CalmShaders::ok`).
@@ -30,7 +36,7 @@ struct Patch {
     edits: &'static [(&'static str, &'static str)],
 }
 
-const PATCHES: [Patch; 5] = [
+const PATCHES: [Patch; 8] = [
     Patch {
         file: "bevy_pbr/ssao/ssao.wesl",
         edits: &[(
@@ -269,6 +275,48 @@ fn evaluate_ssr(",
             ),
             ("let view_steepness = abs(Vt.z);", "let view_steepness = max(abs(Vt.z), 0.12);"),
             ("var delta_uv = depth_scale *", "var delta_uv = relief_fade * depth_scale *"),
+        ],
+    },
+    Patch {
+        file: "bevy_pbr/render/view_transformations.wesl",
+        edits: &[(
+            "    let clip_pos = view_bindings::view.clip_from_world * vec4(world_pos, 1.0);
+    return clip_pos;
+}",
+            "    return position_from_eye_to_clip(world_pos - view_bindings::view.world_position, world_pos);
+}
+
+/// For somewhere this far from the eye. (The sun's shadows have no eye: those go the old way.)
+fn position_from_eye_to_clip(off: vec3<f32>, world_pos: vec3<f32>) -> vec4<f32> {
+    if view_bindings::view.clip_from_view[3][3] == 1.0 {
+        return view_bindings::view.clip_from_world * vec4(world_pos, 1.0);
+    }
+    return view_bindings::view.clip_from_view * vec4((view_bindings::view.view_from_world * vec4(off, 0.0)).xyz, 1.0);
+}
+
+/// For a corner of a mesh. If it has bit 30, `tag` is how far out the mesh's own place is (`steady.rs`).
+fn position_local_to_clip(world_from_local: mat4x4<f32>, local: vec3<f32>, tag: u32) -> vec4<f32> {
+    let turned = (world_from_local * vec4(local, 0.0)).xyz;
+    var off = world_from_local[3].xyz - view_bindings::view.world_position;
+    if (tag & 0x40000000u) != 0u {
+        off += (vec3<f32>(vec3<u32>(tag >> 20u, tag >> 10u, tag) & vec3<u32>(1023u)) - 512.0) / 250000.0;
+    }
+    return position_from_eye_to_clip(off + turned, world_from_local[3].xyz + turned);
+}",
+        )],
+    },
+    Patch {
+        file: "bevy_pbr/render/mesh.wesl",
+        edits: &[
+            ("    view_transformations::position_world_to_clip,", "    view_transformations::position_local_to_clip,"),
+            ("    out.position = position_world_to_clip(out.world_position.xyz);", "    out.position = position_local_to_clip(world_from_local, vertex.position, mesh[vertex_no_morph.instance_index].tag);"),
+        ],
+    },
+    Patch {
+        file: "bevy_pbr/prepass/prepass.wesl",
+        edits: &[
+            ("        view_transformations::position_world_to_clip,", "        view_transformations::position_local_to_clip,"),
+            ("    out.position = position_world_to_clip(out.world_position.xyz);", "    out.position = position_local_to_clip(world_from_local, vertex.position, mesh[vertex_no_morph.instance_index].tag);"),
         ],
     },
 ];

@@ -1,0 +1,43 @@
+[package]
+name = "launcher"
+version = "1.0.0"
+edition = "2024"
+description = "Starts Escape from Redmarch, keeps it up to date, and has the news in it"
+publish = false
+
+[[bin]]
+name = "Launcher"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "x11"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16", "asm"] }
+rodio = { version = "0.20", default-features = false, features = ["vorbis"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[features]
+# Lets a test say where the game and the site are (REDMARCH_SOURCE, REDMARCH_SITE).
+elsewhere = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+# Playing films takes a fast decoder, in a test build too.
+[profile.dev]
+opt-level = 1
+[profile.dev.package.rav1d]
+opt-level = 3

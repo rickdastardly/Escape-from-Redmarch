@@ -70,7 +70,7 @@ impl Geo {
             p.y = y;
             p
         };
-        let mut ys = vec![-0.6, -0.12, 0.05, 0.18, 0.34, 0.56, 0.9, 1.5, 2.5];
+        let mut ys = vec![-0.6, -0.12, 0.05, 0.18, 0.34, 0.56, CHEST[0], CHEST[1], 2.5];
         ys.extend([0.3, 0.45, 0.6, 0.75, 0.88, 1.0].map(|t| height * t).into_iter().filter(|y| *y > 3.0));
         let reps = (TAU * r0 / BARK).round().max(1.0);
         let start = self.pos.len() as u32;
@@ -110,14 +110,16 @@ impl Geo {
                 let ang = s as f32 / sides as f32 * TAU;
                 let n = side * ang.cos() + up * ang.sin();
                 self.v(c + n * r, n, [s as f32 / sides as f32 * reps, v_off + t * len / BARK]);
-                self.col.push([0.5, 0.48, 0.45, 1.0]);
+                // (Limbs are in the shade of their own needles.)
+                let k = if r0 < 0.06 { 0.75 } else { 1.0 };
+                self.col.push([0.5 * k, 0.48 * k, 0.45 * k, 1.0]);
             }
         }
         let row = sides + 1;
         for ring in 0..rings {
             for s in 0..sides {
                 let i = start + ring * row + s;
-                self.idx.extend([i, i + row, i + 1, i + 1, i + row, i + row + 1]);
+                self.idx.extend([i, i + 1, i + row, i + 1, i + row + 1, i + row]);
             }
         }
     }
@@ -163,6 +165,39 @@ pub fn firs() -> Vec<(TreeMeshes, Vec2)> {
         })
         .collect()
 }
+
+/// Where a trunk's bark is at the height an axe goes in, all the way round, at two heights.
+#[derive(Clone, Default)]
+pub struct Girth([(f32, Vec<f32>); 2]);
+
+impl Girth {
+    /// The two rings of the trunk either side of chest height. (Not whatever sticks out of it.)
+    pub fn of(bark: &Mesh) -> Self {
+        let Some(VertexAttributeValues::Float32x3(p)) = bark.attribute(Mesh::ATTRIBUTE_POSITION) else { return default() };
+        Self(CHEST.map(|y| (y, p.iter().skip_while(|p| p[1] != y).take_while(|p| p[1] == y).map(|p| p[0].hypot(p[2])).collect())))
+    }
+
+    /// From the middle to the bark at height `y`, looking along (sin `way`, cos `way`).
+    pub fn at(&self, y: f32, way: f32) -> f32 {
+        let [low, high] = &self.0;
+        let round = |r: &[f32]| {
+            let Some(n) = r.len().checked_sub(1).filter(|n| *n > 0) else { return 0.36 };
+            let t = ((way - TAU / 4.0) / TAU).rem_euclid(1.0) * n as f32;
+            let i = (t as usize).min(n - 1);
+            r[i] + (r[i + 1] - r[i]) * (t - i as f32)
+        };
+        let (a, b) = (round(&low.1), round(&high.1));
+        a + (b - a) * ((y - low.0) / (high.0 - low.0).max(0.01)).clamp(0.0, 1.0)
+    }
+
+    /// How thick to take it for, to walk into or shoot.
+    pub fn most(&self) -> f32 {
+        self.0[0].1.iter().copied().reduce(f32::max).unwrap_or(0.36)
+    }
+}
+
+/// The rings of a trunk an axe goes in between.
+const CHEST: [f32; 2] = [0.9, 1.5];
 
 pub const FIRS: usize = 8;
 
@@ -257,6 +292,22 @@ fn fir_of(rng: &mut StdRng, height: f32, coarse: f32) -> TreeMeshes {
 
 #[cfg(test)]
 mod tests {
+    /// Every face of the wood looks the way its normals say: the limbs were once inside out, and
+    /// shone white.
+    #[test]
+    fn no_wood_is_inside_out() {
+        let mut g = Geo::default();
+        for to in [Vec3::Y, Vec3::X, Vec3::new(-0.6, -0.3, 0.7)] {
+            g.tube(Vec3::ZERO, to, 0.05, 0.02, 5, 2, 0.0);
+        }
+        g.trunk(&|y| Vec3::Y * y, 0.3, 9.0, 10, [0.3, 0.7, 0.2]);
+        for t in g.idx.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(g.pos[i as usize]));
+            let n = Vec3::from(g.nrm[t[0] as usize]) + Vec3::from(g.nrm[t[1] as usize]) + Vec3::from(g.nrm[t[2] as usize]);
+            assert!((b - a).cross(c - a).dot(n) > 0.0, "{a} {b} {c}");
+        }
+    }
+
     use super::*;
 
     /// A picture read from the assets, to look up as the graphics card would.
@@ -270,6 +321,14 @@ mod tests {
             let p = Vec2::new(uv.x.rem_euclid(1.0) * w as f32, uv.y.rem_euclid(1.0) * h as f32).as_uvec2();
             let c = self.0.get_pixel(p.x.min(w - 1), p.y.min(h - 1)).0;
             Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) / 255.0
+        }
+    }
+
+    #[test]
+    fn trunks_are_as_thick_as_they_look() {
+        for (t, _) in firs() {
+            let r = Girth::of(&t.bark).most();
+            assert!((0.27..0.56).contains(&r) && r != 0.36, "{r}");
         }
     }
 

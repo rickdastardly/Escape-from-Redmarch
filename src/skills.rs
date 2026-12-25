@@ -1,5 +1,5 @@
 //! Skills: things you get better at by doing them. There are no points to spend. Run a lot and
-//! you tire more slowly; press enough rounds into magazines and your thumbs learn the way. Twenty
+//! you tire more slowly; press enough rounds into magazines and your thumbs learn the way. Twenty-three
 //! are about you; eight more are what you know of each gun.
 //!
 //! Every rank is worth a little, and the tenth something of its own. `learn` turns what you do
@@ -12,6 +12,8 @@ use crate::{
     ai::Scav,
     audio::{Sfx, SfxKind},
     deeds::{Blow, Deed},
+    drive::{Driving, Truck},
+    factions::Ties,
     health::{Body, Hardy},
     items::{Inventory, ItemId, Rarity},
     player::Player,
@@ -28,6 +30,7 @@ pub enum Skill {
     Grit,
     Metabolism,
     Awareness,
+    Felling,
     Marksmanship,
     Recoil,
     Handling,
@@ -35,6 +38,7 @@ pub enum Skill {
     Throwing,
     Melee,
     Armour,
+    Leadership,
     Medicine,
     Stealth,
     Scavenging,
@@ -42,6 +46,7 @@ pub enum Skill {
     Building,
     Crafting,
     Bartering,
+    Driving,
     Akm,
     Ak74m,
     Aks74u,
@@ -53,7 +58,7 @@ pub enum Skill {
 }
 
 /// How many there are, guns and all.
-pub const N: usize = 28;
+pub const N: usize = 31;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
@@ -76,18 +81,18 @@ impl Group {
     }
 }
 
-use Skill::*;
+use Skill::{Akm, Ak74m, Aks74u, Armour, Awareness, Bartering, Building, Crafting, Driving as Wheel, Endurance, Felling, Grit, GunCare, Handling, Leadership, Magazines, Marksmanship, Medicine, Melee, Metabolism, Mr133, P38, Pm, Recoil, Scavenging, Slr, Stealth, Strength, Throwing, Vitality, Vss};
 
 impl Skill {
     pub const ALL: [Skill; N] = [
-        Endurance, Strength, Vitality, Grit, Metabolism, Awareness, Marksmanship, Recoil, Handling, Magazines, Throwing, Melee, Armour, Medicine, Stealth, Scavenging, GunCare, Building, Crafting, Bartering, Akm, Ak74m, Aks74u, Slr, Mr133, Vss, P38, Pm,
+        Endurance, Strength, Vitality, Grit, Metabolism, Awareness, Felling, Marksmanship, Recoil, Handling, Magazines, Throwing, Melee, Armour, Leadership, Medicine, Stealth, Scavenging, GunCare, Building, Crafting, Bartering, Wheel, Akm, Ak74m, Aks74u, Slr, Mr133, Vss, P38, Pm,
     ];
 
     pub fn group(self) -> Group {
         match self as usize {
-            0..=5 => Group::Body,
-            6..=12 => Group::Combat,
-            13..=19 => Group::Fieldcraft,
+            0..=6 => Group::Body,
+            7..=14 => Group::Combat,
+            15..=22 => Group::Fieldcraft,
             _ => Group::Guns,
         }
     }
@@ -109,6 +114,17 @@ impl Skill {
 
     /// The mastery of a gun.
     pub fn of(gun: HandKind) -> Option<Skill> {
+        // (Guns made of another's parts go by what you know of that one.)
+        let gun = match gun {
+            HandKind::Rpk74 => HandKind::Ak74m,
+            HandKind::Vityaz | HandKind::Mp5 | HandKind::Sterling => HandKind::Aks74u,
+            HandKind::M4 | HandKind::L85 => HandKind::Ak74m,
+            HandKind::No4 => HandKind::Vss,
+            HandKind::M1911 => HandKind::Makarov,
+            HandKind::Saiga12 => HandKind::Mr133,
+            HandKind::Stechkin => HandKind::Makarov,
+            k => k,
+        };
         Skill::ALL.into_iter().find(|s| s.gun().is_some_and(|g| HandKind::from_item(g) == gun))
     }
 
@@ -121,6 +137,7 @@ impl Skill {
             Grit => "grit",
             Metabolism => "metabolism",
             Awareness => "awareness",
+            Felling => "felling",
             Marksmanship => "marksmanship",
             Recoil => "recoil",
             Handling => "handling",
@@ -128,6 +145,7 @@ impl Skill {
             Throwing => "throwing",
             Melee => "melee",
             Armour => "armour",
+            Leadership => "leadership",
             Medicine => "medicine",
             Stealth => "stealth",
             Scavenging => "scavenging",
@@ -135,6 +153,7 @@ impl Skill {
             Building => "building",
             Crafting => "crafting",
             Bartering => "bartering",
+            Wheel => "driving",
             Akm => "m_rifle",
             Ak74m => "m_ak74m",
             Aks74u => "m_aks74u",
@@ -154,6 +173,7 @@ impl Skill {
             Grit => "Grit",
             Metabolism => "Metabolism",
             Awareness => "Awareness",
+            Felling => "Axe and pick",
             Marksmanship => "Marksmanship",
             Recoil => "Recoil control",
             Handling => "Weapon handling",
@@ -161,6 +181,7 @@ impl Skill {
             Throwing => "Throwing",
             Melee => "Close combat",
             Armour => "Armour",
+            Leadership => "Leadership",
             Medicine => "Field medicine",
             Stealth => "Quiet movement",
             Scavenging => "Scavenging",
@@ -168,6 +189,7 @@ impl Skill {
             Building => "Building",
             Crafting => "Crafting",
             Bartering => "Bartering",
+            Wheel => "Driving",
             gun => gun.gun().map_or("", |g| g.def().name),
         }
     }
@@ -181,6 +203,7 @@ impl Skill {
             Grit => "Keep your head with rounds going past it",
             Metabolism => "Eat and drink before you need to",
             Awareness => "Spot scavs before they spot you, and find new places",
+            Felling => "Chop trees down, break rocks and ore",
             Marksmanship => "Hit scavs, the further off the better",
             Recoil => "Fire your guns, in bursts most of all",
             Handling => "Reload, bring your sights up, clear jams",
@@ -188,6 +211,7 @@ impl Skill {
             Throwing => "Throw grenades",
             Melee => "Hit scavs with a hatchet or a pickaxe",
             Armour => "Walk in armour, and let it do its job",
+            Leadership => "Win people over, take ground and hold it, keep friends with you",
             Medicine => "Treat wounds",
             Stealth => "Move slowly, crouched or prone, near scavs most of all",
             Scavenging => "Search containers and bodies",
@@ -195,6 +219,7 @@ impl Skill {
             Building => "Build, and mend what you've built",
             Crafting => "Craft things",
             Bartering => "Buy and sell",
+            Wheel => "Drive. Rough ground teaches you more than road",
             _ => "Fire it, hit with it, reload it",
         }
     }
@@ -209,6 +234,7 @@ impl Skill {
             Grit => format!("Pain and near misses shake you {} less", pc(GRIT)),
             Metabolism => format!("Hunger and thirst come on {} slower, food does {} more", pc(METABOLISM), pc(METABOLISM)),
             Awareness => format!("Hear footsteps {} louder", pc(AWARENESS)),
+            Felling => format!("{} more wood, stone and ore from every blow", pc(FELLING)),
             Marksmanship => format!("Aim is {} steadier", pc(MARKSMANSHIP)),
             Recoil => format!("Guns kick {} less", pc(RECOIL)),
             Handling => format!("{:.0} more ergonomics with every gun, jams cleared {} quicker", HANDLING * r as f32, pc(JAMS)),
@@ -216,6 +242,7 @@ impl Skill {
             Throwing => format!("Throw {} harder", pc(THROWING)),
             Melee => format!("Blows do {} more and tire your arms {} less", pc(MELEE), pc(MELEE)),
             Armour => format!("Armour wears {} slower", pc(ARMOUR)),
+            Leadership => format!("Guards cost {} less, friends who go down are back {} sooner", pc(HIRING), pc(RALLY)),
             Medicine => format!("Treating wounds takes {} less time", pc(MEDICINE)),
             Stealth => format!("Your steps carry {} less far", pc(STEALTH)),
             Scavenging => format!("Searching is {} quicker", pc(SCAVENGING)),
@@ -223,6 +250,7 @@ impl Skill {
             Building => format!("{} chance a piece costs you nothing", pc(BUILDING)),
             Crafting => format!("{} chance of making one extra", pc(CRAFTING)),
             Bartering => format!("Prices {} better, both ways", pc(BARTERING)),
+            Wheel => format!("Trucks burn {} less fuel and take {} less harm when you hit things", pc(THIRST), pc(KNOCKS)),
             _ => format!("Kicks {} less, {:.0} more ergonomics, reloads {} quicker", pc(M_KICK), M_ERGO * r as f32, pc(M_RELOAD)),
         }
     }
@@ -236,6 +264,7 @@ impl Skill {
             Grit => "No crash when adrenaline wears off",
             Metabolism => "Food and drink mend you a little",
             Awareness => "Scavs too far off for the mini map show at its edge",
+            Felling => "Trees and rocks give in half the blows",
             Marksmanship => "Hold your breath twice as long",
             Recoil => "Your sights come back down by themselves",
             Handling => "Your gun is up the moment you stop running",
@@ -243,6 +272,7 @@ impl Skill {
             Throwing => "Full strength without winding up",
             Melee => "A blow from behind puts anyone down",
             Armour => "No pain when your armour stops a round",
+            Leadership => "A third friend can come with you",
             Medicine => "Walk at full pace while treating yourself",
             Stealth => "Crouched, your steps can't be heard at all",
             Scavenging => "Rare things turn up first",
@@ -250,7 +280,38 @@ impl Skill {
             Building => "Mending is free",
             Crafting => "The extra one, every other time",
             Bartering => "Another 5% on every price",
+            Wheel => "One lot of parts puts an engine completely right",
             _ => "Never jams in your hands",
+        }
+    }
+
+    /// What it's about: what the upgrades change, and when you'd notice.
+    pub fn about(self) -> &'static str {
+        match self {
+            Endurance => "Sprinting, jumping and climbing all draw on the same breath. Every rank makes each of them cost less of it, so you run further before you slow and get to cover with something left.",
+            Strength => "Past a certain weight you walk slower, tire faster and make more noise. Every rank moves that line further off, so you bring more home from each trip.",
+            Vitality => "How your body copes with being hurt. Every rank slows bleeding, which buys you time to find a bandage, and closes the wounds you've treated sooner.",
+            Grit => "Rounds going past and pain both shake your aim and narrow what you see. Every rank takes the edge off, so you can still shoot back when you're being shot at.",
+            Metabolism => "Hunger and thirst never stop. Every rank slows both down and gets more out of each tin and bottle, so you carry less food and more of everything else.",
+            Awareness => "What you hear is most of what keeps you alive. Every rank brings other people's footsteps up over the wind and rain, so you know which way to look before they do.",
+            Felling => "Wood, stone and ore for everything you build. Every rank gets more out of the same tree or rock, from the first blow to the last.",
+            Marksmanship => "Your sights drift while you aim, more when you're tired or hurt. Every rank steadies them, which matters more the further off you're shooting.",
+            Recoil => "How far each shot throws your sights off. Every rank keeps the next round closer to the last, with any gun, and adds to what a gun's own mastery gives.",
+            Handling => "Ergonomics decide how fast a gun comes up, how long you can hold it there and how it swings. Every rank adds to any gun's, and gets a jam out of it sooner.",
+            Magazines => "Loose rounds are no use until they're in a magazine. Every rank presses them in faster and makes the change itself quicker, which is when most people get shot.",
+            Throwing => "A grenade you can put through a window from across the road is worth three you can't. Every rank throws further from the same wind-up.",
+            Melee => "Hatchet and pickaxe, for when it's quiet or you're out of rounds. Every rank hits harder and leaves your arms fresher for the next swing.",
+            Armour => "Plates crack a little with every round they stop. Every rank wears them slower, so one carrier lasts more fights before it needs mending.",
+            Leadership => "People follow somebody worth following. Every rank makes guards cheaper for the ground you hold, and gets friends who've been hurt back at your side sooner.",
+            Medicine => "Bandages, splints, needles and surgery all take time you may not have. Every rank makes every one of them quicker.",
+            Stealth => "Every step can be heard so far and no further. Every rank shortens that, on any ground, so you can get closer or get past.",
+            Scavenging => "Going through a drawer or a dead man's pockets leaves you with your head down. Every rank gets you through them faster.",
+            GunCare => "Every shot wears a gun, and a worn gun jams. Every rank slows the wear and makes jams rarer, so it stays good further from a workbench.",
+            Building => "Walls, floors and doors cost what you've carried home. Every rank gives each piece a better chance of going up without using any of it.",
+            Crafting => "Whatever you make, at a bench or by hand. Every rank gives a better chance of a second one out of the same materials.",
+            Bartering => "Traders open high and buy low. Every rank narrows that at both ends, on top of whatever they think of you.",
+            Wheel => "Fuel's scarce and trucks don't mend themselves. Every rank gets more road out of a tank and takes the sting out of trees, ditches and people.",
+            _ => "What you know of this one gun, on top of recoil control and weapon handling. It only counts while it's in your hands.",
         }
     }
 }
@@ -262,6 +323,11 @@ const VITALITY: f32 = 0.04;
 const GRIT: f32 = 0.05;
 const METABOLISM: f32 = 0.03;
 const AWARENESS: f32 = 0.06;
+const FELLING: f32 = 0.05;
+const HIRING: f32 = 0.04;
+const RALLY: f32 = 0.05;
+const THIRST: f32 = 0.03;
+const KNOCKS: f32 = 0.05;
 const MARKSMANSHIP: f32 = 0.03;
 const RECOIL: f32 = 0.02;
 const HANDLING: f32 = 1.2;
@@ -313,6 +379,13 @@ impl Skills {
         }
         let (a, b) = (STEP * (r * r) as f32, STEP * ((r + 1) * (r + 1)) as f32);
         ((self.0[s as usize] - a) / (b - a)).clamp(0.0, 1.0)
+    }
+
+    /// Practice towards the next rank, and what it takes: (so far, wanted).
+    pub fn towards(&self, s: Skill) -> (f32, f32) {
+        let r = self.rank(s).min(TOP - 1);
+        let from = STEP * (r * r) as f32;
+        (self.0[s as usize] - from, STEP * ((r + 1) * (r + 1)) as f32 - from)
     }
 
     /// Add practice. True if that made a new rank.
@@ -380,6 +453,10 @@ pub struct Knack {
     pub free_piece: f32,
     pub extra: f32,
     pub prices: f32,
+    /// What comes off a tree or a rock, what a truck burns, and what a knock does to it.
+    pub haul: f32,
+    pub thirst: f32,
+    pub knocks: f32,
     pub top: Tops,
 }
 
@@ -404,6 +481,8 @@ pub struct Tops {
     pub as_new: bool,
     pub free_mending: bool,
     pub no_jams: bool,
+    pub fell: bool,
+    pub mechanic: bool,
 }
 
 impl Default for Knack {
@@ -445,6 +524,9 @@ impl Skills {
             free_piece: BUILDING * r(Building),
             extra: if top(Crafting) { 0.5 } else { CRAFTING * r(Crafting) },
             prices: BARTERING * r(Bartering) + if top(Bartering) { 0.05 } else { 0.0 },
+            haul: more(Felling, FELLING),
+            thirst: less(Wheel, THIRST),
+            knocks: less(Wheel, KNOCKS),
             top: Tops {
                 wind: top(Endurance),
                 cuts: top(Vitality),
@@ -463,10 +545,22 @@ impl Skills {
                 silent: top(Stealth),
                 as_new: top(GunCare),
                 free_mending: top(Building),
+                fell: top(Felling),
+                mechanic: top(Wheel),
                 no_jams: gun.is_some_and(top),
             },
         }
     }
+}
+
+/// What a guard costs somebody with this rank of leadership, out of `full`, and how long a friend's
+/// laid up for, out of `days`.
+pub fn hiring(lead: u32, full: u32) -> u32 {
+    (full as f32 * (1.0 - HIRING * lead as f32)).round() as u32
+}
+
+pub fn laid_up(lead: u32, days: f32) -> f32 {
+    days * (1.0 - RALLY * lead as f32)
 }
 
 /// A skill has gone up, to this rank.
@@ -509,11 +603,14 @@ pub fn lesson(d: &Deed) -> Vec<(Skill, f32)> {
         Deed::Searched { .. } => vec![(Scavenging, 0.3)],
         Deed::Unlocked => vec![(Scavenging, 1.5)],
         Deed::Built(_) => vec![(Building, 0.7)],
+        Deed::Claimed => vec![(Leadership, 6.0)],
+        Deed::Held | Deed::Befriended => vec![(Leadership, 5.0)],
         Deed::Mended => vec![(Building, 1.0)],
+        Deed::Trained(what, good) => crate::gym::lesson(what, good),
         Deed::Crafted(..) => vec![(Crafting, 1.0)],
         Deed::Repaired => vec![(GunCare, 3.5)],
         Deed::Fitted => vec![(GunCare, 0.8)],
-        Deed::Traded(n) => vec![(Bartering, (n as f32 / 90.0).clamp(0.15, 2.0))],
+        Deed::Traded(n) | Deed::Sold(n) => vec![(Bartering, (n as f32 / 90.0).clamp(0.15, 2.0))],
         Deed::Discovered(_) => vec![(Awareness, 3.0)],
         Deed::Task { .. } | Deed::Lived | Deed::HeldOff => vec![],
     }
@@ -524,7 +621,8 @@ fn learn(
     time: Res<Time>,
     mode: Res<UiMode>,
     mut skills: ResMut<Skills>,
-    (inv, hands, body): (Res<Inventory>, Res<Hands>, Res<Body>),
+    (inv, hands, body, ties): (Res<Inventory>, Res<Hands>, Res<Body>, Res<Ties>),
+    (driving, trucks, mut chopped): (Option<Res<Driving>>, Query<&Truck>, MessageReader<crate::felling::Blow>),
     players: Query<(&Player, &Transform)>,
     scavs: Query<(&Scav, &Transform)>,
     mut deeds: MessageReader<Deed>,
@@ -534,6 +632,7 @@ fn learn(
 ) {
     if matches!(*mode, UiMode::Menu | UiMode::Dead) {
         deeds.clear();
+        chopped.clear();
         return;
     }
     let Ok((p, at)) = players.single() else { return };
@@ -543,7 +642,17 @@ fn learn(
     for d in deeds.read() {
         lesson(d).into_iter().for_each(|(s, much)| add(s, much));
     }
+    for b in chopped.read().filter(|b| !b.theirs) {
+        add(Felling, if b.left <= 0.0 { 2.0 } else { 0.35 });
+    }
     if *mode == UiMode::Play {
+        // At the wheel, by the metre, and more of it where there's no road under you.
+        if let Some(t) = driving.filter(|d| !d.ride).and_then(|d| d.truck).and_then(|e| trucks.get(e).ok()) {
+            let rough = 1.0 + (t.go.slip * 0.25).min(1.0);
+            add(Skill::Driving, t.go.vel.length() * dt / 220.0 * rough);
+        }
+        let with = ties.folk.values().filter(|b| b.along && b.waits.is_none()).count();
+        add(Leadership, dt * 0.012 * with as f32);
         let nearest = scavs.iter().filter(|(s, _)| !s.dead).map(|(s, t)| (t.translation.distance(at.translation), s.sees || s.awareness > 0.6)).min_by(|a, b| a.0.total_cmp(&b.0));
         // On your feet.
         if p.grounded && p.moving > 0.3 {
@@ -595,12 +704,16 @@ fn learn(
     }
 }
 
-fn apply(skills: Res<Skills>, hands: Res<Hands>, mut players: Query<&mut Player>, mut inv: ResMut<Inventory>, mut body: ResMut<Body>, mut last: Local<Option<Knack>>) {
+fn apply(skills: Res<Skills>, mut ties: ResMut<Ties>, hands: Res<Hands>, mut players: Query<&mut Player>, mut inv: ResMut<Inventory>, mut body: ResMut<Body>, mut last: Local<Option<Knack>>) {
     // The inventory is only touched when something changed, so it doesn't redraw every frame.
     let worn = || inv.slots.iter().flatten().map(|i| i.weight()).sum::<f32>() + inv.rig.as_ref().map_or(0.0, |(r, _)| r.id.weight()) + inv.backpack.as_ref().map_or(0.0, |(b, _)| b.id.weight());
     let back = STRENGTH * skills.rank(Strength) as f32 + if skills.topped(Strength) { worn() } else { 0.0 };
     if (inv.back - back).abs() > 0.01 {
         inv.back = back;
+    }
+    let lead = skills.rank(Leadership);
+    if ties.lead != lead {
+        ties.lead = lead;
     }
     let k = skills.knack(hands.kind);
     let hardy = Hardy { bleed: k.bleed, mend: k.mend, shaken: k.shaken, appetite: k.appetite, cuts: k.top.cuts, no_crash: k.top.no_crash };
@@ -666,7 +779,7 @@ mod tests {
         for (i, s) in Skill::ALL.into_iter().enumerate() {
             assert_eq!(s as usize, i, "{s:?} is out of order");
             assert!(dir.join(format!("{}.png", s.key())).exists(), "{s:?} has no picture");
-            assert!(!s.name().is_empty() && !s.how().is_empty() && !s.top().is_empty() && !s.gives(3).is_empty());
+            assert!(!s.name().is_empty() && !s.how().is_empty() && s.about().len() > 80 && !s.top().is_empty() && !s.gives(3).is_empty());
         }
         for g in crate::items::GUNS {
             assert!(Skill::of(HandKind::from_item(g)).is_some(), "no mastery of {g:?}");

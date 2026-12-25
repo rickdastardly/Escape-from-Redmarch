@@ -64,6 +64,8 @@ pub struct Scans {
     models: HashMap<&'static str, (Handle<Mesh>, Handle<StandardMaterial>)>,
     windows: HashMap<&'static str, Handle<Mesh>>,
     glass: Handle<StandardMaterial>,
+    /// One wheel, for the car that came without any, facing -X.
+    wheel: (Handle<Mesh>, Handle<StandardMaterial>),
     /// The dark under a car: a flat card, one metre square, and its picture.
     under: (Handle<Mesh>, Handle<StandardMaterial>),
 }
@@ -89,6 +91,7 @@ impl Scans {
             models.insert(id, (kit.mesh(&format!("vehicles/{id}.glb"), 0), mat));
         }
         let windows = CARS.iter().filter(|c| c.glass).map(|c| (c.id, kit.mesh(&format!("vehicles/{}.glb", c.id), 1))).collect();
+        let wheel = (kit.mesh("vehicles/sedan_wheel.glb", 0), models["sedan_a"].1.clone());
         // Dusty car windows: you can just make out the seats.
         let glass = mats.add(StandardMaterial {
             base_color: Color::srgba(0.13, 0.14, 0.135, 0.72),
@@ -108,7 +111,7 @@ impl Scans {
             ..default()
         });
         let under = (meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(0.5))), shade);
-        Self { models, windows, glass, under }
+        Self { models, windows, glass, wheel, under }
     }
 
     /// Leave a car at `at` on ground sloping as `ground` (its up), nose towards `yaw` (0 is -Z).
@@ -127,6 +130,14 @@ impl Scans {
         ));
         if let Some(w) = self.windows.get(c.id) {
             e.with_child((Mesh3d(w.clone()), MeshMaterial3d(self.glass.clone()), Transform::default(), NotShadowCaster));
+        }
+        if c.id == "sedan_b" {
+            // On soft tyres, each stopped at its own angle, with the front ones turned a little.
+            for (i, (x, z)) in [(-0.745, 1.42), (0.745, 1.42), (-0.745, -1.14), (0.745, -1.14)].into_iter().enumerate() {
+                let steer = if z > 0.0 { 0.22 } else { 0.0 } + if x > 0.0 { std::f32::consts::PI } else { 0.0 };
+                let turn = Quat::from_rotation_y(steer) * Quat::from_rotation_x(1.7 * i as f32);
+                e.with_child((Mesh3d(self.wheel.0.clone()), MeshMaterial3d(self.wheel.1.clone()), Transform::from_xyz(x, 0.27, z).with_rotation(turn)));
+            }
         }
         // It hides the sky a puddle would mirror under there, too.
         let card = Transform::from_xyz(0.0, 0.004, 0.0).with_scale(Vec3::new(c.body.x + 0.42, 1.0, c.body.z + 0.25));

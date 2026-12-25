@@ -29,6 +29,9 @@ pub enum Foe {
     Garrison,
     Guard,
     Sexton,
+    /// The Red Tide's, and the Chapter's.
+    Tide,
+    Chapter,
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -56,14 +59,22 @@ pub enum Deed {
     /// A container looked into for the first time.
     Searched { drop: bool },
     Unlocked,
+    /// Your banner put up, an attack on what you hold seen off, and somebody won over.
+    Claimed,
+    Held,
+    Befriended,
     Built(Piece),
     Mended,
+    /// One repetition at the weights, the bag or the bar, and how good it was (gym.rs).
+    Trained(Piece, f32),
     Crafted(ItemId, u32),
     /// A gun or piece of armour put right.
     Repaired,
     Fitted,
     /// Banknotes that changed hands.
     Traded(u32),
+    /// And what you were paid for something of yours.
+    Sold(u32),
     Task { main: bool },
     /// Somewhere you hadn't been.
     Discovered(usize),
@@ -83,8 +94,12 @@ pub enum Blow {
 /// Places worth finding: name, and where (x, z), and how near counts.
 pub static PLACES: LazyLock<Vec<(&'static str, f32, f32, f32)>> = LazyLock::new(|| {
     // (A save knows them by number: add new ones at the end.)
-    let rest = REGION.places.iter().map(|p| (p.name, p.frame.at.x, p.frame.at.y, p.half.min_element().max(14.0)));
-    MIDDLE.iter().copied().chain(rest).chain(REGION.lakes.iter().skip(1).map(|l| (l.name, l.at.x, l.at.y, l.r + 16.0))).collect()
+    let mut all = MIDDLE.to_vec();
+    for (land, later) in (0..3).flat_map(|n| REGION.lands.iter().map(move |l| (l, n))) {
+        all.extend(REGION.places[land.places.clone()].iter().filter(|p| p.later == later).map(|p| (p.name, p.frame.at.x, p.frame.at.y, p.half.min_element().max(14.0))));
+        all.extend(REGION.lakes[land.lakes.clone()].iter().filter(|l| l.later as u8 == later && l.at != crate::terrain::LAKE).map(|l| (l.name, l.at.x, l.at.y, l.r + 16.0)));
+    }
+    all
 });
 const MIDDLE: &[(&str, f32, f32, f32)] = &[
     ("Mara's camp", 18.0, -30.0, 10.0),
@@ -119,9 +134,11 @@ pub(crate) fn foe(s: &Scav) -> Foe {
     match s.role {
         Role::Sexton => Foe::Sexton,
         Role::Guard(_) => Foe::Guard,
-        Role::Scav if s.raid => Foe::Raider,
-        Role::Scav => Foe::Scav,
-        Role::Garrison => Foe::Garrison,
+        _ if s.side == crate::factions::Side::Garrison => Foe::Garrison,
+        _ if s.side == crate::factions::Side::Tide => Foe::Tide,
+        _ if s.side == crate::factions::Side::Chapter => Foe::Chapter,
+        _ if s.raid => Foe::Raider,
+        _ => Foe::Scav,
     }
 }
 

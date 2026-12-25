@@ -16,9 +16,9 @@ list is where the gunfire comes from, so what's heard is what was fired, on the 
 Times in timeline.json are seconds, or "bar:beat" counted from where the music starts ("5:2" is
 bar 5, beat 2, both from 0). Moving the music moves everything pinned to it.
 """
-import glob, json, math, os, re, subprocess, sys
+import glob, json, math, multiprocessing, os, re, subprocess, sys
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(HERE)
@@ -67,6 +67,9 @@ class Shot:
             s.name, s.cache = name, {}
             s.files = sorted(glob.glob(f'{FOOT}/{name}/f_*.png'))
             s.film = next((f for f in (f'{FOOT}/{name}.mp4', f'{FOOT}/{name}/{name}.mp4') if os.path.exists(f)), None)
+            # A shot filmed in part keeps its frames' numbers: what's before the first is that one again.
+            if s.files:
+                s.files = [s.files[0]] * (int(re.search(r'(\d+)\.png$', s.files[0])[1]) - 1) + s.files
             s.count = len(s.files)
             if not s.files and s.film:
                 out = subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets,width,height', '-of', 'csv=p=0', s.film], capture_output=True, text=True).stdout
@@ -97,8 +100,21 @@ class Shot:
                 raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{(i + 0.25) / SRC:.4f}', '-i', self.film, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
                 im = Image.frombytes('RGB', (self.w, self.h), raw)
             g = T.get('grade', {})
+            # "haze": the darkest a hazy view gets, taken back down to black.
+            a = g.get('haze', {}).get(self.name, 0)
+            if a:
+                im = im.point([max(0, min(255, int((v - a) * 250 / (250 - a)))) for v in range(256)] * 3)
             im = ImageEnhance.Contrast(im).enhance(g.get('contrast', 1.0) * g.get('punch', {}).get(self.name, 1.0))   # "punch": more contrast for one hazy shot
             im = ImageEnhance.Color(im).enhance(g.get('colour', 1.0))
+            # "shade": how much of the colour to take out of the darkest parts, which go blue under a clear sky.
+            # Then whatever's still bluest of all in the dark goes grey, so that black steel and tarmac stay black.
+            if g.get('shade') and self.name not in g.get('moonlit', []):
+                grey = im.convert('L')
+                im = Image.composite(grey.convert('RGB'), im, grey.point([int(255 * g['shade'] * max(0.0, 1 - v / 110)) for v in range(256)]))
+                r, green, b = im.split()
+                blue = ImageChops.subtract(b, ImageChops.lighter(r, green)).point([min(255, v * 40) for v in range(256)])
+                dark = grey.point([int(230 * max(0.0, min(1.0, (150 - v) / 50))) for v in range(256)])
+                im = Image.composite(grey.convert('RGB'), im, ImageChops.multiply(blue, dark))
             lift = g.get('lift', {}).get(self.name)
             self.cache[i] = ImageEnhance.Brightness(im).enhance(lift) if lift else im
         return self.cache[i]
@@ -344,14 +360,20 @@ def captions():
             f.write(f"{i}\n{stamp(when(v['at']))} --> {stamp(when(v['until']))}\n{v['words']}\n\n")
 
 
+def drawn(i):
+    return render(i / FPS).tobytes()
+
+
 def film(out):
     save_sound('sound.wav')
     enc = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', 'sound.wav', '-c:v', 'libx264', '-preset', 'veryfast' if QUICK else 'slow', '-crf', '24' if QUICK else '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', out], stdin=subprocess.PIPE)
     n = int(END * FPS)
-    for i in range(n):
-        enc.stdin.write(render(i / FPS).tobytes())
-        if i % (FPS * 5) == 0:
-            print(f'{i / FPS:.0f} of {END:.0f} s', file=sys.stderr)
+    # Five seconds at a time, shared between the processors.
+    with multiprocessing.Pool(int(os.environ.get('JOBS', 0)) or None) as pool:
+        for a in range(0, n, FPS * 5):
+            for im in pool.imap(drawn, range(a, min(n, a + FPS * 5)), 5):
+                enc.stdin.write(im)
+            print(f'{min(n, a + FPS * 5) / FPS:.0f} of {END:.0f} s', file=sys.stderr)
     enc.stdin.close()
     enc.wait()
 

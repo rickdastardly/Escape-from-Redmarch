@@ -34,6 +34,8 @@ pub struct Moving(pub Role);
 pub struct LeftArm {
     pub kind: HandKind,
     pub anchor: Vec3,
+    /// Which way the forearm runs back from the hand, as it's posed on this gun.
+    pub forearm: Vec3,
 }
 
 /// The right arm, and where its hand is on the grip.
@@ -160,11 +162,13 @@ fn split_arms(
             hand.iter().sum::<Vec3>() / hand.len().max(1) as f32
         };
         let (left, right_at) = (middle(1 - right), middle(right));
+        let sleeve: Vec<Vec3> = idx.chunks_exact(3).zip(&of).filter(|(_, i)| **i != right).map(|(t, _)| pos[t[0] as usize]).filter(|p| (0.18..0.32).contains(&p.distance(left))).collect();
+        let forearm = (sleeve.iter().sum::<Vec3>() / sleeve.len().max(1) as f32 - left).normalize_or(Vec3::Z);
         let (r, l) = (only(m, &idx, &of, |id| id == right), only(m, &idx, &of, |id| id != right));
         let (r, l) = (meshes.add(r), meshes.add(l));
         commands.entity(e).remove::<Mesh3d>().with_children(|p| {
             p.spawn((RightArm { kind, anchor: right_at }, Mesh3d(r), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
-            p.spawn((LeftArm { kind, anchor: left }, Mesh3d(l), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
+            p.spawn((LeftArm { kind, anchor: left, forearm }, Mesh3d(l), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
         });
     }
 }
@@ -309,6 +313,12 @@ struct Works {
     by: By,
     /// The back of a round in the chamber.
     breech: Vec3,
+    /// How much the magazine has to be rocked in: some go straight up.
+    rocks: f32,
+    /// How far round to the left the magazine is, about the line of the barrel, and what it turns about.
+    side: Option<(f32, Vec3)>,
+    /// How far from where a Kalashnikov's is its handle is, for a right hand going to it.
+    knob: Vec3,
 }
 
 impl Works {
@@ -328,15 +338,26 @@ impl Works {
 }
 
 fn works(kind: HandKind) -> Option<Works> {
-    let rifle = Works { hold: Vec3::new(0.0, -0.10, -0.185), lip: Some(Vec3::new(0.0, 0.004, -0.168)), out: Vec3::new(-0.03, -0.30, 0.30), top: Vec3::new(0.0, 0.026, -0.104), bolt: Vec3::new(0.0, 0.075, -0.115), travel: 0.075, by: By::Right, breech: Vec3::new(0.0, 0.050, -0.145) };
-    let pistol = Works { by: By::Over, hold: Vec3::new(0.0, -0.12, 0.03), lip: None, out: Vec3::new(-0.03, -0.30, 0.22), top: Vec3::new(0.0, -0.020, 0.008), bolt: Vec3::new(0.0, 0.050, 0.002), travel: 0.027, breech: Vec3::ZERO };
+    let rifle = Works { hold: Vec3::new(0.0, -0.10, -0.185), lip: Some(Vec3::new(0.0, 0.004, -0.168)), out: Vec3::new(-0.03, -0.30, 0.30), top: Vec3::new(0.0, 0.026, -0.104), bolt: Vec3::new(0.0, 0.075, -0.115), travel: 0.075, by: By::Right, breech: Vec3::new(0.0, 0.050, -0.145), rocks: 1.0, side: None, knob: Vec3::ZERO };
+    let pistol = Works { by: By::Over, hold: Vec3::new(0.0, -0.12, 0.03), lip: None, out: Vec3::new(-0.03, -0.30, 0.22), top: Vec3::new(0.0, -0.020, 0.008), bolt: Vec3::new(0.0, 0.050, 0.002), travel: 0.027, breech: Vec3::ZERO, rocks: 1.0, side: None, knob: Vec3::ZERO };
     Some(match kind {
         HandKind::Rifle => rifle,
+        // (Their magazines are wider or slimmer than the rifle's, but come out the same way.)
+        HandKind::Rpk74 | HandKind::Saiga12 => Works { top: Vec3::new(0.0, 0.031, -0.101), hold: Vec3::new(0.0, -0.11, -0.20), ..rifle },
+        HandKind::Vityaz => Works { top: Vec3::new(0.0, 0.031, -0.120), hold: Vec3::new(0.0, -0.11, -0.165), ..rifle },
+        HandKind::M4 => Works { hold: Vec3::new(0.0, -0.085, -0.140), lip: Some(Vec3::new(0.0, 0.010, -0.149)), top: Vec3::new(0.0, 0.017, -0.092), bolt: Vec3::new(0.0, 0.060, 0.030), travel: 0.075, by: By::Over, breech: Vec3::new(0.0, 0.037, -0.118), rocks: 0.1, ..rifle },
+        HandKind::Mp5 => Works { hold: Vec3::new(0.0, -0.095, -0.140), lip: Some(Vec3::new(0.0, 0.008, -0.143)), top: Vec3::new(0.0, 0.012, -0.105), bolt: Vec3::new(-0.034, 0.054, -0.2825), travel: 0.080, by: By::Left, breech: Vec3::new(0.0, 0.030, -0.130), rocks: 0.45, ..rifle },
+        // (Worked out as if it hung down like anybody else's, then swung round.)
+        HandKind::Sterling => Works { out: Vec3::new(0.26, -0.14, 0.26), hold: Vec3::new(0.0, -0.084, -0.170), lip: Some(Vec3::new(0.0, 0.010, -0.180)), top: Vec3::new(-0.017, 0.031, -0.142), bolt: Vec3::new(0.037, 0.037, -0.119), travel: 0.095, by: By::Right, breech: Vec3::new(0.0, 0.031, -0.180), rocks: 0.1, side: Some((-0.5 * PI, Vec3::new(0.0, 0.031, 0.0))), knob: Vec3::new(0.0, -0.029, -0.014), ..rifle },
+        // (The magazine is behind the trigger, and the hand goes over the top to a handle on the right.)
+        HandKind::L85 => Works { hold: Vec3::new(0.0, -0.075, 0.105), lip: Some(Vec3::new(0.0, 0.015, 0.094)), out: Vec3::new(-0.05, -0.30, 0.22), top: Vec3::new(0.0, 0.022, 0.151), bolt: Vec3::new(0.030, 0.072, 0.156), travel: 0.075, by: By::Over, breech: Vec3::new(0.0, 0.042, 0.075), rocks: 0.25, ..rifle },
+        HandKind::No4 => Works { hold: Vec3::new(0.0, -0.035, -0.150), lip: Some(Vec3::new(0.0, 0.026, -0.169)), top: Vec3::new(0.0, 0.030, -0.104), bolt: Vec3::new(0.034, 0.012, 0.008), travel: 0.095, by: By::Right, breech: Vec3::new(0.0, 0.044, -0.155), rocks: 0.5, knob: Vec3::new(0.012, 0.007, 0.128), ..rifle },
+        HandKind::M1911 => Works { top: Vec3::new(0.0, 0.009, 0.004), bolt: Vec3::new(0.0, 0.054, 0.006), travel: 0.038, ..pistol },
         HandKind::Ak74m => Works { top: Vec3::new(0.0, 0.031, -0.101), ..rifle },
         HandKind::Aks74u => Works { travel: 0.065, lip: Some(Vec3::new(0.0, -0.012, -0.175)), top: Vec3::new(0.0, 0.002, -0.108), ..rifle },
         HandKind::Vss => Works { hold: Vec3::new(0.0, -0.055, -0.15), lip: Some(Vec3::new(0.0, 0.0, -0.171)), top: Vec3::new(0.0, 0.016, -0.108), bolt: Vec3::new(0.0, 0.055, -0.15), travel: 0.07, ..rifle },
-        HandKind::Pistol | HandKind::Makarov => pistol,
-        HandKind::Mr133 => Works { hold: Vec3::new(0.0, -0.055, -0.15), lip: None, out: Vec3::new(-0.05, -0.30, 0.28), top: Vec3::ZERO, bolt: Vec3::ZERO, travel: 0.085, by: By::Right, breech: Vec3::ZERO },
+        HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin => pistol,
+        HandKind::Mr133 => Works { hold: Vec3::new(0.0, -0.055, -0.15), lip: None, out: Vec3::new(-0.05, -0.30, 0.28), top: Vec3::ZERO, bolt: Vec3::ZERO, travel: 0.085, by: By::Right, breech: Vec3::ZERO, rocks: 1.0, side: None, knob: Vec3::ZERO },
         HandKind::Slr => Works { hold: Vec3::new(0.0, -0.075, -0.154), lip: Some(Vec3::new(0.0, 0.010, -0.193)), top: Vec3::new(0.0, 0.028, -0.114), bolt: Vec3::new(-0.045, 0.040, -0.200), travel: 0.085, by: By::Left, ..rifle },
         _ => return None,
     })
@@ -398,6 +419,8 @@ pub struct Pose {
     pub mag_there: bool,
     /// Bolt, slide or pump: 0 forward, 1 right back.
     pub back: f32,
+    /// How far a bolt that turns is turned up.
+    pub twist: f32,
     pub shell: bool,
     /// How the gun itself is brought up and tipped over so you can see what you're at: moved, and
     /// turned about X, Y and Z.
@@ -407,7 +430,20 @@ pub struct Pose {
 
 impl Pose {
     fn still(hold: Vec3) -> Self {
-        Self { reach: 0.0, at: hold, turn: Quat::IDENTITY, right: Vec3::ZERO, right_turn: Quat::IDENTITY, mag: Transform::IDENTITY, mag_there: true, back: 0.0, shell: false, lift: Vec3::ZERO, tip: Vec3::ZERO }
+        Self { reach: 0.0, at: hold, turn: Quat::IDENTITY, right: Vec3::ZERO, right_turn: Quat::IDENTITY, mag: Transform::IDENTITY, mag_there: true, back: 0.0, twist: 0.0, shell: false, lift: Vec3::ZERO, tip: Vec3::ZERO }
+    }
+
+    /// Swing the magazine, and the hand on it, round to the side it goes in.
+    fn swing(&mut self, w: &Works) {
+        let Some((by, about)) = w.side else { return };
+        let r = Quat::from_rotation_z(by);
+        let s = Transform::from_translation(about - r * about).with_rotation(r);
+        self.at = s.transform_point(self.at) + Vec3::NEG_Y * 0.008;
+        // It's held from underneath, palm up, with the forearm coming in low from the left. (Turned
+        // round with the magazine, your elbow would be over the gun.)
+        let under = Quat::from_rotation_y(-0.95) * Quat::from_rotation_x(0.12);
+        self.turn = r * self.turn * w.on_mag().inverse() * r.inverse() * under;
+        self.mag = s * self.mag * Transform::from_translation(about - r.inverse() * about).with_rotation(r.inverse());
     }
 
     /// A hand on the bolt, `on` of the way there from where it was, with the bolt `back` metres.
@@ -415,7 +451,7 @@ impl Pose {
     fn work_bolt(&mut self, w: &Works, on: f32, back: f32, off: f32) {
         if w.by == By::Right {
             // Out round the side of the receiver, and hooked over the handle.
-            let to = Vec3::new(0.036, 0.066, -0.105) + Vec3::new(0.012, -0.010, 0.040) * off + Vec3::Z * back;
+            let to = Vec3::new(0.036, 0.066, -0.105) + w.knob + Vec3::new(0.012, -0.010, 0.040) * off + Vec3::Z * back;
             self.right = to * on + Vec3::new(0.030, -0.005, 0.0) * (on * PI).sin();
             self.right_turn = Quat::IDENTITY.slerp(Quat::from_euler(EulerRot::XYZ, -0.40, 0.15, -0.80), on);
         } else {
@@ -481,10 +517,22 @@ fn tilt(w: &Works, shells: bool) -> (Vec3, Vec3) {
     if shells {
         (Vec3::new(-0.06, 0.12, -0.06), Vec3::new(0.40, 0.0, -0.80))
     } else if w.pistol() {
-        (Vec3::new(-0.06, 0.06, -0.05), Vec3::new(0.40, -0.05, -0.70))
+        (Vec3::new(-0.055, 0.035, 0.085), Vec3::new(0.50, -0.12, -0.78))
+    } else if w.side.is_some() {
+        // Rolled towards the hand that's coming, so the magazine hangs down to it.
+        (Vec3::new(0.02, 0.055, -0.05), Vec3::new(0.14, -0.10, 0.30))
     } else {
-        (Vec3::new(-0.05, 0.11, -0.06), Vec3::new(0.38, 0.0, -0.60))
+        // (A magazine behind the trigger is tucked under your arm: the muzzle goes across as well.)
+        let tip = if w.hold.z > 0.0 { Vec3::new(0.42, 0.25, -0.62) } else { Vec3::new(0.38, 0.0, -0.60) };
+        (held_up(w.hold, tip, Vec3::new(-0.02, -0.11, -0.44)), tip)
     }
+}
+
+/// How far a long gun turned by `tip` has to be moved for a spot on it, next to its grip, to come up
+/// to `to` in front of your eyes: so that what your hands are at is always in sight.
+fn held_up(spot: Vec3, tip: Vec3, to: Vec3) -> Vec3 {
+    let hip = crate::weapons::hip_pose(HandKind::Rifle);
+    to - hip.translation - hip.rotation * Quat::from_euler(EulerRot::XYZ, tip.x, tip.y, tip.z) * (spot + RIFLE_GRIP)
 }
 
 /// And to get at the bolt: rolled the other way, if its handle is on the right.
@@ -494,7 +542,8 @@ fn to_bolt(w: &Works) -> (Vec3, Vec3) {
     } else if w.by == By::Left {
         (Vec3::new(-0.03, 0.09, -0.05), Vec3::new(0.26, -0.18, -0.42))
     } else {
-        (Vec3::new(-0.10, 0.06, -0.055), Vec3::new(0.22, -0.16, 0.42))
+        let tip = Vec3::new(0.22, -0.16, 0.42);
+        if w.hold.z > 0.0 { (held_up(w.bolt, tip, Vec3::new(0.02, -0.20, -0.52)), tip) } else { (Vec3::new(-0.10, 0.06, -0.055), tip) }
     }
 }
 
@@ -541,7 +590,7 @@ fn swap(w: &Works, u: f32, empty: bool, fast: bool) -> Pose {
     } else {
         // Out: the catch, a rock forward, and away. In: hooked on by its front lip, rocked back
         // until it catches, and a slap on the bottom to be sure.
-        let rock = path(u, &[(0.13, v(0.0)), (0.17, v(0.08)), (0.215, v(0.40)), (GONE, v(0.55)), (COMES, v(0.62)), (0.60, v(0.40)), (0.635, v(0.36)), (0.69, v(0.0)), (0.72, v(0.0))]).x;
+        let rock = path(u, &[(0.13, v(0.0)), (0.17, v(0.08)), (0.215, v(0.40)), (GONE, v(0.55)), (COMES, v(0.62)), (0.60, v(0.40)), (0.635, v(0.36)), (0.69, v(0.0)), (0.72, v(0.0))]).x * w.rocks;
         let low = Vec3::new(-0.016, -0.115, 0.020);
         let by = if u < GONE + 0.04 {
             path(u, &[(0.18, Vec3::ZERO), (0.215, Vec3::new(0.0, -0.014, 0.004)), (0.275, low), (GONE, w.out), (GONE + 0.04, w.out)])
@@ -586,6 +635,7 @@ fn swap(w: &Works, u: f32, empty: bool, fast: bool) -> Pose {
         p.lift = path(u, &keys.iter().map(|k| (k.0, k.1.0)).collect::<Vec<_>>());
         p.tip = path(u, &keys.iter().map(|k| (k.0, k.1.1)).collect::<Vec<_>>());
     }
+    p.swing(w);
     // The left hand goes home, before the right one leaves the grip or after its own work on the bolt.
     let home = if empty && w.by == By::Right { (0.775, 0.93) } else { (end - if empty && !pistol { 0.17 } else { 0.22 }, end - 0.02) };
     p.reach = ramp(u, 0.0, 0.13) * (1.0 - ramp(u, home.0, home.1));
@@ -681,17 +731,17 @@ pub fn by_hand(kind: HandKind, u: f32) -> Option<Pose> {
 
 /// Where a part of somebody else's gun is: during a reload (`by_hand`), or `since` their last shot.
 pub fn their_part(kind: HandKind, role: Role, reload: Option<&Pose>, since: f32) -> Transform {
-    let travel = works(kind).map_or(0.0, |w| w.travel);
     let back = match reload {
         Some(p) => p.back,
         None if kind == HandKind::Mr133 => pumped(since),
+        None if kind == HandKind::No4 => drawn(since),
         None => ramp(since, 0.0, 0.025) * (1.0 - ramp(since, 0.03, 0.08)),
     };
     match (role, reload) {
         (Role::Magazine, Some(p)) => magazine(kind, p),
         (Role::Magazine, None) => Transform::IDENTITY,
         (Role::Handle, None) => Transform::IDENTITY,
-        _ => Transform::from_translation(Vec3::Z * travel * back),
+        _ => works(kind).map_or(Transform::IDENTITY, |w| bolt(kind, &w, back, 0.0)),
     }
 }
 
@@ -734,11 +784,14 @@ fn look(w: &Works, u: f32, hip: Transform, grip: Vec3) -> Pose {
     // Out by the catch and clear of the well before it's brought up.
     let free = ramp(u, 0.10, 0.17) * (1.0 - ramp(u, 0.80, 0.86));
     let down = ramp(u, 0.15, 0.25) * (1.0 - ramp(u, 0.72, 0.82));
-    let seat = tipped(w.lip, if pistol { 0.0 } else { 0.36 * free }, Vec3::new(-0.010, -0.115, if pistol { 0.045 } else { 0.012 }) * down);
+    let seat = tipped(w.lip, if pistol { 0.0 } else { 0.36 * free * w.rocks }, Vec3::new(-0.010, -0.115, if pistol { 0.045 } else { 0.012 }) * down);
     let up = shown(w, &gun, grip, 0.16 * (u * 9.0).sin());
     p.mag = Transform { translation: seat.translation.lerp(up.translation, aside), rotation: seat.rotation.slerp(up.rotation, aside), ..default() };
     p.at = p.mag.transform_point(if pistol { w.hold.lerp(Vec3::new(0.0, -0.085, 0.02), aside) } else { w.hold });
     p.turn = p.mag.rotation * if pistol { w.on_mag().slerp(Quat::from_euler(EulerRot::XYZ, 0.2, 0.3, 0.0), aside) } else { w.on_mag() };
+    if aside < 0.5 {
+        p.swing(w);
+    }
     p.reach = ramp(u, 0.0, 0.11) * (1.0 - ramp(u, 0.89, 1.0));
     p
 }
@@ -799,6 +852,38 @@ pub fn pose(h: &Hands, hip: Transform) -> Option<Pose> {
     })
 }
 
+/// The bolt of a bolt-action turns up before it comes back, and down again once it's home.
+const LIFT: f32 = 1.13;
+
+/// Your hand going round the bolt, by seconds since the shot.
+fn bolted(p: &mut Pose, w: &Works, t: f32) {
+    let on = ramp(t, 0.16, 0.36) * (1.0 - ramp(t, 0.98, 1.18));
+    p.twist = ramp(t, 0.34, 0.46) * (1.0 - ramp(t, 0.86, 0.97));
+    p.back = drawn(t);
+    // It starts down by the trigger, and comes up with the knob.
+    p.work_bolt(w, on, w.travel * p.back, 0.0);
+    p.right += Vec3::new(-0.010, -0.049, 0.0) * on * (1.0 - p.twist);
+    // The rifle rolls a little to meet it, and rocks with each half.
+    p.lift = Vec3::new(-0.012, -0.010, 0.012) * on + Vec3::Z * 0.010 * p.back;
+    p.tip = Vec3::new(0.02, -0.02, 0.13) * on + Vec3::new(0.035, 0.0, 0.03) * p.back;
+}
+
+/// How far back that bolt is.
+fn drawn(t: f32) -> f32 {
+    ramp(t, 0.45, 0.60) * (1.0 - ramp(t, 0.68, 0.87))
+}
+
+/// Where a bolt is, `back` of the way.
+fn bolt(kind: HandKind, w: &Works, back: f32, twist: f32) -> Transform {
+    let run = Vec3::Z * w.travel * back;
+    if kind != HandKind::No4 {
+        return Transform::from_translation(run);
+    }
+    let about = Vec3::Y * 0.044;
+    let r = Quat::from_rotation_z(LIFT * twist.max(ramp(back, 0.0, 0.08)));
+    Transform::from_translation(about - r * about + run).with_rotation(r)
+}
+
 /// How far back the pump is, by seconds since the shot.
 fn pumped(t: f32) -> f32 {
     ramp(t, 0.24, 0.38) * (1.0 - ramp(t, 0.44, 0.60))
@@ -843,8 +928,12 @@ pub fn animate(
     if !busy {
         p.back = match kind {
             HandKind::Mr133 => pumped(since),
+            HandKind::No4 => 0.0,
             _ => hands.kick.powi(3),
         };
+    }
+    if kind == HandKind::No4 && !busy {
+        bolted(&mut p, &w, since);
     }
     if hands.jam && !busy {
         p.back = p.back.max(0.35);
@@ -861,6 +950,8 @@ pub fn animate(
         // It swings a little low on its way, clear of the gun.
         let dip = Vec3::new(-0.02, -0.05, 0.02) * (p.reach * PI).sin();
         let to = (arm.anchor + slid).lerp(grip + p.at, p.reach) + dip;
+        // Your other hand catches up with a gun on its way up, and takes hold as it levels.
+        let to = to + Vec3::new(-0.07, -0.30, 0.17) * (1.0 - crate::terrain::smoothstep(0.30, 0.95, hands.raise));
         let turn = Quat::IDENTITY.slerp(p.turn, p.reach);
         t.set_if_neq(Transform { translation: to - turn * arm.anchor, rotation: turn, ..default() });
     }
@@ -869,7 +960,7 @@ pub fn animate(
         let to = match m.0 {
             Role::Magazine => magazine(kind, &p),
             Role::Handle if !busy => Transform::IDENTITY,
-            Role::Bolt | Role::Handle | Role::Slide | Role::Pump => Transform::from_translation(run),
+            Role::Bolt | Role::Handle | Role::Slide | Role::Pump => bolt(kind, &w, p.back, p.twist),
         };
         t.set_if_neq(to);
     }
@@ -903,7 +994,7 @@ pub fn animate(
 mod tests {
     use super::*;
 
-    const GUNS: [HandKind; 8] = [HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
+    const GUNS: [HandKind; 18] = [HandKind::L85, HandKind::No4, HandKind::M4, HandKind::Mp5, HandKind::Sterling, HandKind::M1911, HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
 
     /// Nothing jumps from one moment to the next, and everything ends where it began.
     #[test]

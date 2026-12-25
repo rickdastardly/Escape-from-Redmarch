@@ -25,8 +25,12 @@ pub fn holds(id: ItemId) -> Option<u16> {
         MagAkm | PolymerMag | Mag545x30 | SlrMag30 => 30,
         Mag762x45 | Mag545x45 => 45,
         VssMag10 => 10,
-        VssMag20 | SlrMag20 => 20,
-        PistolMag | MakarovMag => 8,
+        VssMag20 | SlrMag20 | StechkinMag => 20,
+        VityazMag | M4Mag | Mp5Mag => 30,
+        SterlingMag => 34,
+        M1911Mag => 7,
+        No4Mag => 10,
+        PistolMag | MakarovMag | SaigaMag => 8,
         _ => return None,
     })
 }
@@ -37,6 +41,15 @@ pub fn factory(gun: ItemId) -> Option<ItemId> {
     Some(match gun {
         Rifle => MagAkm,
         Ak74m | Aks74u => Mag545x30,
+        Rpk74 => Mag545x45,
+        Saiga12 => SaigaMag,
+        Vityaz => VityazMag,
+        M4 | L85 => M4Mag,
+        No4 => No4Mag,
+        Mp5 => Mp5Mag,
+        Sterling => SterlingMag,
+        M1911 => M1911Mag,
+        Stechkin => StechkinMag,
         Vss => VssMag10,
         Slr => SlrMag20,
         Pistol => PistolMag,
@@ -66,6 +79,8 @@ pub fn swap(gun: &mut Item, new: Item) -> Vec<Item> {
     let mut old = Item::new(old_id, 1);
     old.loaded = out.min(holds(old_id).unwrap_or(0));
     old.round = round;
+    old.known = (gun.known == Some(gun.loaded)).then_some(old.loaded);
+    let known = new.known == Some(new.loaded);
     let mut back = vec![];
     if let Some(r) = round.filter(|_| out > old.loaded) {
         back.push(Item::new(r, out - old.loaded));
@@ -79,6 +94,7 @@ pub fn swap(gun: &mut Item, new: Item) -> Vec<Item> {
         gun.round = new.round();
     }
     gun.loaded = new.loaded + chamber;
+    gun.known = known.then_some(gun.loaded);
     back
 }
 
@@ -101,14 +117,14 @@ pub fn spare(inv: &Inventory, gun: &Item, asked: Option<ItemId>) -> Option<(u32,
     near.filter(worth).map(|b| (b.0, false)).or_else(|| far.filter(worth).map(|b| (b.0, true)))
 }
 
-/// Loaded and part-loaded spares for a gun, fullest first: rounds in each and what it holds.
-pub fn spares(inv: &Inventory, gun: &Item) -> Vec<(u16, u16)> {
-    let mut v: Vec<(u16, u16)> = [GridRef::Rig, GridRef::Pockets, GridRef::Backpack]
+/// Loaded and part-loaded spares for a gun, fullest first: rounds in each, and how full it feels.
+pub fn spares(inv: &Inventory, gun: &Item) -> Vec<(u16, f32)> {
+    let mut v: Vec<(u16, f32)> = [GridRef::Rig, GridRef::Pockets, GridRef::Backpack]
         .into_iter()
         .filter_map(|r| inv.grid(r))
         .flat_map(|g| g.items.iter())
         .filter(|p| goes_in(gun.id, p.item.id))
-        .map(|p| (p.item.loaded, holds(p.item.id).unwrap_or(1)))
+        .map(|p| (p.item.loaded, p.item.heft(holds(p.item.id).unwrap_or(1))))
         .collect();
     v.sort_by_key(|m| std::cmp::Reverse(m.0));
     v
@@ -162,8 +178,8 @@ pub fn loose(inv: &Inventory, mag: &Item, asked: Option<ItemId>) -> Option<ItemI
 pub fn per_round(id: ItemId) -> f32 {
     use ItemId::*;
     match id {
-        PistolMag | MakarovMag | Pistol | Makarov => 0.42,
-        SlrMag20 | SlrMag30 | Slr => 0.62,
+        PistolMag | MakarovMag | StechkinMag | VityazMag | Mp5Mag | SterlingMag | M1911Mag | Mp5 | Sterling | M1911 | Pistol | Makarov | Stechkin | Vityaz => 0.42,
+        SlrMag20 | SlrMag30 | Slr | SaigaMag | Saiga12 => 0.62,
         VssMag10 | VssMag20 | Vss => 0.58,
         _ => 0.52,
     }
@@ -235,14 +251,21 @@ pub fn one_round(inv: &mut Inventory, job: Press) -> Option<bool> {
         if mag.loaded == 0 || inv.stow(Item::new(round, 1)).is_some() {
             return None;
         }
-        inv.find_mut(job.mag)?.loaded -= 1;
+        let m = inv.find_mut(job.mag)?;
+        m.known = m.known.filter(|k| *k == m.loaded).map(|k| k - 1);
+        m.loaded -= 1;
     } else {
         let r = loose(inv, &mag, job.with).filter(|_| mag.loaded < cap)?;
         if inv.take(r, 1) == 0 {
             return None;
         }
         let m = inv.find_mut(job.mag)?;
+        m.known = m.known.filter(|k| *k == m.loaded).or((m.loaded == 0).then_some(0)).map(|k| k + 1);
         m.loaded += 1;
+        // Full is full, however many you thought there were.
+        if m.loaded == cap {
+            m.known = Some(cap);
+        }
         m.round = Some(r);
     }
     Some(piles(inv) != before)

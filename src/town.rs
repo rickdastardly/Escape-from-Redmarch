@@ -10,11 +10,12 @@
 //! What you've had out of a cupboard stays out of it for a few days (see [`Looted`]).
 
 use crate::{
+    landmarks, outposts, works,
     items::{Item, LootBox, LootTable, roll_loot},
     locks::{Lock, Locked},
     mason::{Builder, Geo, Recipe, Refills, Stocked},
     physics::Colliders,
-    region::{Build, REGION, Region, Site, SpotKind},
+    region::{Build, REGION, Site, SpotKind},
     scans::Scans,
     sky::DayClock,
     street::{DEPTH, Kind, Kit, Look, Masonry, Plot, ROAD_HALF, WALK, building, garden_wall, kerb_mesh, wall_pieces},
@@ -65,14 +66,14 @@ pub struct Plans {
 const CARS: [&str; 10] = ["sedan_a", "sedan_b", "fiat", "bmw", "pirozhok", "pickup", "van", "crashed", "burned_a", "burned_b"];
 
 /// Where a site's own spots are in the world, `y` up from its ground.
-struct Spot {
-    rot: Quat,
-    origin: Vec3,
-    yaw: f32,
+pub struct Spot {
+    pub rot: Quat,
+    pub origin: Vec3,
+    pub yaw: f32,
 }
 
 impl Spot {
-    fn at(&self, x: f32, y: f32, z: f32) -> Vec3 {
+    pub fn at(&self, x: f32, y: f32, z: f32) -> Vec3 {
         self.origin + self.rot * Vec3::new(x, y, z)
     }
 }
@@ -112,9 +113,167 @@ fn ways(seed: u64) -> &'static Ways {
         Ways { bricks: &[4, 3], renders: &[0, 9, 6], roofs: &[1] },
         Ways { bricks: &[1, 7], renders: &[3, 11, 2], roofs: &[1, 2] },
     ];
+    // The seven cities further out, in the order of their seeds.
+    const CITIES: [Ways; 7] = [
+        // Cinderbrook: soot-dark brick terraces under slate, painted where somebody could afford it.
+        Ways { bricks: &[0, 4, 0, 6], renders: &[5, 8, 1], roofs: &[0] },
+        // Queenswell: cut stone and cream, everything matching because the queen said so.
+        Ways { bricks: &[8, 1, 8], renders: &[0, 4, 9, 0], roofs: &[0, 0, 0, 1] },
+        // Saint Orrin: old rubble stone, limewash and moss.
+        Ways { bricks: &[7, 9, 5, 7], renders: &[11, 4, 6], roofs: &[2, 1, 2] },
+        // Fort Aldous: army grey and moor stone.
+        Ways { bricks: &[9, 2, 7], renders: &[10, 3, 5], roofs: &[0, 0, 2] },
+        // Port Merrow: a different colour every door along the front.
+        Ways { bricks: &[5, 6, 3], renders: &[7, 9, 11, 6, 3, 0], roofs: &[1, 0, 1] },
+        // Varnholt: what was here before the tower blocks, in grey brick and concrete.
+        Ways { bricks: &[2, 1], renders: &[1, 5, 10, 1], roofs: &[0] },
+        // Sallowmere: fire-black brick and render coming off it.
+        Ways { bricks: &[0, 2, 4], renders: &[2, 8, 10, 5], roofs: &[0, 2] },
+    ];
+    // And the towns between them.
+    const OUTER: [Ways; 13] = [
+        // Ironholt: orange pit brick.
+        Ways { bricks: &[3, 0, 3, 4], renders: &[6, 2], roofs: &[0, 1] },
+        // Slagton: cast concrete and dark brick.
+        Ways { bricks: &[0, 2], renders: &[1, 5, 8, 10], roofs: &[0] },
+        // Brindle Cross: buff brick and pink wash.
+        Ways { bricks: &[1, 4, 8], renders: &[9, 0, 6], roofs: &[1, 1, 0] },
+        // Thornwick: stone blocks and sage.
+        Ways { bricks: &[9, 8, 7], renders: &[3, 11, 4], roofs: &[2, 0] },
+        // Highmoor: whitewash on a bare hill.
+        Ways { bricks: &[5, 9, 5], renders: &[11, 4, 10], roofs: &[0, 0, 2] },
+        // Stanmoor: old red in pale mortar with blue shops.
+        Ways { bricks: &[4, 1, 6], renders: &[7, 0, 2], roofs: &[0, 1] },
+        // Gullhaven: painted boards and pastel.
+        Ways { bricks: &[6, 5, 1], renders: &[7, 9, 3, 11], roofs: &[1, 2] },
+        // Marlow End: orange brick estates.
+        Ways { bricks: &[3, 1, 2], renders: &[0, 1, 6], roofs: &[1] },
+        // Fenwick Cross: damp grey, green at the foot.
+        Ways { bricks: &[2, 7, 0], renders: &[8, 3, 5], roofs: &[2] },
+        // Barrowgate: moor stone and slate, the same stuff as the barrows.
+        Ways { bricks: &[9, 7, 2, 9], renders: &[4, 10], roofs: &[0, 2] },
+        // Harrock: whitewashed against the wind, under slate.
+        Ways { bricks: &[7, 5], renders: &[11, 0, 11, 8], roofs: &[0] },
+        // Elderholt: warm brick and ochre under clay tiles gone mossy.
+        Ways { bricks: &[4, 3, 8], renders: &[6, 9, 2, 3], roofs: &[1, 2] },
+        // Grindle: a corn town, buff brick and cream.
+        Ways { bricks: &[1, 8, 4], renders: &[0, 9, 7], roofs: &[1, 0] },
+    ];
     match (seed >> 32) as usize {
         n @ 11..=16 => &TOWNS[n - 11],
+        n @ 201..=207 => &CITIES[n - 201],
+        n @ 211..=223 => &OUTER[n - 211],
         n => &VILLAGES[n % VILLAGES.len()],
+    }
+}
+
+/// How far the yard behind a house in a row goes, from the slabs by its back door to the lane that
+/// runs between the two rows.
+const YARD: f32 = 2.9;
+
+/// What's behind a house in a row: a fence between it and next door, and what people kept out there.
+fn back_yard(b: &mut Builder, o: &Spot, w: f32, kind: Kind, nth: usize, rng: &mut StdRng, loot: &mut StdRng) {
+    let z0 = crate::street::DEPTH + 1.0;
+    let boards = b.kit.boards.clone();
+    // The fence: posts, two rails and upright boards, one or two gone.
+    if w > 6.0 {
+        let x = w * 0.5;
+        let (tall, gone) = (rng.random_range(1.45..1.75f32), rng.random_range(0..18));
+        for i in 0..=2 {
+            b.slab(o.at(x, tall * 0.5, z0 + YARD * i as f32 / 2.0), Vec3::new(0.09, tall + 0.1, 0.09), o.yaw, boards.clone(), 1.2, false);
+        }
+        for h in [0.32, tall - 0.28] {
+            b.slab(o.at(x + 0.05, h, z0 + YARD * 0.5), Vec3::new(0.035, 0.09, YARD), o.yaw, boards.clone(), 1.2, false);
+        }
+        for i in (0..19).filter(|i| *i != gone && (nth % 3 != 0 || *i != (gone + 7) % 19)) {
+            let z = z0 + 0.10 + (YARD - 0.2) * i as f32 / 18.0;
+            let (h, lean) = (tall + rng.random_range(-0.05..0.04), rng.random_range(-0.02..0.02f32));
+            b.board(Transform::from_translation(o.at(x + 0.08, h * 0.5 + 0.03, z)).with_rotation(o.rot * Quat::from_rotation_x(lean)), Vec3::new(0.018, h, 0.135), boards.clone(), 1.2);
+        }
+        b.solid(o.at(x + 0.05, tall * 0.5, z0 + YARD * 0.5), Vec3::new(0.06, tall * 0.5, YARD * 0.5), o.yaw);
+    }
+    let trade = !matches!(kind, Kind::House | Kind::Flats);
+    // A shed at one end, with whatever wouldn't go in it left beside it.
+    let mut from = -w * 0.5 + 0.5;
+    if w > 8.5 && !trade && rng.random_bool(0.5) {
+        let (sw, sd, sh) = (rng.random_range(1.7..2.2f32), 1.6, rng.random_range(1.85..2.05f32));
+        let (x, z) = (from + sw * 0.5, z0 + YARD - sd * 0.5 - 0.1);
+        let (clad, tex) = b.kit.cladding[nth % b.kit.cladding.len()].clone();
+        let (roof, rtex) = b.kit.sheets[(nth / 2) % b.kit.sheets.len()].clone();
+        b.slab(o.at(x, sh * 0.5 + 0.02, z), Vec3::new(sw, sh, sd), o.yaw, clad, tex, true);
+        b.board(Transform::from_translation(o.at(x, sh + 0.12, z)).with_rotation(o.rot * Quat::from_rotation_x(0.13)), Vec3::new(sw + 0.24, 0.035, sd + 0.34), roof, rtex);
+        // Its door, facing the house, with a frame, a hasp and two hinges.
+        let face = z - sd * 0.5;
+        b.slab(o.at(x, 0.90, face - 0.02), Vec3::new(0.78, 1.72, 0.05), o.yaw, boards.clone(), 0.9, false);
+        for (dx, dy, bw, bh) in [(-0.44, 0.92, 0.09, 1.84), (0.44, 0.92, 0.09, 1.84), (0.0, 1.80, 0.97, 0.09)] {
+            b.slab(o.at(x + dx, dy, face - 0.03), Vec3::new(bw, bh, 0.05), o.yaw, boards.clone(), 1.6, false);
+        }
+        for (dx, dy, bw) in [(-0.20, 0.42, 0.34), (-0.20, 1.40, 0.34), (0.33, 0.95, 0.13)] {
+            b.slab(o.at(x + dx, dy, face - 0.052), Vec3::new(bw, 0.045, 0.012), o.yaw, b.kit.frame.clone(), 1.0, false);
+        }
+        from += sw + 0.35;
+        if rng.random_bool(0.6) {
+            b.place("tool_chest", o.at(from + 0.35, 0.0, z0 + YARD - 0.45), o.yaw + PI + rng.random_range(-0.2..0.2), Some(("Tool chest", 5, 3, LootTable::Tools, 0.6)), loot);
+            from += 0.95;
+        }
+    }
+    let room = w * 0.5 - 0.6 - from;
+    if trade {
+        // Behind a shop: what was delivered and never put away.
+        if room > 3.0 {
+            crate::street::crate_stack(b, o.at(from + 0.8, 0.0, z0 + YARD - 0.8), o.yaw + rng.random_range(-0.3..0.3), rng);
+            b.place("barrel", o.at(from + 1.9, 0.0, z0 + YARD - 0.7), rng.random_range(0.0..TAU), None, loot);
+            if rng.random_bool(0.5) {
+                b.place("bin", o.at(from + 2.9, 0.0, z0 + YARD - 0.6), o.yaw + rng.random_range(-0.3..0.3), Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot);
+            }
+        }
+        return;
+    }
+    if room > 3.6 && rng.random_bool(0.62) {
+        // A washing line nobody came back for.
+        let (x0, x1, z) = (from + 0.3, w * 0.5 - 0.9, z0 + 1.0);
+        for x in [x0, x1] {
+            b.slab(o.at(x, 1.0, z), Vec3::new(0.07, 2.1, 0.07), o.yaw, boards.clone(), 1.0, false);
+            b.slab(o.at(x, 1.98, z), Vec3::new(0.06, 0.06, 0.62), o.yaw, boards.clone(), 1.0, false);
+            b.solid(o.at(x, 1.0, z), Vec3::new(0.05, 1.0, 0.05), o.yaw);
+        }
+        for dz in [-0.26, 0.26] {
+            b.wire(o.at(x0, 2.0, z + dz), o.at(x1, 2.0, z + dz), 0.10);
+            // (The line sags a tenth of a metre in the middle.)
+            let sag = |x: f32| {
+                let t = ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+                0.10 * 4.0 * t * (1.0 - t)
+            };
+            let mut x = x0 + rng.random_range(0.15..0.7);
+            loop {
+                let what = crate::washing::Wash::any(rng);
+                let wide = what.width();
+                if x + wide > x1 - 0.12 {
+                    break;
+                }
+                if rng.random_bool(0.72) {
+                    let mid = x + wide * 0.5;
+                    let linen = b.kit.linen[rng.random_range(0..b.kit.linen.len())].clone();
+                    crate::washing::peg(b, what, o.at(mid, 2.0 - sag(mid), z + dz), o.rot, |by| sag(mid + by) - sag(mid), linen, rng);
+                }
+                x += wide + rng.random_range(0.06..0.35);
+            }
+        }
+    } else if room > 2.6 {
+        // A bed of something, gone over, inside four boards.
+        let (bw, bd) = (room.min(3.4) - 0.5, 1.15);
+        let (x, z) = (from + 0.25 + bw * 0.5, z0 + YARD - bd * 0.5 - 0.2);
+        for s in [-1.0, 1.0] {
+            b.slab(o.at(x, 0.11, z + s * bd * 0.5), Vec3::new(bw, 0.26, 0.05), o.yaw, boards.clone(), 1.1, false);
+            b.slab(o.at(x + s * bw * 0.5, 0.11, z), Vec3::new(0.05, 0.26, bd), o.yaw, boards.clone(), 1.1, false);
+        }
+        b.slab(o.at(x, 0.09, z), Vec3::new(bw - 0.05, 0.16, bd - 0.05), o.yaw, b.kit.bark.clone(), 0.8, false);
+        for _ in 0..rng.random_range(5..11) {
+            let at = o.at(x + rng.random_range(-0.45..0.45) * bw, 0.16, z + rng.random_range(-0.4..0.4) * bd);
+            let weed = b.kit.weeds[rng.random_range(0..b.kit.weeds.len())].clone();
+            let mat = b.kit.weed_mat.clone();
+            b.piece(&weed, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU))).with_scale(Vec3::splat(rng.random_range(1.0..1.8))), mat, false);
+        }
     }
 }
 
@@ -123,6 +282,7 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
     let y = t.height(site.at.x, site.at.y);
     let o = Spot { rot: Quat::from_rotation_y(site.yaw), origin: Vec3::new(site.at.x, y, site.at.y), yaw: site.yaw };
     let mut b = Builder::new(kit, o.origin, shell);
+    b.land = REGION.land_at(site.at);
     let mut rng = StdRng::seed_from_u64(site.seed ^ 0x9e37_79b9_7f4a_7c15);
     // What's in the cupboards is another matter from where they stand.
     let mut loot = StdRng::seed_from_u64(site.seed ^ (epoch as u64) << 48 ^ 0x5bd1_e995);
@@ -147,6 +307,8 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
             building(&mut b, &Plot { x0: 0.0, w, north: true, floors, brick, kind }, (site.at, site.yaw), nth, &look, y, &mut rng, &mut loot);
             if garden {
                 garden_wall(&mut b, (site.at, site.yaw), w, y, &wall, tex);
+            } else {
+                back_yard(&mut b, &o, w, kind, nth, &mut rng, &mut loot);
             }
         }
         &Build::Street { len, busy } => street(&mut b, &mut extras, &o, len, busy, &mut rng, &mut loot),
@@ -214,8 +376,26 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
         Build::Forecourt => forecourt(&mut b, &mut extras, &o, nth, &mut rng),
         &Build::Logs { n } => logs(&mut b, &o, n, &mut rng),
         &Build::Yard { kind, w, d } => yard(&mut b, &mut extras, site, t, kind, w, d, &mut rng, &mut loot),
-        Build::Tent => extras.push(Extra::Tent { at: o.origin, yaw: o.yaw }),
-        Build::Fire => extras.push(Extra::Fire { at: o.origin }),
+        Build::Tent => {
+            extras.push(Extra::Tent { at: o.origin, yaw: o.yaw });
+            // Whoever sleeps there has a bag beside the bedroll.
+            let level = |x: f32, z: f32| {
+                let p = o.at(x, 0.0, z);
+                p.with_y(t.height(p.x, p.z))
+            };
+            let (what, label) = if rng.random_bool(0.6) { ("suitcase", "Suitcase") } else { ("toolbox", "Toolbox") };
+            b.place(what, level(0.55, 0.45), o.yaw + PI * 0.5 + rng.random_range(-0.3..0.3), Some((label, 4, 3, LootTable::Civilian, 0.6)), &mut loot);
+            if !shell {
+                b.out.beds.push(level(-0.62, 0.35) + Vec3::Y * 0.2);
+            }
+        }
+        Build::Fire => {
+            extras.push(Extra::Fire { at: o.origin });
+            crate::outposts::round_the_fire(&mut b, &o, &|x, z| {
+                let p = o.at(x, 0.0, z);
+                p.with_y(t.height(p.x, p.z))
+            });
+        }
         &Build::Crates { n } => {
             for i in 0..n {
                 let at = o.at(i as f32 * 1.5 - (n - 1) as f32 * 0.75, 0.0, rng.random_range(-0.4..0.4));
@@ -228,11 +408,58 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
                 }
             }
         }
+        big => landmark(&mut b, &mut extras, big, &o, t, site.seed, &mut rng, &mut loot),
     }
     if shell {
         extras.retain(|e| matches!(e, Extra::Stand { id, .. } if id.starts_with("pole")));
     }
     Plans { recipe: b.out, extras }
+}
+
+/// What only the cities (and the claims) have.
+#[allow(clippy::too_many_arguments)]
+fn landmark(b: &mut Builder, extras: &mut Vec<Extra>, build: &Build, o: &Spot, t: &Terrain, seed: u64, rng: &mut StdRng, loot: &mut StdRng) {
+    let (kit, ways, nth) = (b.kit, ways(seed), (seed & 0xffff_ffff) as usize);
+    let of = |from: &[landmarks::Finish], list: &[usize]| from[list[nth % list.len()] % from.len()].clone();
+    let pal = landmarks::Palette { brick: of(&kit.bricks, ways.bricks), render: of(&kit.renders, ways.renders), roof: of(&kit.roofs, ways.roofs), nth };
+    let ground = |p: Vec3| t.height(p.x, p.z);
+    let ground_at = |p: Vec3| p.with_y(ground(p));
+    match *build {
+        Build::Circus { ref spokes, r } => works::circus(b, o, spokes, r, rng),
+        Build::Block { w, d, floors } => landmarks::block(b, o, (w, d, floors), &pal, rng, loot),
+        Build::Hall { w, d, floors, of } => landmarks::hall(b, o, (w, d, floors), of, &pal, rng, loot),
+        Build::Works { w, d, h } => works::works(b, extras, o, (w, d, h), &pal, rng, loot),
+        Build::Tall(what) => works::tall(b, o, what, &pal, rng),
+        Build::Rampart { len, h } => works::rampart(b, o, len, h, (seed >> 32) as usize),
+        Build::Gatehouse => {
+            works::gatehouse(b, o);
+            // The watch's own box, at the foot of a tower.
+            let i = b.place("weapon_crate", ground_at(o.at(4.5, 0.0, 3.6)), o.yaw + 0.5, Some(("Guard's crate", 6, 4, LootTable::Military, 0.9)), loot);
+            b.lock(i, crate::locks::Lock::Crate);
+            b.place("stash", ground_at(o.at(-4.4, 0.0, 3.5)), o.yaw - 0.4, Some(("Lookout's stash", 5, 3, LootTable::Stash, 0.9)), loot);
+        }
+        Build::Quay { len } => works::quay(b, extras, o, len, rng, loot),
+        Build::Crane => works::crane(b, o, rng),
+        Build::Containers { n } => works::containers(b, o, n, rng, loot),
+        Build::Cathedral => landmarks::cathedral(b, o, rng, loot),
+        Build::Palace => landmarks::palace(b, o, rng, loot),
+        Build::Keep => landmarks::keep(b, o, rng, loot),
+        Build::Market { w, d } => works::market(b, o, w, d, rng, loot),
+        Build::Monument { kind } => works::monument(b, o, kind),
+        Build::Rails { len } => works::rails(b, o, len, rng),
+        Build::Carriage { goods } => works::carriage(b, o, goods, nth, rng, loot),
+        Build::Platform { len } => works::platform(b, o, len, rng, loot),
+        Build::Shell { w, floors } => works::burnt(b, o, w, floors, &pal, rng, loot),
+        Build::Stand { len, rows } => works::stand(b, o, len, rows),
+        Build::Sandbags { r } => works::sandbags(b, o, r, ground, rng),
+        Build::Boulders { n } => works::boulders(b, o, n, ground, rng),
+        Build::Palisade { len, made } => outposts::palisade(b, o, len, made, rng),
+        Build::Gateway { wide, made } => outposts::gateway(b, o, wide, made, rng),
+        Build::Watchtower => outposts::watchtower(b, o, rng, loot),
+        Build::Hut => outposts::hut(b, o, rng, loot),
+        Build::Stall(line) => crate::market::stall(b, o, line, rng),
+        _ => {}
+    }
 }
 
 /// Pavements, kerbs, and what's been left on them. (The road itself is painted on the ground by
@@ -469,6 +696,11 @@ fn shed(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, (w, d, h): (f32, f32
             b.slab(o.at(s * (w * 0.5 - t - 0.11), base + h * 0.5, z), Vec3::new(0.2, h, 0.2), o.yaw, timber.clone(), 2.4, true);
         }
         b.slab(o.at(0.0, base + h - 0.1, z), Vec3::new(w - 0.4, 0.22, 0.16), o.yaw, timber.clone(), 2.4, false);
+        if i > 0 && i < bays {
+            let mut j = crate::household::Joiner::default();
+            j.works_lamp(0.0, 0.35);
+            crate::household::deliver(b, j, Transform::from_translation(o.at(0.0, base + h - 0.2, z)).with_rotation(o.rot));
+        }
     }
     // Along the walls: shelving, drums, crates, a chest of tools; something bigger in the middle.
     let inner = w * 0.5 - 0.75;
@@ -504,6 +736,15 @@ fn shed(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, (w, d, h): (f32, f32
                     if rng.random_bool(0.6) {
                         b.lock(i, Lock::Crate);
                     }
+                }
+                _ if z < d - 3.2 => {
+                    let (dice, mid) = (&mut StdRng::seed_from_u64(rng.random()), z + 0.45);
+                    let mut j = crate::household::Joiner::default();
+                    j.workbench(dice);
+                    let wall = o.at(s * (w * 0.5 - t - 0.02), base, mid);
+                    crate::household::deliver(b, j, Transform::from_translation(wall).with_rotation(Quat::from_rotation_y(into)));
+                    b.block("workbench", o.at(s * (w * 0.5 - t - 0.35), base + 0.44, mid), Vec3::new(0.9, 0.44, 0.33), into);
+                    z += 1.0;
                 }
                 _ => {}
             }
@@ -665,7 +906,7 @@ fn church(b: &mut Builder, o: &Spot, nth: usize, rng: &mut StdRng, loot: &mut St
 }
 
 /// Four triangles leaning in to a point, `half` wide and `tall`, standing on the origin.
-fn spire_mesh(half: f32, tall: f32, tex: f32) -> Mesh {
+pub fn spire_mesh(half: f32, tall: f32, tex: f32) -> Mesh {
     let (mut pos, mut nrm, mut uv) = (Vec::new(), Vec::new(), Vec::new());
     for k in 0..4 {
         let turn = Quat::from_rotation_y(k as f32 * PI * 0.5);
@@ -815,7 +1056,7 @@ pub struct Looted(pub HashMap<Stocked, Rummaged>);
 /// Containers in the world that aren't as they were put out, and the day you last had a hand in
 /// them.
 #[derive(Component)]
-pub struct Touched(f32);
+pub struct Touched(pub f32);
 
 fn notice(mut commands: Commands, clock: Res<DayClock>, boxes: Query<(Entity, Ref<LootBox>), (With<Stocked>, Changed<LootBox>)>, locks: Query<(Entity, Ref<Locked>), (With<Stocked>, Changed<Locked>)>) {
     for e in boxes.iter().filter(|(_, b)| !b.is_added()).map(|(e, _)| e).chain(locks.iter().filter(|(_, l)| !l.is_added()).map(|(e, _)| e)) {
@@ -842,7 +1083,7 @@ fn refill(clock: Res<DayClock>, time: Res<Time>, mut commands: Commands, mut rng
 
 type Boxes<'w, 's> = Query<'w, 's, (&'static Stocked, &'static LootBox, Option<&'static Locked>, &'static Touched)>;
 
-fn note(b: &LootBox, lock: Option<&Locked>, t: &Touched) -> Rummaged {
+pub fn note(b: &LootBox, lock: Option<&Locked>, t: &Touched) -> Rummaged {
     let items: Vec<Item> = b.grid.items.iter().map(|p| p.item.clone()).collect();
     let hidden = items.iter().enumerate().filter(|(_, i)| b.hidden.contains(&i.uid)).map(|(n, _)| n as u16).collect();
     Rummaged { day: t.0, unlocked: lock.is_some_and(|l| l.unlocked), items, hidden }
@@ -850,7 +1091,7 @@ fn note(b: &LootBox, lock: Option<&Locked>, t: &Touched) -> Rummaged {
 
 impl Rummaged {
     /// The container as you left it.
-    fn again(&self, name: &str, w: u8, h: u8) -> LootBox {
+    pub fn again(&self, name: &str, w: u8, h: u8) -> LootBox {
         let mut b = LootBox::open(name, w, h, self.items.clone());
         b.hidden = self.hidden.iter().filter_map(|n| self.items.get(*n as usize)).map(|i| i.uid).collect();
         b
@@ -870,7 +1111,7 @@ impl Shelves<'_, '_> {
     pub fn save(&self, day: f32) -> Vec<(Stocked, Rummaged)> {
         let mut all = self.looted.0.clone();
         all.extend(self.standing.iter().map(|(s, b, l, t)| (*s, note(b, l, t))));
-        all.into_iter().filter(|(_, r)| day - r.day < RESTOCK).collect()
+        all.into_iter().filter(|(s, r)| s.site == crate::shelter::SITE || day - r.day < RESTOCK).collect()
     }
 
     pub fn load(&mut self, all: Vec<(Stocked, Rummaged)>) {
@@ -881,7 +1122,7 @@ impl Shelves<'_, '_> {
 
 /// Put back what the save says was in the cupboards that are always standing, and in any others
 /// that have just gone up.
-fn put_back(mut commands: Commands, looted: Res<Looted>, town: Res<Town>, mut boxes: Query<(Entity, &Stocked, &mut LootBox, Option<&mut Locked>), With<Refills>>) {
+fn put_back(mut commands: Commands, looted: Res<Looted>, town: Res<Town>, mut boxes: Query<(Entity, &Stocked, &mut LootBox, Option<&mut Locked>), Or<(With<Refills>, With<crate::mason::Kept>)>>) {
     if !town.again {
         return;
     }
@@ -977,6 +1218,11 @@ pub fn boxes_at(site: &Site, kit: &Kit, t: &Terrain) -> usize {
     p.recipe.boxes() + p.extras.iter().filter(|e| matches!(e, Extra::Car { .. })).count()
 }
 
+/// The locked rooms in what stands there.
+pub fn doors_at(site: &Site, kit: &Kit, t: &Terrain) -> Vec<(crate::items::ItemId, Vec3, f32)> {
+    draw(site, kit, t, false, 0).recipe.doors().collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stand(
     mut commands: Commands,
@@ -1006,7 +1252,14 @@ fn stand(
     // What there ought to be, and how close up.
     let want = |i: u16| {
         let s = &REGION.sites[i as usize];
-        let reach = if matches!(s.build, Build::House { .. } | Build::Church | Build::Shed { .. } | Build::Lot { .. }) { INDOORS } else { STREETS };
+        // (What a city's known for is seen from right across it, coloured glass and all.)
+        let reach = if matches!(s.build, Build::Cathedral | Build::Palace | Build::Keep) {
+            APART - 20.0
+        } else if s.roofed() || matches!(s.build, Build::Lot { .. } | Build::Shell { .. }) {
+            INDOORS
+        } else {
+            STREETS
+        };
         let d = near(s, p);
         let full = d < reach || d < reach + 14.0 && sites.get(&i).is_some_and(|s| s.level == Some(Level::Full));
         if full { Level::Full } else { Level::Shell }
@@ -1081,7 +1334,7 @@ fn stand(
         let Some(task) = &mut q.coming else { continue };
         let Some(parts) = block_on(poll_once(task)) else { continue };
         q.coming = None;
-        let made = parts.into_values().map(|(mat, geo)| commands.spawn((Name::new("Skyline"), Mesh3d(meshes.add(geo.mesh())), MeshMaterial3d(mat), Transform::default(), bevy::light::NotShadowCaster)).id()).collect();
+        let made = parts.into_values().map(|(mat, geo)| commands.spawn((Name::new("Skyline"), Mesh3d(meshes.add(geo.mesh())), MeshMaterial3d(mat), Transform::default())).id()).collect();
         q.things = Some(made);
     }
 
@@ -1163,11 +1416,5 @@ fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<M
         }
     }
     all
-}
-
-/// The homes of scavs near `p`, for ai.rs.
-pub fn homes_near(p: Vec2, from: f32, to: f32) -> impl Iterator<Item = (usize, &'static crate::region::Home)> {
-    let region: &'static Region = &REGION;
-    region.homes.iter().enumerate().filter(move |(_, h)| (from..to).contains(&h.at.distance(p)))
 }
 

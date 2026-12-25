@@ -1,7 +1,7 @@
 """The body diagram on the HUD and health screen: a front view of a character model split into the
 game's seven body parts by the bones each bit of skin follows.
 
-    DISPLAY=:99 blender -b --python tools/body_diagram.py -- assets/characters/scav_hoodie.glb OUT_DIR
+    DISPLAY=:99 blender -b --python tools/body_diagram.py -- assets/characters/soldier_05.glb OUT_DIR
 
 Writes `body_<part>.png` for each part: soft clay shading in RGB (the game tints it), the part's
 shape in alpha, with a thin gap where parts meet. All share one canvas, so they stack.

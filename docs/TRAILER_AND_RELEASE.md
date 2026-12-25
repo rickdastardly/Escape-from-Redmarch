@@ -9,7 +9,7 @@ The trailer is cut from real game footage, filmed frame by frame by the game its
 1. `trailer/shots.ron` says what every shot is. The game films them with `HOLDOUT_TRAILER=<shots>` and quits.
 2. `trailer/timeline.json` is the edit, and `python3 trailer/cut.py render trailer.mp4` renders picture and sound together. Gunfire is laid on the frames it was fired on.
 
-`media/EscapeFromRedmarch-trailer.mp4` is the first trailer (63 s), from an early build.
+`media/EscapeFromRedmarch-trailer.mp4` is the trailer for build 30 (68 s). Earlier ones are in the history.
 
 Style rules from the game's owner: no film grain, noise or dithering, and no old or grainy shots. Use only fresh, moving footage.
 
@@ -31,9 +31,9 @@ The FluidR3_GM soundfont is MIT licensed (Debian/Ubuntu package `fluid-soundfont
 2. Gather the assets with `tools/pack_tree.sh <folder>` (it needs the built 4K textures: see `tools/tex_pipeline`). It leaves out what the game doesn't use and packs the rest for the graphics card.
 3. Before anything ships, run it with `HOLDOUT_MEMREPORT=1` and keep "reserved" under 5 GB, so it runs well on a card with 8 GB.
 4. Put `EscapeFromRedmarch.exe`, `assets/`, `CREDITS.md`, `PATCH_NOTES.md`, `README.txt` and `licenses/` in a folder called `EscapeFromRedmarch/`, and zip that as `EscapeFromRedmarch-Windows.zip`. GitHub takes files of up to 2 GB on a release.
-5. Build the setup program: `cd installer && cargo build --release --target x86_64-pc-windows-gnu`. It comes out as `EscapeFromRedmarch-Setup.exe`. It always fetches `EscapeFromRedmarch-Windows.zip` from the latest release, so it only needs building again when it changes itself.
-6. Make a GitHub release with a tag such as `demo-build-28`, paste in that build's patch notes, and leave "Set as the latest release" ticked. The installer fetches from whichever release is latest, so that release needs **both files under exactly those names**.
-7. Attach the files, either by hand (edit the release and drop them in) or by pushing them: `.github/workflows/release.yml` does it when a branch called `release-files` is pushed. That branch has no history in common with `main` and holds `release.txt` (the release's tag), `SHA256.txt`, `EscapeFromRedmarch-Setup.exe`, the zip in pieces of under 50 MB (`split -b 48M -d -a 3 EscapeFromRedmarch-Windows.zip pieces/EscapeFromRedmarch-Windows.zip.`), and a copy of the workflow. Delete the branch once the release has its files, so nobody clones 1.7 GB they don't need. Never commit the zip to `main`.
+5. Build the setup program (`cd installer && cargo build --release --target x86_64-pc-windows-gnu`) as `EscapeFromRedmarch-Setup.exe`, and the launcher (`cd launcher`, the same command) as `Launcher.exe`. Zip that with `launcher/film/trailer.ivf` and `trailer.ogg` as `launcher/trailer.ivf` and `launcher/trailer.ogg`, and call it `EscapeFromRedmarch-Launcher.zip`. Run `tools/make_notes.py` first, so the launcher has this build's patch notes in it.
+6. Make a GitHub release with a tag such as `demo-build-30`, paste in that build's patch notes, and leave "Set as the latest release" ticked. The setup program fetches the launcher from whichever release is latest, and the launcher fetches the game from there, so that release needs **all four files under exactly those names**, `SHA256.txt` among them.
+7. Attach the files, either by hand (edit the release and drop them in) or by pushing them: `.github/workflows/release.yml` does it when a branch called `release-files` is pushed. That branch has no history in common with `main` and holds `release.txt` (the release's tag), `SHA256.txt`, `EscapeFromRedmarch-Setup.exe`, `EscapeFromRedmarch-Launcher.zip`, the zip in pieces of under 50 MB (`split -b 48M -d -a 3 EscapeFromRedmarch-Windows.zip pieces/EscapeFromRedmarch-Windows.zip.`), and a copy of the workflow. Delete the branch once the release has its files, so nobody clones 1.7 GB they don't need. Never commit the zip to `main`.
 
 ## Website
 

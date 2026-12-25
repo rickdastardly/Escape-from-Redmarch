@@ -21,6 +21,12 @@ SIGNS = [
     ("coffee", "COFFEE HOUSE", (60, 38, 28), (236, 222, 196), SERIF, None),
     ("auto", "AUTO REPAIR", (24, 40, 78), (240, 200, 60), BOLD, None),
     ("tyres", "TYRES  &  EXHAUSTS", (30, 30, 32), (236, 236, 230), BOLD, None),
+    # The stalls at the market places.
+    ("stall_scrap", "SCRAP  &  TOOLS", (66, 52, 34), (236, 214, 160), BOLD, None),
+    ("stall_food", "PROVISIONS", (34, 62, 40), (240, 230, 200), SERIF, None),
+    ("stall_guns", "GUNS  &  ROUNDS", (26, 28, 30), (226, 190, 96), BOLD, None),
+    ("stall_medicine", "MEDICINE  &  ARMOUR", (232, 230, 220), (20, 104, 66), BOLD, "cross"),
+    ("stall_curios", "KEYS  &  CURIOS", (84, 28, 34), (240, 216, 160), SERIF, None),
     ("garage", "GARAGE  -  MOT", (70, 72, 74), (250, 250, 245), BOLD, None),
 ]
 

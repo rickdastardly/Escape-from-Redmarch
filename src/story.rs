@@ -15,19 +15,33 @@ use crate::{
     building::Piece,
     deeds::{Blow, Foe},
     hud::font,
-    items::{Inventory, Item, ItemId},
+    items::{GridRef, Inventory, Item, ItemId},
     player::{Player, PlayerCamera},
+    factions::{Side, Ties},
     sky::DayClock,
     terrain::Terrain,
     voice::{self, Say, Speaking},
     world::WorldAssets,
 };
-use bevy::{prelude::*, text::LetterSpacing};
+use bevy::{animation::{AnimatedBy, AnimationTargetId}, prelude::*, text::LetterSpacing};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-pub const TERRITORIES: [&str; 1] = [include_str!("../assets/tasks/hollow_pines.ron")];
+pub const TERRITORIES: [&str; 12] = [
+    include_str!("../assets/tasks/hollow_pines.ron"),
+    include_str!("../assets/tasks/cinderlands.ron"),
+    include_str!("../assets/tasks/merrow_coast.ron"),
+    include_str!("../assets/tasks/orrin_vale.ron"),
+    include_str!("../assets/tasks/sallow_fen.ron"),
+    include_str!("../assets/tasks/the_marches.ron"),
+    include_str!("../assets/tasks/the_wells.ron"),
+    include_str!("../assets/tasks/varn_flats.ron"),
+    include_str!("../assets/tasks/the_barrows.ron"),
+    include_str!("../assets/tasks/high_harrock.ron"),
+    include_str!("../assets/tasks/the_weald.ron"),
+    include_str!("../assets/tasks/greyfield.ron"),
+];
 
 const INK: Color = Color::srgb(0.9, 0.88, 0.8);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.6);
@@ -88,9 +102,9 @@ impl Tool {
     fn is(self, b: Blow) -> bool {
         use crate::weapons::HandKind as H;
         match (self, b) {
-            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov)) => true,
-            (Tool::Shotgun, Blow::Gun(H::Mr133)) => true,
-            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss)) => true,
+            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov | H::Stechkin | H::M1911)) => true,
+            (Tool::Shotgun, Blow::Gun(H::Mr133 | H::Saiga12)) => true,
+            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74 | H::M4 | H::L85 | H::No4)) => true,
             (Tool::Marksman, Blow::Gun(H::Slr | H::Vss)) => true,
             (Tool::Blade, Blow::Blade) | (Tool::Blast, Blow::Blast) => true,
             _ => false,
@@ -105,15 +119,19 @@ pub enum Who {
     Garrison,
     Raider,
     Sexton,
+    Tide,
+    Chapter,
 }
 
 impl Who {
     pub(crate) fn is(self, f: Foe) -> bool {
         match self {
-            Who::Scav => f != Foe::Garrison,
+            Who::Scav => !matches!(f, Foe::Garrison | Foe::Chapter),
             Who::Garrison => f == Foe::Garrison,
             Who::Raider => f == Foe::Raider,
             Who::Sexton => f == Foe::Sexton,
+            Who::Tide => f == Foe::Tide,
+            Who::Chapter => f == Foe::Chapter,
         }
     }
 }
@@ -156,12 +174,23 @@ pub enum Objective {
     /// Something there to see to. `what` is the words you see when you look at it.
     Work { at: Spot, secs: f32, what: String, label: String },
     /// Stay there for `secs` while `waves` lots of them come at you.
-    Hold { at: Spot, secs: u32, waves: u32, #[serde(default)] garrison: bool, label: String },
+    Hold { at: Spot, secs: u32, waves: u32, #[serde(default)] garrison: bool, #[serde(default)] by: Option<Side>, label: String },
     /// Come to a stop there at the wheel of a pickup, with this much in the back of it (unloaded then).
     Drive { at: Spot, #[serde(default)] load: Vec<(ItemId, u32)>, label: String },
     /// Pick up this many after taking the task (chopping, mining, picking or looting).
     Gather { item: ItemId, count: u32 },
+    /// Bring a gun with all of these on it, and maybe more (taken then, parts and all).
+    Kit { gun: ItemId, with: Vec<ItemId> },
+    /// Sell this many notes' worth, to anybody.
+    Sell { worth: u32, label: String },
+    /// Open this many things that were locked, with a key.
+    Unlock { count: u32, label: String },
+    /// Repetitions at the bag, the bench or the bar (gym.rs).
+    Train { count: u32, label: String },
     Survive { nights: u32 },
+    /// Put your banner up over this many sites, or win this many people over (factions.rs).
+    Take { count: u32, label: String },
+    Befriend { count: u32, label: String },
     /// Talk to the person you hand the task in to.
     Talk { label: String },
 }
@@ -173,10 +202,13 @@ fn leaving() -> f32 {
 impl Objective {
     pub(crate) fn target(&self) -> u32 {
         match self {
-            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } | Objective::Drive { .. } => 1,
+            Objective::Reach { .. } | Objective::Talk { .. } | Objective::Find { .. } | Objective::Leave { .. } | Objective::Work { .. } | Objective::Drive { .. } | Objective::Kit { .. } => 1,
+            Objective::Sell { worth, .. } => *worth,
+            Objective::Unlock { count, .. } | Objective::Train { count, .. } => *count,
             Objective::Have { count, .. } | Objective::Deliver { count, .. } | Objective::Kill { count, .. } | Objective::Build { count, .. } => *count,
             Objective::Craft { count, .. } | Objective::Search { count, .. } | Objective::Gather { count, .. } => *count,
             Objective::Survive { nights } => *nights,
+            Objective::Take { count, .. } | Objective::Befriend { count, .. } => *count,
             Objective::Hold { secs, .. } => *secs,
         }
     }
@@ -195,7 +227,12 @@ impl Objective {
         let n = |c: u32, i: &ItemId| i.counted(c);
         match self {
             Objective::Reach { label, .. } | Objective::Kill { label, .. } | Objective::Search { label, .. } | Objective::Talk { label } => label.clone(),
-            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } | Objective::Drive { label, .. } => label.clone(),
+            Objective::Find { label, .. } | Objective::Leave { label, .. } | Objective::Work { label, .. } | Objective::Hold { label, .. } | Objective::Drive { label, .. } | Objective::Take { label, .. } | Objective::Befriend { label, .. } => label.clone(),
+            Objective::Sell { label, .. } | Objective::Unlock { label, .. } | Objective::Train { label, .. } => label.clone(),
+            Objective::Kit { gun, with } => {
+                let parts: Vec<_> = with.iter().map(|p| p.def().name.to_lowercase()).collect();
+                format!("Bring {}: {}, fitted with {}", contact.map_or("back", name_of), gun.def().name, parts.join(", "))
+            }
             Objective::Have { item: i, count } => format!("Carry {}", n(*count, i)),
             Objective::Deliver { item: i, count } => match contact {
                 Some(c) => format!("Bring {} {}", name_of(c), n(*count, i)),
@@ -227,6 +264,9 @@ pub struct TaskDef {
     /// Your level has to be at least this before it's offered.
     #[serde(default)]
     pub level: u32,
+    /// Who won't thank you for it.
+    #[serde(default)]
+    pub against: Vec<Side>,
     /// Die, and it's all to do again.
     #[serde(default)]
     pub one_life: bool,
@@ -275,26 +315,45 @@ pub struct Person {
     /// Their camp fire.
     pub at: Vec2,
     model: &'static str,
+    /// Whose side they're on, and what the map calls them.
+    pub side: Side,
+    pub label: &'static str,
     greet: &'static [&'static str],
     nothing: &'static str,
 }
 
-pub static PEOPLE: [Person; 3] = [
-    Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
-    Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
+pub static PEOPLE: [Person; 21] = [
+    Person { id: "mara", name: "Mara", at: Vec2::new(18.0, -30.0), model: "characters/mara.glb", side: Side::Loose, label: "Mara's camp", greet: &["mara_hello_1", "mara_hello_2", "mara_hello_3"], nothing: "mara_nothing" },
+    Person { id: "corwin", name: "Corwin", at: Vec2::new(26.0, 58.0), model: "characters/corwin.glb", side: Side::Loose, label: "Corwin's camp", greet: &["corwin_hello_1", "corwin_hello_2"], nothing: "corwin_nothing" },
     // Outside St Osyth's, by the gate.
-    Person { id: "varley", name: "Varley", at: Vec2::new(117.5, 320.5), model: "characters/soldier_05.glb", greet: &["varley_hello_1", "varley_hello_2", "varley_hello_3"], nothing: "varley_nothing" },
+    Person { id: "varley", name: "Varley", at: Vec2::new(117.5, 320.5), model: "characters/soldier_05.glb", side: Side::Loose, label: "Varley", greet: &["varley_hello_1", "varley_hello_2", "varley_hello_3"], nothing: "varley_nothing" },
+    // One or two for each of the other territories, by a fire of their own.
+    Person { id: "magda", name: "Magda", at: Vec2::new(-7433.0, 466.6), model: "characters/folk_townswoman.glb", side: Side::Loose, label: "Magda's fire", greet: &["magda_hello_1", "magda_hello_2"], nothing: "magda_nothing" },
+    Person { id: "tallow", name: "Tallow", at: Vec2::new(-6849.8, -5359.0), model: "characters/scav_worker.glb", side: Side::Tide, label: "Tallow's office", greet: &["tallow_hello_1", "tallow_hello_2"], nothing: "tallow_nothing" },
+    Person { id: "hester", name: "Captain Rowe", at: Vec2::new(6974.9, 877.0), model: "characters/folk_skipper.glb", side: Side::Union, label: "Captain Rowe", greet: &["hester_hello_1", "hester_hello_2"], nothing: "hester_nothing" },
+    Person { id: "quill", name: "Quill", at: Vec2::new(6700.2, -215.8), model: "characters/scav_hoodie.glb", side: Side::Loose, label: "Quill", greet: &["quill_hello_1", "quill_hello_2"], nothing: "quill_nothing" },
+    Person { id: "lammas", name: "Provost Lammas", at: Vec2::new(199.2, -6877.5), model: "characters/folk_elder.glb", side: Side::Chapter, label: "Provost Lammas", greet: &["lammas_hello_1", "lammas_hello_2"], nothing: "lammas_nothing" },
+    Person { id: "imre", name: "Imre", at: Vec2::new(-306.2, -6397.2), model: "characters/scav_woodsman.glb", side: Side::Loose, label: "Imre's fire", greet: &["imre_hello_1", "imre_hello_2"], nothing: "imre_nothing" },
+    Person { id: "sedge", name: "Nan Sedge", at: Vec2::new(-6875.5, 6895.1), model: "characters/folk_jacket.glb", side: Side::Fen, label: "Nan Sedge", greet: &["sedge_hello_1", "sedge_hello_2"], nothing: "sedge_nothing" },
+    Person { id: "crispin", name: "Crispin Vole", at: Vec2::new(-1304.0, 6850.0), model: "characters/scav_flannel.glb", side: Side::Loose, label: "Vole's salvage", greet: &["crispin_hello_1", "crispin_hello_2"], nothing: "crispin_nothing" },
+    Person { id: "strand", name: "Captain Strand", at: Vec2::new(6696.3, -6026.7), model: "characters/soldier_05.glb", side: Side::Garrison, label: "Captain Strand", greet: &["strand_hello_1", "strand_hello_2"], nothing: "strand_nothing" },
+    Person { id: "dessa", name: "Dessa Pike", at: Vec2::new(6671.1, -5287.2), model: "characters/folk_drover.glb", side: Side::Loose, label: "Dessa", greet: &["dessa_hello_1", "dessa_hello_2"], nothing: "dessa_nothing" },
+    Person { id: "isolde", name: "Matron Vane", at: Vec2::new(-6895.5, -6462.1), model: "characters/folk_matron.glb", side: Side::Wells, label: "Matron Vane", greet: &["isolde_hello_1", "isolde_hello_2"], nothing: "isolde_nothing" },
+    Person { id: "barnaby", name: "Barnaby Loxley", at: Vec2::new(-5782.7, -6798.9), model: "characters/folk_porter.glb", side: Side::Loose, label: "Barnaby", greet: &["barnaby_hello_1", "barnaby_hello_2"], nothing: "barnaby_nothing" },
+    Person { id: "katya", name: "Katya Orlen", at: Vec2::new(131.6, 7119.4), model: "characters/folk_fitter.glb", side: Side::Lines, label: "Katya Orlen", greet: &["katya_hello_1", "katya_hello_2"], nothing: "katya_nothing" },
+    Person { id: "dez", name: "Dez", at: Vec2::new(2047.3, 6881.3), model: "characters/folk_denim.glb", side: Side::Loose, label: "The Last Station", greet: &["dez_hello_1", "dez_hello_2"], nothing: "dez_nothing" },
+    Person { id: "wynn", name: "Professor Wynn", at: Vec2::new(-3668.0, -3428.0), model: "characters/folk_doctor.glb", side: Side::Loose, label: "Professor Wynn", greet: &["wynn_hello_1", "wynn_hello_2"], nothing: "wynn_nothing" },
+    Person { id: "tam", name: "Tam Brae", at: Vec2::new(3290.0, -3400.0), model: "characters/folk_wood.glb", side: Side::Loose, label: "Tam Brae", greet: &["tam_hello_1", "tam_hello_2"], nothing: "tam_nothing" },
+    Person { id: "rowan", name: "Rowan Hask", at: Vec2::new(3732.0, 3828.0), model: "characters/folk_runner.glb", side: Side::Loose, label: "Rowan Hask", greet: &["rowan_hello_1", "rowan_hello_2"], nothing: "rowan_nothing" },
+    Person { id: "posy", name: "Posy Grist", at: Vec2::new(-3710.0, 3500.0), model: "characters/folk_nurse.glb", side: Side::Loose, label: "Posy's bakery", greet: &["posy_hello_1", "posy_hello_2"], nothing: "posy_nothing" },
 ];
 
 /// Name shown on subtitles and in the log.
 pub fn name_of(who: &str) -> &'static str {
-    match who {
-        "mara" => "Mara",
-        "corwin" => "Corwin",
-        "varley" => "Varley",
-        "kestrel" => "Kestrel (radio)",
-        _ => "",
+    if who == "kestrel" {
+        return "Kestrel (radio)";
     }
+    PEOPLE.iter().find(|p| p.id == who).map_or("", |p| p.name)
 }
 
 #[derive(Resource)]
@@ -307,6 +366,12 @@ pub struct Story {
     pub tracked: Option<usize>,
     /// The task being offered in the talk window.
     pub offer: Option<usize>,
+    /// One you said "later" to: the next they've got comes first when you ask again.
+    passed: Option<usize>,
+    /// What you've just done towards any of them, for friends at the same one (coop.rs).
+    pub done: Vec<(String, u8, u32)>,
+    /// What tasks just done do for how sides think of you.
+    thanks: Vec<(Side, f32)>,
     /// Seconds until the next self-starting task may start (so briefings don't talk over each other).
     wait: f32,
     /// Bumped on every change, for the UI.
@@ -324,7 +389,7 @@ impl Story {
         }
         let n = defs.len();
         let progress = defs.iter().map(|d| vec![0; d.objectives.len()]).collect();
-        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, wait: 4.0, rev: 0 }
+        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, done: Vec::new(), thanks: Vec::new(), wait: 4.0, rev: 0 }
     }
 
     pub fn index(&self, id: &str) -> Option<usize> {
@@ -369,6 +434,7 @@ impl Story {
         match o {
             Objective::Have { item, count } | Objective::Deliver { item, count } => carried(inv, *item) >= *count,
             Objective::Survive { nights } => day.saturating_sub(self.start_day[i]) >= *nights,
+            Objective::Kit { gun, with } => kitted(inv, *gun, with).is_some(),
             _ => self.progress[i][k] >= o.target(),
         }
     }
@@ -379,6 +445,7 @@ impl Story {
         let have = match o {
             Objective::Have { item, .. } | Objective::Deliver { item, .. } => carried(inv, *item),
             Objective::Survive { .. } => day.saturating_sub(self.start_day[i]),
+            Objective::Kit { gun, with } => kitted(inv, *gun, with).is_some() as u32,
             _ => self.progress[i][k],
         };
         (have.min(o.target()), o.target())
@@ -405,12 +472,23 @@ impl Story {
         let target = self.defs[i].objectives[k].target();
         let p = &mut self.progress[i][k];
         if *p < target {
+            // (What you make, pick up or see through yourself is yours alone.)
+            if self.done.len() < 64 && !matches!(self.defs[i].objectives[k], Objective::Hold { .. } | Objective::Craft { .. } | Objective::Gather { .. }) {
+                self.done.push((self.defs[i].id.clone(), k as u8, n));
+            }
             *p = p.saturating_add(n).min(target);
             if *p == target {
                 notify.write(Notify(format!("Done: {}", self.defs[i].objectives[k].text(self.defs[i].contact()))));
             }
             self.rev += 1;
         }
+    }
+
+    /// A friend's done that much of something you're both at.
+    pub fn helped(&mut self, id: &str, k: usize, n: u32, notify: &mut MessageWriter<Notify>) {
+        let Some(i) = self.index(id).filter(|i| self.status[*i] == Status::Active && k < self.progress[*i].len()) else { return };
+        self.advance((i, k), n, notify);
+        self.done.pop_if(|d| d.0 == id && d.1 as usize == k);
     }
 
     /// Back to nothing done of it.
@@ -432,10 +510,51 @@ pub fn carried(inv: &Inventory, id: ItemId) -> u32 {
     inv.count(id) + inv.slots.iter().flatten().filter(|i| i.id == id).map(|i| i.count as u32).sum::<u32>() + worn
 }
 
+/// A gun you're carrying with everything on it that's asked for.
+fn kitted(inv: &Inventory, gun: ItemId, with: &[ItemId]) -> Option<u32> {
+    let bags = [GridRef::Pockets, GridRef::Rig, GridRef::Backpack].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter().map(|p| &p.item));
+    inv.slots.iter().flatten().chain(bags).find(|i| i.id == gun && with.iter().all(|p| i.mods.contains(p))).map(|i| i.uid)
+}
+
+/// This very one, out of your hands or your bags.
+fn hand_over(inv: &mut Inventory, uid: u32) {
+    for s in inv.slots.iter_mut() {
+        if s.as_ref().is_some_and(|i| i.uid == uid) {
+            *s = None;
+        }
+    }
+    for r in [GridRef::Pockets, GridRef::Rig, GridRef::Backpack] {
+        if let Some(g) = inv.grid_mut(r) {
+            g.items.retain(|p| p.item.uid != uid);
+        }
+    }
+    inv.dirty = true;
+}
+
+/// Selling, unlocking and training, which other parts of the game say you've done.
+fn practised(mut deeds: MessageReader<crate::deeds::Deed>, mut story: ResMut<Story>, mut notify: MessageWriter<Notify>) {
+    use crate::deeds::Deed;
+    for d in deeds.read() {
+        for i in 0..story.defs.len() {
+            if story.status[i] != Status::Active {
+                continue;
+            }
+            for k in 0..story.defs[i].objectives.len() {
+                let add = match (&story.defs[i].objectives[k], d) {
+                    (Objective::Sell { .. }, Deed::Sold(n)) => *n,
+                    (Objective::Unlock { .. }, Deed::Unlocked) | (Objective::Train { .. }, Deed::Trained(..)) => 1,
+                    _ => continue,
+                };
+                story.advance((i, k), add, &mut notify);
+            }
+        }
+    }
+}
+
 /// Take `n` of `id`: from the grids first, then equipped slots, then worn gear (whose contents are
 /// left at the player's feet).
 pub fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
-    let mut left = n - inv.take(id, n);
+    let mut left = n - inv.take_emptied(id, n, spill);
     for s in inv.slots.iter_mut() {
         if left == 0 {
             break;
@@ -457,7 +576,7 @@ pub fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
 }
 
 /// Give `n` of `id`, split into stacks; returns what didn't fit.
-fn give(inv: &mut Inventory, id: ItemId, n: u32) -> Vec<Item> {
+pub(crate) fn give(inv: &mut Inventory, id: ItemId, n: u32) -> Vec<Item> {
     let mut rest = Vec::new();
     if id.magazine().is_some() {
         for _ in 0..n {
@@ -511,6 +630,7 @@ pub struct Npc(pub usize);
 
 /// On the person's model root.
 #[derive(Component)]
+#[require(Idler)]
 struct NpcBody {
     rigged: bool,
 }
@@ -531,8 +651,8 @@ impl Plugin for StoryPlugin {
             .add_message::<Opened>()
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
-            .add_systems(Update, (track, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
-            .add_systems(Update, rig_people);
+            .add_systems(Update, (track, practised, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
+            .add_systems(Update, (in_sight, string_up, rig_people).chain());
     }
 }
 
@@ -575,10 +695,8 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         ));
         let body = server.load(GltfAssetLabel::Scene(0).from_asset(p.model));
         commands
-            .spawn((Name::new(p.name), NpcBody { rigged: false }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
+            .spawn((Name::new(p.name), NpcBody { rigged: false }, Looks { body, up: None }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
             .with_children(|c| {
-                // The models face +Z.
-                c.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
                 c.spawn((Npc(i), Transform::from_xyz(0.0, 1.25, 0.0), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Talk to {}", p.name), radius: 0.9 }));
             });
         let idle = match p.id {
@@ -586,11 +704,71 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
             "varley" => 3,
             _ => 0,
         };
-        let clip = server.load(GltfAssetLabel::Animation(idle).from_asset(p.model));
+        // (Only the first two have moves of their own: everybody shares a skeleton.)
+        let from = match p.id {
+            "mara" | "corwin" => p.model,
+            _ if p.model.contains("folk_") && i % 2 == 0 => "characters/mara.glb",
+            _ => "characters/soldier_05.glb",
+        };
+        let idle = if from.contains("soldier") { 3 } else if from.contains("mara") { 1 } else { idle };
+        let clip = server.load(GltfAssetLabel::Animation(idle).from_asset(from));
         let (graph, node) = AnimationGraph::from_clip(clip);
         anims.push((graphs.add(graph), node));
     }
     commands.insert_resource(NpcAnims { graphs: anims });
+}
+
+/// What somebody looks like, and the model itself while you're near enough to see it.
+#[derive(Component)]
+struct Looks {
+    body: Handle<WorldAsset>,
+    up: Option<Entity>,
+}
+
+/// A face with nobody there to see it still has seventy bones to move every frame, and most of
+/// these people are kilometres off.
+fn in_sight(mut commands: Commands, player: Query<&Transform, With<Player>>, mut people: Query<(Entity, &mut Looks, &mut NpcBody, &Transform), Without<Player>>) {
+    let Ok(me) = player.single().map(|t| t.translation.xz()) else { return };
+    for (e, mut l, mut b, t) in &mut people {
+        let d = t.translation.xz().distance(me);
+        match l.up {
+            None if d < 230.0 => {
+                // The models face +Z.
+                let m = commands.spawn((WorldAssetRoot(l.body.clone()), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI)), ChildOf(e))).id();
+                l.up = Some(m);
+            }
+            Some(m) if d > 270.0 => {
+                commands.entity(m).despawn();
+                (l.up, b.rigged) = (None, false);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Somebody who stands about and moves to a clip out of another model's file.
+#[derive(Component, Default)]
+pub struct Idler;
+
+/// Most of the townspeople's models have no moves of their own, so nothing in them is set up to be
+/// moved, and left alone they'd stand with their arms out. Everybody shares a skeleton: this ties
+/// its bones to a player by the same names the clips know them by.
+fn string_up(mut commands: Commands, hips: Query<(Entity, &Name), (Added<Name>, Without<AnimationPlayer>)>, parents: Query<&ChildOf>, idlers: Query<(), With<Idler>>, kids: Query<&Children>, names: Query<&Name>) {
+    for (top, name) in hips.iter().filter(|(_, n)| n.as_str() == "Bip01") {
+        if !parents.iter_ancestors(top).any(|e| idlers.contains(e)) {
+            continue;
+        }
+        commands.entity(top).insert(AnimationPlayer::default());
+        let mut todo = vec![(top, vec![name.clone()])];
+        while let Some((e, path)) = todo.pop() {
+            commands.entity(e).insert((AnimationTargetId::from_names(path.iter()), AnimatedBy(top)));
+            for k in kids.get(e).into_iter().flatten() {
+                if let Ok(n) = names.get(*k) {
+                    todo.push((*k, path.iter().cloned().chain([n.clone()]).collect()));
+                }
+            }
+        }
+    }
 }
 
 /// Loop each person's idle once their model has loaded.
@@ -614,6 +792,28 @@ fn rig_people(
     }
 }
 
+/// Ground taken and people won over, and what everybody makes of the tasks you've done.
+fn company(mut done: MessageReader<crate::deeds::Deed>, mut story: ResMut<Story>, mut ties: ResMut<Ties>, mut notify: MessageWriter<Notify>) {
+    use crate::deeds::Deed;
+    for d in done.read() {
+        if !matches!(d, Deed::Claimed | Deed::Befriended) {
+            continue;
+        }
+        for i in (0..story.defs.len()).filter(|i| story.status[*i] == Status::Active).collect::<Vec<_>>() {
+            for k in 0..story.defs[i].objectives.len() {
+                if matches!((&story.defs[i].objectives[k], d), (Objective::Take { .. }, Deed::Claimed) | (Objective::Befriend { .. }, Deed::Befriended)) {
+                    story.advance((i, k), 1, &mut notify);
+                }
+            }
+        }
+    }
+    if !story.thanks.is_empty() {
+        for (s, by) in std::mem::take(&mut story.thanks) {
+            notify.write_batch(ties.shift(s, by).map(Notify));
+        }
+    }
+}
+
 /// Objective progress, unlocking, self-starting tasks and self-completing ones.
 #[allow(clippy::too_many_arguments)]
 fn track(
@@ -621,7 +821,7 @@ fn track(
     mut story: ResMut<Story>,
     mut inv: ResMut<Inventory>,
     (clock, mode, level): (Res<DayClock>, Res<UiMode>, Res<crate::level::Level>),
-    player: Query<&Transform, With<Player>>,
+    (player, boxes): (Query<&Transform, With<Player>>, Query<(&Interactable, &GlobalTransform, Option<&crate::locks::Locked>)>),
     (mut fell, mut opened): (MessageReader<Fell>, MessageReader<Opened>),
     (mut built, mut crafted): (MessageReader<Built>, MessageReader<Crafted>),
     (mut last, mut tries, mut was_dead): (Local<HashMap<ItemId, u32>>, Local<HashMap<(usize, usize), u32>>, Local<bool>),
@@ -687,11 +887,12 @@ fn track(
                 }
                 Objective::Search { near: n, drop, .. } => searched.iter().filter(|o| near(n, o.at) && (o.drop || !drop)).count() as u32,
                 Objective::Find { near: n, what, .. } if story.progress[i][k] == 0 && story.earlier_done((i, k), &inv, day) => {
-                    // Likelier each time, and there by the fifth.
+                    // Likelier each time, and there by the fourth, or by the last if there are fewer.
+                    let there = boxes.iter().filter(|(b, t, l)| b.kind == Interact::Loot && l.is_none_or(|l| l.unlocked) && n.holds(t.translation().xz(), 0.0)).count();
                     let found = searched.iter().filter(|o| !o.body && n.holds(o.at.xz(), 0.0)).any(|_| {
                         let t = tries.entry((i, k)).or_insert(0);
                         *t += 1;
-                        rng.0.random::<f32>() < *t as f32 * 0.2
+                        rng.0.random::<f32>() < *t as f32 / there.clamp(1, 4) as f32
                     });
                     if found {
                         tries.remove(&(i, k));
@@ -764,6 +965,11 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
         if let Objective::Deliver { item, count } = o {
             take(inv, *item, *count, spill);
         }
+        if let Objective::Kit { gun, with } = o
+            && let Some(uid) = kitted(inv, *gun, with)
+        {
+            hand_over(inv, uid);
+        }
     }
     let mut got = Vec::new();
     for (id, n) in &def.rewards {
@@ -771,6 +977,8 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
         got.push(if *n == 1 { id.def().name.to_string() } else { format!("{n} x {}", id.def().name) });
     }
     story.status[i] = Status::Done;
+    let thanks = PEOPLE.iter().find(|p| p.id == def.giver).map(|p| (p.side, if def.kind == Kind::Main { 10.0 } else { 7.0 }));
+    story.thanks.extend(thanks.into_iter().chain(def.against.iter().map(|s| (*s, -5.0))));
     deeds.write(crate::deeds::Deed::Task { main: def.kind == Kind::Main });
     if story.tracked == Some(i) {
         story.tracked = (0..story.defs.len()).filter(|j| story.status[*j] == Status::Active).min_by_key(|j| (story.defs[*j].kind != Kind::Main, *j));
@@ -783,7 +991,7 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
     }
 }
 
-fn drop_spill(commands: &mut Commands, at: Vec3, spill: Vec<Item>, notify: &mut MessageWriter<Notify>) {
+pub(crate) fn drop_spill(commands: &mut Commands, at: Vec3, spill: Vec<Item>, notify: &mut MessageWriter<Notify>) {
     if spill.is_empty() {
         return;
     }
@@ -828,7 +1036,8 @@ fn talk(
             drop_spill(&mut commands, at, spill, &mut notify);
             continue;
         }
-        if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Available && story.defs[*i].giver == person.id) {
+        let on_offer: Vec<usize> = (0..story.defs.len()).filter(|i| story.status[*i] == Status::Available && story.defs[*i].giver == person.id).collect();
+        if let Some(i) = on_offer.iter().find(|i| story.passed.is_some_and(|p| **i > p)).or(on_offer.first()).copied() {
             story.offer = Some(i);
             *mode = UiMode::Talk;
             say.write(Say::line(format!("task_{}_brief", story.defs[i].id), person.name));
@@ -906,6 +1115,7 @@ fn offer_keys(
         story.tracked = Some(i);
         notify.write(Notify(format!("Task accepted: {}", story.defs[i].title)));
     } else {
+        story.passed = Some(i);
         voice::hush(&mut commands, &mut speaking);
     }
     let who = PEOPLE.iter().position(|p| p.id == story.defs[i].giver);
@@ -973,7 +1183,10 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::setting
 }
 
 #[derive(Component)]
-struct Tracker;
+pub struct Tracker;
+
+/// Where it sits with nothing over it.
+pub const TRACKER_TOP: f32 = 292.0;
 
 /// The followed task, under the mini map.
 fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, clock: Res<DayClock>, mode: Res<UiMode>, roots: Query<Entity, With<Tracker>>, mut last: Local<(u32, String)>) {
@@ -1005,7 +1218,7 @@ fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, cl
         .spawn((
             Tracker,
             Pickable::IGNORE,
-            Node { position_type: PositionType::Absolute, right: px(20), top: px(292), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
+            Node { position_type: PositionType::Absolute, right: px(20), top: px(TRACKER_TOP), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
             BackgroundGradient::from(LinearGradient::to_left(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 100.0)])),
         ))
         .with_children(|p| {
@@ -1076,7 +1289,37 @@ fn markers(
 
 #[cfg(test)]
 mod tests {
+    use crate::region::REGION;
     use super::*;
+
+    /// Somewhere open and near a road for each of the four towns' people. `cargo test somewhere_to_stand -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a look round, not a check"]
+    fn somewhere_to_stand() {
+        for p in PEOPLE.iter().skip(17) {
+            let mut best: Vec<(f32, Vec2)> = Vec::new();
+            for i in -40..=40 {
+                for j in -40..=40 {
+                    let q = p.at + Vec2::new(i as f32, j as f32) * 14.0;
+                    let road = REGION.road_dist(q);
+                    if REGION.free(q, 7.0) && (11.0..26.0).contains(&road) {
+                        let near = REGION.places.iter().map(|x| x.frame.at.distance(q) - x.half.length()).fold(f32::MAX, f32::min);
+                        best.push((near.abs() + q.distance(p.at) * 0.1, q));
+                    }
+                }
+            }
+            best.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!("{}: {:?}", p.id, &best[..best.len().min(4)]);
+        }
+    }
+
+    #[test]
+    fn people_stand_in_the_open() {
+        for p in PEOPLE.iter().skip(17) {
+            assert!(REGION.free(p.at, 4.0), "{} is stood in something", p.name);
+            assert!(REGION.road_dist(p.at) < 60.0, "{} is nowhere near a road", p.name);
+        }
+    }
 
     #[test]
     fn task_files_parse_and_link() {
@@ -1084,7 +1327,7 @@ mod tests {
         for src in TERRITORIES {
             all.extend(parse(src).expect("task file parses"));
         }
-        assert!(all.len() >= 70);
+        assert!(all.len() >= 300, "{}", all.len());
         let ids: HashSet<&str> = all.iter().map(|d| d.id.as_str()).collect();
         assert_eq!(ids.len(), all.len(), "task ids are unique");
         for d in &all {
@@ -1093,9 +1336,18 @@ mod tests {
             }
             assert!(!d.objectives.is_empty(), "{} has objectives", d.id);
             for o in &d.objectives {
+                if let Objective::Kit { gun, with } = o {
+                    // Every part of it has somewhere to go on that gun, and a place of its own.
+                    let slots = crate::guns::slots(*gun);
+                    let mut used = HashSet::new();
+                    for p in with {
+                        let at = slots.iter().position(|s| s.takes.contains(p));
+                        assert!(at.is_some_and(|k| used.insert(k)), "{}: {p:?} on {gun:?}", d.id);
+                    }
+                }
                 assert!(o.spot().is_none_or(|s| s.round().is_some()), "{}: no such place as {:?}", d.id, o.spot());
             }
-            assert!(["narrator", "kestrel", "mara", "corwin", "varley"].contains(&d.giver.as_str()), "{} giver", d.id);
+            assert!(["narrator", "kestrel"].contains(&d.giver.as_str()) || PEOPLE.iter().any(|p| p.id == d.giver), "{} giver", d.id);
             assert!(voice::exists(&format!("task_{}_brief", d.id)), "{} brief is voiced", d.id);
             assert!(voice::exists(&format!("task_{}_done", d.id)), "{} done is voiced", d.id);
             // Something has to be able to hand in Talk objectives.

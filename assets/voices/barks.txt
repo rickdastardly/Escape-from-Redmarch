@@ -1,0 +1,121 @@
+# What the people who fight you shout, and what they mutter when they think they're alone.
+# [kind, and how many each of the eight voices gets]. Any number of lines; they're dealt round.
+[spot 3]
+Contact! Contact, front!
+There! Behind the car!
+I see one! Right there!
+Movement! Watch it!
+Oi! Got somebody here!
+Eyes on! Don't let them move!
+Over there! By the wall!
+Company! Look alive!
+That's not one of ours!
+Drop them! Drop them now!
+Heads up! We're not alone!
+Gun! Gun! Get down!
+There you are, you rat!
+Wake up! They're right on us!
+[search 3]
+Lost them. Spread out.
+Where'd they go?
+Come on out. We only want your boots.
+They can't have gone far.
+Check the doorways.
+Quiet. Quiet! Listen.
+I can smell you, you know.
+You're bleeding all over the place, friend. Give it up.
+Anybody see where they went?
+Look behind the cars.
+Slow down. It's a trap, I'm telling you.
+Got all day, mate. Have you?
+Keep looking. Nobody walks out of here.
+[hit 3]
+Agh! I'm hit!
+Ah! My arm!
+They got me! They got me!
+Argh! Leg! My leg!
+God! That hurts!
+Ugh! I'm all right! I'm all right!
+Aah! Somebody help me!
+Oh, you'll pay for that!
+Hngh! Keep firing!
+[down 3]
+Man down! Man down!
+They got Pike! They got him!
+He's gone! Leave him!
+No! No, no, no!
+We lost one! Stay sharp!
+Oh God, he's dead!
+They dropped him! From where?
+You'll hang for that!
+[reload 2]
+Reloading!
+I'm out! Cover me!
+Changing mags!
+Empty! Give me a second!
+Loading! Loading!
+Last mag! Make it count!
+[rush 2]
+They're empty! Go, go!
+Now! Push up!
+They're reloading! Move!
+Get in there! Finish it!
+On me! Go!
+They're stuck! Rush them!
+[flank 2]
+I'm going round!
+Left side! Go left!
+Get behind them!
+Round the back! Move!
+Keep them busy, I'll go wide!
+Two of you, that way!
+[heal 2]
+I'm bleeding! Hold them off!
+Patching up! Give me a minute!
+I need a bandage! Cover me!
+Hang on! Hang on, I'm hurt!
+[pin 2]
+Keep their head down!
+Covering! Go!
+Stay on that window!
+Pour it on! Don't let up!
+They're pinned! Keep it there!
+Suppressing!
+[nade 2]
+Grenade! Get out of there!
+Frag! Move! Move!
+Grenade! Down!
+Bomb! Run!
+[throw 2]
+Frag out!
+Catch this!
+Throwing one! Heads down!
+Eat that!
+[die 2]
+Aagh! Mum!
+No! Wait! Wait!
+Hhh, I can't, I can't breathe.
+Aaargh!
+Not here! Not like this!
+Ugh! Tell my girl.
+[chat 4]
+You got any smokes left?
+Cold, tonight.
+Thirty years, and we're still picking through bins.
+I had a dream about bacon. Proper bacon.
+Did you hear that? No. No, it's nothing.
+My feet have been wet since Tuesday.
+They say there's a door in the west. They say a lot of things.
+If it moves, shoot it. If it doesn't, check its pockets.
+Pike owes me two tins.
+What was it even for, all this? Anybody remember?
+Keep your hands off my stew.
+I used to be a bus driver. The forty two.
+Somebody's been through here. Look at that.
+I'll take first watch. I don't sleep anyway.
+You ever been to Saint Orrin? They've got lights there. Electric ones.
+Don't drink out of that.
+I'm not scared of the dark. It's the quiet.
+When this is over I'm going to sleep for a year.
+That dog followed me for three days. I ate him.
+Rain's coming. My knee says so.

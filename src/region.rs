@@ -6,26 +6,82 @@
 //! for the same file. terrain.rs shapes the ground to it, land.rs and town.rs put it up round you as
 //! you walk, and carto.rs draws it on the map.
 
-use crate::{street::Kind, terrain::HALF, village};
+use crate::{cities, market::{self, Line}, outposts::{HUT, Made}, street::Kind, terrain::HALF, village};
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::Deserialize;
 use std::{f32::consts::PI, sync::LazyLock};
 
-const DATA: &str = include_str!("../assets/map/hollow_pines.ron");
+/// Each territory's file. Hollow Pines comes first and stays first: saves and tasks know what's in
+/// it by number, so new land goes on the end.
+const LANDS: [&str; 12] = [
+    include_str!("../assets/map/hollow_pines.ron"),
+    include_str!("../assets/map/cinderlands.ron"),
+    include_str!("../assets/map/orrin_vale.ron"),
+    include_str!("../assets/map/merrow_coast.ron"),
+    include_str!("../assets/map/varn_flats.ron"),
+    include_str!("../assets/map/the_marches.ron"),
+    include_str!("../assets/map/sallow_fen.ron"),
+    include_str!("../assets/map/the_wells.ron"),
+    include_str!("../assets/map/the_barrows.ron"),
+    include_str!("../assets/map/high_harrock.ron"),
+    include_str!("../assets/map/the_weald.ron"),
+    include_str!("../assets/map/greyfield.ron"),
+];
 
-/// Hollow Pines.
-pub static REGION: LazyLock<Region> = LazyLock::new(|| Region::lay(ron::from_str(DATA).expect("assets/map/hollow_pines.ron")));
+/// Everywhere there is.
+pub static REGION: LazyLock<Region> = LazyLock::new(whole);
+
+fn whole() -> Region {
+    // (So a test can try other files out, numbered as above, without building them in.)
+    let trying = std::env::var("HOLDOUT_LANDS").ok().filter(|_| cfg!(test));
+    let now = |i: usize| trying.as_ref().map(|d| std::fs::read_to_string(format!("{d}/{i}.ron")).unwrap());
+    let files: Vec<File> = LANDS.iter().enumerate().map(|(i, d)| ron::from_str(now(i).as_deref().unwrap_or(d)).unwrap_or_else(|e| panic!("map file {i}: {e}"))).collect();
+    Region::lay(&files)
+}
 
 /// How far out the middle, which is laid out by hand, reaches.
 pub const MIDDLE: f32 = 200.0;
+/// How far out Hollow Pines goes.
+pub const CORE: f32 = 3000.0;
+/// Seeds from here on are of places that came with the wide map, in demo build 30.
+const LATER: u64 = 1000;
+
+/// Which lot of new places this came with: the wide map's have seeds from 1000, the markets from 2000.
+fn later(seed: u64) -> u8 {
+    (seed / LATER).min(2) as u8
+}
+
+/// Where somewhere in a save from before the map was made wider is now: everything outside Hollow
+/// Pines went further out along with its city.
+pub fn moved(p: Vec2) -> Vec2 {
+    const WENT: [(Vec2, Vec2); 7] = [
+        (Vec2::new(-2900.0, 420.0), Vec2::new(-4050.0, -320.0)),
+        (Vec2::new(-500.0, -2900.0), Vec2::new(470.0, -4030.0)),
+        (Vec2::new(2900.0, 900.0), Vec2::new(4120.0, 90.0)),
+        (Vec2::new(200.0, 2950.0), Vec2::new(-90.0, 4050.0)),
+        (Vec2::new(2750.0, -2700.0), Vec2::new(4070.0, -3980.0)),
+        (Vec2::new(-2800.0, 2700.0), Vec2::new(-4070.0, 4030.0)),
+        (Vec2::new(-2800.0, -2500.0), Vec2::new(-4050.0, -4120.0)),
+    ];
+    if p.abs().max_element() < 2060.0 {
+        return p;
+    }
+    p + WENT.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).unwrap().1
+}
 
 // --- the file -----------------------------------------------------------------------------------
 
 #[derive(Deserialize)]
 struct File {
+    name: String,
+    about: String,
+    /// The middle of it: which territory you're in is whichever's is nearest.
+    at: Vec2,
     lakes: Vec<LakeSpec>,
     towns: Vec<TownSpec>,
+    #[serde(default)]
+    cities: Vec<cities::CitySpec>,
     villages: Vec<VillageSpec>,
     roads: Vec<RoadSpec>,
     spots: Vec<SpotSpec>,
@@ -36,6 +92,12 @@ struct LakeSpec {
     name: String,
     at: Vec2,
     r: f32,
+    /// A great lake, full nearly to its banks.
+    #[serde(default)]
+    full: bool,
+    /// It came with the wide map.
+    #[serde(default)]
+    later: bool,
 }
 
 #[derive(Deserialize)]
@@ -72,7 +134,7 @@ enum Stop {
 
 /// A side of a town, as its own streets run: west is where they start.
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
-enum Side {
+pub enum Side {
     West,
     East,
     North,
@@ -87,6 +149,48 @@ pub enum SpotKind {
     Depot,
     Church,
     Camp,
+    /// Stalls, and a yard to park in (market.rs).
+    Market,
+    /// Good ground to build on, with something about it that's worth having (`Ground`).
+    Claim(Claim),
+}
+
+/// What makes a piece of ground worth settling on.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Claim {
+    /// Above everything round it, with old sandbag walls.
+    Hilltop,
+    /// By the water: fish, reeds and something to drink.
+    Shore,
+    /// What's left of a big farm: walls to build against.
+    Ruin,
+    /// A yard with a wall all round and one gate.
+    Yard,
+    /// Cut stone lying about, a crane, and one way in.
+    Quarry,
+    /// Under a mast: you hear raids coming.
+    Mast,
+    /// Shipping containers stood in a square.
+    Stockade,
+    /// A walled garden: the soil's still good.
+    Garden,
+}
+
+impl Claim {
+
+    /// What you'd tell somebody about it.
+    pub fn about(self) -> &'static str {
+        match self {
+            Claim::Hilltop => "High ground: you see them coming. Old sandbags to start from.",
+            Claim::Shore => "On the water: something to drink at the door, and reeds for cloth.",
+            Claim::Ruin => "A big house's walls still stand. Half the work is done.",
+            Claim::Yard => "A brick wall all the way round, and one gate to watch.",
+            Claim::Quarry => "Stone and iron underfoot, and one way in.",
+            Claim::Mast => "Under the old mast. A radio here hears everything.",
+            Claim::Stockade => "Steel containers in a square: nothing comes through them.",
+            Claim::Garden => "A walled garden with good soil and an old well.",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -138,11 +242,29 @@ pub struct Shelf {
     pub half: Vec2,
     /// Metres over which it eases back into the hillside.
     pub fade: f32,
+    /// How far it's raised above the ground it's cut from, and what that is.
+    pub lift: f32,
+    pub base: Base,
+    /// The water it stops at, if it's a harbour's: the middle of the bay, and how far out from that
+    /// the quays are.
+    pub bay: Option<(Vec2, f32)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Base {
+    /// The average of what was there.
+    #[default]
+    Own,
+    /// The shelf before it: a hill in the middle of a town.
+    Before,
+    /// Just over the nearest lake.
+    Shore,
 }
 
 impl Shelf {
     pub fn weight(&self, p: Vec2) -> f32 {
-        1.0 - ease(outside(self.frame.within(p), self.half) / self.fade)
+        let w = 1.0 - ease(outside(self.frame.within(p), self.half) / self.fade);
+        self.bay.map_or(w, |(at, r)| w * ease((p.distance(at) - r) / 5.0))
     }
 }
 
@@ -151,6 +273,9 @@ pub struct Lake {
     pub name: &'static str,
     pub at: Vec2,
     pub r: f32,
+    pub full: bool,
+    /// It came with the wide map, as `Place::later`.
+    pub later: bool,
     /// What makes its shore wander: nothing for the one by the shelter, which is as it always was.
     twist: Option<f32>,
 }
@@ -158,6 +283,10 @@ pub struct Lake {
 impl Lake {
     /// How far its shore is that way, more or less, as a share of `r`.
     pub fn reach(&self, angle: f32) -> f32 {
+        if self.full {
+            // (A harbour's quays want deep water all along them.)
+            return 1.0 + 0.025 * (angle * 3.0).sin() + 0.02 * (angle * 7.0).sin();
+        }
         self.twist.map_or(1.0, |t| {
             let wave = |n: f32, k: f32| (angle * n + t * k).sin();
             0.84 * (1.0 + 0.16 * wave(2.0, 1.0) + 0.10 * wave(3.0, 2.3) + 0.055 * wave(5.0, 3.1) + 0.03 * wave(9.0, 4.7))
@@ -220,6 +349,89 @@ pub enum Build {
     Tent,
     Fire,
     Crates { n: u8 },
+    // The big cities' own (landmarks.rs).
+    /// Where streets meet at any angle: which way each leaves, and how far out the paving goes.
+    Circus { spokes: Vec<f32>, r: f32 },
+    /// Flats piled high, with stairs to the roof.
+    Block { w: f32, d: f32, floors: u8 },
+    /// A public building: a hall, and rooms either side of a passage.
+    Hall { w: f32, d: f32, floors: u8, of: Office },
+    /// A factory under a saw-toothed roof.
+    Works { w: f32, d: f32, h: f32 },
+    /// Something you see from a long way off.
+    Tall(Tall),
+    /// A stretch of a city's old wall, and a gate through it.
+    Rampart { len: f32, h: f32 },
+    Gatehouse,
+    /// The edge of a harbour, a crane on it, and steel boxes stacked.
+    Quay { len: f32 },
+    Crane,
+    Containers { n: u8 },
+    Cathedral,
+    Palace,
+    Keep,
+    /// Market stalls about a square, and what stands in the middle of one.
+    Market { w: f32, d: f32 },
+    Monument { kind: u8 },
+    /// Railway line, what's standing on it, and somewhere to wait.
+    Rails { len: f32 },
+    Carriage { goods: bool },
+    Platform { len: f32 },
+    /// Burnt out: walls, and holes where the windows were.
+    Shell { w: f32, floors: u8 },
+    /// Steps for a crowd.
+    Stand { len: f32, rows: u8 },
+    /// Sandbags in a ring, and stone and iron lying loose (the claims').
+    Sandbags { r: f32 },
+    Boulders { n: u8 },
+    // What a faction lives behind (outposts.rs).
+    Palisade { len: f32, made: Made },
+    Gateway { wide: f32, made: Made },
+    Watchtower,
+    Hut,
+    /// One of a market's stalls (market.rs).
+    Stall(Line),
+}
+
+/// What a public building is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Office {
+    Hospital,
+    School,
+    Police,
+    Civic,
+    Barracks,
+    Station,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tall {
+    Chimney { h: f32 },
+    Cooling { h: f32 },
+    GasHolder { r: f32 },
+    WaterTower,
+    Mast { h: f32 },
+    Lighthouse,
+    Turbine,
+    ClockTower,
+    RoundTower,
+}
+
+impl Tall {
+    /// Half as wide as it is at the bottom.
+    pub fn foot(self) -> f32 {
+        match self {
+            Tall::Chimney { h } => 1.2 + h * 0.035,
+            Tall::Cooling { h } => h * 0.42,
+            Tall::GasHolder { r } => r + 0.6,
+            Tall::WaterTower => 3.4,
+            Tall::Mast { .. } => 1.6,
+            Tall::Lighthouse => 3.2,
+            Tall::Turbine => 1.8,
+            Tall::ClockTower => 3.0,
+            Tall::RoundTower => 4.2,
+        }
+    }
 }
 
 /// Something to put up.
@@ -248,13 +460,41 @@ impl Site {
             Build::Logs { .. } => Some((3.2, -1.6, 1.6)),
             Build::Tent => Some((1.6, -2.3, 2.3)),
             Build::Fire => Some((1.2, -1.2, 1.2)),
+            Build::Circus { r, .. } => Some((r * 0.7, -r * 0.7, r * 0.7)),
+            Build::Block { w, d, .. } | Build::Hall { w, d, .. } | Build::Works { w, d, .. } => Some((w * 0.5, 0.0, d)),
+            Build::Tall(t) => Some((t.foot(), -t.foot(), t.foot())),
+            Build::Rampart { len, .. } => Some((len * 0.5, -1.5, 1.5)),
+            Build::Gatehouse => Some((8.5, -2.6, 2.6)),
+            Build::Quay { len } => Some((len * 0.5, -5.0, 5.0)),
+            Build::Crane => Some((3.4, -3.4, 3.4)),
+            Build::Containers { .. } => Some((6.6, -2.7, 2.7)),
+            Build::Cathedral => Some((11.0, -7.0, 44.0)),
+            Build::Palace => Some((24.0, -5.0, 22.0)),
+            Build::Keep => Some((12.0, 0.0, 24.0)),
+            Build::Monument { .. } => Some((2.6, -2.6, 2.6)),
+            Build::Rails { len } => Some((len * 0.5, -1.7, 1.7)),
+            Build::Platform { len } => Some((len * 0.5, -2.0, 2.0)),
+            Build::Shell { w, .. } => Some((w * 0.5, 0.0, DEPTH + 0.5)),
+            Build::Stand { len, rows } => Some((len * 0.5, 0.0, rows as f32 * 0.8 + 0.4)),
+            Build::Palisade { len, made } => Some((len * 0.5, -made.half(), made.half())),
+            Build::Watchtower => Some((1.7, -1.6, 6.3)),
+            Build::Hut => Some((HUT.0 * 0.5, -0.6, HUT.1)),
+            Build::Stall(_) => Some((2.3, -0.2, 3.6)),
+            // (A carriage stands on its rails.)
+            Build::Gateway { .. } => None,
+            Build::Carriage { .. } | Build::Market { .. } | Build::Sandbags { .. } | Build::Boulders { .. } => None,
             Build::Lot { .. } | Build::Wall { .. } | Build::Green { .. } | Build::Graves { .. } | Build::Yard { .. } | Build::Crates { .. } => None,
         }
     }
 
+    /// Something with a door and a roof.
+    pub fn roofed(&self) -> bool {
+        matches!(self.build, Build::House { .. } | Build::Shed { .. } | Build::Church | Build::Block { .. } | Build::Hall { .. } | Build::Works { .. } | Build::Cathedral | Build::Palace | Build::Keep | Build::Hut)
+    }
+
     /// A building, for the map and for finding a way: its middle, its half width and half depth.
     pub fn plan(&self) -> Option<(Vec2, Vec2)> {
-        if !matches!(self.build, Build::House { .. } | Build::Shed { .. } | Build::Church) {
+        if !self.roofed() {
             return None;
         }
         let depth = if let Build::House { .. } = self.build { crate::street::DEPTH } else { self.floor()?.2 };
@@ -270,6 +510,12 @@ impl Site {
             Build::Wall { len, .. } => of(len * 0.5, 0.0, 0.5),
             Build::Green { w, d } | Build::Graves { w, d } | Build::Yard { w, d, .. } => of(w * 0.5, -d * 0.5, d * 0.5),
             Build::Crates { .. } => of(2.0, -1.0, 1.0),
+            Build::Market { w, d } => of(w * 0.5, -d * 0.5, d * 0.5),
+            Build::Carriage { .. } => of(10.0, -1.6, 1.6),
+            Build::Sandbags { r } => (self.at, r + 1.0),
+            Build::Boulders { .. } => (self.at, 9.0),
+            Build::Gateway { wide, .. } => of(wide * 0.5 + 0.5, -0.5, 1.7 + wide * 0.5),
+            Build::Circus { r, .. } => (self.at, r),
             _ => self.floor().map_or((self.at, 1.0), |(w, a, b)| of(w, a, b)),
         }
     }
@@ -288,14 +534,16 @@ impl Site {
 
     /// Is `p` on its floor, or within `room` of it?
     pub fn covers(&self, p: Vec2, room: f32) -> bool {
+        if let Build::Circus { r, .. } = self.build {
+            return p.distance(self.at) < r + room;
+        }
         self.floor().is_some_and(|(w, a, b)| {
             let l = self.local(p);
             l.x.abs() < w + room && l.y > a - room && l.y < b + room
         })
     }
 
-    #[cfg(test)]
-    fn corners(&self) -> Option<[Vec2; 4]> {
+    pub fn corners(&self) -> Option<[Vec2; 4]> {
         let (w, a, b) = self.floor()?;
         Some([Vec2::new(-w, a), Vec2::new(w, a), Vec2::new(w, b), Vec2::new(-w, b)].map(|l| self.spot(l)))
     }
@@ -309,6 +557,11 @@ pub enum PlaceKind {
     Spot(SpotKind),
 }
 
+/// Whether a camp has a wall round it.
+fn walled(seed: u64) -> bool {
+    seed % 3 != 2
+}
+
 /// Somewhere with a name.
 #[derive(Clone, Debug)]
 pub struct Place {
@@ -317,6 +570,8 @@ pub struct Place {
     pub frame: Frame,
     /// Half its size, in its own frame.
     pub half: Vec2,
+    /// It came with the wide map, so it's counted after everywhere that was there before.
+    pub later: u8,
 }
 
 impl Place {
@@ -342,6 +597,7 @@ struct Cell {
     sites: Vec<u16>,
     shelves: Vec<u16>,
     lakes: Vec<u16>,
+    groves: Vec<u16>,
 }
 
 const CELL: f32 = 32.0;
@@ -349,13 +605,26 @@ const CELLS: usize = (HALF * 2.0 / CELL) as usize;
 /// How far off a road is still known about in a square.
 const ROAD_REACH: f32 = 56.0;
 
+/// A territory: Hollow Pines, or what's round one of the other cities.
+pub struct Land {
+    pub name: &'static str,
+    /// A line on it for the map.
+    pub about: &'static str,
+    pub at: Vec2,
+    pub places: std::ops::Range<usize>,
+    pub lakes: std::ops::Range<usize>,
+}
+
 pub struct Region {
+    pub lands: Vec<Land>,
     pub lakes: Vec<Lake>,
     pub places: Vec<Place>,
     pub shelves: Vec<Shelf>,
     pub roads: Vec<Road>,
     pub sites: Vec<Site>,
     pub homes: Vec<Home>,
+    /// Parks and gardens in among the houses: where, how big, and how thick the trees stand.
+    pub groves: Vec<(Frame, Vec2, f32)>,
     cells: Vec<Cell>,
 }
 
@@ -444,15 +713,105 @@ impl Town {
     }
 }
 
+/// What's there already on a piece of good ground: something to start from, and room in the middle
+/// for eight foundations by eight.
+fn claim(c: Claim, seed: u64, rng: &mut StdRng, put: &mut dyn FnMut(Build, f32, f32, f32)) {
+    let flip = if seed % 2 == 0 { 1.0 } else { -1.0 };
+    let walls = |put: &mut dyn FnMut(Build, f32, f32, f32), r: f32, h: f32| {
+        for (u, v, len, turn) in [(0.0, r, r * 2.0, 0.0), (-r, 0.0, r * 2.0, PI * 0.5), (r, 0.0, r * 2.0, PI * 0.5), (-r * 0.6, -r, r * 0.8, 0.0), (r * 0.6, -r, r * 0.8, 0.0)] {
+            put(Build::Wall { len, h }, u, v, turn);
+        }
+    };
+    match c {
+        Claim::Hilltop => {
+            put(Build::Sandbags { r: 19.0 }, 0.0, 0.0, rng.random_range(-0.5..0.5));
+            put(Build::Crates { n: 2 }, 14.0 * flip, 10.0, 0.4);
+            put(Build::Tent, -14.5 * flip, 9.0, 0.7);
+        }
+        Claim::Shore => {
+            put(Build::Shed { w: 7.0, d: 9.0, h: 3.2 }, 15.0 * flip, 8.0, 0.0);
+            put(Build::Logs { n: 3 }, -16.0 * flip, 12.0, 0.4);
+            put(Build::Fire, -13.0 * flip, -12.0, 0.0);
+        }
+        Claim::Ruin => {
+            put(Build::Shell { w: 15.0, floors: 2 }, -11.0 * flip, 12.5, 0.0);
+            put(Build::Shell { w: 9.0, floors: 1 }, 14.0 * flip, 12.5, 0.0);
+            put(Build::Boulders { n: 5 }, 12.0 * flip, -14.0, 0.0);
+        }
+        Claim::Yard => {
+            walls(put, 21.0, 2.6);
+            put(Build::Shed { w: 9.0, d: 8.0, h: 3.6 }, -14.0 * flip, 11.5, 0.0);
+            put(Build::Crates { n: 3 }, 14.0 * flip, 15.0, 0.1);
+        }
+        Claim::Quarry => {
+            put(Build::Boulders { n: 12 }, 15.0 * flip, 13.0, 0.0);
+            put(Build::Boulders { n: 9 }, -15.0 * flip, 15.0, 1.0);
+            put(Build::Crane, -17.0 * flip, -4.0, 0.3);
+            put(Build::Shed { w: 7.0, d: 7.0, h: 3.2 }, 17.0 * flip, -14.0, 0.0);
+        }
+        Claim::Mast => {
+            put(Build::Tall(Tall::Mast { h: 46.0 }), 15.0 * flip, 14.0, 0.0);
+            put(Build::Shed { w: 6.0, d: 6.0, h: 3.0 }, 6.5 * flip, 15.0, 0.0);
+            put(Build::Crates { n: 1 }, -15.0, 12.0, 0.8);
+        }
+        Claim::Stockade => {
+            for (u, v, turn) in [(-13.0, 18.0, 0.0), (1.5, 18.0, 0.0), (15.5, 15.0, PI * 0.5), (-19.5, 3.0, PI * 0.5), (15.5, 0.0, PI * 0.5), (-13.0, -17.0, 0.0f32)] {
+                put(Build::Containers { n: 1 + (rng.random_range(0..3u8)) }, u, v, turn);
+            }
+            put(Build::Crates { n: 2 }, -9.0, 11.5, 0.2);
+        }
+        Claim::Garden => {
+            walls(put, 20.0, 2.0);
+            put(Build::House { w: 8.0, floors: 1, brick: true, kind: Kind::House, garden: false }, 13.0 * flip, 9.0, 0.0);
+            put(Build::Tall(Tall::WaterTower), -14.0 * flip, 14.5, 0.0);
+        }
+    }
+}
+
 impl Region {
-    fn lay(f: File) -> Self {
-        let mut r = Region { lakes: vec![], places: vec![], shelves: vec![], roads: vec![], sites: vec![], homes: vec![], cells: vec![] };
-        r.lakes = f.lakes.iter().enumerate().map(|(i, l)| Lake { name: leak(&l.name), at: l.at, r: l.r, twist: (i > 0).then(|| l.at.x * 0.013 + l.at.y * 0.007) }).collect();
-        let towns: Vec<Town> = f.towns.iter().map(|t| Town { name: leak(&t.name), frame: Frame { at: t.at, turn: t.heading }, streets: t.streets, blocks: t.blocks }).collect();
-        // Which gates have a road at them.
-        let gates: Vec<(&str, Side)> = f.roads.iter().flat_map(|r| &r.points).filter_map(|s| if let Stop::Gate(n, s) = s { Some((n.as_str(), *s)) } else { None }).collect();
-        for (t, s) in towns.iter().zip(&f.towns) {
-            r.town(t, s, &gates);
+    fn lay(files: &[File]) -> Self {
+        let mut r = Region { lands: vec![], lakes: vec![], places: vec![], shelves: vec![], roads: vec![], sites: vec![], homes: vec![], groves: vec![], cells: vec![] };
+        // Every lake first, so no track's laid through one across the border.
+        let mut lakes = Vec::new();
+        for l in files.iter().flat_map(|f| &f.lakes) {
+            lakes.push(Lake { name: leak(&l.name), at: l.at, r: l.r, full: l.full, later: l.later, twist: (!lakes.is_empty()).then(|| l.at.x * 0.013 + l.at.y * 0.007) });
+        }
+        r.lakes = lakes;
+        // Which gates have a road at them, whoever's territory the road's in.
+        let gates: Vec<(&str, Side)> = files.iter().flat_map(|f| &f.roads).flat_map(|r| &r.points).filter_map(|s| if let Stop::Gate(n, s) = s { Some((n.as_str(), *s)) } else { None }).collect();
+        let towns: Vec<Town> = files.iter().flat_map(|f| &f.towns).map(|t| Town { name: leak(&t.name), frame: Frame { at: t.at, turn: t.heading }, streets: t.streets, blocks: t.blocks }).collect();
+        let mut ways_in: Vec<(&str, Side, Vec2, Vec2)> = towns.iter().flat_map(|t| [Side::West, Side::East, Side::North, Side::South].map(|s| (t.name, s, t.gate(s).0, t.gate(s).1))).collect();
+        let mut wet = 0;
+        for c in files.iter().flat_map(|f| &f.cities) {
+            let wanted: Vec<Side> = gates.iter().filter(|g| g.0 == c.name).map(|g| g.1).collect();
+            ways_in.extend(cities::lay(c, &wanted).gates.iter().map(|g| (leak(&c.name), g.0, g.1, g.2)));
+        }
+        for f in files {
+            let first = r.places.len();
+            r.land(f, &towns, &gates, &ways_in);
+            r.lands.push(Land { name: leak(&f.name), about: leak(&f.about), at: f.at, places: first..r.places.len(), lakes: wet..wet + f.lakes.len() });
+            wet += f.lakes.len();
+        }
+        r.index();
+        r
+    }
+
+    fn land(&mut self, f: &File, towns: &[Town], gates: &[(&str, Side)], ways_in: &[(&str, Side, Vec2, Vec2)]) {
+        let r = self;
+        let (sites, roads) = (r.sites.len(), r.roads.len());
+        for s in &f.towns {
+            r.town(towns.iter().find(|t| t.name == s.name).unwrap(), s, gates);
+        }
+        for c in &f.cities {
+            let wanted: Vec<Side> = gates.iter().filter(|g| g.0 == c.name).map(|g| g.1).collect();
+            let name = leak(&c.name);
+            let made = cities::lay(c, &wanted);
+            r.places.push(Place { name, kind: PlaceKind::City, frame: made.frame, half: made.half, later: later(c.seed) });
+            r.shelves.extend(made.shelves);
+            r.sites.extend(made.sites);
+            r.roads.extend(made.roads.into_iter().map(|p| Road { name, way: Way::Tarmac, points: curve(&p) }));
+            r.homes.extend(made.homes);
+            r.groves.extend(made.groves);
         }
         for road in &f.roads {
             let mut line = Vec::new();
@@ -460,8 +819,7 @@ impl Region {
                 match s {
                     Stop::At(x, z) => line.push(Vec2::new(*x, *z)),
                     Stop::Gate(name, side) => {
-                        let t = towns.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("{}: there's no town called {name}", road.name));
-                        let (at, dir) = t.gate(*side);
+                        let &(_, _, at, dir) = ways_in.iter().find(|g| g.0 == name && g.1 == *side).unwrap_or_else(|| panic!("{}: {name} has no gate to the {side:?}", road.name));
                         // Straight out for a bit before it bends.
                         let ahead = at + dir * 34.0;
                         line.extend(if i == 0 { [at, ahead] } else { [ahead, at] });
@@ -470,22 +828,34 @@ impl Region {
             }
             r.roads.push(Road { name: leak(&road.name), way: Way::Tarmac, points: curve(&line) });
         }
+        // No house where a road ended up: a curve can bring one closer than the plan had it.
+        let (new, mut n) = (&r.roads[roads..], 0);
+        r.sites.retain(|s| {
+            n += 1;
+            n <= sites || s.plan().is_none() || !new.iter().any(|w| w.points.iter().any(|p| p.distance(s.at) < 60.0 && s.covers(*p, w.way.half() + 0.4)))
+        });
         for v in &f.villages {
             r.village(v);
         }
         for s in &f.spots {
             r.spot(s);
         }
-        r.index();
-        r
+    }
+
+    /// Which territory `p` is in: Hollow Pines in the middle, and beyond it whichever city's nearest.
+    pub fn land_at(&self, p: Vec2) -> usize {
+        if p.abs().max_element() < CORE {
+            return 0;
+        }
+        (1..self.lands.len()).min_by(|a, b| self.lands[*a].at.distance_squared(p).total_cmp(&self.lands[*b].at.distance_squared(p))).unwrap_or(0)
     }
 
     fn town(&mut self, t: &Town, spec: &TownSpec, gates: &[(&str, Side)]) {
         let mut rng = StdRng::seed_from_u64(spec.seed);
         let (f, city) = (t.frame, t.streets * t.blocks > 20);
         let half = Vec2::new(t.half_u(), t.street(t.streets - 1) + STREET + crate::street::DEPTH + 2.0);
-        self.shelves.push(Shelf { frame: f, half: half + 6.0, fade: 70.0 });
-        self.places.push(Place { name: t.name, kind: if city { PlaceKind::City } else { PlaceKind::Town }, frame: f, half });
+        self.shelves.push(Shelf { frame: f, half: half + 6.0, fade: 70.0, lift: 0.0, base: Base::Own, bay: None });
+        self.places.push(Place { name: t.name, kind: if city { PlaceKind::City } else { PlaceKind::Town }, frame: f, half, later: later(spec.seed) });
         let mut n = 0u64;
         let mut put = |sites: &mut Vec<Site>, build: Build, l: Vec2, turn: f32| {
             n += 1;
@@ -643,8 +1013,8 @@ impl Region {
         let track: &'static [Vec2] = Box::leak(Box::new([to]));
         let v = village::generate(&village::Spec { name: leak(&s.name), seed: s.seed, centre: s.at, heading: s.heading, length: s.length, bend: 0.3 + (s.seed % 5) as f32 * 0.06, track });
         let frame = Frame { at: v.centre, turn: 0.0 };
-        self.shelves.push(Shelf { frame, half: Vec2::splat(v.r), fade: 34.0 });
-        self.places.push(Place { name: v.name, kind: PlaceKind::Village, frame, half: Vec2::splat(v.r * 0.8) });
+        self.shelves.push(Shelf { frame, half: Vec2::splat(v.r), fade: 34.0, lift: 0.0, base: Base::Own, bay: None });
+        self.places.push(Place { name: v.name, kind: PlaceKind::Village, frame, half: Vec2::splat(v.r * 0.8), later: later(s.seed) });
         for (i, c) in v.cottages.iter().enumerate() {
             let (at, yaw) = v.site(c);
             let kind = match c.kind {
@@ -682,16 +1052,29 @@ impl Region {
             let n = (start.distance(to) / 6.0).ceil() as usize;
             (0..=n).all(|i| {
                 let p = start.lerp(to, i as f32 / n.max(1) as f32);
-                self.lakes.iter().all(|l| l.at.distance(p) > l.r * 1.7)
+                self.lakes.iter().all(|l| l.at.distance(p) > l.r * if l.full { 1.2 } else { 1.7 })
                     && self.shelves.iter().all(|s| s.weight(from) > 0.99 || outside(s.frame.within(p), s.half) > 3.0 || p.distance(to) < 8.0)
                     && !crate::street::in_street(p.x, p.y, 4.0)
             })
         };
-        let to = ends.iter().copied().take(4000).find(|e| clear(*e)).unwrap_or(ends[0]);
+        // Nor across another road, at whatever height that is. (Hollow Pines has its tracks already.)
+        let over = |to: Vec2| {
+            let n = (start.distance(to) / 5.0).ceil() as usize;
+            from.abs().max_element() > CORE
+                && (0..n).map(|i| start.lerp(to, i as f32 / n as f32)).filter(|p| p.distance(to) > 24.0).any(|p| self.roads.iter().filter(|r| r.name != name).any(|r| r.points.iter().any(|q| q.distance(p) < 10.0)))
+        };
+        let good = || ends.iter().copied().take(4000).filter(|e| clear(*e));
+        let to = good().take(60).find(|e| !over(*e)).or_else(|| good().next()).unwrap_or(ends[0]);
         // It wanders a little on the way.
-        let mid = start.lerp(to, 0.5) + (to - start).perp() * 0.07 * if (from.x as i32) % 2 == 0 { 1.0 } else { -1.0 };
-        let line = if start.distance(to) > 40.0 { vec![from, start, mid, to] } else { vec![from, start, to] };
-        self.roads.push(Road { name, way: Way::Track, points: curve(&line) });
+        let side = if (from.x as i32) % 2 == 0 { 1.0 } else { -1.0 };
+        let line = |lean: f32| {
+            let mid = start.lerp(to, 0.5) + (to - start).perp() * 0.07 * lean;
+            curve(&if start.distance(to) > 40.0 { vec![from, start, mid, to] } else { vec![from, start, to] })
+        };
+        // The other way round if that's through somebody's shed.
+        let open = |l: &Vec<Vec2>| l.iter().all(|p| self.sites.iter().all(|s| s.at.distance(*p) > 60.0 || s.plan().is_none() || !s.covers(*p, Way::Track.half() + 0.3)));
+        let points = [side, -side, 0.0, side * 3.0, -side * 3.0].into_iter().map(line).find(open).unwrap_or_else(|| line(side));
+        self.roads.push(Road { name, way: Way::Track, points });
     }
 
     fn spot(&mut self, s: &SpotSpec) {
@@ -713,6 +1096,10 @@ impl Region {
                 put(sites, Build::Shed { w: 12.0, d: 19.0, h: 4.6 }, 9.0 * flip, 1.0, 0.0);
                 put(sites, Build::Shed { w: 9.0, d: 13.0, h: 3.8 }, -14.0 * flip, 17.0, 0.12);
                 put(sites, Build::Logs { n: 3 }, 20.0 * flip, 8.0, 1.5);
+                // Out on the flats and the vale they pump and grind by wind.
+                if (328..=382).contains(&s.seed) || (426..=430).contains(&s.seed) {
+                    put(sites, Build::Tall(Tall::Turbine), -3.0 * flip, 25.0, 0.0);
+                }
                 put(sites, Build::Yard { kind: s.kind, w: 40.0, d: 18.0 }, 0.0, -8.0, 0.0);
                 Vec2::new(26.0, 28.0)
             }
@@ -736,15 +1123,24 @@ impl Region {
                 put(sites, Build::Shed { w: 13.0, d: 22.0, h: 5.2 }, -17.0, 0.0, 0.0);
                 put(sites, Build::Shed { w: 13.0, d: 22.0, h: 5.2 }, 17.0, 0.0, 0.0);
                 put(sites, Build::Shed { w: 9.0, d: 9.0, h: 3.4 }, 0.0, 16.0, 0.0);
-                put(sites, Build::Tent, -4.0, -8.0, 0.4);
-                put(sites, Build::Tent, 1.5, -9.0, -0.3);
+                let made = Made::of(s.seed);
+                put(sites, Build::Tent, -9.0, -4.0, 0.4);
+                // Where they sleep, behind the sheds, and somewhere to watch from at each corner.
+                for side in [-1.0, 1.0] {
+                    put(sites, Build::Hut, side * 10.5, -7.0 - 9.5, 0.0);
+                    put(sites, Build::Watchtower, side * 28.0, -18.8, 0.0);
+                    put(sites, Build::Sandbags { r: 2.3 }, side * 6.4, -26.4, PI);
+                }
+                put(sites, Build::Watchtower, -28.0 * flip, 28.8, PI);
                 put(sites, Build::Fire, 0.0, -3.0, 0.0);
                 put(sites, Build::Crates { n: 3 }, 6.0, 4.0, 0.3);
                 put(sites, Build::Crates { n: 2 }, -6.5, 10.0, 1.2);
-                // A wall all round, open at the front.
-                for (u, v, len, turn) in [(0.0, 32.0, 64.0, 0.0), (-32.0, 5.0, 54.0, PI * 0.5), (32.0, 5.0, 54.0, PI * 0.5), (-19.0, -22.0, 26.0, 0.0), (19.0, -22.0, 26.0, 0.0)] {
-                    put(sites, Build::Wall { len, h: 2.4 }, u, v, turn);
+                // A wall all round, and one way through it at the front. (Each stretch's outside
+                // is its front.)
+                for (u, v, len, turn) in [(0.0, 32.0, 64.0, PI), (-32.0, 5.0, 54.0, PI * 0.5), (32.0, 5.0, 54.0, -PI * 0.5), (-18.0, -22.0, 28.0, 0.0), (18.0, -22.0, 28.0, 0.0)] {
+                    put(sites, Build::Palisade { len, made }, u, v, turn);
                 }
+                put(sites, Build::Gateway { wide: 7.6, made }, 0.0, -22.0, 0.0);
                 put(sites, Build::Yard { kind: s.kind, w: 40.0, d: 30.0 }, 0.0, -8.0, 0.0);
                 Vec2::new(33.0, 33.0)
             }
@@ -757,6 +1153,21 @@ impl Region {
                 }
                 Vec2::new(22.0, 24.0)
             }
+            // Two in three have been there long enough to put a wall round it.
+            SpotKind::Camp if walled(s.seed) => {
+                let made = Made::of(s.seed);
+                put(sites, Build::Fire, 0.0, -2.0, 0.0);
+                put(sites, Build::Hut, -1.5 * flip, 2.6, 0.0);
+                put(sites, Build::Watchtower, 9.6 * flip, -9.8, 0.0);
+                put(sites, Build::Tent, -7.6 * flip, -3.6, -1.1 * flip);
+                put(sites, Build::Tent, 7.6 * flip, 5.6, 1.3 * flip);
+                put(sites, Build::Crates { n: 3 }, -7.8 * flip, 8.0, 1.5);
+                for (u, v, len, turn) in [(0.0, 13.0, 26.0, PI), (-13.0, 0.0, 26.0, PI * 0.5), (13.0, 0.0, 26.0, -PI * 0.5), (-7.75, -13.0, 10.5, 0.0), (7.75, -13.0, 10.5, 0.0)] {
+                    put(sites, Build::Palisade { len, made }, u, v, turn);
+                }
+                put(sites, Build::Gateway { wide: 4.6, made }, 0.0, -13.0, 0.0);
+                Vec2::new(14.0, 14.0)
+            }
             SpotKind::Camp => {
                 put(sites, Build::Fire, 0.0, 0.0, 0.0);
                 put(sites, Build::Tent, -4.6, 2.2, -1.1);
@@ -766,18 +1177,52 @@ impl Region {
                 put(sites, Build::Crates { n: 2 }, 3.4, -2.6, 0.4);
                 Vec2::new(9.0, 9.0)
             }
+            SpotKind::Market => {
+                put(sites, Build::Gateway { wide: 9.0, made: Made::Logs }, 0.0, -26.0, 0.0);
+                for (u, v, len, turn) in [(0.0, 26.0, 60.0, PI), (-30.0, 0.0, 52.0, PI * 0.5), (30.0, 0.0, 52.0, -PI * 0.5), (-17.4, -26.0, 25.2, 0.0), (17.4, -26.0, 25.2, 0.0)] {
+                    put(sites, Build::Palisade { len, made: Made::Logs }, u, v, turn);
+                }
+                put(sites, Build::CarPark { w: 42.0, d: 13.0 }, 0.0, -15.5, 0.0);
+                for (i, line) in market::LINES.into_iter().enumerate() {
+                    let l = market::stall_at(i);
+                    put(sites, Build::Stall(line), l.x, l.y, 0.0);
+                }
+                put(sites, Build::Shed { w: 13.0, d: 15.0, h: 4.8 }, -14.0 * flip, 8.0, 0.0);
+                put(sites, Build::Hut, 6.0 * flip, 13.0, 0.0);
+                put(sites, Build::Fire, 17.5 * flip, 13.0, 0.0);
+                put(sites, Build::Tent, 22.5 * flip, 16.5, -1.2 * flip);
+                put(sites, Build::Tent, 14.5 * flip, 20.0, 0.4);
+                put(sites, Build::Logs { n: 3 }, 25.5 * flip, 7.5, PI * 0.5);
+                put(sites, Build::Watchtower, 26.6 * flip, -19.6, 0.0);
+                market::HALF
+            }
+            SpotKind::Claim(c) => {
+                claim(c, s.seed, &mut rng, &mut |build, u, v, turn| put(sites, build, u, v, turn));
+                Vec2::new(24.0, 24.0)
+            }
         };
-        self.shelves.push(Shelf { frame: f, half, fade: if s.kind == SpotKind::Camp { 16.0 } else { 34.0 } });
+        let lift = match s.kind {
+            SpotKind::Claim(Claim::Hilltop) => 9.0,
+            SpotKind::Claim(Claim::Mast) => 4.0,
+            SpotKind::Claim(Claim::Quarry) => -5.0,
+            _ => 0.0,
+        };
+        self.shelves.push(Shelf { frame: f, half, fade: if s.kind == SpotKind::Camp { 16.0 } else { 34.0 }, lift, base: Base::Own, bay: None });
         let name = leak(&s.name);
-        self.places.push(Place { name, kind: PlaceKind::Spot(s.kind), frame: f, half });
-        if s.kind != SpotKind::Camp {
+        self.places.push(Place { name, kind: PlaceKind::Spot(s.kind), frame: f, half, later: later(s.seed) });
+        if !matches!(s.kind, SpotKind::Camp) {
             let away = f.out(-Vec2::Y) - f.at;
             self.way_out(name, f.out(Vec2::new(0.0, -half.y * 0.72)), away, 1.0);
         }
         let home = |u: f32, v: f32, many, hard| Home { at: f.out(Vec2::new(u, v)), many, hard };
         match s.kind {
             SpotKind::Depot => self.homes.extend([home(0.0, -5.0, (3, 4), true), home(0.0, 11.0, (2, 3), true)]),
+            SpotKind::Camp if walled(s.seed) => self.homes.push(home(0.0, -4.6, (3, 5), false)),
             SpotKind::Camp => self.homes.push(home(0.0, 0.0, (2, 4), false)),
+            // Somebody's always there first, now and then.
+            SpotKind::Claim(_) => self.homes.extend((s.seed % 3 == 0).then(|| home(0.0, 0.0, (1, 3), false))),
+            // (Nobody makes trouble where they buy their bread.)
+            SpotKind::Market => {}
             SpotKind::Church => self.homes.extend((s.seed % 2 == 1).then(|| home(0.0, -7.0, (1, 2), false))),
             _ => self.homes.push(home(0.0, -8.0, (1, 3), false)),
         }
@@ -809,6 +1254,12 @@ impl Region {
                 self.cells[c].shelves.push(i as u16);
             }
         }
+        for (i, g) in self.groves.iter().enumerate() {
+            let r = g.1.length();
+            for c in span(g.0.at - r, g.0.at + r) {
+                self.cells[c].groves.push(i as u16);
+            }
+        }
         for (i, l) in self.lakes.iter().enumerate() {
             for c in span(l.at - l.r * 1.9, l.at + l.r * 1.9) {
                 self.cells[c].lakes.push(i as u16);
@@ -821,6 +1272,15 @@ impl Region {
     /// The stretches of road round here: which road, and which stretch.
     pub fn ways_near(&self, p: Vec2) -> &[(u16, u16)] {
         cell_of(p).map_or(&[], |c| &self.cells[c].ways)
+    }
+
+    /// There's a road, a lake or a place to stand on somewhere in this square of the map.
+    pub fn anything_in(&self, corner: Vec2, side: f32) -> bool {
+        let n = (side / CELL) as usize;
+        (0..n * n).filter_map(|k| cell_of(corner + Vec2::new((k % n) as f32 + 0.5, (k / n) as f32 + 0.5) * CELL)).any(|c| {
+            let c = &self.cells[c];
+            !(c.ways.is_empty() && c.shelves.is_empty() && c.lakes.is_empty())
+        })
     }
 
     pub fn shelves_near(&self, p: Vec2) -> &[u16] {
@@ -852,6 +1312,11 @@ impl Region {
         self.road_dist(p) > room && !self.sites_near(p).any(|s| s.covers(p, room))
     }
 
+    /// How thick the trees stand at `p`, if it's in a park.
+    pub fn grove(&self, p: Vec2) -> f32 {
+        cell_of(p).map_or(0.0, |c| self.cells[c].groves.iter().map(|&i| &self.groves[i as usize]).filter(|g| outside(g.0.within(p), g.1) <= 0.0).map(|g| g.2).fold(0.0, f32::max))
+    }
+
     /// 1 on ground made level for a place, easing to 0 round it.
     pub fn levelled(&self, p: Vec2) -> f32 {
         self.shelves_near(p).iter().map(|&i| self.shelves[i as usize].weight(p)).fold(0.0, f32::max)
@@ -859,7 +1324,11 @@ impl Region {
 
     /// 1 on the level part itself, gone a few metres outside it.
     pub fn on_a_shelf(&self, p: Vec2) -> f32 {
-        self.shelves_near(p).iter().map(|&i| &self.shelves[i as usize]).map(|s| 1.0 - (outside(s.frame.within(p), s.half) / 8.0).min(1.0)).fold(0.0, f32::max)
+        self.shelves_near(p).iter().map(|&i| &self.shelves[i as usize]).fold(0.0, |on, s| {
+            let own = 1.0 - (outside(s.frame.within(p), s.half) / 8.0).min(1.0);
+            // (The side of a hill in a town isn't level, though the town is.)
+            if s.base == Base::Before && s.weight(p) > 0.0 { own } else { own.max(on) }
+        })
     }
 
     /// The place `p` is in, if any.
@@ -884,6 +1353,103 @@ impl Region {
 mod tests {
     use super::*;
 
+    /// The map on the website: `HOLDOUT_WEBMAP=website/map.json` writes out where everything is.
+    #[test]
+    #[ignore]
+    fn web_map() {
+        let Ok(file) = std::env::var("HOLDOUT_WEBMAP") else { return };
+        let r = &*REGION;
+        let list = |v: Vec<String>| format!("[{}]", v.join(","));
+        let lands = r.lands.iter().map(|l| format!("[{:?},{:?},{:.0},{:.0}]", l.name, l.about, l.at.x, l.at.y)).collect();
+        // Twenty-four points round each shore.
+        let lakes = r.lakes.iter().map(|l| {
+            let shore = (0..24).map(|i| i as f32 / 24.0 * std::f32::consts::TAU).map(|a| l.at + Vec2::from_angle(a) * l.r * l.reach(a)).map(|p| format!("{:.0},{:.0}", p.x, p.y)).collect();
+            format!("[{:?},{}]", l.name, list(shore))
+        }).collect();
+        let roads = r.roads.iter().map(|w| format!("[{},{}]", w.way as u8, list(w.points.iter().map(|p| format!("{:.0},{:.0}", p.x, p.y)).collect()))).collect();
+        let places = r.places.iter().map(|p| {
+            let (kind, about) = match p.kind {
+                PlaceKind::City => ("city".into(), ""),
+                PlaceKind::Town => ("town".into(), ""),
+                PlaceKind::Village => ("village".into(), ""),
+                PlaceKind::Spot(SpotKind::Claim(c)) => ("claim".into(), c.about()),
+                PlaceKind::Spot(k) => (format!("{k:?}").to_lowercase(), ""),
+            };
+            format!("[{:?},{kind:?},{:.0},{:.0},{about:?}]", p.name, p.frame.at.x, p.frame.at.y)
+        }).collect();
+        // Middle, half sizes and degrees round.
+        let houses = r.sites.iter().filter_map(|s| s.plan().map(|(at, half)| format!("{:.0},{:.0},{:.0},{:.0},{:.0}", at.x, at.y, half.x, half.y, -s.yaw.to_degrees().rem_euclid(180.0)))).collect();
+        std::fs::write(file, format!("{{\"lands\":{},\"lakes\":{},\"roads\":{},\"places\":{},\"houses\":{}}}\n", list(lands), list(lakes), list(roads), list(places), list(houses))).unwrap();
+    }
+
+    /// The models of the cities on the website: `HOLDOUT_WEBMODEL=cities.json` writes out the ground
+    /// each of them stands on, everything that's built there and where the trees are.
+    #[test]
+    #[ignore]
+    fn web_model() {
+        const HALF: f32 = 340.0;
+        const STEP: f32 = 10.0;
+        let Ok(file) = std::env::var("HOLDOUT_WEBMODEL") else { return };
+        let r = &*REGION;
+        let t = crate::terrain::Terrain::generate(crate::terrain::SEED);
+        let list = |v: Vec<String>| format!("[{}]", v.join(","));
+        let n = (HALF * 2.0 / STEP) as i32;
+        let cities = r.places.iter().filter(|p| p.kind == PlaceKind::City).map(|p| {
+            let c = p.frame.at;
+            let at = |i: i32, j: i32| c + Vec2::new(i as f32 * STEP - HALF, j as f32 * STEP - HALF);
+            let ground = (0..=n).flat_map(|j| (0..=n).map(move |i| at(i, j))).map(|q| format!("{:.1}", t.height(q.x, q.y))).collect();
+            let water = (0..=n).flat_map(|j| (0..=n).map(move |i| at(i, j))).map(|q| t.water_at(q.x, q.y)).fold(f32::MIN, f32::max);
+            // What it is, its middle, its half sizes, degrees round, how high, and whether it's brick.
+            let built = r.sites.iter().filter(|s| (s.at - c).abs().max_element() < HALF - 6.0).filter_map(|s| {
+                let (kind, h, brick) = match &s.build {
+                    Build::House { floors, brick, .. } => ("house", *floors as f32 * 3.0, *brick),
+                    Build::Shell { floors, .. } => ("shell", *floors as f32 * 3.0, true),
+                    Build::Block { floors, .. } => ("block", *floors as f32 * 3.0, false),
+                    Build::Hall { floors, .. } => ("hall", *floors as f32 * 3.6, false),
+                    Build::Works { h, .. } => ("works", *h, true),
+                    Build::Shed { h, .. } => ("shed", *h, false),
+                    Build::Hut => ("shed", 2.6, false),
+                    Build::Church => ("church", 7.0, false),
+                    Build::Cathedral => ("cathedral", 16.0, false),
+                    Build::Palace => ("palace", 11.0, false),
+                    Build::Keep => ("keep", 18.0, false),
+                    Build::Rampart { h, .. } => ("rampart", *h, false),
+                    Build::Gatehouse => ("gatehouse", 9.0, false),
+                    Build::Containers { n } => ("containers", *n as f32 * 1.3, false),
+                    Build::Crane => ("crane", 24.0, false),
+                    Build::Quay { .. } => ("quay", 0.6, false),
+                    Build::Street { .. } => ("street", 0.0, false),
+                    Build::Junction { .. } | Build::Circus { .. } => ("street", 0.0, true),
+                    Build::Rails { .. } => ("rails", 0.0, false),
+                    Build::Tall(tall) => match tall {
+                        Tall::Chimney { h } => ("chimney", *h, true),
+                        Tall::Cooling { h } => ("cooling", *h, false),
+                        Tall::GasHolder { .. } => ("holder", 14.0, false),
+                        Tall::WaterTower => ("watertower", 20.0, false),
+                        Tall::Mast { h } => ("mast", *h, false),
+                        Tall::Lighthouse => ("lighthouse", 22.0, false),
+                        Tall::Turbine => ("mast", 30.0, false),
+                        Tall::ClockTower => ("clock", 26.0, false),
+                        Tall::RoundTower => ("tower", 12.0, false),
+                    },
+                    _ => return None,
+                };
+                let (half, near, far) = s.floor()?;
+                let m = s.spot(Vec2::new(0.0, (near + far) * 0.5)) - c;
+                Some(format!("[{kind:?},{:.1},{:.1},{:.1},{:.1},{:.0},{h:.1},{}]", m.x, m.y, half, (far - near) * 0.5, s.yaw.to_degrees().rem_euclid(360.0), brick as u8))
+            }).collect();
+            let trees = (0..5200).filter_map(|i| {
+                let chance = |k: u32| crate::carpentry::chance(i, k);
+                let q = (Vec2::new(chance(11), chance(29)) - 0.5) * (HALF * 2.0 - 8.0);
+                let w = c + q;
+                let near = q.length() / HALF;
+                (chance(47) < 0.10 + 0.9 * near * near && r.free(w, 5.0) && r.road_dist(w) > 7.0 && t.height(w.x, w.y) > t.water_at(w.x, w.y) + 0.5 && r.sites_near(w).all(|s| !s.covers(w, 4.0))).then(|| format!("{:.0},{:.0}", q.x, q.y))
+            }).collect();
+            format!("{{\"name\":{:?},\"water\":{water:.1},\"ground\":{},\"built\":{},\"trees\":{}}}", p.name, list(ground), list(built), list(trees))
+        }).collect();
+        std::fs::write(file, format!("{}\n", list(cities))).unwrap();
+    }
+
     /// Where to stand for a look at each place from its front, for HOLDOUT_LOOK.
     #[test]
     #[ignore]
@@ -899,16 +1465,29 @@ mod tests {
         }
     }
 
-    fn overlap(a: &[Vec2; 4], b: &[Vec2; 4]) -> bool {
-        [a, b].iter().all(|poly| {
-            (0..4).all(|i| {
-                let axis = (poly[(i + 1) % 4] - poly[i]).perp().normalize();
-                let span = |p: &[Vec2; 4]| p.iter().map(|q| q.dot(axis)).fold((f32::MAX, f32::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)));
-                let ((a0, a1), (b0, b1)) = (span(a), span(b));
-                a1 > b0 + 0.05 && b1 > a0 + 0.05
-            })
-        })
+    /// `HOLDOUT_BY="Ashfold;Ironholt" cargo test camp_spots -- --ignored --nocapture`: level, open
+    /// ground just outside each of those, for somebody to have a fire on.
+    #[test]
+    #[ignore]
+    fn camp_spots() {
+        let t = crate::terrain::Terrain::generate(crate::terrain::SEED);
+        for name in std::env::var("HOLDOUT_BY").unwrap_or_default().split(';') {
+            let Some(p) = REGION.places.iter().find(|p| p.name == name) else { continue };
+            let found = (4..60).flat_map(|r| (0..36).map(move |a| (r as f32 * 4.0, a as f32 * 0.1745))).find_map(|(r, a)| {
+                let dir = Vec2::from_angle(a);
+                let at = p.frame.at + dir * r;
+                let road = REGION.road_dist(at);
+                let level = (0..8).all(|k| {
+                    let q = at + Vec2::from_angle(k as f32 * 0.785) * 5.5;
+                    (t.height(q.x, q.y) - t.height(at.x, at.y)).abs() < 0.7 && t.height(q.x, q.y) > t.water_at(q.x, q.y) + 0.3
+                });
+                (!p.holds(at, 3.0) && (9.0..34.0).contains(&road) && level && REGION.free(at, 8.0) && REGION.sites_near(at).all(|s| !s.covers(at, 9.0)) && REGION.homes.iter().all(|h| h.at.distance(at) > 45.0)).then_some(at)
+            });
+            println!("CAMP {name} {found:?}");
+        }
     }
+
+    use crate::cities::overlap;
 
     #[test]
     fn region_nothing_stands_on_anything_else() {
@@ -917,7 +1496,9 @@ mod tests {
         let mut wrong = Vec::new();
         for (i, (a, ca)) in all.iter().enumerate() {
             for (b, cb) in &all[i + 1..] {
-                if a.at.distance(b.at) < 110.0 && overlap(ca, cb) {
+                // (A city's wall does run into its towers, and one quay into the next.)
+                let joined = |a: &Site, b: &Site| matches!((&a.build, &b.build), (Build::Rampart { .. }, Build::Tall(_)) | (Build::Quay { .. }, Build::Quay { .. }) | (Build::Palisade { .. }, Build::Palisade { .. }));
+                if a.at.distance(b.at) < 110.0 && !joined(a, b) && !joined(b, a) && overlap(ca, cb) {
                     wrong.push(format!("{:?} at {} and {:?} at {}", a.build, a.at, b.build, b.at));
                 }
             }
@@ -931,7 +1512,7 @@ mod tests {
         let mut wrong = Vec::new();
         for road in &r.roads {
             for p in &road.points {
-                if let Some(l) = r.lakes.iter().find(|l| l.at.distance(*p) < l.r * 1.3) {
+                if let Some(l) = r.lakes.iter().find(|l| l.at.distance(*p) < l.r * if l.full { 1.15 } else { 1.3 }) {
                     wrong.push(format!("{} ({:?}) runs into {} at {p}", road.name, road.way, l.name));
                 }
                 for s in r.sites_near(*p) {
@@ -944,7 +1525,7 @@ mod tests {
                 }
             }
         }
-        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong[..wrong.len().min(400)].join("\n"));
     }
 
     #[test]
@@ -959,7 +1540,8 @@ mod tests {
             if a.frame.at.abs().max_element() - reach < MIDDLE - 10.0 {
                 wrong.push(format!("{} is in the middle", a.name));
             }
-            for l in &r.lakes {
+            // A harbour's meant to be.
+            for l in r.lakes.iter().filter(|l| !l.full) {
                 if a.holds(l.at, l.r * 1.45) {
                     wrong.push(format!("{} is in {}", a.name, l.name));
                 }
@@ -971,7 +1553,7 @@ mod tests {
                 }
             }
             // Something runs to it.
-            if !matches!(a.kind, PlaceKind::Spot(SpotKind::Camp)) && !r.roads.iter().any(|w| w.points.iter().any(|p| a.holds(*p, 6.0))) {
+            if !matches!(a.kind, PlaceKind::Spot(SpotKind::Camp | SpotKind::Claim(_))) && !r.roads.iter().any(|w| w.points.iter().any(|p| a.holds(*p, 6.0))) {
                 wrong.push(format!("nothing runs to {}", a.name));
             }
         }
@@ -982,11 +1564,79 @@ mod tests {
     fn region_is_a_big_place() {
         let r = &*REGION;
         let houses = r.sites.iter().filter(|s| s.plan().is_some()).count();
-        println!("{houses} buildings, {} sites, {} roads, {} homes, {} places", r.sites.len(), r.roads.len(), r.homes.len(), r.places.len());
+        eprintln!("{houses} buildings, {} sites, {} roads, {} homes, {} places", r.sites.len(), r.roads.len(), r.homes.len(), r.places.len());
         assert!(houses > 900 && r.places.len() > 60);
         assert!(r.sites.len() < u16::MAX as usize);
         // The same every time.
-        assert_eq!(Region::lay(ron::from_str(DATA).unwrap()).sites, r.sites);
+        assert_eq!(whole().sites, r.sites);
+    }
+
+    /// Going by road at forty miles an hour, which is good going round the bends, it's five minutes and more from any of the
+    /// eight cities to the next.
+    #[test]
+    fn it_is_a_long_way_between_cities() {
+        use std::{cmp::Reverse, collections::BinaryHeap};
+        let r = &*REGION;
+        // Where roads come within a few metres of each other, you can turn off one onto another.
+        let at: Vec<Vec2> = r.roads.iter().flat_map(|w| w.points.iter().copied()).collect();
+        let mut next: Vec<Vec<(usize, f32)>> = vec![Vec::new(); at.len()];
+        let mut join = |a: usize, b: usize| {
+            let d = at[a].distance(at[b]);
+            next[a].push((b, d));
+            next[b].push((a, d));
+        };
+        let mut first = 0;
+        for w in &r.roads {
+            (first + 1..first + w.points.len()).for_each(|i| join(i - 1, i));
+            first += w.points.len();
+        }
+        let cell = |p: Vec2| (p / 40.0).floor().as_ivec2();
+        let mut near: std::collections::HashMap<IVec2, Vec<usize>> = default();
+        for (i, p) in at.iter().enumerate() {
+            near.entry(cell(*p)).or_default().push(i);
+        }
+        for (i, p) in at.iter().enumerate() {
+            for (x, y) in (-1..=1).flat_map(|x| (-1..=1).map(move |y| (x, y))) {
+                for &j in near.get(&(cell(*p) + IVec2::new(x, y))).into_iter().flatten().filter(|j| **j > i && at[**j].distance(*p) < 30.0) {
+                    join(i, j);
+                }
+            }
+        }
+        // And in a town you can get from any street to any other.
+        for p in &r.places {
+            let inside: Vec<usize> = (0..at.len()).filter(|i| p.holds(at[*i], 25.0)).collect();
+            inside.windows(2).for_each(|w| join(w[0], w[1]));
+            if let (Some(a), Some(b)) = (inside.first(), inside.last()) {
+                join(*a, *b);
+            }
+        }
+        let names = ["Pinewick", "Cinderbrook", "Saint Orrin", "Port Merrow", "Varnholt", "Fort Aldous", "Sallowmere", "Queenswell"];
+        let cities: Vec<_> = names.iter().map(|n| r.places.iter().find(|p| p.name == *n).unwrap()).collect();
+        for (i, from) in cities.iter().enumerate() {
+            let mut best = vec![f32::MAX; at.len()];
+            let mut todo = BinaryHeap::new();
+            for (k, _) in at.iter().enumerate().filter(|(_, p)| from.holds(**p, 0.0)) {
+                best[k] = 0.0;
+                todo.push(Reverse((0u32, k)));
+            }
+            while let Some(Reverse((d, k))) = todo.pop() {
+                if d as f32 > best[k] * 10.0 + 1.0 {
+                    continue;
+                }
+                for &(j, step) in &next[k] {
+                    if best[k] + step < best[j] {
+                        best[j] = best[k] + step;
+                        todo.push(Reverse(((best[j] * 10.0) as u32, j)));
+                    }
+                }
+            }
+            let mins = |to: &Place| at.iter().zip(&best).filter(|(p, _)| to.holds(**p, 0.0)).map(|(_, d)| *d).fold(f32::MAX, f32::min) / 18.0 / 60.0;
+            let mut all: Vec<_> = cities.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, c)| (mins(c), c.name)).collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!("{}: {}", from.name, all.iter().map(|(m, n)| format!("{n} {m:.1}")).collect::<Vec<_>>().join(", "));
+            assert!(all[0].0 > 5.0, "{} is only {:.1} minutes from {}", from.name, all[0].0, all[0].1);
+            assert!(all[6].0 < 60.0, "there's no road from {} to {}", from.name, all[6].1);
+        }
     }
 
     /// `cargo test region_picture -- --ignored`: the plan as a picture, in /tmp/region.ppm.

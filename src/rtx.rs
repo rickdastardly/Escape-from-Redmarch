@@ -29,6 +29,13 @@ pub struct RtxState {
     pub enabled: bool,
 }
 
+/// It's about to look like something else: whatever the ray tracer made of it is out of date.
+#[cfg_attr(not(feature = "rtx"), allow(unused_variables))]
+pub fn forget(e: &mut EntityCommands) {
+    #[cfg(feature = "rtx")]
+    e.try_remove::<(bevy::solari::prelude::RaytracingMesh3d, solari::SkipRt)>();
+}
+
 /// Marks a light that should be turned into an emissive proxy for the ray tracer.
 #[derive(Component)]
 pub struct FireLight;
@@ -43,8 +50,9 @@ impl Plugin for RtxPlugin {
             .insert_resource(bevy::pbr::DefaultOpaqueRendererMethod::deferred())
             .add_systems(Update, toggle_rtx);
 
+        // (It can't be set up without a graphics card, so the automatic players go without.)
         #[cfg(feature = "rtx")]
-        {
+        if !crate::monkey::blind() {
             app.add_plugins(bevy::solari::prelude::SolariPlugins)
                 .init_resource::<solari::RtMeshCache>()
                 .add_systems(Update, (solari::tag_raytracing_meshes, solari::tag_surfaces, solari::spawn_fire_proxies).run_if(|s: Res<RtxState>| s.enabled))
@@ -179,7 +187,7 @@ mod solari {
         names: Query<&Name>,
         parents: Query<&ChildOf>,
         places: Query<&GlobalTransform>,
-        first_person: Query<(), Or<(With<PlayerCamera>, With<ViewRoot>, With<ViewModel>)>>,
+        first_person: Query<(), Or<(With<PlayerCamera>, With<ViewRoot>, With<ViewModel>, With<crate::own_body::OwnBody>)>>,
         mut stats: Local<(usize, usize)>,
     ) {
         let log_stats = std::env::var("HOLDOUT_RT_STATS").is_ok();

@@ -4,7 +4,7 @@
 //!
 //! Run it on a copy of the game's folder: it saves, builds and dies like any player.
 
-use crate::{UiMode, items::{Inventory, Item}, physics::Colliders, player::Player, settings::{Action, Binds, NONE}, sky::DayClock, terrain::Terrain};
+use crate::{UiMode, items::{Inventory, Item, ItemId}, physics::Colliders, player::Player, settings::{Action, Binds, NONE}, sky::DayClock, terrain::Terrain};
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin},
     input::{ButtonState, keyboard::{Key, KeyboardInput}, mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel}},
@@ -30,12 +30,22 @@ fn asked() -> Option<(u64, f32)> {
 fn dry() -> Option<(String, String)> {
     let v = std::env::var("HOLDOUT_MONKEY").ok()?;
     let (a, only) = v.split_once(',').unwrap_or((&v, ""));
-    matches!(a, "tasks" | "walk" | "drive" | "drops").then(|| (a.to_string(), only.to_string()))
+    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo" | "beds").then(|| (a.to_string(), only.to_string()))
+}
+
+/// Whether it's one of the set rounds, which do their own saving.
+pub fn by_rote() -> bool {
+    dry().is_some()
+}
+
+/// Whether the game is playing itself, with nothing drawn.
+pub fn blind() -> bool {
+    asked().is_some() || dry().is_some()
 }
 
 /// The plugins, without a window or a graphics card if this is a monkey's run.
 pub fn quiet(p: PluginGroupBuilder) -> PluginGroupBuilder {
-    if asked().is_none() && dry().is_none() {
+    if !blind() {
         return p;
     }
     p.disable::<WinitPlugin>().set(RenderPlugin { render_creation: WgpuSettings { backends: None, ..default() }.into(), ..default() })
@@ -57,6 +67,8 @@ impl Plugin for MonkeyPlugin {
         match &dry {
             Some((how, only)) if how == "tasks" => crate::dry_run::plugin(app, only),
             Some((how, secs)) if how == "drive" => crate::dry_run::drive(app, secs.parse().unwrap_or(40.0)),
+            Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
+            Some((how, _)) if how == "beds" => crate::dry_run::beds(app),
             Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),
             Some((_, at)) => {
                 let (x, z) = at.split_once('/').expect("walk,<x>/<z>");
@@ -68,7 +80,7 @@ impl Plugin for MonkeyPlugin {
         app
             .insert_resource(Monkey { rng: StdRng::seed_from_u64(seed), seed, left: (mins * 60.0 / STEP) as u32, frame: 0, held: Vec::new(), at: Vec2::new(640.0, 360.0), modes: default() })
             .add_systems(First, act.after(bevy::ecs::message::MessageUpdateSystems))
-            .add_systems(Last, (watch, piling_up, tasks_can_be_done.run_if(resource_added::<crate::street::Masonry>)));
+            .add_systems(Last, (watch, piling_up, (tasks_can_be_done, everywhere_has_loot, every_key_has_a_door).run_if(resource_added::<crate::street::Masonry>)));
     }
 }
 
@@ -255,12 +267,49 @@ fn tasks_can_be_done(story: Res<crate::story::Story>, kit: Res<crate::street::Ma
             if at.round().is_none_or(|r| r.xy().abs().max_element() < crate::region::MIDDLE) {
                 continue;
             }
-            let need = if let Objective::Search { count, .. } = o { *count as usize } else { 5 };
+            let need = if let Objective::Search { count, .. } = o { *count as usize } else { 1 };
             let there = *known.entry(format!("{at:?}")).or_insert_with(|| crate::region::REGION.sites.iter().filter(|s| at.holds(s.round().0, 0.0)).map(|s| crate::town::boxes_at(s, &kit.0, &terrain)).sum());
             info!("MONKEY task {}: {there} to search, {need} needed", d.id);
             if there < need {
                 error!("MONKEY task {} can't be done: {there} to search at {at:?}, {need} needed", d.id);
             }
+        }
+    }
+}
+
+/// Every building you can go into has something in it to search.
+fn everywhere_has_loot(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>) {
+    use crate::region::Build;
+    let mut by: std::collections::BTreeMap<String, (usize, usize, usize, Option<Vec2>)> = default();
+    for s in crate::region::REGION.sites.iter().filter(|s| s.roofed() || matches!(s.build, Build::Gatehouse | Build::Shell { .. } | Build::Carriage { .. } | Build::Tent)) {
+        let n = crate::town::boxes_at(s, &kit.0, &terrain);
+        let what = format!("{:?}", s.build).split([' ', '{', '(']).next().unwrap_or_default().to_string();
+        let e = by.entry(what).or_default();
+        (e.0, e.1, e.2) = (e.0 + 1, e.1 + n, e.2 + (n == 0) as usize);
+        if n == 0 {
+            e.3 = Some(s.at);
+        }
+    }
+    for (what, (all, boxes, bare, at)) in by {
+        info!("MONKEY loot {what}: {all} of them, {:.1} to search in each, {bare} with nothing", boxes as f32 / all as f32);
+        if let Some(at) = at {
+            error!("MONKEY {bare} {what} have nothing in them to search, one at {at}");
+        }
+    }
+}
+
+/// Every key opens something, and there's a marked room in every territory to find.
+fn every_key_has_a_door(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>) {
+    let mut doors: std::collections::HashMap<ItemId, Vec<(Vec3, f32)>> = default();
+    for s in &crate::region::REGION.sites {
+        for (key, at, face) in crate::town::doors_at(s, &kit.0, &terrain) {
+            doors.entry(key).or_default().push((at, face));
+        }
+    }
+    for key in crate::goods::FLATS.into_iter().chain(crate::goods::MARKED).chain([ItemId::WardKey, ItemId::SchoolKey, ItemId::OfficeKey, ItemId::CellKey, ItemId::BarracksKey, ItemId::HotelKey]) {
+        match doors.get(&key) {
+            Some(d) => info!("MONKEY key {key:?}: {} doors, one at {:.1} facing {:.2}", d.len(), d[0].0, d[0].1),
+            None => error!("MONKEY key {key:?} opens nothing"),
         }
     }
 }

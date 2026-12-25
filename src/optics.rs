@@ -47,6 +47,14 @@ pub fn lamp() -> impl Bundle {
     )
 }
 
+/// A friend's (coop.rs). It throws no shadows: yours is the one you look along.
+pub fn their_lamp() -> impl Bundle {
+    (
+        SpotLight { color: Color::srgb(1.0, 0.97, 0.9), intensity: 260_000.0, range: 60.0, radius: 0.012, inner_angle: 0.07, outer_angle: 0.42, ..default() },
+        Transform::from_translation(crate::guns::LAMP - Vec3::Z * 0.01),
+    )
+}
+
 fn picture(size: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Image {
     let mut px = Vec::with_capacity((size * size * 4) as usize);
     for j in 0..size {

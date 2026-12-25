@@ -201,7 +201,7 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
         ))
         .with_children(|root| {
             root.spawn((
-                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(8), padding: UiRect::axes(px(14), px(10)), border_radius: BorderRadius::all(px(8)), ..default() },
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(8), padding: UiRect::axes(px(12), px(10)), border_radius: BorderRadius::all(px(8)), max_width: px(804), ..default() },
                 BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.6)),
             ))
             .with_children(|p| {
@@ -210,26 +210,25 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
                     r.spawn((Text::new("BUILD MODE"), font(13.0), TextColor(GOLD), shadow()));
                     r.spawn((BuildLine::Keys, Text::new(""), font(12.0), TextColor(DIM)));
                 });
-                // The house on the first row, what goes in and round it on the second, and what
-                // keeps watch on the third.
-                for (row, pieces) in PIECES.chunks(8).enumerate() {
+                // The house on the first row, then living in it, storage, and what's outside.
+                for (row, pieces) in PIECES.chunks(crate::building::ROW).enumerate() {
                     p.spawn(Node { column_gap: px(5), ..default() }).with_children(|r| {
                         for (k, piece) in pieces.iter().enumerate() {
                             r.spawn((
-                                BuildCard(row * 8 + k),
-                                Node { width: px(94), height: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(5)), ..default() },
+                                BuildCard(row * crate::building::ROW + k),
+                                Node { width: px(82), height: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(5)), ..default() },
                                 BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.05)),
                                 BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.1)),
                             ))
                             .with_children(|c| {
-                                c.spawn((Text::new(piece.name()), font(12.0), TextColor(DIM), TextLayout::justify(Justify::Center)));
+                                c.spawn((Text::new(piece.name()), font(11.5), TextColor(DIM), TextLayout::justify(Justify::Center)));
                             });
                         }
                     });
                 }
-                p.spawn((BuildLine::Cost, Text::new(""), font(14.0), TextColor(DIM), shadow()));
-                p.spawn((BuildLine::About, Text::new(""), font(13.0), TextColor(DIM), shadow()));
-                p.spawn((BuildLine::Status, Text::new(""), font(13.0), TextColor(DIM), shadow()));
+                p.spawn((BuildLine::Cost, Text::new(""), font(14.0), TextColor(DIM), TextLayout::justify(Justify::Center), shadow()));
+                p.spawn((BuildLine::About, Text::new(""), font(13.0), TextColor(DIM), TextLayout::justify(Justify::Center), shadow()));
+                p.spawn((BuildLine::Status, Text::new(""), font(13.0), TextColor(DIM), TextLayout::justify(Justify::Center), shadow()));
             });
         });
     commands
@@ -381,13 +380,20 @@ fn clock_text(clock: Res<DayClock>, mut q: Query<&mut Text, With<ClockText>>) {
     }
 }
 
-fn notify_text(n: Res<Notifications>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
+fn notify_text(n: Res<Notifications>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut task: Query<&mut Node, (With<crate::story::Tracker>, Without<NotifyText>)>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
     // Under the mini map in play; just above the bottom line over a full screen.
     let low = matches!(*mode, UiMode::Inventory | UiMode::Bench | UiMode::Trade);
     for mut p in &mut place {
         let (top, bottom, right) = if low { (auto(), px(44), px(34)) } else { (px(crate::minimap::below(&settings)), auto(), px(22)) };
         if p.top != top {
             (p.top, p.bottom, p.right) = (top, bottom, right);
+        }
+    }
+    // The task you're on moves down out of their way.
+    let top = px((crate::minimap::below(&settings) + 6.0 + n.0.len() as f32 * 21.0).max(crate::story::TRACKER_TOP));
+    for mut t in &mut task {
+        if t.top != top {
+            t.top = top;
         }
     }
     for (mut t, _c) in &mut q {
@@ -472,12 +478,12 @@ fn build_panel(
             BuildLine::Over => match st.over {
                 None => (String::new(), DIM),
                 Some(o) => {
-                    let what = if o.piece.makes().len() > 1 { format!("Your {} {}", o.make.name(), o.piece.name().to_lowercase()) } else { format!("Your {}", o.piece.name().to_lowercase()) };
+                    let what = if o.piece.makes().len() > 1 { format!("Your {} {}", o.piece.made(o.make), o.piece.name().to_lowercase()) } else { format!("Your {}", o.piece.name().to_lowercase()) };
                     let state = if o.left < 0.995 { format!("{what}, {:.0}% sound", (o.left * 100.0).max(1.0)) } else { what };
                     match o.work() {
                         None => (state, Color::srgb(0.93, 0.92, 0.88)),
                         Some((next, cost)) => {
-                            let verb = next.map_or("mend it".to_string(), |m| format!("rebuild it in {}", m.name()));
+                            let verb = next.map_or("mend it".to_string(), |m| format!("rebuild it in {}{}", o.piece.made(m), crate::homestead::room(o.piece, m).map_or(String::new(), |(_, w, h)| format!(", {w}x{h}"))));
                             (format!("{state}     {}  {verb}     {}", key(A::Upgrade), have(&cost)), if inv.has_all(&cost) { ok_col } else { short_col })
                         }
                     }
@@ -499,6 +505,7 @@ fn death_screen(
     you: Query<&Transform, With<crate::player::Player>>,
     mut q: Query<(&mut Visibility, &mut BackgroundColor), With<DeathScreen>>,
     mut texts: Query<(&DeathText, &mut Text, &mut TextColor)>,
+    friends: Res<crate::coop::Friends>,
 ) {
     let dead = *mode == UiMode::Dead;
     for (mut v, mut bg) in &mut q {
@@ -529,6 +536,10 @@ fn death_screen(
             },
             3 => o.downed.to_string(),
             4 => crate::menu::place_name(at),
+            9 => match friends.can_help(o.over) {
+                Some((who, left)) => format!("{who} can still get you up, for another {}:{:02}. Space to get up at the shelter instead", left as u32 / 60, left as u32 % 60),
+                None => "Space to get up at the shelter".into(),
+            },
             _ => continue,
         };
         if t.0 != line {

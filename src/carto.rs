@@ -13,7 +13,7 @@ use crate::{
 use bevy::{image::ImageSampler, prelude::*};
 
 /// The sheet of everything: the side of the picture in pixels.
-const WHOLE: usize = 2048;
+const WHOLE: usize = 4096;
 /// The sheet of what's round you: pixels, and the metres it covers.
 const CLOSE: usize = 1536;
 pub const CLOSE_SPAN: f32 = 400.0;
@@ -129,9 +129,8 @@ impl Paper {
 }
 
 /// The ground's height with the corners of its grid rounded off, and which way it rises.
-fn eased(t: &Terrain, p: Vec2) -> (f32, Vec2) {
-    let step = HALF * 2.0 / (t.n - 1) as f32;
-    let g = (p + HALF) / step;
+fn eased(t: &Terrain, p: Vec2, step: f32) -> (f32, Vec2) {
+    let g = p / step;
     let (i, j) = (g.x.floor(), g.y.floor());
     let w = |f: f32| {
         let (a, b) = (1.0 - f, f);
@@ -141,12 +140,10 @@ fn eased(t: &Terrain, p: Vec2) -> (f32, Vec2) {
         )
     };
     let ((wx, dx), (wz, dz)) = (w(g.x - i), w(g.y - j));
-    let last = t.n as i32 - 1;
     let (mut h, mut up) = (0.0, Vec2::ZERO);
     for b in 0..4 {
-        let row = (j as i32 + b as i32 - 1).clamp(0, last) as usize * t.n;
         for a in 0..4 {
-            let v = t.heights[row + (i as i32 + a as i32 - 1).clamp(0, last) as usize];
+            let v = t.height((i + a as f32 - 1.0) * step, (j + b as f32 - 1.0) * step);
             h += v * wx[a] * wz[b];
             up += Vec2::new(v * dx[a] * wz[b], v * wx[a] * dz[b]);
         }
@@ -165,10 +162,10 @@ fn land(t: &Terrain, mut paper: Paper) -> Paper {
     let light = Vec3::new(-0.55, 0.75, -0.55).normalize();
     // The height between lines, metres. Every fifth is drawn heavier.
     let lines = if mpp > 1.0 { 10.0 } else { 2.0 };
-    for j in 0..size {
-        for i in 0..size {
+    let row = |j: usize| {
+        (0..size).map(|i| {
             let p = paper.world(i, j);
-            let (h, up) = eased(t, p);
+            let (h, up) = eased(t, p, (mpp * 0.5).clamp(2.0, 4.0));
             let slope = up.length();
             let (a, b) = (i / EVERY, j / EVERY);
             let (u, v) = ((i % EVERY) as f32 / EVERY as f32, (j % EVERY) as f32 / EVERY as f32);
@@ -195,9 +192,17 @@ fn land(t: &Terrain, mut paper: Paper) -> Paper {
             }
             // Nobody gets past the ridge.
             let out = smoothstep(HALF - 60.0, HALF - 8.0, p.x.abs().max(p.y.abs()));
-            paper.px.push(c.lerp(DARK, out * 0.75));
-        }
-    }
+            c.lerp(DARK, out * 0.75)
+        }).collect::<Vec<Vec3>>()
+    };
+    // (Shared out, because the sheet of everywhere is sixteen million pixels.)
+    let hands = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 9) - 1;
+    let each = size.div_ceil(hands);
+    let px = std::thread::scope(|s| {
+        let parts: Vec<_> = (0..hands).map(|k| s.spawn({ let row = &row; move || (k * each..((k + 1) * each).min(size)).flat_map(row).collect::<Vec<Vec3>>() })).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    });
+    paper.px = px;
     paper
 }
 
@@ -256,7 +261,15 @@ fn roads(paper: &mut Paper) {
     let at = paper.at;
     let near: Vec<_> = REGION.sites.iter().filter(|s| (s.at - at).abs().max_element() < half).collect();
     let (side, road) = (street::ROAD_HALF + street::WALK, street::ROAD_HALF);
+    // (Where streets meet at any angle, each way out of it is a street of its own.)
+    let ways = |s: &crate::region::Site, wide: f32| -> Vec<Stamp> {
+        let Build::Circus { spokes, r } = &s.build else { return Vec::new() };
+        spokes.iter().map(|a| Stamp { at: s.spot(Vec2::from_angle(*a) * r * 0.5), half: Vec2::new(r * 0.5 + 0.1, wide), yaw: s.yaw - a, round: 0.0 }).collect()
+    };
     for s in &near {
+        for w in ways(s, side) {
+            paper.fill(&w, PAVING, 1.0);
+        }
         let half = match s.build {
             Build::Street { len, .. } => Vec2::new(len * 0.5, side),
             Build::Junction { .. } => Vec2::splat(side),
@@ -274,7 +287,16 @@ fn roads(paper: &mut Paper) {
                     paper.fill(&Stamp { at: s.spot(d * side * 0.5), half: along + 0.05, yaw: s.yaw, round: 0.0 }, TARMAC, 1.0);
                 }
             }
-            Build::Forecourt | Build::CarPark { .. } => {
+            Build::Circus { .. } => ways(s, road).iter().for_each(|w| paper.fill(w, TARMAC, 1.0)),
+            Build::Rails { len } => {
+                paper.fill(&Stamp { at: s.at, half: Vec2::new(len * 0.5, 0.35 * mpp.max(2.0)), yaw: s.yaw, round: 0.0 }, DARK, 0.8);
+            }
+            Build::Rampart { len, .. } => paper.fill(&Stamp { at: s.at, half: Vec2::new(len * 0.5, 0.5 * mpp.max(2.6)), yaw: s.yaw, round: 0.0 }, WALL, 1.0),
+            Build::Tall(what) => {
+                let r = what.foot().max(mpp);
+                paper.fill(&Stamp { at: s.at, half: Vec2::splat(r), yaw: s.yaw, round: r }, WALL, 1.0);
+            }
+            Build::Forecourt | Build::CarPark { .. } | Build::Quay { .. } | Build::Platform { .. } => {
                 let (at, half) = s.floor().map(|(w, a, b)| (s.spot(Vec2::new(0.0, (a + b) * 0.5)), Vec2::new(w, (b - a) * 0.5))).unwrap();
                 paper.fill(&Stamp { at, half, yaw: s.yaw, round: 0.0 }, PAVING, 1.0);
             }

@@ -2,6 +2,7 @@
 //! breaking up and regrowing what land.rs plants.
 
 use crate::{
+    felling::Falling,
     Interact, Interactable, Notify, WorldRng,
     items::{LootBox, LootTable, roll_loot},
     physics::{ColKind, Collider, Colliders, Shape},
@@ -12,7 +13,7 @@ use crate::{
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
 pub enum NodeKind {
     Tree,
     Rock,
@@ -35,18 +36,13 @@ pub struct Depleted;
 #[derive(Component, Clone)]
 pub struct TreeLook {
     pub bark: Handle<Mesh>,
+    /// How far the bark is from the middle, where an axe hits it.
+    pub girth: std::sync::Arc<crate::trees::Girth>,
     pub needles: Handle<Mesh>,
 }
 
 #[derive(Component)]
 pub struct Stump(pub Entity);
-
-#[derive(Component)]
-pub struct Falling {
-    pub t: f32,
-    pub axis: Vec3,
-    pub start: Quat,
-}
 
 #[derive(Component)]
 pub struct FiberPlant {
@@ -67,7 +63,6 @@ pub struct Camps(pub Vec<Vec3>);
 
 #[derive(Resource)]
 pub struct WorldAssets {
-    pub veg: Handle<StandardMaterial>,
     /// Scanned tree stump, left behind when a tree is felled.
     pub stump: Handle<Mesh>,
     pub stump_mat: Handle<StandardMaterial>,
@@ -83,20 +78,14 @@ pub struct WorldAssets {
     pub radio: Handle<Mesh>,
     pub radio_mat: Handle<StandardMaterial>,
     pub wood_crate_top: f32,
-    pub stone_mat: Handle<StandardMaterial>,
-    /// Boulders and ore: a scanned rock surface under the meshes' vertex colours.
-    pub rock_mat: Handle<StandardMaterial>,
     pub log_mat: Handle<StandardMaterial>,
     pub fire: crate::fire::FireParts,
     pub rope_mat: Handle<crate::scans::WireMaterial>,
     pub bedroll_mat: Handle<StandardMaterial>,
-    pub pebble: Handle<Mesh>,
     pub log: Handle<Mesh>,
     /// A fallen trunk to sit on, 3 m long.
     pub trunk: Handle<Mesh>,
     pub trunk_mat: Handle<StandardMaterial>,
-    pub crate_mat: Handle<StandardMaterial>,
-    pub metal_mat: Handle<StandardMaterial>,
     pub cloth_mat: Handle<StandardMaterial>,
 }
 
@@ -106,7 +95,7 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camps>()
             .add_systems(Startup, (init_assets, populate, crate::land::break_ground, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
-            .add_systems(Update, (regrow_nodes, animate_falling, regrow_fiber, crate::street::interior_light));
+            .add_systems(Update, (regrow_nodes, regrow_fiber, crate::street::interior_light));
     }
 }
 
@@ -120,7 +109,6 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         fire: crate::fire::FireParts::new(&mut meshes, &mut fires),
         rope_mat: wires.add(crate::scans::rope_material(0.004)),
         bedroll_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.17, 0.12), perceptual_roughness: 0.95, reflectance: 0.15, ..default() }),
-        veg: mats.add(StandardMaterial { perceptual_roughness: 0.85, reflectance: 0.2, double_sided: true, cull_mode: None, ..default() }),
         stump: meshes.add(whole(&m::STUMP, |_| true)),
         stump_mat: mats.add(m::material(&m::STUMP.tex, &mut images, Color::WHITE)),
         bark_mat: mats.add(m::material(&m::FIR_BARK, &mut images, Color::WHITE)),
@@ -134,16 +122,17 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         wood_crate_mat: mats.add(m::material(&m::WOOD_CRATE.tex, &mut images, Color::WHITE)),
         mil_crate: meshes.add(whole(&m::MILITARY_CRATE, |n| n.ends_with("_a"))),
         mil_crate_mat: mats.add(m::material(&m::MILITARY_CRATE.tex, &mut images, Color::WHITE)),
-        stone_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, crate::textures::ROCK_AVERAGE, &mut images, 0.14)),
-        rock_mat: mats.add(crate::textures::detail_material(&crate::textures::ROCK, crate::textures::ROCK_AVERAGE, &mut images, 1.0)),
         log_mat: mats.add(StandardMaterial { perceptual_roughness: 0.9, ..default() }),
-        pebble: meshes.add(Sphere::new(0.13).mesh().ico(1).unwrap()),
         log: meshes.add(log.build_smooth(0.0)),
         trunk: meshes.add(m::whole_as(&m::DEAD_TRUNK, m::Detail::Far, |_| true)),
         trunk_mat: mats.add(m::material(&m::DEAD_TRUNK.tex, &mut images, Color::WHITE)),
-        crate_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.19, 0.22, 0.13), perceptual_roughness: 0.75, ..default() }),
-        metal_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.08, 0.08, 0.085), metallic: 0.85, perceptual_roughness: 0.45, ..default() }),
-        cloth_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.24, 0.25, 0.18), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }),
+        cloth_mat: mats.add(StandardMaterial {
+            base_color: Color::LinearRgba(LinearRgba::rgb(0.19, 0.205, 0.11)),
+            double_sided: true,
+            cull_mode: None,
+            uv_transform: bevy::math::Affine2::from_scale(Vec2::splat(1.0 / 0.36)),
+            ..crate::textures::material(&crate::textures::CANVAS, &mut images, 1.0)
+        }),
     });
 }
 
@@ -293,21 +282,6 @@ fn regrow_nodes(
     }
 }
 
-fn animate_falling(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Falling, &mut Transform)>) {
-    for (e, mut f, mut t) in &mut q {
-        f.t += time.delta_secs();
-        let k = (f.t / 2.2).min(1.0);
-        let angle = k * k * 1.45;
-        t.rotation = Quat::from_axis_angle(f.axis, angle) * f.start;
-        if f.t > 4.0 {
-            t.translation.y -= time.delta_secs() * 1.5;
-        }
-        if f.t > 6.0 {
-            commands.entity(e).despawn();
-        }
-    }
-}
-
 fn regrow_fiber(time: Res<Time>, mut q: Query<(&mut FiberPlant, &mut Visibility)>) {
     for (mut f, mut vis) in &mut q {
         if f.respawn > 0.0 {
@@ -323,6 +297,7 @@ fn regrow_fiber(time: Res<Time>, mut q: Query<(&mut FiberPlant, &mut Visibility)
 pub fn harvest_hit(
     commands: &mut Commands,
     colliders: &mut Colliders,
+    terrain: &Terrain,
     e: Entity,
     node: &mut ResourceNode,
     tr: &Transform,
@@ -330,6 +305,7 @@ pub fn harvest_hit(
     from: Vec3,
     tool: crate::items::ItemId,
     assets: &WorldAssets,
+    (haul, force): (f32, f32),
     rng: &mut StdRng,
 ) -> Result<Vec<(crate::items::ItemId, u16)>, &'static str> {
     use crate::items::ItemId::*;
@@ -341,29 +317,36 @@ pub fn harvest_hit(
         (NodeKind::Rock | NodeKind::Ore, Hatchet) => return Err("You need a pickaxe for rock"),
         _ => return Err(""),
     };
-    node.hp -= dmg;
+    let yields = yields.into_iter().map(|(id, n)| (id, (n as f32 * haul + rng.random_range(0.0..1.0)) as u16)).collect();
+    node.hp -= dmg * force;
     if node.hp <= 0.0 {
         node.respawn = 300.0;
-        colliders.remove_entity(e);
-        commands.entity(e).insert((Depleted, Visibility::Hidden));
-        if node.kind == NodeKind::Tree {
-            let away = (tr.translation - from).with_y(0.0).normalize_or(Vec3::X);
-            let axis = Vec3::Y.cross(away).normalize_or(Vec3::Z);
-            if let Some(look) = look {
-                commands.spawn((*tr, Visibility::default(), Falling { t: 0.0, axis, start: tr.rotation })).with_children(|c| {
-                    c.spawn((Mesh3d(look.bark.clone()), MeshMaterial3d(assets.bark_mat.clone()), Transform::IDENTITY));
-                    c.spawn((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
-                });
-            }
-            commands.spawn((
-                Mesh3d(assets.stump.clone()),
-                MeshMaterial3d(assets.stump_mat.clone()),
-                Transform::from_translation(tr.translation + Vec3::Y * 0.08).with_rotation(tr.rotation).with_scale(Vec3::splat(0.5 * tr.scale.x)),
-                Stump(e),
-            ));
-        }
+        go_down(commands, colliders, terrain, e, node, tr, look, from, assets);
     }
     Ok(yields)
+}
+
+/// Down it comes, away from whoever's at `from`.
+#[allow(clippy::too_many_arguments)]
+pub fn go_down(commands: &mut Commands, colliders: &mut Colliders, terrain: &Terrain, e: Entity, node: &ResourceNode, tr: &Transform, look: Option<&TreeLook>, from: Vec3, assets: &WorldAssets) {
+    colliders.remove_entity(e);
+    commands.entity(e).insert((Depleted, Visibility::Hidden));
+    if node.kind == NodeKind::Tree {
+        let away = (tr.translation - from).with_y(0.0).normalize_or(Vec3::X);
+        let axis = Vec3::Y.cross(away).normalize_or(Vec3::Z);
+        if let Some(look) = look {
+            commands.spawn((*tr, Visibility::default(), Falling::new(axis, tr.rotation, 13.0 * tr.scale.y, tr.translation, |p| terrain.height(p.x, p.y)))).with_children(|c| {
+                c.spawn((Mesh3d(look.bark.clone()), MeshMaterial3d(assets.bark_mat.clone()), Transform::IDENTITY));
+                c.spawn((Mesh3d(look.needles.clone()), MeshMaterial3d(assets.needle_mat.clone()), Transform::IDENTITY));
+            });
+        }
+        commands.spawn((
+            Mesh3d(assets.stump.clone()),
+            MeshMaterial3d(assets.stump_mat.clone()),
+            Transform::from_translation(tr.translation + Vec3::Y * 0.08).with_rotation(tr.rotation).with_scale(Vec3::splat(0.5 * tr.scale.x)),
+            Stump(e),
+        ));
+    }
 }
 
 /// Pick a fibre plant: returns the amount gathered.

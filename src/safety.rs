@@ -226,6 +226,12 @@ pub fn say(what: &str) {
         // SAFETY: both strings end in a nought and outlive the call. 0x30: a warning sign, "OK".
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(what).as_ptr(), wide("Escape from Redmarch").as_ptr(), 0x30) };
     }
+    #[cfg(target_os = "macos")]
+    {
+        // (What it says goes in as an argument, so nothing in it is taken for script.)
+        let show = "on run argv\ndisplay dialog (item 1 of argv) with title \"Escape from Redmarch\" buttons {\"OK\"} default button 1 with icon caution\nend run";
+        let _ = std::process::Command::new("/usr/bin/osascript").args(["-e", show, what]).status();
+    }
     #[cfg(not(windows))]
     eprintln!("{what}");
 }

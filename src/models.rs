@@ -369,106 +369,6 @@ mod tests {
     }
 }
 
-/// Gun models from Quaternius' "Ultimate Gun Pack" (CC0, via the Shooter Asset Library).
-/// They come untextured, with one node per material kind ("Wood", "Metal", "DarkMetal",
-/// "Black"), so each part gets a real texture from Poly Haven by its name.
-pub const PISTOL_GLB: &[u8] = include_bytes!("../assets/models/guns/pistol.glb");
-
-/// What a gun part is made of, from its node name.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum GunPart {
-    Wood,
-    DarkWood,
-    Metal,
-    DarkMetal,
-    Polymer,
-}
-
-/// Load a gun `.glb` and bake `place` into it, so the parts come out in the space they're used
-/// in (metres). Adds box-projected UVs (one texture repeat per `tile` metres) and tangents.
-pub fn gun_parts(glb: &[u8], place: Mat4, tile: f32) -> Vec<(GunPart, Mesh)> {
-    let doc = gltf::Gltf::from_slice(glb).expect("bad gun model");
-    let blob = doc.blob.as_deref().expect("gun model has no binary chunk");
-    let nm = Mat3::from_mat4(place).inverse().transpose();
-    let mut out = Vec::new();
-    for node in doc.nodes() {
-        let Some(mesh) = node.mesh() else { continue };
-        let name = node.name().unwrap_or("");
-        let kind = match name {
-            n if n.contains("DarkWood") => GunPart::DarkWood,
-            n if n.contains("Wood") => GunPart::Wood,
-            n if n.contains("DarkMetal") => GunPart::DarkMetal,
-            n if n.contains("Metal") => GunPart::Metal,
-            _ => GunPart::Polymer,
-        };
-        let (mut pos, mut nrm, mut idx) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 3]>::new(), Vec::<u32>::new());
-        for prim in mesh.primitives() {
-            let r = prim.reader(|_| Some(blob));
-            let base = pos.len() as u32;
-            let p: Vec<[f32; 3]> = r.read_positions().expect("gun without positions").collect();
-            let n: Vec<[f32; 3]> = r.read_normals().map(|n| n.collect()).unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; p.len()]);
-            pos.extend(p.iter().map(|v| place.transform_point3(Vec3::from(*v)).to_array()));
-            nrm.extend(n.iter().map(|v| (nm * Vec3::from(*v)).normalize_or(Vec3::Y).to_array()));
-            match r.read_indices() {
-                Some(i) => idx.extend(i.into_u32().map(|i| i + base)),
-                None => idx.extend(base..pos.len() as u32),
-            }
-        }
-        // Box projection on the dominant normal axis.
-        let uv: Vec<[f32; 2]> = pos
-            .iter()
-            .zip(&nrm)
-            .map(|(p, n)| {
-                let (p, n) = (Vec3::from(*p) / tile, Vec3::from(*n).abs());
-                if n.x >= n.y && n.x >= n.z { [p.z, p.y] } else if n.y >= n.z { [p.x, p.z] } else { [p.x, p.y] }
-            })
-            .collect();
-        let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-            .with_inserted_indices(Indices::U32(idx));
-        let _ = m.generate_tangents();
-        out.push((kind, m));
-    }
-    out
-}
-
-/// Textured materials for gun parts: worn varnished wood, blued steel and black polymer.
-pub struct GunMaterials {
-    pub wood: Handle<StandardMaterial>,
-    pub dark_wood: Handle<StandardMaterial>,
-    pub metal: Handle<StandardMaterial>,
-    pub dark_metal: Handle<StandardMaterial>,
-    pub polymer: Handle<StandardMaterial>,
-}
-
-impl GunMaterials {
-    pub fn new(mats: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) -> Self {
-        let wood = crate::textures::material(&crate::textures::GUN_WOOD, images, 1.0);
-        let tint = |m: &StandardMaterial, c: Color| StandardMaterial { base_color: c, ..m.clone() };
-        // Steel and polymer are plain PBR: tileable metal photos are all tread plate or rust,
-        // which read wrong at gun scale.
-        let plain = |c: Color, metallic: f32, rough: f32| StandardMaterial { base_color: c, metallic, perceptual_roughness: rough, reflectance: 0.5, ..default() };
-        Self {
-            wood: mats.add(tint(&wood, Color::srgb(0.95, 0.75, 0.6))),
-            dark_wood: mats.add(tint(&wood, Color::srgb(0.55, 0.4, 0.32))),
-            metal: mats.add(plain(Color::srgb(0.22, 0.225, 0.235), 1.0, 0.58)),
-            dark_metal: mats.add(plain(Color::srgb(0.1, 0.103, 0.11), 1.0, 0.62)),
-            polymer: mats.add(plain(Color::srgb(0.03, 0.03, 0.03), 0.0, 0.75)),
-        }
-    }
-    pub fn get(&self, part: GunPart) -> Handle<StandardMaterial> {
-        match part {
-            GunPart::Wood => self.wood.clone(),
-            GunPart::DarkWood => self.dark_wood.clone(),
-            GunPart::Metal => self.metal.clone(),
-            GunPart::DarkMetal => self.dark_metal.clone(),
-            GunPart::Polymer => self.polymer.clone(),
-        }
-    }
-}
-
 /// Service pistol model space (muzzle along +x, y up, grip centred on x = 0) to view-model space:
 /// barrel along -z, top of the slide on y = 0, and the grip where the old pistol's was (15.6 cm
 /// behind `muzzle_z`), so the posed hand still closes around it. Real size.
@@ -479,10 +379,4 @@ pub fn service_pistol_place(muzzle_z: f32) -> Mat4 {
 /// Where the service pistol's muzzle ends up under `service_pistol_place`.
 pub fn service_pistol_muzzle(muzzle_z: f32) -> Vec3 {
     Vec3::new(0.0, -0.016, muzzle_z + 0.156 - 0.174)
-}
-
-/// Pistol model space to view-model space: muzzle at z = `muzzle_z`, sights on y = 0, 19 cm long.
-pub fn pistol_place(muzzle_z: f32) -> Mat4 {
-    let s = 0.104;
-    Mat4::from_translation(Vec3::new(0.0, -0.75 * s, muzzle_z + 1.48 * s)) * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::splat(s))
 }

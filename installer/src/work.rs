@@ -1,4 +1,5 @@
-//! The work itself: fetch the game, unpack it, and put it in place of whatever version is there.
+//! The work itself: fetch the launcher or the game, unpack it, and put it in place of whatever
+//! version is there. The setup fetches the launcher, and the launcher fetches the game.
 //! Nothing in here is about windows and buttons, so it can be tested on any computer.
 
 use ureq::ResponseExt;
@@ -16,9 +17,47 @@ use std::{
 
 pub const GAME: &str = "Escape from Redmarch";
 pub const EXE: &str = "EscapeFromRedmarch.exe";
-const SOURCE: &str = "https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download/EscapeFromRedmarch-Windows.zip";
-/// Where the list of what was put in the folder is kept, for taking it out again.
-const LIST: &str = "installed.txt";
+/// Starts the game, and is what the shortcuts open.
+pub const LAUNCHER: &str = "Launcher.exe";
+const SOURCE: &str = "https://github.com/rickdastardly/Escape-from-Redmarch/releases/latest/download";
+
+/// Something to fetch from the newest release. Both sit in the one folder, and each keeps its own
+/// account of what it put there.
+pub struct Goods {
+    /// Its name on the release.
+    file: &'static str,
+    /// The program it's all for: without that in it, the zip isn't what it should be.
+    main: &'static str,
+    /// Where the list of what was put in the folder is kept, for taking it out again.
+    list: &'static str,
+    /// Which build is in the folder: "29".
+    build: &'static str,
+    part: &'static str,
+}
+
+pub const THE_GAME: Goods = Goods { file: "EscapeFromRedmarch-Windows.zip", main: EXE, list: "installed.txt", build: "build.txt", part: "download.part" };
+pub const THE_LAUNCHER: Goods = Goods { file: "EscapeFromRedmarch-Launcher.zip", main: LAUNCHER, list: "launcher-files.txt", build: "launcher-build.txt", part: "launcher.part" };
+
+impl Goods {
+    /// Is it in this folder?
+    pub fn here(&self, dir: &Path) -> bool {
+        dir.join(self.main).is_file()
+    }
+
+    /// Which build of it is, if it was put there by something that wrote it down.
+    pub fn build_here(&self, dir: &Path) -> Option<String> {
+        self.here(dir).then(|| fs::read_to_string(dir.join(self.build)).ok()).flatten().map(|b| b.trim().to_string()).filter(|b| !b.is_empty())
+    }
+
+    fn url(&self) -> String {
+        #[cfg(feature = "elsewhere")]
+        if let Ok(s) = std::env::var("REDMARCH_SOURCE") {
+            return format!("{s}/{}", self.file);
+        }
+        format!("{SOURCE}/{}", self.file)
+    }
+}
+
 /// What the game itself writes next to its exe: kept through updates, and offered to be kept when
 /// it's removed.
 const YOURS: [&str; 3] = ["saves", "screenshots", "logs"];
@@ -65,8 +104,8 @@ impl Job {
     }
 
     /// All of it, start to finish. `free` says how much room there is on the disk.
-    pub fn install(&self, dir: &Path, free: impl Fn(&Path) -> Option<u64>) -> bool {
-        let done = self.try_install(&source(), dir, free);
+    pub fn install(&self, what: &Goods, dir: &Path, free: impl Fn(&Path) -> Option<u64>) -> bool {
+        let done = self.try_install(what, &what.url(), dir, free);
         self.at(match &done {
             Ok(()) => Stage::Done,
             Err(e) if e.is_empty() => Stage::Stopped,
@@ -75,25 +114,31 @@ impl Job {
         done.is_ok()
     }
 
-    fn try_install(&self, url: &str, dir: &Path, free: impl Fn(&Path) -> Option<u64>) -> Res<()> {
+    fn try_install(&self, what: &Goods, url: &str, dir: &Path, free: impl Fn(&Path) -> Option<u64>) -> Res<()> {
         self.at(Stage::Asking);
+        let build = newest_at(url);
         fs::create_dir_all(dir).map_err(|e| format!("Couldn't make the folder {}: {e}", dir.display()))?;
-        let zip = dir.join("download.part");
+        let zip = dir.join(what.part);
         self.fetch(url, &zip, |total, have| {
             // Room for what's still to come, and for all of it unpacked beside it.
             let need = total - have + total + total / 8;
             match free(dir) {
-                Some(f) if f < need => Err(format!("There isn't enough room on that disk. The game needs {} free while it's being installed, and there's {}.", size(need), size(f))),
+                Some(f) if f < need => Err(format!("There isn't enough room on that disk. It needs {} free while it's being installed, and there's {}.", size(need), size(f))),
                 _ => Ok(()),
             }
         })?;
         let fresh = dir.join("new");
         _ = fs::remove_dir_all(&fresh);
-        self.unpack(&zip, &fresh)?;
+        self.unpack(what.main, &zip, &fresh)?;
         self.at(Stage::Placing);
-        place(&fresh, dir)?;
+        place(&fresh, dir, what.list)?;
         _ = fs::remove_file(&zip);
         _ = fs::remove_file(tag_of(&zip));
+        // (Not knowing which it is spoils nothing: next time it just offers the newest.)
+        _ = match build {
+            Some(b) => fs::write(dir.join(what.build), b),
+            None => fs::remove_file(dir.join(what.build)),
+        };
         Ok(())
     }
 
@@ -151,7 +196,7 @@ impl Job {
                     at = url.into();
                     continue;
                 }
-                404 => return Err("The game isn't there to download just now. Try again later.".into()),
+                404 => return Err("It isn't there to download just now. Try again later.".into()),
                 // More is there than there should be: some other version's.
                 416 => {
                     fs::remove_file(to).map_err(|e| e.to_string())?;
@@ -174,7 +219,7 @@ impl Job {
             let tag = head("etag");
             let part = answer.status().as_u16() == 206;
             let total: Option<u64> = if part { head("content-range").rsplit('/').next().and_then(|t| t.parse().ok()) } else { head("content-length").parse().ok() };
-            let Some(total) = total else { return Err("The server didn't say how big the game is.".into()) };
+            let Some(total) = total else { return Err("The server didn't say how big it is.".into()) };
             // A new version came out while this one was on its way: start again.
             if have > 0 && (!part || tag != known) {
                 fs::remove_file(to).map_err(|e| e.to_string())?;
@@ -224,7 +269,7 @@ impl Job {
         }
     }
 
-    fn unpack(&self, zip: &Path, to: &Path) -> Res<()> {
+    fn unpack(&self, main: &str, zip: &Path, to: &Path) -> Res<()> {
         let bad = |e: &dyn std::fmt::Display| format!("What was downloaded is damaged ({e}). Try again: it'll be fetched afresh.");
         let ruin = |m: String| {
             // (Or the next try would find the same bad file and stop at the same place.)
@@ -235,7 +280,7 @@ impl Job {
         let mut z = zip::ZipArchive::new(file).map_err(|e| ruin(bad(&e)))?;
         let names: Vec<PathBuf> = (0..z.len()).filter_map(|i| z.by_index_raw(i).ok()?.enclosed_name()).collect();
         // The game may sit in a folder of its own in there.
-        let exe = names.iter().find(|n| n.file_name().is_some_and(|f| f == EXE)).ok_or_else(|| ruin(bad(&"the game isn't in it")))?;
+        let exe = names.iter().find(|n| n.file_name().is_some_and(|f| f == main)).ok_or_else(|| ruin(bad(&"what it's for isn't in it")))?;
         let root = exe.parent().unwrap_or(Path::new("")).to_path_buf();
         let total: u64 = (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| f.size())).sum();
         let mut done = 0;
@@ -270,12 +315,30 @@ impl Job {
     }
 }
 
-fn source() -> String {
-    #[cfg(feature = "elsewhere")]
-    if let Ok(s) = std::env::var("REDMARCH_SOURCE") {
-        return s;
-    }
-    SOURCE.into()
+/// The newest build there is to download, if GitHub will say.
+pub fn newest() -> Option<String> {
+    let at = sent_to(&THE_GAME.url())?;
+    // (A release can be up for a while before its files are.)
+    asking().head(&at).call().ok().filter(|a| a.status().is_success() || a.status().is_redirection())?;
+    build_in(&at)
+}
+
+fn newest_at(url: &str) -> Option<String> {
+    build_in(&sent_to(url)?)
+}
+
+fn asking() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12))).user_agent("game-setup/1.0").max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into()
+}
+
+/// The front door sends you on to `.../download/demo-build-29/...`, which says which it is.
+fn sent_to(url: &str) -> Option<String> {
+    Some(asking().head(url).call().ok()?.headers().get("location")?.to_str().ok()?.to_string())
+}
+
+fn build_in(address: &str) -> Option<String> {
+    let b = address.split('/').find_map(|p| p.strip_prefix("demo-build-"))?;
+    (!b.is_empty() && b.len() < 12 && b.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| b.to_string())
 }
 
 fn tag_of(p: &Path) -> PathBuf {
@@ -284,7 +347,7 @@ fn tag_of(p: &Path) -> PathBuf {
 
 /// Swap the new files in for the old. What the player's own (saves, settings) isn't touched, and
 /// if anything can't be moved, everything goes back to how it was.
-fn place(fresh: &Path, dir: &Path) -> Res<()> {
+fn place(fresh: &Path, dir: &Path, list: &str) -> Res<()> {
     let old = dir.join("old");
     _ = fs::remove_dir_all(&old);
     fs::create_dir_all(&old).map_err(|e| e.to_string())?;
@@ -309,17 +372,22 @@ fn place(fresh: &Path, dir: &Path) -> Res<()> {
     }
     _ = fs::remove_dir_all(&old);
     _ = fs::remove_dir_all(fresh);
-    fs::write(dir.join(LIST), names.join("\n")).map_err(|e| e.to_string())
+    fs::write(dir.join(list), names.join("\n")).map_err(|e| e.to_string())
 }
 
 /// Take the game out of `dir`: what was put there and nothing else, and the player's own files too
 /// if they don't want them. Says whether the folder's gone.
 pub fn remove(dir: &Path, keep_yours: bool) -> Res<bool> {
-    let list = fs::read_to_string(dir.join(LIST)).map_err(|_| "This doesn't look like a folder the game was installed in.".to_string())?;
-    let extra = [LIST, "Uninstall.exe", "download.part", "download.tag", "new", "old"].map(String::from);
+    let both = [THE_GAME, THE_LAUNCHER];
+    let lists: Vec<String> = both.iter().filter_map(|w| fs::read_to_string(dir.join(w.list)).ok()).collect();
+    if lists.is_empty() {
+        return Err("This doesn't look like a folder the game was installed in.".into());
+    }
+    let ours = both.iter().flat_map(|w| [w.part, w.list, w.build].map(String::from));
+    let extra = ["Uninstall.exe", "download.tag", "launcher.tag", "new", "old"].map(String::from);
     let yours = YOURS.iter().filter(|_| !keep_yours).map(|s| s.to_string());
     // (Names only: nothing in the list can point outside the folder.)
-    for n in list.lines().map(String::from).chain(yours).chain(extra).filter(|n| !n.is_empty() && !n.contains(['/', '\\', ':']) && n != "..") {
+    for n in lists.iter().flat_map(|l| l.lines()).map(String::from).chain(yours).chain(ours).chain(extra).filter(|n| !n.is_empty() && !n.contains(['/', '\\', ':']) && n != "..") {
         let p = dir.join(&n);
         let gone = if p.is_dir() { fs::remove_dir_all(&p) } else if p.exists() { fs::remove_file(&p) } else { Ok(()) };
         gone.map_err(|e| format!("Couldn't remove {n}: {e}. If the game is running, close it and try again."))?;
@@ -344,9 +412,11 @@ pub fn wait(secs: f64) -> String {
     }
 }
 
-/// Is this a folder with the game in it?
-pub fn installed(dir: &Path) -> bool {
-    dir.join(EXE).is_file()
+
+/// What the shortcuts open: the launcher, or the game itself if that's all there is.
+pub fn front(dir: &Path) -> PathBuf {
+    let l = dir.join(LAUNCHER);
+    if l.is_file() { l } else { dir.join(EXE) }
 }
 
 /// How much a folder holds, in bytes.
@@ -416,7 +486,7 @@ mod tests {
                             _ = write!(w, "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                             return;
                         }
-                        _ = write!(w, "HTTP/1.1 302 Found\r\nLocation: {base}/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        _ = write!(w, "HTTP/1.1 302 Found\r\nLocation: {base}/download/demo-build-29/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         return;
                     }
                     let n = count.fetch_add(1, SeqCst) + 1;
@@ -456,25 +526,58 @@ mod tests {
         // (Every other answer breaks off.)
         let (url, asked) = serve(file.clone(), 2);
         let d = folder("whole");
-        Job::default().try_install(&url, &d, |_| None).unwrap();
-        assert!(installed(&d) && read(d.join("assets/b.txt")) == "one" && asked.load(SeqCst) >= 1);
+        Job::default().try_install(&THE_GAME, &url, &d, |_| None).unwrap();
+        assert!(THE_GAME.here(&d) && read(d.join("assets/b.txt")) == "one" && asked.load(SeqCst) >= 1);
         assert_eq!(fs::metadata(d.join("assets/a/big.bin")).unwrap().len(), 3 << 20);
         for left in ["download.part", "download.tag", "new", "old"] {
             assert!(!d.join(left).exists(), "{left} was left behind");
         }
+        assert_eq!(THE_GAME.build_here(&d).as_deref(), Some("29"));
+        assert_eq!(front(&d), d.join(EXE));
+        fs::write(d.join(LAUNCHER), "").unwrap();
+        assert_eq!(front(&d), d.join(LAUNCHER));
         // Playing it, then updating it.
         fs::create_dir_all(d.join("saves")).unwrap();
         fs::write(d.join("saves/holdout.ron"), "day 9").unwrap();
         fs::write(d.join("assets/stale.txt"), "from the old version").unwrap();
         *file.lock().unwrap() = (a_game("two", 1 << 20), "v2".into());
-        Job::default().try_install(&url, &d, |_| None).unwrap();
+        Job::default().try_install(&THE_GAME, &url, &d, |_| None).unwrap();
         assert!(read(d.join(EXE)) == "two" && read(d.join("saves/holdout.ron")) == "day 9" && !d.join("assets/stale.txt").exists());
         // Taking it off, but not what isn't the game's.
         fs::write(d.join("mine.txt"), "x").unwrap();
         assert_eq!(remove(&d, true), Ok(false));
-        assert!(!installed(&d) && !d.join("assets").exists() && read(d.join("saves/holdout.ron")) == "day 9" && d.join("mine.txt").exists());
+        assert!(!THE_GAME.here(&d) && !d.join("assets").exists() && read(d.join("saves/holdout.ron")) == "day 9" && d.join("mine.txt").exists());
         assert!(remove(&d, false).is_err(), "it isn't there any more");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The launcher comes first, then fetches the game, and later a newer launcher. Neither gets in
+    /// the other's way, and they go together.
+    #[test]
+    fn the_launcher_and_the_game_share_a_folder() {
+        let zip = |v: &str| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for n in [LAUNCHER, "launcher/trailer.ivf"] {
+                z.start_file(n, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(v.as_bytes()).unwrap();
+            }
+            z.finish().unwrap().into_inner()
+        };
+        let front_files = Arc::new(Mutex::new((zip("first"), "a".to_string())));
+        let (launcher, _) = serve(front_files.clone(), 0);
+        let (game, _) = serve(Arc::new(Mutex::new((a_game("one", 1 << 20), "b".to_string()))), 0);
+        let d = folder("both");
+        Job::default().try_install(&THE_LAUNCHER, &launcher, &d, |_| None).unwrap();
+        assert!(THE_LAUNCHER.here(&d) && !THE_GAME.here(&d) && front(&d) == d.join(LAUNCHER));
+        assert!(Job::default().try_install(&THE_GAME, &launcher, &d, |_| None).is_err(), "that isn't the game");
+        Job::default().try_install(&THE_GAME, &game, &d, |_| None).unwrap();
+        fs::create_dir_all(d.join("saves")).unwrap();
+        *front_files.lock().unwrap() = (zip("second"), "c".into());
+        Job::default().try_install(&THE_LAUNCHER, &launcher, &d, |_| None).unwrap();
+        assert!(read(d.join(LAUNCHER)) == "second" && read(d.join("launcher/trailer.ivf")) == "second" && read(d.join(EXE)) == "one" && d.join("saves").is_dir());
+        assert_eq!((THE_GAME.build_here(&d).as_deref(), THE_LAUNCHER.build_here(&d).as_deref()), (Some("29"), Some("29")));
+        assert_eq!(remove(&d, false), Ok(true));
+        assert!(!d.exists());
     }
 
     /// GitHub turns you away if you come to its front door too often: the first try at the whole game
@@ -518,12 +621,12 @@ mod tests {
         // Half of an older one.
         fs::write(d.join("download.part"), vec![7; half.len() / 2]).unwrap();
         fs::write(d.join("download.tag"), "\"v0\"").unwrap();
-        job.try_install(&url, &d, |_| None).unwrap();
+        job.try_install(&THE_GAME, &url, &d, |_| None).unwrap();
         assert_eq!(read(d.join(EXE)), "one");
         fs::remove_dir_all(&d).unwrap();
     }
 
-    /// The finished zip itself: `REDMARCH_SOURCE=http://.../EscapeFromRedmarch-Windows.zip
+    /// The finished zip itself: `REDMARCH_SOURCE=http://...
     /// REDMARCH_TO=folder cargo test --release --features elsewhere real -- --ignored`
     #[test]
     #[ignore]
@@ -531,9 +634,18 @@ mod tests {
     fn the_real_thing() {
         let to = PathBuf::from(std::env::var("REDMARCH_TO").unwrap());
         let work = Job::default();
-        assert!(work.install(&to, |_| Some(u64::MAX)), "{:?}", work.now());
-        assert!(installed(&to));
+        assert!(work.install(&THE_GAME, &to, |_| Some(u64::MAX)), "{:?}", work.now());
+        assert!(THE_GAME.here(&to));
         println!("{}", size(weight(&to)));
+    }
+
+    #[test]
+    fn it_reads_which_build_it_is() {
+        assert_eq!(build_in("https://github.com/x/y/releases/download/demo-build-28.2/a.zip").as_deref(), Some("28.2"));
+        for no in ["https://github.com/x/y/releases/download/other/a.zip", "https://a.b/demo-build-/a.zip", "https://a.b/demo-build-<b>/a.zip", ""] {
+            assert_eq!(build_in(no), None, "{no}");
+        }
+        assert_eq!(THE_GAME.build_here(Path::new("/nowhere/at/all")), None);
     }
 
     #[test]
@@ -546,17 +658,17 @@ mod tests {
         let file = Arc::new(Mutex::new((bad, "v1".to_string())));
         let (url, _) = serve(file.clone(), 0);
         let d = folder("bad");
-        let e = Job::default().try_install(&url, &d, |_| None).unwrap_err();
-        assert!(e.contains("damaged") && !installed(&d) && !d.join("download.part").exists(), "{e}");
+        let e = Job::default().try_install(&THE_GAME, &url, &d, |_| None).unwrap_err();
+        assert!(e.contains("damaged") && !THE_GAME.here(&d) && !d.join("download.part").exists(), "{e}");
         // And the next try is fine.
         *file.lock().unwrap() = (good, "v2".into());
-        let e = Job::default().try_install(&url, &d, |_| Some(1000)).unwrap_err();
+        let e = Job::default().try_install(&THE_GAME, &url, &d, |_| Some(1000)).unwrap_err();
         assert!(e.contains("enough room"), "{e}");
-        Job::default().try_install(&url, &d, |_| Some(1 << 40)).unwrap();
-        assert!(installed(&d));
+        Job::default().try_install(&THE_GAME, &url, &d, |_| Some(1 << 40)).unwrap();
+        assert!(THE_GAME.here(&d));
         let job = Job::default();
         job.stop.store(true, SeqCst);
-        assert!(!job.install(&d, |_| None) && job.now() == Stage::Stopped && installed(&d));
+        assert!(!job.install(&THE_GAME, &d, |_| None) && job.now() == Stage::Stopped && THE_GAME.here(&d));
         fs::remove_dir_all(&d).unwrap();
     }
 }

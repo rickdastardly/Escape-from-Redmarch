@@ -26,6 +26,10 @@ pub struct Dropped;
 #[derive(Component)]
 pub struct Yours;
 
+/// Out of a save: it knows how high it lay, and the floor it lay on may not be there yet.
+#[derive(Component)]
+struct Lain;
+
 /// A backpack put down with everything still in it: the pack itself.
 #[derive(Component)]
 pub struct Pack(Item);
@@ -47,7 +51,7 @@ enum Look {
 }
 
 /// The bags as they stand on the ground (tools/build_dropped.py), and first aid and food.
-const BAGS: &str = "items/ground.glb";
+pub const BAGS: &str = "items/ground.glb";
 const AID: &str = "items/aid.glb";
 
 #[derive(Resource)]
@@ -79,7 +83,7 @@ pub struct DropsPlugin;
 impl Plugin for DropsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID)])));
-        app.add_systems(Update, (put_down, pick_up, settle, show, name, clear_empty).chain());
+        app.add_systems(Update, (put_down, pick_up, settle, surface, show, name, clear_empty).chain());
     }
 }
 
@@ -205,11 +209,12 @@ fn pick_up(
 }
 
 /// New ones land a step in front of you, not under your boots, and lie on whatever's there.
-fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>), (Added<Dropped>, Without<Shown>)>) {
-    for (mut t, yours) in &mut new {
+fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>, Has<Lain>), (Added<Dropped>, Without<Shown>)>) {
+    for (mut t, yours, lain) in &mut new {
         let mut p = t.translation;
         if let Ok((me, pl)) = player.single()
             && !yours
+            && !lain
             && me.translation.xz().distance(p.xz()) < 0.4
         {
             let ahead = Quat::from_rotation_y(pl.yaw) * Vec3::NEG_Z;
@@ -229,9 +234,34 @@ fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Tran
         }
         let ground = terrain.height(p.x, p.z);
         let floor = colliders.floor_under(p + Vec3::Y * 0.5, 0.15, 0.6).filter(|f| *f > ground);
-        p.y = floor.unwrap_or(ground);
-        let lie = if floor.is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
+        let kept = (lain && p.y > ground).then_some(p.y);
+        p.y = floor.or(kept).unwrap_or(ground);
+        let lie = if floor.or(kept).is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
         *t = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+    }
+}
+
+/// Nothing stays lost under a floor or in the ground: once there's a floor over it, it's on top.
+fn surface(time: Res<Time>, mut wait: Local<f32>, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<&Transform, (With<Player>, Without<Dropped>)>, mut bags: Query<&mut Transform, With<Dropped>>) {
+    *wait -= time.delta_secs();
+    let Ok(me) = player.single() else { return };
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.7;
+    for mut t in &mut bags {
+        let p = t.translation;
+        if p.xz().distance(me.translation.xz()) > 60.0 {
+            continue;
+        }
+        let ground = terrain.height(p.x, p.z);
+        let up = colliders.out_from_under(p.with_y(p.y.max(ground)));
+        if let Some(y) = up.or((p.y < ground - 0.05).then_some(ground)) {
+            t.translation.y = y;
+            if up.is_some() {
+                t.rotation = Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0);
+            }
+        }
     }
 }
 
@@ -369,7 +399,7 @@ fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query
 /// One of them in the save file.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BagSave {
-    at: Vec3,
+    pub at: Vec3,
     grid: Grid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pack: Option<Item>,
@@ -378,6 +408,28 @@ pub struct BagSave {
 }
 
 impl BagSave {
+    /// Put it back where it was.
+    pub fn lay(self, commands: &mut Commands) -> Entity {
+        let name = if self.yours { GEAR } else if self.pack.is_some() { PACK } else { LOOSE };
+        let mut e = commands.spawn((bag(name, self.at, self.grid), Lain));
+        if self.yours {
+            e.insert(Yours);
+        }
+        if let Some(p) = self.pack {
+            e.insert(Pack(p));
+        }
+        e.id()
+    }
+
+    /// A friend's put it down: nobody's own things but theirs.
+    pub fn theirs(self) -> Self {
+        Self { grid: self.grid.again(), pack: self.pack.map(Item::again), yours: false, ..self }
+    }
+
+    pub fn into_grid(self) -> Grid {
+        self.grid
+    }
+
     pub fn items(&self) -> impl Iterator<Item = &Item> {
         self.grid.items.iter().map(|p| &p.item).chain(&self.pack)
     }
@@ -391,7 +443,7 @@ pub struct Bags<'w, 's> {
 
 impl Bags<'_, '_> {
     pub fn save(&self) -> Vec<BagSave> {
-        self.all.iter().map(|(_, t, b, p, yours)| BagSave { at: t.translation, grid: b.grid.clone(), pack: p.map(|p| p.0.clone()), yours }).filter(|b| b.pack.is_some() || !b.grid.items.is_empty()).collect()
+        self.each().map(|b| b.1).collect()
     }
 
     /// What's lying about now was in the other game.
@@ -400,15 +452,13 @@ impl Bags<'_, '_> {
             commands.entity(e).despawn();
         }
         for s in saved {
-            let name = if s.yours { GEAR } else if s.pack.is_some() { PACK } else { LOOSE };
-            let mut e = commands.spawn(bag(name, s.at, s.grid));
-            if s.yours {
-                e.insert(Yours);
-            }
-            if let Some(p) = s.pack {
-                e.insert(Pack(p));
-            }
+            s.lay(commands);
         }
+    }
+
+    /// Each of them that has anything in it, and which it is.
+    pub fn each(&self) -> impl Iterator<Item = (Entity, BagSave)> + '_ {
+        self.all.iter().map(|(e, t, b, p, yours)| (e, BagSave { at: t.translation, grid: b.grid.clone(), pack: p.map(|p| p.0.clone()), yours })).filter(|(_, b)| b.pack.is_some() || !b.grid.items.is_empty())
     }
 }
 
@@ -471,7 +521,6 @@ mod tests {
             let b = LootBox { name: String::new(), grid: hold_all(vec![Item::new(id, 1)]), hidden: Vec::new(), search_t: 0.0 };
             match look(&b, None) {
                 Look::Aid(name) => has(&aid, name),
-                Look::Worn(ItemId::DuffelBag | ItemId::RaidPack | ItemId::FieldRucksack | ItemId::ChestRig) => {}
                 Look::Worn(id) => has(&worn, crate::icons::worn_layer(id).unwrap()),
                 _ => {}
             }

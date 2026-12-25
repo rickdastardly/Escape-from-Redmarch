@@ -209,6 +209,26 @@ def proc_ammo545():
     for i in range(6):
         cartridge((0.03 * i - 0.08, 0.36 - 0.14 * i, 0.06), (math.pi / 2, 0, math.pi / 2 + 0.05 * (i - 2)), 1.4, lacquer, tip, 0.5)
 
+def proc_ammo556():
+    brass = mat("brass556", (0.80, 0.58, 0.26), 1.0, 0.28)
+    tip = mat("tip556", (0.72, 0.42, 0.24), 1.0, 0.33)
+    for i in range(6):
+        cartridge((0.03 * i - 0.08, 0.36 - 0.14 * i, 0.06), (math.pi / 2, 0, math.pi / 2 + 0.05 * (i - 2)), 1.5, brass, tip, 0.48)
+
+def proc_ammo303():
+    brass = mat("brass303", (0.74, 0.52, 0.22), 1.0, 0.3)
+    tip = mat("tip303", (0.62, 0.55, 0.46), 1.0, 0.3)
+    for i in range(5):
+        cartridge((0.03 * i - 0.06, 0.32 - 0.16 * i, 0.07), (math.pi / 2, 0, math.pi / 2 + 0.05 * (i - 2)), 1.6, brass, tip, 0.55)
+
+def proc_ammo45():
+    card = mat("card45", (0.50, 0.12, 0.09), 0, 0.8)
+    band = mat("band45", (0.86, 0.80, 0.62), 0, 0.7)
+    box("carton", (0.9, 0.55, 0.32), (0, 0.1, 0.16), card, 0.015)
+    box("label", (0.91, 0.24, 0.33), (0, 0.1, 0.16), band, 0.0)
+    for i in range(3):
+        cartridge((-0.3 + 0.28 * i, -0.45, 0.055), (math.pi / 2, 0, 0.15 * i - 0.2 + math.pi / 2), 1.0)
+
 def proc_ammo9x39():
     steel = mat("steel939", (0.34, 0.33, 0.27), 0.8, 0.42)
     tip = mat("tip939", (0.20, 0.20, 0.22), 0.9, 0.4)
@@ -609,6 +629,25 @@ ITEMS = [
     ("ammo762x51", (1, 1), proc_ammo762x51, dict(view="tq")),
     # Guns normalised by tools/build_gun.py (assets/guns/<name>.glb, muzzle along -Z).
     ("ak74m", (5, 2), "gun:ak74m", dict(view="side", up="z")),
+    ("rpk74", (6, 2), "gun:rpk74", dict(view="side", up="z")),
+    ("saiga12", (5, 2), "gun:saiga12", dict(view="side", up="z")),
+    ("vityaz", (4, 2), "gun:vityaz", dict(view="side", up="z")),
+    # The Western guns, from tools/build_west.py.
+    ("m4", (5, 2), "gun:m4", dict(light=1.6, view="side", up="z")),
+    ("mp5", (4, 2), "gun:mp5", dict(light=1.6, view="side", up="z")),
+    ("sterling", (4, 2), "gun:sterling", dict(light=1.6, view="tq", turn=-62)),
+    ("m1911", (2, 1), "gun:m1911", dict(light=1.4, view="side", up="z")),
+    ("l85", (5, 2), "gun:l85", dict(light=1.6, view="side", up="z")),
+    ("no4", (6, 2), "gun:no4", dict(light=1.4, view="side", up="z")),
+    ("magno4", (1, 1), "gun:no4", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("ammo303", (1, 1), proc_ammo303, dict(view="tq")),
+    ("magm4", (1, 2), "gun:m4", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magmp5", (1, 2), "gun:mp5", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magsterling", (1, 2), "gun:sterling", dict(roll=-90, light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magm1911", (1, 1), "gun:m1911", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("ammo556", (1, 1), proc_ammo556, dict(view="tq")),
+    ("ammo45", (1, 1), proc_ammo45, dict(view="tq")),
+    ("stechkin", (2, 1), "gun:stechkin", dict(view="side", up="z")),
     ("aks74u", (4, 2), "gun:aks74u", dict(view="side", up="z")),
     ("slr", (5, 2), "gun:slr", dict(light=1.4, view="side", up="z", without=("furniture/black", "Magazine_30"))),
     ("mr133", (5, 1), "gun:mr133", dict(view="side", up="z")),
@@ -619,7 +658,7 @@ ITEMS = [
     ("hatchet", (2, 1), "hatchet", dict(view="side")),
     ("pickaxe", (3, 1), "picke_dirty_01", dict(view="side")),
     ("bandage", (1, 1), "medical_tape", dict(view="tq")),
-    ("medkit", (1, 2), "medical_box", dict(view="tq", turn=90)),
+    ("medkit", (1, 2), "medical_box", dict(view="top", turn=90)),
     ("tourniquet", (1, 1), proc_tourniquet, dict(view="tq")),
     ("clottinggauze", (1, 1), proc_gauze, dict(view="tq")),
     ("splint", (1, 2), proc_splint, dict(view="tq")),
@@ -646,6 +685,9 @@ ITEMS = [
     # The magazines the guns come with (mags.rs).
     ("magakm", (1, 2), "kit:mag/steel", dict(light=1.9, view="tq", turn=60)),
     ("mag545", (1, 2), "gun:ak74m", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magsaiga", (1, 2), "gun:saiga12", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magvityaz", (1, 2), "gun:vityaz", dict(light=1.9, view="tq", turn=60, keep="Magazine")),
+    ("magaps", (1, 1), lambda: proc_pistol_mag(0.034, (0.055, 0.057, 0.062), (0.45, 0.26, 0.15)), dict(light=1.6, view="tq", turn=50)),
     ("vssmag10", (1, 1), "part:VssMag20", dict(light=2.3, view="tq", turn=62, stretch=(0.86, 0.92, 0.66), extra=lambda: top_rounds(0.0046))),
     ("slrmag20", (1, 2), "gun:slr", dict(light=1.9, view="tq", turn=60, keep="Magazine_20")),
     ("magp38", (1, 1), lambda: proc_pistol_mag(0.0285, (0.10, 0.10, 0.105), (0.62, 0.44, 0.20)), dict(light=1.6, view="tq", turn=50)),
@@ -811,7 +853,7 @@ def render(item_id, cells, src, opts):
         world_up = Vector((0, 1, 0))
     else:
         turn = math.radians(opts.get("turn", 0))
-        root.rotation_euler = (0, 0, turn)
+        root.rotation_euler = (0, math.radians(opts.get("roll", 0)), turn)
         if view == "top":
             cam_dir = Vector((0, -0.25, 1)).normalized()
         elif view == "front":

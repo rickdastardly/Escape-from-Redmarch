@@ -14,7 +14,7 @@ use crate::{
     Interact, Interactable, Looting, UiMode,
     ai::{Mode, Scav},
     building::{self, BaseGrid, BuildAssets, BuildState},
-    items::{Inventory, ItemId},
+    items::{Inventory, Item, ItemId},
     physics::Colliders,
     player::{Player, PlayerCamera, STAND_EYE, Vitals},
     sky::{DayClock, ExposureState},
@@ -69,8 +69,10 @@ fn clear_camera_path(st: Res<Trailer>, terrain: Res<Terrain>, mut trees: Query<(
             [a, a + (b - a).clamp_length_max(14.0)]
         })
         .collect();
+    let felled = &plans()[plan_i];
     for (node, mut vis) in &mut trees {
-        if node.kind != crate::world::NodeKind::Tree {
+        // (Not the one that's being felled.)
+        if node.kind != crate::world::NodeKind::Tree || !felled.blows.is_empty() && node.collider.pos.xz().distance(felled.camp) < 3.0 {
             continue;
         }
         let q = node.collider.pos.xz();
@@ -109,9 +111,20 @@ fn frames(plan: &Plan) -> u32 {
 
 /// `HOLDOUT_TRAILER=scavs_firing:69` stops that shot after frame 69, when the edit needs no more.
 fn last_frame(name: &str) -> Option<u32> {
+    let part = part_wanted(name)?;
+    part.split_once('-').map_or(part, |p| p.1).parse().ok()
+}
+
+/// `HOLDOUT_TRAILER=fp_reload:72-108` only draws and saves from frame 72, when the edit comes in
+/// late. (What's heard before then still goes in the shot's list.)
+fn first_frame(name: &str) -> u32 {
+    if preview() { 1 } else { part_wanted(name).and_then(|p| p.split_once('-')?.0.parse().ok()).unwrap_or(1) }
+}
+
+fn part_wanted(name: &str) -> Option<&'static str> {
     static WANT: OnceLock<String> = OnceLock::new();
     let want = WANT.get_or_init(|| std::env::var("HOLDOUT_TRAILER").unwrap_or_default());
-    want.split(',').filter_map(|w| w.trim().split_once(':')).find(|w| w.0 == name)?.1.parse().ok()
+    want.split(',').filter_map(|w| w.trim().split_once(':')).find(|w| w.0 == name).map(|w| w.1)
 }
 
 fn warm(plan: &Plan) -> u32 {
@@ -145,7 +158,7 @@ pub fn wide() -> bool {
 }
 
 /// Aim each new camera at the middle strip of the full picture, so the framing doesn't change.
-fn letterbox(mut cams: Query<&mut Camera, Added<Camera3d>>) {
+fn letterbox(mut cams: Query<&mut Camera, (Added<Camera3d>, crate::figure::InTheWorld)>) {
     for mut cam in &mut cams {
         cam.sub_camera_view = Some(SubCameraView {
             full_size: UVec2::new(1600, 900),
@@ -216,6 +229,9 @@ struct Foe {
     /// One of the Garrison's, in their kit.
     #[serde(default)]
     garrison: bool,
+    /// Whose he is. With `free` on both sides, two of them have it out.
+    #[serde(default)]
+    side: Option<crate::factions::Side>,
     /// What he carries, instead of whatever he'd have picked up.
     #[serde(default)]
     gun: Option<ItemId>,
@@ -248,6 +264,9 @@ struct Outing {
     inside: bool,
     #[serde(default)]
     look: f32,
+    /// Which of them (`LEFT` in drive.rs).
+    #[serde(default)]
+    which: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -291,6 +310,12 @@ struct Plan {
     /// The gun is dry by this saved frame, and R is pressed.
     #[serde(default)]
     reload: Option<u32>,
+    /// Something else in your hands from this saved frame on.
+    #[serde(default)]
+    swap: Vec<(u32, ItemId)>,
+    /// The jump key's pressed on this saved frame (with `walk`, you go over what's ahead).
+    #[serde(default)]
+    jump: Option<u32>,
     /// Rounds pressed into the gun's magazine in your lap: one goes in on each of these saved
     /// frames, and the hands stay on it to the end of the shot.
     #[serde(default)]
@@ -298,9 +323,21 @@ struct Plan {
     /// The raid base stands in the clearing (for the whole run of shots).
     #[serde(default)]
     base: bool,
+    /// Your banner is up over the site nearest `camp`.
+    #[serde(default)]
+    own: bool,
+    /// Under the clear sky instead of the overcast one, with this share of the usual mist.
+    #[serde(default)]
+    clear: Option<f32>,
     /// The pickup goes along the road by itself.
     #[serde(default)]
     drive: Option<Outing>,
+    /// Stand at arm's length from the tree, rock or ore nearest `camp`, the sun behind you.
+    #[serde(default)]
+    node: Option<crate::world::NodeKind>,
+    /// Camera shots: the tree or rock nearest `camp` takes a blow on each of these saved frames.
+    #[serde(default)]
+    blows: Vec<u32>,
     /// Every point above is counted from here instead of the middle of the map, along (x) and
     /// across (z) something turned this far from east towards south: a town's streets, say.
     #[serde(default)]
@@ -452,7 +489,7 @@ fn hold_still(
 /// Most warm-up frames are only there for the scavs to get going, so they aren't drawn: that's a
 /// third of the filming time saved. Drawing starts again a few frames before the first saved one.
 fn rest_camera(st: Res<Trailer>, mut cam: Query<&mut Camera, With<PlayerCamera>>) {
-    let draw = st.staged && !st.raising && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 10 >= warm(&plans()[i])));
+    let draw = st.staged && !st.raising && (st.holding || st.shots.get(st.cur).is_none_or(|&i| st.k + 11 >= warm(&plans()[i]) + first_frame(&plans()[i].name)));
     for mut c in &mut cam {
         if c.is_active != draw {
             c.is_active = draw;
@@ -474,15 +511,16 @@ fn look_angles(from: Vec3, to: Vec3) -> (f32, f32) {
 fn direct(
     mut commands: Commands,
     mut tr_state: ResMut<Trailer>,
-    (mut clock, mut exposure, mut vitals): (ResMut<DayClock>, ResMut<ExposureState>, ResMut<Vitals>),
+    (mut clock, mut exposure, mut vitals, mut settings): (ResMut<DayClock>, ResMut<ExposureState>, ResMut<Vitals>, ResMut<crate::settings::Settings>),
     terrain: Res<Terrain>,
     mut player: Query<(&mut Player, &mut Transform), Without<Scav>>,
     mut scavs: Query<(Entity, &mut Transform, &mut Scav), Without<Player>>,
-    (people, mut rng): (Option<Res<crate::ai::ScavAssets>>, ResMut<crate::WorldRng>),
+    (people, mut rng, mut ties): (Option<Res<crate::ai::ScavAssets>>, ResMut<crate::WorldRng>, ResMut<crate::factions::Ties>),
     (mut inv, mut hands, mut mode, mut build): (ResMut<Inventory>, ResMut<Hands>, ResMut<UiMode>, ResMut<BuildState>),
     (mut mouse, mut keys): (ResMut<ButtonInput<MouseButton>>, ResMut<ButtonInput<KeyCode>>),
     (ba, wa, mut colliders, mut grid): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>, ResMut<Colliders>, ResMut<BaseGrid>),
     (things, mut looting, mut throws): (Query<(Entity, &GlobalTransform, &Interactable), Without<crate::locks::Locked>>, ResMut<Looting>, MessageWriter<crate::grenade::Throw>),
+    (mut nodes, mut blows): (Query<(Entity, &mut crate::world::ResourceNode, &Transform, Option<&crate::world::TreeLook>), (Without<Scav>, Without<Player>, Without<crate::world::Depleted>)>, MessageWriter<crate::felling::Blow>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let st = &mut *tr_state;
@@ -528,11 +566,26 @@ fn direct(
                 let at = plan.camp + f.at;
                 let at = Vec3::new(at.x, terrain.height(at.x, at.y), at.y);
                 let role = if f.garrison { crate::ai::Role::Garrison } else { crate::ai::Role::Scav };
-                let e = crate::ai::spawn_armed(&mut commands, people, &terrain, at, at, f.raid, role, f.gun, &mut rng.0);
+                let e = match f.side {
+                    Some(side) => crate::ai::spawn_for(&mut commands, people, &terrain, at, at, f.raid, role, side, None, f.gun, &mut rng.0),
+                    None => crate::ai::spawn_armed(&mut commands, people, &terrain, at, at, f.raid, role, f.gun, &mut rng.0),
+                };
                 if f.target {
                     st.target = Some(e);
                 }
                 st.foes.push((e, *f));
+            }
+            // And stand by the tree or rock it's about, which has only just grown there.
+            if let (Some((_, n, t, _)), Ok((mut p, mut ptr))) = (plan.node.and_then(|kind| nodes.iter().filter(|n| n.1.kind == kind).min_by(|a, b| a.2.translation.xz().distance(plan.camp).total_cmp(&b.2.translation.xz().distance(plan.camp)))), player.single_mut()) {
+                let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+                let to = t.translation.xz();
+                // With the sun over your shoulder, so what's being worked on is in the light.
+                let sun = crate::sky::sun_at(plan.time).xz();
+                let from = to + sun.normalize_or(Vec2::Y) * off;
+                ptr.translation = Vec3::new(from.x, terrain.height(from.x, from.y) + 0.05, from.y);
+                let low = if n.kind == crate::world::NodeKind::Tree { 1.5 } else { 0.5 * t.scale.y };
+                (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);
+                st.base_yaw = p.yaw;
             }
             st.cast = true;
         }
@@ -563,6 +616,12 @@ fn direct(
         info!("trailer: setting up {}", plan.name);
         clock.t = plan.time;
         exposure.snap = true;
+        exposure.thinned = 1.0 - plan.clear.unwrap_or(1.0);
+        (settings.weather, settings.overcast) = (false, plan.clear.is_none());
+        if plan.own && let Some(c) = crate::factions::claims().min_by(|a, b| a.frame.at.distance(plan.camp).total_cmp(&b.frame.at.distance(plan.camp))) {
+            ties.sites.insert(c.name.into(), crate::factions::Held { by: crate::factions::Side::Yours, guards: 2, since: -5.0, attack: None });
+            ties.founded = true;
+        }
         if plan.name == "supply_drop" {
             // Far enough into its fall to touch down on frame 57.
             if let Ok(mut ask) = crate::airdrop::ASK.lock() {
@@ -591,7 +650,17 @@ fn direct(
             let (yaw, pitch) = look_angles(eye, ground_at(&terrain, look));
             p.yaw = yaw;
             p.pitch = pitch;
-            st.base_yaw = yaw;
+            st.base_yaw = p.yaw;
+            // (One that isn't in the kit takes the place of whatever's on your shoulder.)
+            if let Some(g) = gun.filter(|g| inv.first_of(*g).is_none()) {
+                inv.slots[crate::items::Slot::Primary.idx()] = Some(Item::loaded(g, g.magazine().map_or(0, |m| m.0)));
+                if matches!(g, ItemId::M4 | ItemId::L85) && inv.add(Item::loaded(ItemId::M4Mag, 30)).is_some() {
+                    if let Some(bag) = inv.grid_mut(crate::items::GridRef::Backpack) {
+                        bag.items.clear();
+                    }
+                    inv.add(Item::loaded(ItemId::M4Mag, 30));
+                }
+            }
             inv.hands = gun.and_then(|g| inv.first_of(g));
             if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
                 it.mods = plan.parts.clone();
@@ -622,7 +691,7 @@ fn direct(
     }
     for l in plan.lobs.iter().filter(|l| l.k == st.k) {
         let (from, to) = (ground_at(&terrain, l.from), ground_at(&terrain, l.to));
-        throws.write(crate::grenade::Throw { kind: l.what, from, vel: crate::grenade::lob(from, to), by_player: true, fuse: Some(l.fuse) });
+        throws.write(crate::grenade::Throw { kind: l.what, from, vel: crate::grenade::lob(from, to), by_player: true, fuse: Some(l.fuse), show: false });
     }
 
     // Keep the cast in character; anyone else stays calm and out of it.
@@ -673,6 +742,20 @@ fn direct(
 
     // First person: aim, walk, shoot and build on cue.
     let saved = st.k.checked_sub(warm(plan)).map(|k| k + 1);
+    if saved.is_some_and(|k| plan.blows.contains(&k))
+        && let Some(wa) = &wa
+        && let Some((e, mut n, t, look)) = nodes.iter_mut().min_by(|a, b| a.2.translation.xz().distance(plan.camp).total_cmp(&b.2.translation.xz().distance(plan.camp)))
+    {
+        // From whichever side `decoy` is on.
+        let from = plan.decoy.unwrap_or(plan.camp + Vec2::Y * 2.0);
+        let dir = (t.translation.xz() - from).normalize_or(Vec2::X);
+        let dir = Vec3::new(dir.x, -0.2, dir.y);
+        let tool = if n.kind == crate::world::NodeKind::Tree { ItemId::Hatchet } else { ItemId::Pickaxe };
+        let at = t.translation + Vec3::Y * 1.1 - dir * 0.3 * t.scale.x;
+        let force = n.hp / 20.0 / plan.blows.iter().filter(|b| Some(**b) >= saved).count() as f32;
+        _ = crate::world::harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut n, t, look, Vec3::new(from.x, at.y, from.y), tool, wa, (1.0, force + 0.001), &mut rng.0);
+        blows.write(crate::felling::Blow { node: e, kind: n.kind, at, normal: -dir, dir, left: (n.hp / n.max).max(0.0), theirs: false });
+    }
     if let View::Fp { ads, .. } = plan.view {
         hands.force_ads = ads;
         let eye = ptr.translation + Vec3::Y * STAND_EYE;
@@ -713,6 +796,15 @@ fn direct(
             keys.press(KeyCode::KeyR);
         } else {
             keys.release(KeyCode::KeyR);
+        }
+        if let Some((_, id)) = plan.swap.iter().find(|s| Some(s.0) == saved) {
+            inv.hands = inv.first_of(*id);
+            inv.dirty = true;
+        }
+        if plan.jump.is_some() && saved == plan.jump {
+            keys.press(KeyCode::Space);
+        } else {
+            keys.release(KeyCode::Space);
         }
         if trigger {
             mouse.press(MouseButton::Left);
@@ -778,7 +870,9 @@ fn direct(
             let _ = std::fs::create_dir_all(format!("{}/{}", st.out, plan.name));
             let _ = std::fs::remove_file(format!("{}/{}/shots.txt", st.out, plan.name));
         }
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        if k >= first_frame(&plan.name) {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
     }
     st.last = saved.map(|k| (plan_i, k));
     st.k += 1;
@@ -794,31 +888,41 @@ fn drive_pickup(
     things: Query<&Interactable>,
     mut uses: MessageWriter<crate::drive::Use>,
     mut player: Query<&mut Player>,
+    (people, drivers): (Option<Res<crate::ai::ScavAssets>>, Query<Entity, With<crate::limbs::AtTheWheel>>),
     mut going: Local<Option<usize>>,
 ) {
     let Some((cur, d)) = st.shots.get(st.cur).and_then(|&i| Some((st.cur, plans()[i].drive?))) else {
         if going.take().is_some() {
             commands.remove_resource::<crate::drive::Chauffeur>();
+            drivers.iter().for_each(|e| commands.entity(e).despawn());
         }
         return;
     };
     // (`direct` has just set the shot up, and time stands still until the place is there.)
-    if st.k == 1 && *going != Some(cur) {
-        let door = crate::drive::doors(&trucks.p0(), &things).first().map(|d| d.1);
-        let c = crate::drive::Chauffeur::new(d.from, d.to, d.speed);
+    // (The trucks may be a few frames behind the place itself.)
+    if st.k >= 1 && !st.raising && *going != Some(cur) && trucks.p0().iter().any(|t| t.1.is(d.which)) {
+        let door = crate::drive::doors(&trucks.p0(), &things).get(d.which).map(|d| d.1);
+        let c = crate::drive::Chauffeur::new(d.which, d.from, d.to, d.speed);
         for (mut t, mut tr) in &mut trucks.p1() {
-            if t.is_first() {
+            if t.is(d.which) {
                 c.set_off(&mut t, &mut tr, &terrain);
             }
         }
         commands.insert_resource(c);
+        drivers.iter().for_each(|e| commands.entity(e).despawn());
         if let (true, Some(door)) = (d.inside, door) {
             uses.write(crate::drive::Use(door, Interact::Drive));
+        }
+        if let (false, Some(a), Some((truck, ..))) = (d.inside, people, trucks.p0().iter().find(|t| t.1.is(d.which))) {
+            // Seen from outside, there's somebody in it.
+            commands.entity(truck).with_children(|t| {
+                t.spawn((crate::limbs::AtTheWheel::default(), Transform::default(), Visibility::Hidden)).with_child((WorldAssetRoot(a.soldier()), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
+            });
         }
         *going = Some(cur);
     }
     if d.inside && *going == Some(cur) {
-        let Some(m) = crate::drive::doors(&trucks.p0(), &things).first().map(|d| d.2) else { return };
+        let Some(m) = crate::drive::doors(&trucks.p0(), &things).get(d.which).map(|d| d.2) else { return };
         for mut p in &mut player {
             // A little into the bend, as you look where you're going.
             (p.yaw, p.pitch) = (m.yaw - m.steer * 0.35, d.look);

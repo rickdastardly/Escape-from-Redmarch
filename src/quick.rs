@@ -248,7 +248,7 @@ fn show(
     // What's in your hands now, or being used, is lit.
     let lit = |k: usize| match gun(k) {
         Some(g) => g.is_some_and(|i| inv.hands == Some(i.uid)),
-        None => thing(k).is_some_and(|id| medic.job.is_some_and(|j| j.id == id) || arm.0.is_some_and(|a| a.0 == id) || tool(id).and_then(|s| inv.slot(s)).is_some_and(|i| i.id == id && inv.hands == Some(i.uid))),
+        None => thing(k).is_some_and(|id| medic.job.is_some_and(|j| j.id == id) || arm.held.is_some_and(|a| a.0 == id) || tool(id).and_then(|s| inv.slot(s)).is_some_and(|i| i.id == id && inv.hands == Some(i.uid))),
     };
     for (t, mut b) in &mut tiles {
         b.set_if_neq(BorderColor::all(if lit(t.0) { BRASS.with_alpha(0.75) } else { Color::srgba(1.0, 1.0, 1.0, if thing(t.0).is_some() { 0.13 } else { 0.06 }) }));

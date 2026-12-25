@@ -48,6 +48,10 @@ pub fn round(id: ItemId) -> Round {
         ItemId::Ammo762x51 => r(838.0, 0.00085, 68.0, 43.0, 48.0),
         ItemId::Ammo545 => r(880.0, 0.0009, 39.0, 31.0, 26.0),
         ItemId::Ammo545Ap => Round { kick: 1.05, ..r(890.0, 0.00085, 35.0, 48.0, 40.0) },
+        ItemId::Ammo556 => r(905.0, 0.0010, 40.0, 33.0, 24.0),
+        // Big, slow and stopped by almost anything stiff.
+        ItemId::Ammo303 => r(745.0, 0.0007, 76.0, 46.0, 26.0),
+        ItemId::Ammo45 => r(255.0, 0.0013, 44.0, 12.0, 11.0),
         ItemId::Ammo9x39 => r(290.0, 0.0005, 55.0, 41.0, 30.0),
         ItemId::Ammo12g => Round { pellets: 8, ..r(400.0, 0.006, 21.0, 6.0, 4.0) },
         ItemId::Ammo12gSlug => Round { kick: 1.1, ..r(430.0, 0.0032, 105.0, 20.0, 24.0) },
@@ -210,9 +214,11 @@ fn fly(
             let wall_d = wall.as_ref().map_or(f32::MAX, |w| w.dist).min(ground.as_ref().map_or(f32::MAX, |g| g.0));
             // People.
             let mut victim: Option<(f32, Option<Entity>, Part)> = None;
-            if b.by_player || b.owner.is_none() {
+            let from = b.owner.and_then(|o| scavs.get(o).ok()).map(|(_, _, s)| s.side);
+            {
                 for (se, tr, s) in &scavs {
-                    if s.dead || Some(se) == b.owner {
+                    // (Nobody hits their own.)
+                    if s.dead || Some(se) == b.owner || from == Some(s.side) || b.by_player && s.side == crate::factions::Side::Yours {
                         continue;
                     }
                     if let Some((t, head)) = ray_body(a, dir, tr.translation, tr.translation + s.skull, 0.3) {
@@ -223,12 +229,12 @@ fn fly(
                 }
             }
             if !b.by_player {
-                if let Some((tr, pl)) = player {
+                if let Some((tr, pl)) = player.filter(|_| from != Some(crate::factions::Side::Yours)) {
                     let tall = pl.height();
                     let feet = tr.translation + pl.lean_offset(tr.rotation) * 0.7;
                     let body = Transform { translation: feet, ..*tr };
                     if let Some((t, head)) = ray_capsule(a, dir, feet, if pl.prone > 0.5 { 0.26 } else { 0.32 }, tall) {
-                        if t <= len && t < wall_d {
+                        if t <= len && t < wall_d && victim.is_none_or(|v| t < v.0) {
                             victim = Some((t, None, part_hit(a + dir * t, dir, &body, tall, head)));
                         }
                     }
@@ -261,6 +267,8 @@ fn fly(
                 let at = a + dir * t;
                 let dmg = b.round.damage * b.punch();
                 match who {
+                    // (A friend's, shown for the look of it. Their game says what it did.)
+                    _ if dmg <= 0.0 => {}
                     Some(se) => {
                         if let Ok((_, _, mut s)) = scavs.get_mut(se) {
                             if b.by_player && !s.dead {
@@ -268,6 +276,8 @@ fn fly(
                             }
                             hit_scav(&mut s, part, dmg, b.round.pen * b.punch().sqrt(), b.from, rng);
                             s.by_player = b.by_player;
+                            // They know who that was.
+                            s.foe = b.owner.filter(|_| !b.by_player);
                         }
                         sfx.write(Sfx { kind: SfxKind::Hit(Surface::Flesh), at: Some(at) });
                     }
@@ -276,6 +286,7 @@ fn fly(
                     }
                 }
                 spawn_impact(&mut commands, &fx, at, -dir, Surface::Flesh, rng);
+                marks.write(Struck { at, dir, normal: -dir, surface: Surface::Flesh, kind: None });
                 gone = true;
                 break;
             }

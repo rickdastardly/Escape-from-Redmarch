@@ -4,6 +4,212 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 25 Dec: homes people lived in, demo build 31
+
+**Homes**
+
+- **Every house and flat is a home now.** There's paper on the walls of the front room, a fireplace with books either side, curtains, radiators, a rug and a lamp. Behind it there's a kitchen: a sink, a cooker, tiles, cupboards (some still open), a table laid for tea and a chair knocked over in the rush.
+- **More to search.** Fridges, kitchen cupboards and dressers can all have something left in them.
+- The flats in tower blocks have wallpaper, gathered curtains, quilts and pictures. Some have a kitchen too, and bigger ones have a bed you can sleep in.
+- Washing on the lines behind the houses hangs like washing: folded sheets, shirts and trousers on pegs.
+- The desk that stood across the back door of nearly every house has gone to the front room, so you can always get out the back.
+
+**Sleep, storage and the dark**
+
+- **The shelter you start in works.** Sleep in the bunk, and open the crate, suitcase, toolbox and desk. Whatever you leave in them stays there, so you have somewhere to keep things from the first day.
+- **Friendly people no longer stop you sleeping.** Only an enemy does, and one who has no idea you're there has to be a good deal closer.
+- **Nights aren't pitch black.** Your eyes get used to the dark and the moon counts for more, under cloud too. You'll still want a torch.
+- **Vests and backpacks keep what's in them.** Take one off with everything still inside, put it in a storage box, and open it right there with a right-click. A vest that's packed for the road is ready to put on.
+- **Storage boxes can be upgraded, twice.** The timber box becomes an iron-bound one and then a steel chest with more than three times the room. There's a button in the open box, and whatever's inside stays inside.
+- **Your game is kept.** It saves when you quit or close the window, and every minute and a half as you play. It checks each save and keeps the one before, in case of a power cut. The menu says Resume when there's a game to go back to.
+- **What you drop when you die can't be lost under a floor.** If it already was, load your game and stand near it: it'll be lying on top.
+- **No more taking things through walls.** You have to be able to reach it.
+- **Bodies go once you've taken everything.** One with something still on it stays.
+- Escape shuts the bag or crate you have open. Press it again for the menu.
+
+**Everywhere else indoors**
+
+- **Schools, hospitals, police stations and offices look like it.** Classrooms have the last lesson still on the blackboard, a globe and a map. Wards have lockers, drips, folding screens and an eye chart. Offices have lamps, typewriters, telephones and a board of notices, and the cells have a toilet and a bucket.
+- **The grand hotel is worth a visit.** Breakfast is laid in the dining room, and the suites have rugs, armchairs, pictures and books.
+- **Sheds are workshops.** There are benches with a vice and tools hung up behind them, and enamel lamps under the roof.
+- Shops, cafes and chemists have proper counters to stand the till on.
+- Doors inside big buildings are panelled, with brass handles, not plain black slabs.
+
+**Camps and fights**
+
+- **Camps look lived in.** There are logs to sit on round the fire, a pot hung over it and firewood cut for the night. By the huts there's a table to eat at and washing under the eaves, and the bunks have proper pillows and blankets.
+- **Attackers mean it.** Anyone sent to take a place off you works in from cover to cover, and now and then one charges while the others keep your head down.
+
+**Getting it**
+
+- **The launcher updates the game by itself.** It looks when you open it, every so often after that, and when you've finished playing. You can always play first, and there's a switch if you'd rather press Update yourself.
+- **On a Mac and on Linux too.** The Mac has a disk image to drag the game off, for Apple silicon. Linux has an installer that puts it in your menu.
+
+**Smaller things**
+
+- The build menu is narrower, so it no longer covers your health, food and water.
+- What people say to you now shows above the build menu, not on top of it.
+- Tidier bags: the sort button keeps clear of your prison pocket, and the key case has room for its heading.
+- Fixed a task you could get stuck on: the places to leave stone and wood in Windle could end up one on top of the other. Things to do never crowd each other now.
+- The armour carrier sits snug against your back, and the medkit's picture fills its slot.
+
+---
+
+### 25 Dec: a country to drive across, demo build 30
+
+**The map**
+
+- **Four times the size again: sixteen kilometres across, in twelve territories.** The old cities have moved out to make room, and it's a five to ten minute drive from one to the next, even in a pickup.
+- **Something on the way, every way.** Four new territories lie between: the Barrows, High Harrock, the Weald and Greyfield, each with a town of its own. Hundreds more villages, farms, sawmills, depots, camps and lonely houses, all of them worth stopping for.
+- Twelve more trucks to find, and eight more people to win over.
+- The map is the same on every PC, down to the last house.
+- Your old saves still work: your base, your trucks and what you'd dropped have moved with the ground they stood on.
+
+**Roads**
+
+- **Flat roads, with holes in them.** Tarmac runs smooth and level now, but nobody has mended it: there are over 4,600 potholes and nearly a thousand mortar craters, some with rain in them. There's always room to go round.
+- **A calmer ride.** The truck settles quicker after a bump, and its tyres roll over small holes instead of dropping into them.
+- Parked cars stand square to what you bump into, on wheels of their own.
+
+**Sky and light**
+
+- **Clouds.** White heaps and high thin streaks drift over, turn gold and then red with the sun, and never look the same twice.
+- **Weather.** Some days are clear and some are grey, and everybody in a shared world has the same one. If you'd rather have it one way all the time, it's under Settings.
+- Brighter days, richer colour, warm light beside a sunny wall, and shade that's no longer blue.
+- **Walls show their age.** Render has cracked and dropped off to leave the bricks bare, and concrete has the marks of its boards and the odd rusting bar.
+- **Shadows right across a town.** From a hill, the streets used to be lit as if nothing stood over them. The last shadow setting now reaches half a kilometre.
+- **Sandbags are sacking now,** woven, stained, sewn shut at the ends and slumped onto each other, in every camp and in the ones you build. Tents, blankets and bedding have a weave to them too.
+- **Boulders are sharp up close,** with proper stone grain where they used to go soft beside you.
+- **Stained glass from across the city.** The cathedral lights up its windows long before you reach it, and the truck's sun visors are trimmed and folded up out of your view.
+
+**Hands and feet**
+
+- **Loading a magazine is held out in front of you,** where you can watch each round go in, instead of right under your nose.
+- **Reloading comes up where you can see it,** on every rifle and pistol.
+- **You throw a grenade with your arm:** up with the pin out, back over your shoulder, and through.
+- **A pickaxe takes two hands,** and has a steel head on it.
+- Anybody stepping sideways shuffles properly, without crossing their legs.
+- The AK-74M and its family are matt black, as they should be.
+- The L85's hand guard has its proper rounded shape, with slots and grip lines.
+
+**Cities**
+
+- **Streets that have been through something.** Rain has run down the walls, plaster has come away, there are puddles in the road and patches where it's been dug up. Notices and posters, most of them out of date.
+- **Real windows:** dirty, cracked, or with a hole through them, and no two the same.
+- Cornices, corner stones, ledges, chimneys, aerials and roof lights, so the tops of buildings are worth looking at.
+- **Back yards:** fences, sheds, washing still on the line, and tool chests to go through.
+
+**Markets**
+
+- **Twenty-four market places,** two to a territory, by the main roads. Each has five traders under striped awnings, a covered hall, a fire and a yard to park in, and they're marked on your map.
+- **Every stall is its own.** An armourer's with rifles racked and barrels on the bench, a grocer's crates of apples and turnips, a doctor's cabinet, a scrap dealer's heap, a tailor's rails. They light up at dusk.
+- **Haul it there in a truck.** Park in the yard and sell straight out of the back, one thing at a time or the whole load at once.
+- **Prices move.** Every day each market cries out for something and has too much of something else, so it's worth knowing where to take what.
+- **Access storage:** walk up to the back of any truck.
+
+**Loot**
+
+- **Nearly a hundred new things to find,** from tins and tools to watches, icons and medals, and something to search in every building.
+- **Locked rooms.** Some have a mark on the door and the best of everything behind it. Each opens to its own key, and somebody out there has it in a pocket.
+- **Cases:** a key case, and boxes that take up less room than what goes in them.
+- **A hidden pocket.** Nine small squares that stay yours when you die.
+
+**Your base**
+
+- **Thirteen more things to build:** fences and gates, a pitched shingle roof, a bed, a weapon crate, ammo crates, a medicine cabinet, a strongroom, a key board, vegetable plots, and a gym.
+- **Work out.** A punch bag, a weight bench and a pull-up bar, each good for different skills. Get the rhythm right and it's worth more.
+- **Sleep the night away** in your own bed or any bed you come across. A real mattress mends you half as fast again as a bag on the floor.
+- **They'll build round you.** People you've won over put up a fence and gates round your place, build cabins of their own beside it with proper roofs on, dig vegetable plots, and others come to live there.
+- Camps and depots out in the country have proper walls now: logs or sheet, gateways with a walk over them, watchtowers and huts.
+
+**Tasks**
+
+- **Sixty-eight more, from four new people,** each with a story that runs from one job to the next. A gunsmith wants rifles built to order, the market wants goods sold, a locksmith wants doors opened, and somebody wants you in better shape.
+
+**Guns**
+
+- **Six from the West:** the American M4A1 and M1911A1, the German MP5, and from Britain the L85A2, the Sterling and the bolt-action Lee-Enfield No.4. They take 5.56, .45, 9x19 and .303.
+- **Four more from the East:** the RPK-74, the Saiga-12, the PP-19-01 and the Stechkin, with magazines of their own.
+- **Loading a magazine** is done by hand from start to finish: the thumb presses each round down, and the spring gets stiffer as it fills.
+- **Gun fights** have more to them. Rounds kick up what they really hit, near misses crack past, and smoke hangs about after a long burst.
+- The gun in your hands stays rock steady wherever you are on the map.
+
+**You**
+
+- **The character screen shows you**, wearing what you're wearing, with your gun in your hands and the other across your back. Drag to turn round.
+- **Healing** is done with your hands where you can see it: bandages wind on, a tourniquet twists tight, a needle goes in.
+- The raid pack, the field rucksack, the duffel bag and the chest rig show when they're worn, on you and on everybody else.
+- The map page has room for all twelve territories.
+
+**The launcher**
+
+- **A launcher for the game.** News, patch notes and the trailer in one place, and it keeps the game up to date for you.
+- The setup program is tiny now. It fetches the launcher, and the launcher fetches the game. If it's interrupted it carries on from where it stopped.
+- Log in with your account from the website, see which friends are about, and report a bug.
+
+**The woods**
+
+- Firs have proper dark branches under their needles, all the way out.
+- **An axe cuts into the trunk now,** straight across below and sloping above, and deeper with every blow. Trunks are only as wide as they look, so you can get by them, and so can a bullet.
+
+**People**
+
+- Cloth looks like cloth, skin like skin and leather like leather, and no two people in the same jacket look the same.
+- **Every line recorded again**, with better acting and a better recording.
+
+### 24 Dec: seven factions and a country to hold, demo build 29
+
+**The map**
+
+- **Four times the size: eight kilometres across, in eight territories.** Hollow Pines is now one of them. Round it lie the Cinderlands, the Merrow coast, the Orrin vale, the Sallow fen, the Marches, the Wells and the Varn flats, and you'll want a truck.
+- **Seven more cities, and no two alike.** Cinderbrook's foundries, Port Merrow's docks and cranes, Saint Orrin on its hill behind its walls, Fort Aldous round its star fort, Queenswell's pale terraces and grand avenue, Varnholt under its cooling towers, and Sallowmere sinking into the marsh.
+- **Pick your ground.** Dozens of sites across the map to hold as your own, on hilltops and shores, in quarries, yards and ruins.
+- You can see further. The mist thins by mid morning.
+
+**Factions**
+
+- **Seven of them, with their own ground, colours and grudges:** the Garrison, the Red Tide, the Chapter of Orrin, the Harbour Union, the Fenfolk, the Wellkeepers and the Varnholt Linemen. They fight each other whether you're there or not.
+- **What you do counts.** Shoot at one and they remember, and so do their enemies. Get on with one and their traders give you better prices.
+- **Start your own.** Give it a name, an emblem and a colour, then put your banner up over a site you've cleared. It sends you supplies, guards can be hired for it, and somebody will come to take it off you.
+- **People to win over.** Twenty-four of them, each with a story and something they need. Help one and they'll come with you, fight beside you, or hold a site for you. Some patch you up, some find things, some get you a better price.
+
+**Tasks**
+
+- **Over three hundred in all,** spread over every territory, from fourteen new people with voices of their own.
+
+**Trucks**
+
+- **Five kinds, thirty-two of them,** each with its own paint, dashboard, seats and bolt-on kit. The dials work.
+- **Room in the cab:** glovebox, behind the seats, on the roof and in the back.
+
+**Trees and stone**
+
+- **An axe leaves a mark.** The cut opens up with every blow and chips fly. Then the trunk cracks, leans, gathers speed and comes down along the ground, and it's no place to be standing.
+- **Rocks break.** They chip, shrink and burst into rubble. A pickaxe swung down at the top of one used to go straight through it, and so did bullets.
+- Trunks are solid out to the bark you see.
+
+**You**
+
+- **You don't know what's in a magazine until you check it.** The counter only shows what you've seen for yourself.
+- **Three new skills:** driving, leadership, and axe and pick. Every skill now says what it's about, what you get from it now, what the next rank adds and what waits at rank 10.
+- **Look down and you're there.** Your legs, your boots and your jacket, on foot, crouched, leaning and at the wheel, in the same cloth as your sleeves.
+
+**Smaller things**
+
+- The game now aims for 200 frames a second by itself, and doesn't wait for the monitor. Both are in the settings.
+- What the game tells you no longer lands on top of the task you're on.
+- "Find it" tasks could be impossible in places with only a few cupboards, and so could "Bath house linen". What you're after is always in one of them now.
+- The trading screen says what each trader really deals in, under their own name, and names the right key to leave. So does talking to people.
+- Names and counts on items stay readable over any picture.
+- Windmills turn over the farms out on the flats, and far-off fields run to the horizon where there used to be a pale band.
+- The setup program shows your build beside the newest one, and pictures of the game while it downloads.
+- Double-clicking Uninstall in the game's folder now takes the game off, folder and all, and still keeps your saves if you want them.
+
+**Speed and crashes**
+
+- Far less work for the processor in the cities: about half the time it took for each frame.
+- Fixed errors on every frame with the clear sky switched on while the game was minimised.
+
 ### 24 Dec: a pickup of your own, demo build 28.2
 
 **Driving**

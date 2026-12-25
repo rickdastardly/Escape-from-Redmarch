@@ -13,7 +13,7 @@ use crate::{
     player::Player,
     settings::{Action, Binds, DisplayMode, KEYS, PRESETS, RESOLUTIONS, Settings, key_name},
 };
-use bevy::{app::AppExit, prelude::*, text::LetterSpacing};
+use bevy::{prelude::*, text::LetterSpacing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
@@ -58,16 +58,16 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "28.2";
+pub const BUILD: &str = "31";
 const NEWS: [(&str, &str); 8] = [
-    ("Four kilometres of it", "A city, five towns, sixteen villages, and a thousand buildings you can walk into and search."),
-    ("Scavs that move", "They run, sidestep, lean, flinch and reload with their whole bodies."),
-    ("Magazines by hand", "In, out, and round by round. Check what's left, and check your chamber."),
-    ("Keys", "F uses things. Point at anything in your pack and press 4 to 8 to put it there."),
-    ("Quiet feet", "Caps Lock walks softly. Hold C and roll the wheel to choose how low you go."),
-    ("123 tasks", "Far more particular ones, and Varley, who trades for Garrison tags."),
-    ("Every place its own", "Red brick, moor stone, whitewash by the lake, and real grass in the wind."),
-    ("Smoother", "It watches its own frame rate and looks after the graphics card's memory."),
+    ("Sixteen kilometres of it", "Twelve territories and eight cities, with villages all the way between them."),
+    ("Markets", "Twenty-four, with prices that move. Fill a truck and sell straight out of the back."),
+    ("Ten more guns", "American, British and German among them, each with magazines of its own."),
+    ("Locked rooms", "The best of everything is behind a marked door, and somebody's got the key."),
+    ("They build round you", "People you've won over put up fences, cabins and vegetable plots beside your base."),
+    ("Sleep, and work out", "A bed takes you to morning. A bench, a bar and a bag make you stronger."),
+    ("Sixty-eight more tasks", "From four new people, each with a story to tell."),
+    ("Weather, and better roads", "Drifting clouds, clear days and grey ones, and flat tarmac with holes to steer round."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.
@@ -175,10 +175,32 @@ const GRAPHICS_ROWS: [Row; 15] = [
     Row::Brightness,
 ];
 /// Frame rates to choose from; 0 leaves everything as it's set.
-const KEEP: [u16; 5] = [0, 60, 100, 120, 144];
+const KEEP: [u16; 7] = [0, 60, 100, 120, 144, 200, 240];
 const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouch, Row::CtrlCrouch];
 const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
 const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
+
+/// On the loading screen, where you're about to be: which territory, its name, and a line on it.
+#[derive(Component)]
+struct Bound(u8);
+
+fn bound_for(player: Query<&Transform, With<crate::player::Player>>, mut lines: Query<(&Bound, &mut Text)>) {
+    if lines.is_empty() {
+        return;
+    }
+    let r = &*crate::region::REGION;
+    let n = r.land_at(player.single().map_or(Vec2::ZERO, |t| t.translation.xz()));
+    for (b, mut text) in &mut lines {
+        let words = match b.0 {
+            0 => format!("TERRITORY {} OF {}   /   REDMARCH", n + 1, r.lands.len()),
+            1 => r.lands[n].name.to_uppercase(),
+            _ => r.lands[n].about.to_string(),
+        };
+        if text.0 != words {
+            text.0 = words;
+        }
+    }
+}
 
 pub(crate) const TIPS: [&str; 55] = [
     "N slips your pack off your shoulders. You're quicker without it, and it waits where you left it.",
@@ -230,7 +252,7 @@ pub(crate) const TIPS: [&str; 55] = [
     "Scavs have to reload too. Count their shots.",
     "F5 saves your game and F9 loads it.",
     "Pick fibre plants with E. Crafting needs more of it than you think.",
-    "Redmarch has eight territories. The Respite lies beyond the last.",
+    "Redmarch has twelve territories. The Respite lies beyond the last.",
     "Friendly survivors won't shoot first. Scavs will.",
     "Search every container. Some hide things in the second look.",
     "A key opens a lock quietly. A hatchet opens it too, and tells the whole street.",
@@ -238,7 +260,6 @@ pub(crate) const TIPS: [&str; 55] = [
     "Keys turn up in tills, desks and dead men's pockets. They never wear out.",
 ];
 
-use crate::save::SAVE_FILE;
 const INK: Color = Color::srgb(0.86, 0.84, 0.76);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.55);
 const ACCENT: Color = Color::srgb(0.78, 0.62, 0.3);
@@ -267,17 +288,21 @@ impl Plugin for MenuPlugin {
                 *mode = UiMode::Menu;
             }
         })
-        .add_systems(Update, (pause_key, rebind_key, buttons, tick, moved, rebuild, hover, hide_hud).chain().in_set(MenuSet));
+        .add_systems(Update, (pause_key, rebind_key, buttons, tick, moved, rebuild, bound_for, hover, hide_hud).chain().in_set(MenuSet));
     }
 }
 
 /// Esc in play opens the pause menu; Esc in a menu goes back.
-fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>) {
+///
+/// The Esc that closes something else (your bags, a crate, the map, a trader) has been used up on
+/// that, so what you were in the frame before counts, not only what you're in now.
+fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>, mut was: Local<Option<UiMode>>) {
+    let before = was.replace(*mode).unwrap_or(*mode);
     if !keys.just_pressed(KeyCode::Escape) || menu.rebinding.is_some() {
         return;
     }
     match menu.screen {
-        Screen::None if *mode == UiMode::Play => {
+        Screen::None if *mode == UiMode::Play && before == UiMode::Play => {
             menu.go(Screen::Paused);
             *mode = UiMode::Menu;
         }
@@ -324,8 +349,7 @@ fn buttons(
     mut mode: ResMut<UiMode>,
     mut settings: ResMut<Settings>,
     mut binds: ResMut<Binds>,
-    mut exit: MessageWriter<AppExit>,
-    mut save: MessageWriter<crate::save::SaveRequest>,
+    (mut save, mut kept): (MessageWriter<crate::save::SaveRequest>, ResMut<crate::save::Kept>),
     mut sfx: MessageWriter<crate::audio::Sfx>,
     mut said: MessageWriter<crate::voice::Say>,
     rtx: Res<crate::rtx::RtxState>,
@@ -339,7 +363,7 @@ fn buttons(
                 menu.load_save = true;
                 menu.go(Screen::Loading);
             }
-            Btn::NewGame if std::path::Path::new(SAVE_FILE).exists() => {
+            Btn::NewGame if crate::save::peek().is_some() => {
                 menu.side = Side::Overwrite;
                 menu.dirty = true;
             }
@@ -355,9 +379,7 @@ fn buttons(
                 menu.back_to = menu.screen;
                 menu.go(Screen::Settings);
             }
-            Btn::Quit => {
-                exit.write(AppExit::Success);
-            }
+            Btn::Quit => kept.go(&mut save),
             Btn::Resume => {
                 menu.go(Screen::None);
                 *mode = UiMode::Play;
@@ -419,13 +441,17 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
         Row::Resolution => s.resolution = wrap(s.resolution as i32 + d, RESOLUTIONS.len() as i32) as usize,
         Row::Vsync => s.vsync = !s.vsync,
         Row::KeepUp => {
-            let i = KEEP.iter().position(|k| *k == s.keep_fps).unwrap_or(2) as i32;
+            let i = KEEP.iter().position(|k| *k == s.keep_fps).unwrap_or(5) as i32;
             s.keep_fps = KEEP[wrap(i + d, KEEP.len() as i32) as usize];
         }
-        Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 3) as u8,
+        Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 4) as u8,
         Row::Post => s.post_high = !s.post_high,
         Row::Textures => s.textures = wrap(s.textures as i32 + d, 3) as u8,
-        Row::Sky => s.overcast = !s.overcast,
+        Row::Sky => {
+            let now = if s.weather { 0 } else { 1 + s.overcast as i32 };
+            let next = wrap(now + d, 3);
+            (s.weather, s.overcast) = (next == 0, next == 2);
+        }
         Row::Occlusion => s.ambient_occlusion = !s.ambient_occlusion,
         Row::Reflections => s.reflections = !s.reflections,
         Row::Fog => s.volumetric_fog = !s.volumetric_fog,
@@ -458,10 +484,10 @@ fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
         }
         Row::Vsync => ("VSync", on(s.vsync)),
         Row::KeepUp => ("Keep the frame rate above", if s.keep_fps == 0 { "Off".into() } else { s.keep_fps.to_string() }),
-        Row::Shadows => ("Shadow quality", ["Low", "Medium", "High"][s.shadows.min(2) as usize].to_string()),
+        Row::Shadows => ("Shadow quality", ["Low", "Medium", "High", "High, half a kilometre"][s.shadows.min(3) as usize].to_string()),
         Row::Post => ("Anti-aliasing", if s.post_high { "TAA (smooth)".into() } else { "FXAA (sharper)".into() }),
         Row::Textures => ("Town textures (next start)", ["1K", "2K", "4K"][s.textures.min(2) as usize].to_string()),
-        Row::Sky => ("Sky", if s.overcast { "Overcast".into() } else { "Clear".into() }),
+        Row::Sky => ("Sky", if s.weather { "Changes".into() } else if s.overcast { "Overcast".into() } else { "Clear".into() }),
         Row::Occlusion => ("Ambient occlusion", on(s.ambient_occlusion)),
         Row::Reflections => ("Reflections", on(s.reflections)),
         Row::Fog => ("Volumetric fog", on(s.volumetric_fog)),
@@ -491,10 +517,10 @@ fn row_hint(row: Row) -> &'static str {
         Row::Resolution => "Only when the game is in a window",
         Row::Vsync => "Stops tearing; off gives lower mouse lag",
         Row::KeepUp => "Eases off fog, shadows and sharpness by itself when it has to",
-        Row::Shadows => "A big cost on older cards",
+        Row::Shadows => "A big cost on older cards. The last one reaches right across a town",
         Row::Post => "TAA is smooth, FXAA is cheaper",
         Row::Textures => "4K wants 6 GB of video memory",
-        Row::Sky => "A photographed overcast sky, or a clear one",
+        Row::Sky => "Whether every day is clear, every day is overcast, or it changes from one day to the next",
         Row::Occlusion => "Soft shade in corners and under things",
         Row::Reflections => "Puddles and wet roads mirror the street",
         Row::Fog => "Light shafts and ground mist",
@@ -548,12 +574,13 @@ fn tick(
     (surfaces, shaders): (Res<crate::surface::Surfaces>, Res<crate::surface::ShadersLeft>),
     server: Res<AssetServer>,
     place: Place,
-    mut save: MessageWriter<crate::save::SaveRequest>,
+    (mut save, kept): (MessageWriter<crate::save::SaveRequest>, Res<crate::save::Kept>),
     mut notify: MessageWriter<crate::Notify>,
 ) {
     let dt = real.delta_secs().min(0.1);
     menu.t += dt;
-    let in_menu = menu.screen != Screen::None;
+    // (Nobody stops the world that others are in.)
+    let in_menu = menu.screen != Screen::None && !(kept.shared() && kept.begun && menu.started && matches!(menu.screen, Screen::Paused | Screen::Settings));
     if in_menu && !virt.is_paused() {
         virt.pause();
     } else if !in_menu && virt.is_paused() {
@@ -587,6 +614,10 @@ fn tick(
     // the end until it has, or the street would show up half drawn.
     if shaders.count() > 0 && menu.t < SHADERS_MAX {
         k = k.min(0.95);
+    }
+    // A shared world has to be fetched first. If it never comes there's the copy on this PC.
+    if kept.waiting() && menu.t < FETCH_MAX {
+        k = k.min(0.97);
     }
     for mut n in &mut bar {
         n.width = percent(k * 85.0);
@@ -653,6 +684,8 @@ fn moved(mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>, place: Place, players
 
 /// Shortest time on the loading screen, so there's time to read a tip.
 const LOAD_MIN: f32 = 5.0;
+/// Longest wait for a shared world to come down from the server.
+const FETCH_MAX: f32 = 25.0;
 /// Longest wait for the place you're going to.
 const ARRIVE_MAX: f32 = 25.0;
 /// Longest time on it, whatever is still loading.
@@ -702,7 +735,7 @@ fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), Wi
 /// Hide the in-game HUD behind full menus, the inventory, the journal and the modding screen.
 #[allow(clippy::type_complexity)]
 fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity, &mut Node, Has<KeepShown>, Has<ShownDead>), (Without<ChildOf>, Without<MenuRoot>, Without<crate::cinema::CineUi>)>) {
-    let over = matches!(*mode, UiMode::Talk | UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Dead);
+    let over = matches!(*mode, UiMode::Talk | UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Workout | UiMode::Dead);
     let front = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Loading | Screen::Paused | Screen::Settings);
     if front || over {
         for (e, mut n, keep, end) in &mut nodes {
@@ -783,7 +816,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>) {
     if !menu.dirty {
         return;
     }
@@ -797,7 +830,8 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
         // The intro is drawn by cinema.rs.
         Screen::Intro => {}
         Screen::Main => {
-            let last = crate::save::peek();
+            // (With friends there's one world, and it isn't kept here.)
+            let last = if kept.shared() { None } else { crate::save::peek() };
             let side = menu.side;
             commands.spawn((MenuRoot, GlobalZIndex(50), Node { ..full.clone() })).with_children(|root| {
                 root.spawn((
@@ -813,11 +847,16 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     p.spawn((Text::new("REDMARCH"), fonts::title(104.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::top(px(-14)), ..default() }));
                     p.spawn((Text::new("2063. Thirty-two years after the war."), fonts::regular(17.0), TextColor(DIM), Node { margin: UiRect::new(px(4), px(0), px(-6), px(40)), ..default() }));
                     if let Some(l) = &last {
-                        big_button(p, "CONTINUE", Btn::Continue);
+                        big_button(p, "RESUME", Btn::Continue);
                         let place = place_name(l.at);
                         p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
-                    big_button(p, "NEW GAME", Btn::NewGame);
+                    if kept.shared() {
+                        big_button(p, "PLAY TOGETHER", Btn::Continue);
+                        p.spawn((Text::new("Your world with friends, as you all left it"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                    } else {
+                        big_button(p, "NEW GAME", Btn::NewGame);
+                    }
                     big_button(p, "SETTINGS", Btn::Settings);
                     if last.is_some() {
                         big_button(p, "WHAT'S NEW", Btn::Side(Side::News));
@@ -840,7 +879,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     (Side::Overwrite, Some(l)) => {
                         root.spawn(card(440.0)).with_children(|c| {
                             c.spawn((Text::new("START AGAIN?"), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(INK)));
-                            c.spawn((Text::new(format!("There's one save slot. Your game on day {} is lost the next time this one saves, three minutes in.", l.day)), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
+                            c.spawn((Text::new(format!("There's one save slot. Your game on day {} is lost as soon as this one saves.", l.day)), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
                             c.spawn(Node { column_gap: px(10), margin: UiRect::top(px(8)), ..default() }).with_children(|r| {
                                 button(r, "Start a new game", Btn::StartAfresh, 210.0, 17.0);
                                 button(r, "Keep my game", Btn::Side(Side::Home), 170.0, 17.0);
@@ -884,11 +923,11 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                 ))
                 .with_children(|root| {
                     root.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|p| {
-                        p.spawn((Text::new("PAUSED"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
+                        p.spawn((Text::new(if kept.shared() { "MENU" } else { "PAUSED" }), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
                         big_button(p, "RESUME", Btn::Resume);
                         big_button(p, "SAVE GAME", Btn::SaveGame);
                         big_button(p, "SETTINGS", Btn::Settings);
-                        big_button(p, "QUIT TO DESKTOP", Btn::Quit);
+                        big_button(p, "SAVE AND QUIT", Btn::Quit);
                     });
                     // Every key, so nobody has to go looking.
                     root.spawn((Node { width: px(560), flex_wrap: FlexWrap::Wrap, column_gap: px(24), row_gap: px(6), padding: UiRect::all(px(22)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.72)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)))).with_children(|g| {
@@ -914,9 +953,9 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::new(px(96), px(96), px(0), px(70)), row_gap: px(8), ..full },
                 ))
                 .with_children(|p| {
-                    p.spawn((Text::new("TERRITORY 1 OF 8   /   REDMARCH"), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT)));
-                    p.spawn((Text::new("HOLLOW PINES"), fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }));
-                    p.spawn((Text::new("Pine forest round the old shelters. Scavs hold Market Row to the south."), fonts::regular(18.0), TextColor(DIM), Node { margin: UiRect::new(px(3), px(0), px(-6), px(34)), ..default() }));
+                    p.spawn((Bound(0), Text::new(""), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT)));
+                    p.spawn((Bound(1), Text::new(""), fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }));
+                    p.spawn((Bound(2), Text::new(""), fonts::regular(18.0), TextColor(DIM), Node { margin: UiRect::new(px(3), px(0), px(-6), px(34)), ..default() }));
                     p.spawn(Node { column_gap: px(14), align_items: AlignItems::Baseline, max_width: px(900), ..default() }).with_children(|r| {
                         r.spawn((Text::new("TIP"), fonts::bold(14.0), LetterSpacing::Px(3.0), TextColor(ACCENT)));
                         r.spawn((LoadTip, Text::new(TIPS[if menu.load_save { 7 } else { 1 }]), fonts::regular(19.0), TextColor(INK.with_alpha(0.9))));
@@ -990,6 +1029,41 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     });
                 });
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One Esc shuts the crate, and it takes another to open the menu, whichever system goes first.
+    #[test]
+    fn esc_does_one_thing_at_a_time() {
+        fn shut(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<UiMode>) {
+            if *mode == UiMode::Inventory && keys.just_pressed(KeyCode::Escape) {
+                *mode = UiMode::Play;
+            }
+        }
+        for first in [true, false] {
+            let mut app = App::new();
+            app.insert_resource(Menu::playing()).insert_resource(UiMode::Inventory).init_resource::<ButtonInput<KeyCode>>();
+            if first {
+                app.add_systems(Update, (shut, pause_key).chain());
+            } else {
+                app.add_systems(Update, (pause_key, shut).chain());
+            }
+            let press = |app: &mut App, down: bool| {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.clear();
+                if down { keys.press(KeyCode::Escape) } else { keys.release(KeyCode::Escape) }
+                app.update();
+                *app.world().resource::<UiMode>()
+            };
+            press(&mut app, false);
+            assert_eq!(press(&mut app, true), UiMode::Play);
+            assert_eq!(press(&mut app, false), UiMode::Play);
+            assert_eq!(press(&mut app, true), UiMode::Menu);
         }
     }
 }

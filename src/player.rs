@@ -319,7 +319,7 @@ fn cursor_lock(mode: Res<UiMode>, showcase: Option<Res<crate::showcase::Showcase
     }
     *was = Some(*mode);
     for mut c in &mut cursor {
-        let play = *mode == UiMode::Play;
+        let play = matches!(*mode, UiMode::Play | UiMode::Workout);
         c.visible = !play;
         c.grab_mode = if play { CursorGrabMode::Locked } else { CursorGrabMode::None };
     }
@@ -712,7 +712,8 @@ fn movement(
     let moved = (pos - before).with_y(0.0).length() / dt.max(1e-4);
     p.moving = moved;
     if p.grounded {
-        p.bob += moved * dt * if p.sprinting { 1.6 } else { 1.9 };
+        // Longer strides the faster you go: two and a half steps a second at a jog.
+        p.bob += moved * dt * std::f32::consts::PI / (0.5 + 0.25 * moved);
     }
     // How far off you'd be heard.
     p.noise = if moved < 0.4 || !p.grounded {
@@ -979,13 +980,26 @@ fn focus(
         if c.distance(o) > reach + it.radius {
             continue;
         }
-        if let Some(t) = crate::physics::ray_sphere(o, d, c, it.radius) {
-            if t < reach && best.as_ref().is_none_or(|b| t < b.0) {
+        // (Standing right up against something big, you're inside its reach already.)
+        let inside = (c.distance(o) < it.radius && d.dot(c - o) > 0.0).then_some(0.0);
+        if let Some(t) = inside.or_else(|| crate::physics::ray_sphere(o, d, c, it.radius)) {
+            // Not through a wall: some part of it has to be in the same room as you are.
+            let near = if it.kind == Interact::Door { 0.5 } else { 0.2 };
+            let seen = || [c, gt.translation() + Vec3::Y * 0.1, c + Vec3::Y * it.radius * 0.5].into_iter().any(|p| colliders.within_reach(o, p, near, e));
+            if t < reach && best.as_ref().is_none_or(|b| t < b.0) && seen() {
                 best = Some((t, e, it.kind, it.label.clone()));
             }
         }
     }
     let wall = colliders.raycast(o, d, reach);
+    // What you're looking straight at counts wherever on it you look: a door is taller than the
+    // reach of its handle.
+    if best.is_none()
+        && let Some(w) = &wall
+        && let Some((e, _, it, _)) = w.entity.and_then(|e| things.get(e).ok()).filter(|q| !matches!(q.3, Some(Visibility::Hidden)))
+    {
+        best = Some((w.dist, e, it.kind, it.label.clone()));
+    }
     if let Some((t, e, kind, label)) = best {
         let blocked = wall.as_ref().is_some_and(|w| w.dist + 0.25 < t && w.entity != Some(e));
         if !blocked {
@@ -1017,10 +1031,10 @@ pub(crate) fn interact(
     mut fibers: Query<(&mut FiberPlant, &mut Visibility)>,
     transforms: Query<&GlobalTransform>,
     (mut notify, mut reach): (MessageWriter<Notify>, ResMut<crate::reach::Reach>),
-    mut doors: MessageWriter<DoorToggle>,
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
-    (mut structures, mut locks): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>),
-    mut truck: MessageWriter<crate::drive::Use>,
+    (mut structures, mut locks, mut rooms): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>, Query<&mut crate::locks::RoomDoor>),
+    (mut truck, mut train, mut doors): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>),
+    (mut commands, fed, held): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>),
 ) {
     if *mode != UiMode::Play {
         return;
@@ -1054,12 +1068,23 @@ pub(crate) fn interact(
     // The hand's got there.
     let Some(touched) = reach.touch.take() else { return };
     if let Some((e, kind)) = &touched {
+        if let Some(who) = crate::share::taken(*kind, *e, &held) {
+            notify.write(Notify(format!("{who} is going through that")));
+            return;
+        }
         match kind {
             Interact::Loot => {
-                if let Ok(mut l) = locks.get_mut(*e) {
+                let room = rooms.get_mut(*e).ok();
+                if let Ok(mut l) = locks.get_mut(*e)
+                    && !l.unlocked
+                {
                     notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
                     l.unlocked = true;
                     deeds.write(Deed::Unlocked);
+                }
+                if let Some(mut d) = room {
+                    d.open = !d.open;
+                    return;
                 }
                 looting.0 = Some(*e);
                 *mode = UiMode::Inventory;
@@ -1079,12 +1104,21 @@ pub(crate) fn interact(
             Interact::Door => {
                 doors.write(DoorToggle(*e));
             }
-            Interact::Talk => {}
+            Interact::Talk | Interact::Help => {}
             Interact::Errand => {
                 errand.write(crate::errands::Begin(*e));
             }
             Interact::Drive | Interact::Refuel | Interact::Mend | Interact::Take | Interact::Wear => {
                 truck.write(crate::drive::Use(*e, *kind));
+            }
+            Interact::Farm => {
+                if let Ok(mut s) = structures.get_mut(*e) {
+                    let fed = fed.get(*e).unwrap_or(false);
+                    notify.write(Notify(crate::homestead::tend(&mut commands, *e, &mut s, fed, &mut inv, &mut rng.0).into()));
+                }
+            }
+            Interact::Train => {
+                train.write(crate::gym::Train(*e));
             }
             Interact::Lantern => {
                 if let Ok(mut s) = structures.get_mut(*e) {
@@ -1129,6 +1163,8 @@ pub(crate) fn interact(
                     notify.write(Notify("You drink your fill (+30 hydration)".into()));
                 }
             }
+            // (rest.rs has you lie down.)
+            Interact::Bunk => {}
             Interact::SleepingBag => {
                 // (On a bag that's yours already, rest.rs has you lie down.)
                 if let Some(at) = transforms.get(*e).ok().map(|t| t.translation()).filter(|t| !crate::rest::is_yours(&spawn, *t)) {

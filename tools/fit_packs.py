@@ -85,6 +85,19 @@ def furthest(pts, axis, sign):
     return lambda p: m[tuple(np.clip(np.floor(p[:, k] - LO[k]).astype(int), 0, N[k] - 1) for k in (u, v))]
 
 
+def tight(start, end, slab):
+    """A strap pulled tight from one place to another, over a slice through the shoulder."""
+    around = np.concatenate([np.unique((slab[slab[:, 0] > end[0]] * 2).round() / 2, axis=0), [end]])
+    ring, way = [start], np.array([0.3, -1.0])
+    while np.linalg.norm(ring[-1] - end) > 1e-6 and len(ring) < 60:
+        to = around - ring[-1]
+        turn_in = (np.arctan2(way[0] * to[:, 1] - way[1] * to[:, 0], to @ way) + 0.05) % (2 * np.pi)
+        turn_in[np.linalg.norm(to, axis=1) < 0.4] = 9
+        way = to[turn_in.argmin()]
+        ring.append(around[turn_in.argmin()])
+    return np.array(ring)
+
+
 def thread(q, panel, rest, pts):
     """Plain straps, too few corners to push about one by one: lay each along the line a strap would
     take pulled tight, up the back, over the shoulder, down the chest and back under the arm."""
@@ -108,15 +121,7 @@ def thread(q, panel, rest, pts):
         start, end, low = np.array([line[0, 0], rest]), np.array([-17.0, 0.0]), np.array([line[-1, 0], rest])
         end[1] = slab[np.abs(slab[:, 0] - end[0]) < 2, 1].max()
         # (Wrapping: the next corner is always the one that turns least towards the body.)
-        around = np.concatenate([np.unique((slab[slab[:, 0] > end[0]] * 2).round() / 2, axis=0), [end]])
-        ring, way = [start], np.array([0.3, -1.0])
-        while np.linalg.norm(ring[-1] - end) > 1e-6 and len(ring) < 60:
-            to = around - ring[-1]
-            turn_in = (np.arctan2(way[0] * to[:, 1] - way[1] * to[:, 0], to @ way) + 0.05) % (2 * np.pi)
-            turn_in[np.linalg.norm(to, axis=1) < 0.4] = 9
-            way = to[turn_in.argmin()]
-            ring.append(around[turn_in.argmin()])
-        ring = np.array(ring)
+        ring = tight(start, end, slab)
         ring_run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
         ribs = np.abs(pts[(pts[:, 0] < -18) & (pts[:, 0] > -30) & (pts[:, 2] * sign > 0) & (np.abs(pts[:, 1]) < 5), 2]).max()
         a, c = np.append(end, lane), np.append(low, lane)
@@ -260,4 +265,5 @@ def look(shown, path):
     Image.fromarray(np.concatenate(rows, 0)).resize((1260, 936)).save(path)
 
 
-main()
+if __name__ == "__main__":
+    main()

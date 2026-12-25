@@ -22,7 +22,7 @@
     // 2. Three scavs in the main street of Pinewick firing at the camera, which edges along low.
     (
         name: "scavs_firing",
-        time: 0.44,
+        time: 0.44, clear: Some(0.6),
         warm: 48, frames: 120,
         from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
@@ -180,7 +180,7 @@
     // 13. A frag lobbed into three scavs on Market Row. They see it and run.
     (
         name: "frag_street",
-        time: 0.43,
+        time: 0.43, clear: Some(0.6),
         warm: 40, frames: 108,
         view: Rail([
             (at: (-6.0, 99.4, 1.35), look: (4.2, 95.7, 1.1), lens: Some(34.0)),
@@ -208,12 +208,12 @@
     // 15. A built-up AK-74M (red dot, suppressor, light) in Pinewick.
     (
         name: "fp_red_dot",
-        time: 0.42,
+        time: 0.47, clear: Some(0.6),
         warm: 40, frames: 96,
         from: Some(((800.0, 700.0), 0.32)),
         view: Fp(at: (-34.0, 20.6), look: (0.0, 20.0, 1.3), gun: Some(Ak74m), ads: true),
         camp: (-21.0, 20.0),
-        foes: [(at: (-1.0, -1.0), fight: true, target: true), (at: (4.0, 1.6), fight: true)],
+        foes: [(at: (-1.5, 0.6), fight: true, raid: true, target: true, hp: 260.0, gun: Some(Rifle)), (at: (4.0, -1.6), fight: true, raid: true, hp: 200.0, gun: Some(Aks74u))],
         fire: [(14, 36), (54, 80)],
         parts: [SideRail, RedDot, Suppressor545, WeaponLight],
     ),
@@ -221,7 +221,7 @@
     // bolt.
     (
         name: "fp_reload",
-        time: 0.42,
+        time: 0.42, clear: Some(0.6),
         warm: 24, frames: 104,
         view: Fp(at: (-20.0, 95.0), look: (4.0, 97.0, 1.5), gun: Some(Ak74m)),
         camp: (4.0, 96.0),
@@ -232,16 +232,17 @@
     // The hook: a magazine in your lap in the shelter doorway, and the last rounds going in.
     (
         name: "hook_rounds",
-        time: 0.33,
+        time: 0.33, clear: Some(0.6),
         warm: 30, frames: 100,
-        view: Fp(at: (0.35, -5.3), look: (-0.1, 3.0, 0.9), gun: Some(Ak74m)),
-        camp: (0.0, 4.0),
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Fp(at: (-34.0, 20.6), look: (-25.7, 20.3, 0.9), gun: Some(Ak74m)),
+        camp: (-30.0, 20.0),
         press: [10, 26, 42, 58],
     ),
     // Where the magazine from the hook goes: two shots, a dry gun, and a man still coming.
     (
         name: "hook_payoff",
-        time: 0.43,
+        time: 0.43, clear: Some(0.6),
         warm: 40, frames: 100,
         view: Fp(at: (-16.0, 98.6), look: (3.0, 96.0, 1.2), gun: Some(Ak74m)),
         camp: (4.0, 96.0),
@@ -292,5 +293,212 @@
         ]),
         camp: (120.0, 170.0),
         drive: Some((from: (88.0, 126.0), to: (370.0, 330.0), speed: 15.0)),
+    ),
+    // An axe into a tree until it goes.
+    (
+        name: "fp_felling",
+        time: 0.42, clear: Some(0.5),
+        warm: 24, frames: 170,
+        view: Fp(at: (124.0, 104.0), look: (124.0, 112.0, 1.5), gun: Some(Hatchet)),
+        camp: (124.0, 104.0),
+        node: Some(Tree),
+        // (The fifth blow's the last. Then stand back.)
+        fire: [(1, 68)],
+    ),
+    // A pickaxe into a rock until there's nothing left of it.
+    (
+        name: "fp_breaking",
+        time: 0.42, clear: Some(0.5),
+        warm: 24, frames: 150,
+        view: Fp(at: (-6222.0, -560.0), look: (-6230.0, -566.0, 0.5), gun: Some(Pickaxe)),
+        camp: (-6222.0, -560.0),
+        node: Some(Rock),
+        fire: [(1, 150)],
+    ),
+    // Build 29 ---------------------------------------------------------------------------------
+    // Four of the cities from the air, each a different shape.
+    // Pinewick after dark: the same street by firelight, with raiders coming down it.
+    (
+        name: "night_street", time: 0.752, clear: Some(0.6), warm: 60, frames: 100,
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Rail([
+            (at: (13.6, 15.2, 1.75), look: (21.0, 20.9, 1.2), lens: Some(44.0)),
+            (at: (14.4, 15.3, 1.65), look: (21.2, 20.7, 1.2), lens: Some(44.0)),
+        ]),
+        camp: (20.0, 20.0),
+        // Firing down the street, so that you see the guns side on.
+        decoy: Some((-14.0, 20.0)),
+        foes: [
+            (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
+            (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
+            (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u)),
+        ],
+        campfire: Some((17.6, 20.6)),
+    ),
+    (
+        name: "night_line", time: 0.752, clear: Some(0.6), warm: 48, frames: 80,
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Rail([
+            (at: (18.8, 14.9, 1.5), look: (20.4, 20.4, 1.25), lens: Some(40.0)),
+            (at: (18.2, 14.9, 1.45), look: (20.2, 20.4, 1.25), lens: Some(40.0)),
+        ]),
+        camp: (20.0, 20.0),
+        // Firing down the street, so that you see the guns side on.
+        decoy: Some((-14.0, 20.0)),
+        foes: [
+            (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
+            (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
+            (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u)),
+        ],
+        campfire: Some((22.4, 21.6)),
+    ),
+    // Stills for the website: the cities that the trailer leaves out.
+    (
+        name: "web_pinewick", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (680.0, 580.0, 38.0), look: (800.0, 700.0, 5.0)), (at: (680.0, 580.0, 38.0), look: (800.0, 700.0, 5.0))]),
+        camp: (800.0, 700.0),
+    ),
+    (
+        name: "web_pinewick_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (650.0, 720.0, 28.0), look: (800.0, 700.0, 5.0)), (at: (650.0, 720.0, 28.0), look: (800.0, 700.0, 5.0))]),
+        camp: (800.0, 700.0),
+    ),
+    (
+        name: "web_cinderbrook", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-7070.0, -20.0, 38.0), look: (-6950.0, 100.0, 5.0)), (at: (-7070.0, -20.0, 38.0), look: (-6950.0, 100.0, 5.0))]),
+        camp: (-6950.0, 100.0),
+    ),
+    (
+        name: "web_cinderbrook_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-7100.0, 120.0, 28.0), look: (-6950.0, 100.0, 5.0)), (at: (-7100.0, 120.0, 28.0), look: (-6950.0, 100.0, 5.0))]),
+        camp: (-6950.0, 100.0),
+    ),
+    (
+        name: "web_sallowmere", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-6970.0, 6630.0, 38.0), look: (-6850.0, 6750.0, 5.0)), (at: (-6970.0, 6630.0, 38.0), look: (-6850.0, 6750.0, 5.0))]),
+        camp: (-6850.0, 6750.0),
+    ),
+    (
+        name: "web_sallowmere_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-7000.0, 6770.0, 28.0), look: (-6850.0, 6750.0, 5.0)), (at: (-7000.0, 6770.0, 28.0), look: (-6850.0, 6750.0, 5.0))]),
+        camp: (-6850.0, 6750.0),
+    ),
+    (
+        name: "web_varnholt", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-20.0, 6830.0, 38.0), look: (100.0, 6950.0, 5.0)), (at: (-20.0, 6830.0, 38.0), look: (100.0, 6950.0, 5.0))]),
+        camp: (100.0, 6950.0),
+    ),
+    (
+        name: "web_varnholt_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-50.0, 6970.0, 28.0), look: (100.0, 6950.0, 5.0)), (at: (-50.0, 6970.0, 28.0), look: (100.0, 6950.0, 5.0))]),
+        camp: (100.0, 6950.0),
+    ),
+    (
+        name: "queenswell_over", time: 0.70, clear: Some(0.4), warm: 24, frames: 80,
+        view: Rail([
+            (at: (-6954.0, -6742.0, 38.0), look: (-6886.0, -6625.0, 9.0)),
+            (at: (-6938.0, -6724.0, 32.0), look: (-6882.0, -6618.0, 9.0)),
+        ]),
+        camp: (-6890.0, -6640.0),
+    ),
+    (
+        name: "orrin_over", time: 0.40, clear: Some(0.4), warm: 24, frames: 80,
+        view: Rail([
+            (at: (-76.0, -7026.0, 36.0), look: (8.0, -6880.0, 11.0)),
+            (at: (-56.0, -7020.0, 31.0), look: (10.0, -6880.0, 12.0)),
+        ]),
+        camp: (0.0, -6880.0),
+    ),
+    (
+        name: "aldous_over", time: 0.35, clear: Some(0.4), warm: 24, frames: 80,
+        view: Rail([
+            (at: (6756.0, -6826.0, 44.0), look: (6856.0, -6670.0, 4.0)),
+            (at: (6774.0, -6810.0, 38.0), look: (6860.0, -6670.0, 5.0)),
+        ]),
+        camp: (6850.0, -6620.0),
+    ),
+    (
+        name: "merrow_over", time: 0.70, clear: Some(0.2), warm: 24, frames: 100,
+        view: Rail([
+            (at: (6868.0, 876.0, 36.0), look: (7020.0, 1020.0, 6.0)),
+            (at: (6888.0, 896.0, 30.0), look: (7024.0, 1020.0, 6.0)),
+        ]),
+        camp: (6980.0, 1020.0),
+    ),
+    (
+        name: "varnholt_over", time: 0.33, clear: Some(0.35), warm: 24, frames: 80,
+        view: Rail([
+            (at: (172.0, 7168.0, 82.0), look: (100.0, 6930.0, 8.0)),
+            (at: (156.0, 7134.0, 74.0), look: (96.0, 6920.0, 10.0)),
+        ]),
+        camp: (100.0, 6990.0),
+    ),
+    // A truck in daylight: at the wheel, and going by.
+    (
+        name: "day_drive", time: 0.36, clear: Some(0.5), warm: 40, frames: 80,
+        view: Fp(at: (-6872.0, -6020.0), look: (-6880.0, -6120.0, 1.3)),
+        camp: (-6872.0, -6020.0),
+        drive: Some((from: (-6872.0, -6020.0), to: (-6900.0, -6420.0), speed: 15.0, inside: true, look: -0.05, which: 27)),
+    ),
+    (
+        name: "day_pass", time: 0.36, clear: Some(0.5), warm: 62, frames: 80,
+        view: Rail([
+            (at: (-6879.0, -6076.0, 0.9), look: (-6870.0, -6035.0, 1.3), lens: Some(38.0)),
+            (at: (-6879.4, -6077.0, 0.95), look: (-6872.0, -6045.0, 1.3), lens: Some(38.0)),
+        ]),
+        camp: (-6876.0, -6060.0),
+        drive: Some((from: (-6864.0, -5989.0), to: (-6900.0, -6420.0), speed: 16.0, which: 24)),
+    ),
+    // Your own banner, up on Beacon Hill.
+    (
+        name: "your_banner", time: 0.36, clear: Some(0.6), warm: 24, frames: 80, own: true,
+        view: Rail([
+            (at: (-6224.0, -541.5, 1.1), look: (-6230.0, -552.0, 3.6)),
+            (at: (-6222.0, -543.5, 1.7), look: (-6230.0, -552.0, 5.2)),
+        ]),
+        camp: (-6230.0, -552.0),
+    ),
+    // Two sides having it out in Pinewick, with nobody else to blame.
+    (
+        name: "faction_fight", time: 0.47, clear: Some(0.8), warm: 60, frames: 110,
+        from: Some(((800.0, 700.0), 0.32)),
+        view: Rail([
+            (at: (10.0, 15.4, 2.0), look: (22.0, 21.4, 1.2), lens: Some(50.0)),
+            (at: (12.0, 15.8, 1.8), look: (22.0, 21.0, 1.2), lens: Some(50.0)),
+        ]),
+        camp: (20.0, 20.0),
+        foes: [
+            (at: (-9.0, -1.8), free: true, raid: true, side: Some(Garrison), gun: Some(Ak74m)),
+            (at: (-10.0, 1.2), free: true, raid: true, side: Some(Garrison), gun: Some(Aks74u)),
+            (at: (-7.5, 3.0), free: true, raid: true, side: Some(Garrison), gun: Some(Ak74m)),
+            (at: (10.0, -1.5), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
+            (at: (11.5, 1.5), free: true, raid: true, side: Some(Tide), gun: Some(Mr133)),
+            (at: (8.5, 3.2), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
+        ],
+    ),
+    // Down a city street in the sun, rifle low.
+    (
+        name: "city_walk", time: 0.46, clear: Some(0.4), warm: 30, frames: 100,
+        view: Fp(at: (836.0, 750.0), look: (822.0, 787.4, 1.9), gun: Some(L85)),
+        camp: (829.0, 768.0),
+        walk: Some((0, 999)),
+    ),
+    // The last of a magazine, and a fresh one into an L85.
+    (
+        name: "l85_reload", time: 0.46, clear: Some(0.4), warm: 24, frames: 120,
+        view: Fp(at: (804.6, 717.8), look: (832.0, 745.0, 1.9), gun: Some(L85)),
+        camp: (822.0, 735.0),
+        fire: [(3, 13)],
+        reload: Some(18),
+    ),
+    // Somebody else's fire, from the long grass.
+    (
+        name: "camp_grass", time: 0.44, clear: Some(0.4), warm: 40, frames: 100,
+        view: Rail([
+            (at: (118.6, 96.6, 1.75), look: (111.4, 91.4, 0.8), lens: Some(44.0)),
+            (at: (117.6, 97.2, 1.7), look: (111.4, 91.4, 0.8), lens: Some(44.0)),
+        ]),
+        camp: (112.0, 92.0),
+        foes: [(at: (-1.4, -1.6)), (at: (1.8, 0.4)), (at: (-2.4, 1.2))],
     ),
 ]

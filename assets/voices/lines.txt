@@ -27,30 +27,6 @@ trailer_1 | drifter | They say there's still a way out. West, past the last gate
 trailer_2 | drifter | And between you and it, there's Redmarch.
 trailer_3 | drifter | Take what you need. Count what you've got left.
 trailer_4 | drifter | Nobody's walked out of here with rounds to spare.
-# Scav callouts.
-scav_spot_1 | scav1 | Contact! Over there!
-scav_spot_2 | scav2 | There! In the trees!
-scav_spot_3 | scav3 | Got movement!
-scav_reload_1 | scav1 | Reloading!
-scav_reload_2 | scav2 | Cover me, I'm out!
-scav_reload_3 | scav3 | Changing mags!
-scav_hit_1 | scav1 | Argh! I'm hit!
-scav_hit_2 | scav2 | They got me!
-scav_hit_3 | scav3 | I'm hit, I'm hit!
-scav_down_1 | scav2 | Man down!
-scav_down_2 | scav3 | We lost one!
-scav_search_1 | scav1 | Where'd they go?
-scav_search_2 | scav2 | Come out, little rabbit.
-scav_search_3 | scav3 | I know you're out there.
-scav_flank_1 | scav2 | Go round the side!
-scav_flank_2 | scav1 | Flank them, flank them!
-scav_rush_1 | scav1 | They're reloading! Go, go!
-scav_rush_2 | scav3 | They're empty! Move up!
-scav_rush_3 | scav2 | Now! Push them now!
-scav_heal_1 | scav2 | I'm bleeding, cover me!
-scav_heal_2 | scav3 | Patching up, keep them busy!
-scav_pin_1 | scav1 | Keep their head down!
-scav_pin_2 | scav3 | Covering fire!
 # The Sexton, who runs Market Row
 sexton_spot_1 | sexton | This is my street. Nobody walks it for free.
 sexton_spot_2 | sexton | Dig another hole, boys. We've got company.
@@ -58,3 +34,73 @@ sexton_hit_1 | sexton | Is that all you brought?
 sexton_hit_2 | sexton | You'll be buried for that.
 sexton_search_1 | sexton | Come out, and I'll make it quick.
 sexton_search_2 | sexton | Everyone ends up in my yard.
+
+# Behind the stalls at the market places (market.rs).
+market_a_1 | stall_a | Morning, traveller. Mind the mud. What have you brought me?
+market_a_2 | stall_a | If it's got a price, I know it. If it hasn't, I'll think of one.
+market_a_3 | stall_a | Park it round the front, love. We'll have a look in the back together.
+market_b_1 | stall_b | Fair weights and no questions. What'll it be?
+market_b_2 | stall_b | You've come a long way with that lot. Let's make it worth the petrol.
+market_b_3 | stall_b | No shooting, no spitting, no credit. Welcome to the market.
+market_c_1 | stall_c | Oh good, a customer. An actual one, with money.
+market_c_2 | stall_c | Have a look, have a feel, don't put it in your pocket.
+market_c_3 | stall_c | The next market along pays more for that. But you're here, aren't you?
+market_d_1 | stall_d | Everything here fell off a lorry. Most of it, I pushed.
+market_d_2 | stall_d | Take your time. The road's not going anywhere.
+market_d_3 | stall_d | You look like you know what a thing's worth. That's a shame.
+
+# People in the other territories.
+magda_hello_1 | magda | Boots off the bench. What have you got?
+magda_hello_2 | magda | Still breathing? Then sit, and tell me the rest of it.
+magda_nothing | magda | Nothing doing today. Even rust takes a day off.
+tallow_hello_1 | tallow | Ah. My favourite entry in the book.
+tallow_hello_2 | tallow | In or out, you're letting the warm go.
+tallow_nothing | tallow | The books balance. It won't last. Try me tomorrow.
+hester_hello_1 | hester | Tide's turning. Talk while you walk.
+hester_hello_2 | hester | There you are. Tea's in the pot, it's older than you.
+hester_nothing | hester | Slack water. Nothing moving today. Enjoy it.
+quill_hello_1 | quill | You weren't followed? You were. No. No, that's a goat.
+quill_hello_2 | quill | I was just leaving. I'm always just leaving.
+quill_nothing | quill | Not today. Today I'm an honest man. It's horrible.
+lammas_hello_1 | lammas | You may approach. Slowly.
+lammas_hello_2 | lammas | You're late. I hadn't said a time. You are still late.
+lammas_nothing | lammas | I have no need of you today. It is not an insult.
+imre_hello_1 | imre | Hear them? Flat again. The fourth one's always flat.
+imre_hello_2 | imre | Come and sit. I've saved you the good stone.
+imre_nothing | imre | Nothing now. Listen to the bells, they do it for nothing.
+sedge_hello_1 | sedge | You're dripping on my floor. Good. It's used to it.
+sedge_hello_2 | sedge | Hello, my love. Have you eaten? You haven't.
+sedge_nothing | sedge | Nothing today, love. Go and put your feet up on something dry.
+crispin_hello_1 | crispin | Mind the anchor. And the other anchor.
+crispin_hello_2 | crispin | If you've come about the boat, I never had it.
+crispin_nothing | crispin | Nothing on the bottom today but the bottom.
+strand_hello_1 | strand | Report. Oh. It's you. Report anyway.
+strand_hello_2 | strand | At ease. That's a joke. You were never at anything else.
+strand_nothing | strand | No orders today. I find I don't mind.
+dessa_hello_1 | dessa | Lower. You're on the skyline, you great lamp post.
+dessa_hello_2 | dessa | Heard you a mile off. That's an improvement.
+dessa_nothing | dessa | Nobody's moving tonight. Sleep. I might even join you in that.
+isolde_hello_1 | isolde | Wipe your feet. Now, where does it hurt?
+isolde_hello_2 | isolde | Sit. Not there, that's sterile.
+isolde_nothing | isolde | The wards are quiet. Don't say that word out loud, it brings them in.
+barnaby_hello_1 | barnaby | Don't move! You're standing on a clue. No. It's a leaf.
+barnaby_hello_2 | barnaby | Any luck? No? That's the spirit.
+barnaby_nothing | barnaby | Nothing left to dig today. I may just dig for the exercise.
+katya_hello_1 | katya | Don't touch that. Or that. Hello.
+katya_hello_2 | katya | Good, you've got hands. Hold this. Don't ask what it is.
+katya_nothing | katya | Everything's either working or on fire. Come back if that changes.
+dez_hello_1 | dez | And we're joined in the studio by, what's your name? Never mind, we're live.
+dez_hello_2 | dez | Shh. Record's ending. And. There. Hello!
+dez_nothing | dez | Nothing but music for a while. Stay tuned, friend.
+wynn_hello_1 | wynn | Mind the string! That's four thousand years of somebody's kitchen you're about to stand in.
+wynn_hello_2 | wynn | Ah. You've the look of a person who can lift things. Splendid.
+wynn_nothing | wynn | I've nothing to send you for. I do have notes to write up, and nobody left to mark them.
+tam_hello_1 | tam | Stand still a minute. The dog's deciding about you.
+tam_hello_2 | tam | You came up in that weather? Aye, well. You'll do.
+tam_nothing | tam | Nothing wants doing. Sheep are in, wind's down. Enjoy it, it won't last.
+rowan_hello_1 | rowan | I heard you half a mile back. So did they. Heel first, next time.
+rowan_hello_2 | rowan | Keep your voice low. Sound carries under trees.
+rowan_nothing | rowan | The wood's quiet. When it stops being quiet, I'll want you.
+posy_hello_1 | posy | You're letting the heat out. In or out, love, in or out.
+posy_hello_2 | posy | There's bread. There's always bread. Sit down before you fall down.
+posy_nothing | posy | Oven's lit, flour's in, nobody's shot at me since Tuesday. Go on, take a roll.

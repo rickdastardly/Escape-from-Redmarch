@@ -1,0 +1,43 @@
+name: Mac, drawn
+
+# Puts the last good Mac build together with the real textures, opens it, and photographs the screen as it starts.
+
+on:
+  push:
+    branches: ["build-*"]
+    paths: ['.github/workflows/mac-look.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/mac
+      - name: Fetch the build and the textures
+        run: |
+          run=$(gh run list --workflow mac.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run" --name mac-game --dir built; chmod +x built/holdout
+          gh release download --pattern EscapeFromRedmarch-Windows.zip && unzip -q EscapeFromRedmarch-Windows.zip && rm EscapeFromRedmarch-Windows.zip
+          mkdir out && tools/mac/pack.sh built/holdout EscapeFromRedmarch out app
+      - name: Open it
+        run: |
+          game="out/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch"
+          system_profiler SPDisplaysDataType | head -30; sysctl hw.memsize hw.ncpu
+          screencapture -x before.png || true
+          HOLDOUT_SIZE=960x540 "$game" > window.log 2>&1 & p=$!
+          for t in 30 60 90 120; do sleep $t; screencapture -x $t.png || true; grep -c . window.log; ps -o %cpu,rss,etime -p $p; done
+          sample $p 3 2>/dev/null | sed -n '/Call graph/,$p' | cut -c1-150 | head -60 || true
+          kill -0 $p && echo "still up"; kill $p || true
+          grep -a -v "TEXCOORD_2" window.log | cut -c1-300 | head -40
+          for t in before 30 60 90 120; do
+            sips -Z 640 -s format jpeg -s formatOptions 45 $t.png --out $t.jpg > /dev/null && echo "PICTURE $t $(base64 < $t.jpg | tr -d '\n')"
+          done

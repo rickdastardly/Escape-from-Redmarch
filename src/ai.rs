@@ -4,6 +4,7 @@ use crate::{
     Interact, Interactable, Notify, WorldRng,
     ballistics::{Bullet, meet_armour, spawn_bullet},
     building::{BaseInfo, StructureDamage},
+    factions::{Side, Ties},
     health::Part,
     items::{Item, ItemId, LootBox, LootTable, roll_loot},
     limbs::{Cue, Hold, Limbs},
@@ -42,7 +43,7 @@ pub struct Scav {
     pub walk: f32,
     pub death_t: f32,
     /// Which way they fell.
-    fall: u8,
+    pub fall: u8,
     pub yaw: f32,
     pub think: f32,
     pub sees: bool,
@@ -69,6 +70,13 @@ pub struct Scav {
     /// A backpack, with what they've picked up in it.
     pub pack: Option<ItemId>,
     pub role: Role,
+    /// Whose people they are, and seconds they'll go on holding what you did against you.
+    pub side: Side,
+    pub riled: f32,
+    /// Who they're after, if it isn't you.
+    pub foe: Option<Entity>,
+    /// Goes where you go.
+    pub follows: bool,
     /// Parts on their gun (guns.rs).
     pub mods: Vec<ItemId>,
     /// Rounds snapping past keep heads down: over 1 they stop shooting back. Fades quickly.
@@ -124,6 +132,62 @@ pub struct Scav {
     pub hand: Vec3,
     /// The middle of the head as drawn, from the feet.
     pub skull: Vec3,
+    /// Somebody in a friend's game, not ours to move (coop.rs).
+    pub afar: Option<Afar>,
+    /// What's landed on somebody of a friend's, to be passed on.
+    pub wounds: Vec<crate::coop::Wound>,
+    /// The friend whose blow was the last to land on them, if it was a friend's.
+    pub by_friend: Option<u8>,
+    /// A friend in a truck, whose body sits in the cab instead (coop.rs).
+    pub sat: bool,
+    pub looks: Looks,
+}
+
+/// Which body somebody has: one of the eight, or a face of their own by its file.
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Looks {
+    Body(u8),
+    Face(String),
+}
+
+/// Whose they are, when they're run by a friend's game: which friend, and what that game calls
+/// them (0 is the friend themselves).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Afar {
+    pub friend: u8,
+    pub id: u32,
+}
+
+/// How somebody's standing and what they're at, as one game tells another.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Pose {
+    pub at: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub look: [f32; 2],
+    pub speed: f32,
+    pub crouch: bool,
+    pub aiming: bool,
+    pub raised: bool,
+    /// Seconds of a reload still to go, and how long it takes altogether.
+    pub reload: [f32; 2],
+    pub shots: u32,
+}
+
+impl Pose {
+    /// Part of the way from this to `b`.
+    pub fn towards(&self, b: &Self, u: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * u;
+        let turn = (b.yaw - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        Self {
+            at: std::array::from_fn(|i| mix(self.at[i], b.at[i])),
+            yaw: self.yaw + turn * u,
+            pitch: mix(self.pitch, b.pitch),
+            look: std::array::from_fn(|i| mix(self.look[i], b.look[i])),
+            speed: mix(self.speed, b.speed),
+            ..if u < 0.5 { *self } else { *b }
+        }
+    }
 }
 
 /// What someone is to the others.
@@ -137,6 +201,21 @@ pub enum Role {
     Sexton,
     /// Keeps close to someone.
     Guard(Entity),
+}
+
+impl Role {
+    /// Enough of it for another game to go by.
+    pub fn told(self) -> u8 {
+        match self {
+            Role::Scav => 0,
+            Role::Garrison | Role::Guard(_) => 1,
+            Role::Sexton => 2,
+        }
+    }
+
+    pub fn heard(n: u8) -> Self {
+        [Role::Scav, Role::Garrison, Role::Sexton][n.min(2) as usize]
+    }
 }
 
 /// The middle of Market Row, where the Sexton walks.
@@ -179,6 +258,10 @@ impl Scav {
             helmet: None,
             pack: None,
             role: Role::Scav,
+            side: Side::Loose,
+            riled: 0.0,
+            foe: None,
+            follows: false,
             mods: Vec::new(),
             suppress: 0.0,
             lame: 0.0,
@@ -210,6 +293,11 @@ impl Scav {
             look: Vec2::ZERO,
             muzzle: None,
             skull: Vec3::Y * 1.66,
+            afar: None,
+            wounds: Vec::new(),
+            by_friend: None,
+            sat: false,
+            looks: Looks::Body(0),
             hand: Vec3::ZERO,
         }
     }
@@ -252,7 +340,33 @@ impl Scav {
             shaken: (0.7 * self.suppress + 0.25 * self.shaky).min(1.0),
             lame: self.lame,
             lean,
+            beat: None,
+            hips: None,
         }
+    }
+}
+
+/// Somebody to shoot at, as far as whoever's shooting is concerned.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    /// None is you.
+    who: Option<Entity>,
+    side: Side,
+    at: Vec3,
+    eye: Vec3,
+    vel: Vec3,
+    moving: f32,
+    crouch: f32,
+    prone: f32,
+    lean: f32,
+    /// In a fight already.
+    roused: bool,
+}
+
+impl Mark {
+    fn of(e: Entity, at: Vec3, s: &Scav) -> Self {
+        let ahead = Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos());
+        Self { who: Some(e), side: s.side, at, eye: at + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 }, vel: ahead * s.speed, moving: (s.speed / 4.0).min(1.0), crouch: s.crouch as u8 as f32, prone: 0.0, lean: 0.0, roused: s.mode == Mode::Engage }
     }
 }
 
@@ -279,6 +393,14 @@ pub fn hit_scav(s: &mut Scav, part: Part, dmg: f32, pen: f32, from: Vec3, rng: &
     if s.dead {
         return;
     }
+    if s.afar.is_some() {
+        // Not ours to hurt: their own game sees to it.
+        s.wounds.push(crate::coop::Wound { part, amount: dmg, pen, from: from.to_array() });
+        s.hits += 1;
+        s.knock = (from, (dmg / 38.0).clamp(0.0, 1.0), part);
+        return;
+    }
+    s.by_friend = None;
     let mut dmg = dmg;
     (s.head, s.blast) = (part == Part::Head, false);
     if let Some((id, cond)) = s.vest.as_mut() {
@@ -367,11 +489,31 @@ pub struct ScavAssets {
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
     pub worn: Handle<Gltf>,
+    server: AssetServer,
+}
+
+impl ScavAssets {
+    /// Put a gun with these parts on it under `g`, with its grip where `g` is.
+    pub fn arm(&self, g: &mut ChildSpawnerCommands, weapon: ItemId, mods: &[ItemId]) {
+        let kit = crate::guns::GunKit::new(weapon, mods);
+        if weapon == ItemId::Rifle {
+            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(self.rifle.clone()), Transform::from_translation(crate::guns::AK_GRIP_OFFSET)));
+        } else if let Some((_, scene)) = self.others.iter().find(|(id, _)| *id == weapon) {
+            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene.clone()), Transform::default()));
+        } else {
+            for (m, mat, role) in &self.pistol {
+                let mut p = g.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone())));
+                if let Some(role) = role {
+                    p.insert(crate::gun_anim::TheirPart(*role));
+                }
+            }
+        }
+    }
 }
 
 /// On a scav until what they wear has been put on them.
 #[derive(Component)]
-struct Undressed;
+pub struct Undressed;
 
 /// A vest, helmet or pack on somebody.
 #[derive(Component)]
@@ -456,12 +598,22 @@ impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::nav::Nav>().insert_resource(Director { respawn_t: 120.0, raided_day: 0, omen: None, gang: (false, 1) })
             .add_systems(Startup, setup_assets.in_set(crate::StartupSet::Late))
-            .add_systems(Update, (hear_shots, think, act, animate, director).chain())
+            .add_systems(Update, (hear_shots, think, act, animate, director, cleared).chain())
             .add_systems(Update, (hook_rigs, grow_limbs, attach_guns, dress, undress));
     }
 }
 
 impl ScavAssets {
+    /// The vests, packs and helmets they wear.
+    pub fn worn(&self) -> &Handle<Gltf> {
+        &self.worn
+    }
+
+    /// A soldier, with the helmet and the vest as part of the model.
+    pub fn soldier(&self) -> Handle<WorldAsset> {
+        self.bodies[0].clone()
+    }
+
     /// Fraction of the soldier and rifle models loaded, for the loading screen.
     pub fn load_progress(&self, server: &AssetServer) -> f32 {
         let ids: Vec<bevy::asset::UntypedAssetId> = self.bodies.iter().map(|h| h.id().untyped()).chain([self.rifle.id().untyped()]).collect();
@@ -518,9 +670,10 @@ fn setup_assets(
         graph: graphs.add(graph),
         clips: nodes,
         rifle,
-        others: SCAV_GUNS.iter().filter_map(|(id, _)| crate::arsenal::model(HandKind::from_item(*id)).map(|m| (*id, server.load(GltfAssetLabel::Scene(0).from_asset(m.path))))).collect(),
+        others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
         worn: server.load(WORN),
+        server: server.clone(),
     });
 }
 
@@ -528,7 +681,7 @@ fn setup_assets(
 const CAPS: [usize; 3] = [2, 3, 7];
 
 /// What scavs carry, and how often.
-const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.34), (ItemId::Ak74m, 0.12), (ItemId::Aks74u, 0.16), (ItemId::Mr133, 0.14), (ItemId::Pistol, 0.24)];
+const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.28), (ItemId::Ak74m, 0.12), (ItemId::Aks74u, 0.12), (ItemId::Mr133, 0.12), (ItemId::Pistol, 0.16), (ItemId::Vityaz, 0.07), (ItemId::Sterling, 0.06), (ItemId::Mp5, 0.04), (ItemId::M4, 0.04), (ItemId::L85, 0.04), (ItemId::No4, 0.06), (ItemId::M1911, 0.05), (ItemId::Stechkin, 0.06), (ItemId::Saiga12, 0.03), (ItemId::Rpk74, 0.03)];
 
 fn pick_weapon(rng: &mut impl Rng) -> ItemId {
     // `HOLDOUT_SCAV_GUN=Pistol` gives everyone that, to look at how it's held.
@@ -566,9 +719,17 @@ pub fn spawn_as(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: 
 /// The same, with a gun of our choosing if there's one named.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: Vec3, home: Vec3, raid: bool, role: Role, gun: Option<ItemId>, rng: &mut impl Rng) -> Entity {
+    let side = if role == Role::Garrison { Side::Garrison } else { Side::Loose };
+    spawn_for(commands, a, terrain, at, home, raid, role, side, None, gun, rng)
+}
+
+/// Somebody of one side or another, with the body and gun named if there are any.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at: Vec3, home: Vec3, raid: bool, role: Role, side: Side, face: Option<Handle<WorldAsset>>, gun: Option<ItemId>, rng: &mut impl Rng) -> Entity {
     let weapon = gun.unwrap_or_else(|| match role {
-        Role::Scav => pick_weapon(rng),
-        Role::Garrison => if rng.random::<f32>() < 0.6 { [ItemId::Ak74m, ItemId::Aks74u, ItemId::Rifle][rng.random_range(0..3)] } else { pick_weapon(rng) },
+        Role::Scav if !side.drilled() => pick_weapon(rng),
+        Role::Scav => if rng.random::<f32>() < 0.6 { side.guns()[rng.random_range(0..side.guns().len())] } else { pick_weapon(rng) },
+        Role::Garrison => if rng.random::<f32>() < 0.6 { [ItemId::Ak74m, ItemId::Ak74m, ItemId::Aks74u, ItemId::Rifle, ItemId::Rpk74][rng.random_range(0..5)] } else { pick_weapon(rng) },
         Role::Guard(_) => if rng.random() { ItemId::Ak74m } else { ItemId::Aks74u },
         Role::Sexton => ItemId::Ak74m,
     });
@@ -577,26 +738,35 @@ pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, a
     s.yaw = rng.random_range(0.0..6.28);
     // About one in five wears body armour, and it's seen some use. Raiders come better dressed.
     // The Garrison's own have the pick of it.
-    let raid = raid || role == Role::Garrison;
-    let r = rng.random::<f32>() * if role == Role::Garrison { 0.3 } else if raid { 0.6 } else { 1.0 };
+    let (tough, drilled) = (raid, side.drilled());
+    let raid = tough || drilled;
+    let r = rng.random::<f32>() * if drilled { 0.3 } else if raid { 0.6 } else { 1.0 };
     // Dealt out in turn, so that a camp isn't three of the same man.
     static DEALT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let which = match role {
-        Role::Scav | Role::Garrison => (DEALT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) * 3 + 1) % a.bodies.len(),
+        Role::Scav | Role::Garrison => {
+            let n = DEALT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) * 3 + 1;
+            match side.dress() {
+                [] => n % a.bodies.len(),
+                some => some[n % some.len()],
+            }
+        }
         // The guards are the two soldiers with their kit built in. The Sexton wears a hood.
         Role::Guard(_) => (at.x > ROW.x) as usize,
         Role::Sexton => 4,
     };
-    let body = a.bodies[which].clone();
+    let known = face.is_some();
+    s.looks = face.and_then(|f| f.path().map(|p| Looks::Face(p.to_string()))).unwrap_or(Looks::Body(which as u8));
     // What they wear shows, so you know where to aim. The first two soldiers have their vest and
     // helmet as part of the model.
-    let kitted = which < 2;
+    // (Nothing's put on over the clothes of somebody with a name.)
+    let kitted = which < 2 || known;
     // `HOLDOUT_GEARED` dresses everyone, each a little differently, to look at it all.
     let shown = std::env::var("HOLDOUT_GEARED").is_ok().then_some(which % 4);
     let r = shown.map_or(r, |k| [0.02, 0.08, 0.2, 0.9][k]);
     s.vest = if kitted { Some(ItemId::TacticalVest) } else if r < 0.05 { Some(ItemId::ArmorCarrier) } else if r < 0.12 { Some(ItemId::PlateCarrier) } else if r < 0.22 { Some(ItemId::TacticalVest) } else { None }.map(|id| (id, rng.random_range(0.35..0.9)));
     // (Not over a vest: those are fitted close.)
-    if s.vest.is_none() && (shown.is_some() || rng.random::<f32>() < 0.32) {
+    if !known && s.vest.is_none() && (shown.is_some() || rng.random::<f32>() < 0.32) {
         s.pack = Some(if rng.random() { ItemId::HikingPack } else { ItemId::AssaultPack });
     }
     let h = shown.map_or(rng.random::<f32>() * if raid { 0.6 } else { 1.0 }, |k| [0.02, 0.2, 0.08, 0.2][k]);
@@ -605,7 +775,7 @@ pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, a
         s.mods = crate::guns::random_parts(weapon, if raid { 0.4 } else { 0.22 }, rng);
         s.frags = (rng.random::<f32>() < if raid { 0.6 } else { 0.35 }) as u8;
     }
-    s.role = role;
+    (s.role, s.side) = (role, side);
     if role == Role::Sexton {
         // The best of what comes through the Row, and all of it can be yours.
         s.hp = 150.0;
@@ -614,26 +784,24 @@ pub fn spawn_armed(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, a
         s.mods = vec![ItemId::Suppressor545, ItemId::Mag545x45];
         (s.frags, s.pack) = (2, None);
     }
-    let kit = crate::guns::GunKit::new(weapon, &s.mods);
+    embody(commands, a, s, Vec3::new(at.x, y, at.z), kitted)
+}
+
+/// Somebody with their mind made up already: a body, a gun in its hands and, unless it's part of
+/// the model, what they wear.
+pub fn embody(commands: &mut Commands, a: &ScavAssets, s: Scav, at: Vec3, kitted: bool) -> Entity {
+    let body = match &s.looks {
+        Looks::Body(n) => a.bodies[*n as usize % a.bodies.len()].clone(),
+        Looks::Face(f) => a.server.load(f.clone()),
+    };
     let gun = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .with_children(|g| {
-            if weapon == ItemId::Rifle {
-                g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(a.rifle.clone()), Transform::from_translation(crate::guns::AK_GRIP_OFFSET)));
-            } else if let Some((_, scene)) = a.others.iter().find(|(id, _)| *id == weapon) {
-                g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene.clone()), Transform::default()));
-            } else {
-                for (m, mat, role) in &a.pistol {
-                    let mut p = g.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone())));
-                    if let Some(role) = role {
-                        p.insert(crate::gun_anim::TheirPart(*role));
-                    }
-                }
-            }
+            a.arm(g, s.weapon, &s.mods);
         })
         .id();
     let e = commands
-        .spawn((Name::new("Scav"), s, Transform::from_xyz(at.x, y, at.z), Visibility::default(), HeldGun { gun, chest: None, head: None, since: 0.0, was: (Quat::IDENTITY, Vec3::Y) }))
+        .spawn((Name::new("Scav"), s, Transform::from_translation(at), Visibility::Hidden, HeldGun { gun, chest: None, head: None, since: 0.0, was: (Quat::IDENTITY, Vec3::Y) }))
         .with_children(|p| {
             // The models face +Z; scavs walk towards -Z.
             p.spawn((WorldAssetRoot(body), Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
@@ -675,8 +843,14 @@ fn grow_limbs(mut commands: Commands, scavs: Query<Entity, (With<ScavRig>, Witho
 }
 
 /// Find each scav's chest bone once the skeleton exists.
-fn attach_guns(bones: Query<(Entity, &Name), Added<Name>>, parents: Query<&ChildOf>, mut scavs: Query<&mut HeldGun>) {
+fn attach_guns(mut commands: Commands, bands: Option<Res<crate::factions::Bands>>, bones: Query<(Entity, &Name), Added<Name>>, parents: Query<&ChildOf>, mut scavs: Query<&mut HeldGun>, who: Query<&Scav>) {
     for (bone, name) in &bones {
+        // An armband says whose they are.
+        if let (true, Some(bands)) = (matches!(name.as_str(), "Bip01 L UpperArm" | "Bip01 R UpperArm"), &bands) {
+            if let Some((mesh, mat)) = parents.iter_ancestors(bone).find_map(|e| who.get(e).ok()).and_then(|s| bands.of(s.side)) {
+                commands.spawn((crate::factions::Band, Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_xyz(0.13, 0.0, 0.0), ChildOf(bone)));
+            }
+        }
         let (chest, head) = (name.as_str() == "Bip01 Spine2", name.as_str() == "Bip01 Head");
         if !chest && !head {
             continue;
@@ -698,18 +872,32 @@ const WORN: &str = "characters/worn.glb";
 /// What a vest, a helmet or a pack is made of, in the space of the bone it rides on.
 pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
     let Some(m) = crate::icons::worn_layer(id).and_then(|n| g.named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
-    let part = |p: &bevy::gltf::GltfPrimitive| {
-        let label = p.material.as_ref()?.path()?.label()?.to_owned();
-        Some((p.mesh.clone(), server.load(format!("{WORN}#{label}/std"))))
+    // Three bags have the same pictures on your back as on the ground (tools/more_gear.py).
+    let ground: &[u8] = match id {
+        ItemId::DuffelBag => &[0],
+        ItemId::RaidPack => &[1],
+        ItemId::FieldRucksack => &[2, 3],
+        _ => &[],
     };
-    m.primitives.iter().filter_map(part).collect()
+    let part = |(i, p): (usize, &bevy::gltf::GltfPrimitive)| {
+        let mat = match ground.get(i) {
+            Some(n) => format!("{}#Material{n}/std", crate::drops::BAGS),
+            None => format!("{WORN}#{}/std", p.material.as_ref()?.path()?.label()?),
+        };
+        Some((p.mesh.clone(), server.load(mat)))
+    };
+    m.primitives.iter().enumerate().filter_map(part).collect()
 }
 
 /// Put a scav's vest, helmet and pack on them, once both the skeleton and the gear are in.
-fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>) {
+fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>, had: Query<(Entity, &Worn)>) {
     let Some(g) = gltfs.get(&a.worn) else { return };
     for (e, s, h) in &scavs {
         let (Some(chest), Some(head)) = (h.chest, h.head) else { continue };
+        // (A friend's changed what they've got on.)
+        for (old, _) in had.iter().filter(|w| w.1.scav == e) {
+            commands.entity(old).despawn();
+        }
         for (bone, id) in [(chest, s.vest.map(|v| v.0)), (head, s.helmet.map(|h| h.0)), (chest, s.pack)].into_iter().filter_map(|(b, id)| Some((b, id?))) {
             for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
                 commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
@@ -735,10 +923,12 @@ fn undress(looted: Query<(&Scav, &LootBox), Changed<LootBox>>, mut worn: Query<(
 /// How long the arms take to move from one pose to the next.
 const BLEND_SECS: f32 = 0.25;
 
-fn hear_shots(mut shots: MessageReader<Gunshot>, mut scavs: Query<(&Transform, &mut Scav)>) {
+fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut scavs: Query<(&Transform, &mut Scav)>) {
     for s in shots.read() {
         for (tr, mut sc) in &mut scavs {
-            if sc.dead {
+            // (It's nothing to them if they've no quarrel with you, and yours stay by you.)
+            let mind = sc.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(sc.side));
+            if sc.dead || sc.afar.is_some() || sc.side == Side::Yours || s.by_player && !mind {
                 continue;
             }
             let d = tr.translation.distance(s.pos);
@@ -780,7 +970,7 @@ fn think(
     spawn: Res<crate::player::SpawnPoint>,
     hands: Res<crate::weapons::Hands>,
     clouds: Query<(&Transform, &crate::grenade::Cloud)>,
-    settings: Res<crate::settings::Settings>,
+    (settings, ties): (Res<crate::settings::Settings>, Option<Res<Ties>>),
     mut was_busy: Local<bool>,
 ) {
     let dt = time.delta_secs();
@@ -791,7 +981,8 @@ fn think(
     let caught = busy && !std::mem::replace(&mut *was_busy, busy);
     let friends = scavs.iter().filter(|(_, _, s)| !s.dead && s.mode == Mode::Engage).count();
     // Where you've just been seen, and by whom: they shout, and the rest hear it.
-    let mut seen_from: Option<Vec3> = None;
+    let mut seen_from: Vec<(Vec3, Side, Vec3)> = Vec::new();
+    let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
     // Grace period and safe zone: nobody spots you in the first two minutes, or inside the
     // spawn clearing unless they're raiding or already fighting you.
     let in_safe_zone = ptr.translation.with_y(0.0).distance(spawn.0.with_y(0.0)) < SAFE_RADIUS;
@@ -799,10 +990,18 @@ fn think(
     let alive = *mode != crate::UiMode::Dead;
     let eye_p = ptr.translation + Vec3::Y * (player.eye() - 0.1) + player.lean_offset(ptr.rotation) * 0.8;
     for (e, tr, mut s) in &mut scavs {
-        if s.dead {
+        if s.dead || s.afar.is_some() {
             continue;
         }
         s.think -= dt;
+        s.riled = (s.riled - dt).max(0.0);
+        let minds = s.side != Side::Yours && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)));
+        let mut foe = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f)));
+        if s.foe.is_some() && foe.is_none() {
+            // Down, or gone.
+            (s.foe, s.sees, s.awareness, s.last_seen, s.cover) = (None, false, 0.0, None, None);
+            (s.mode, s.idle_t, s.rush, s.sweep) = (Mode::Idle, 1.5, 0.0, 0);
+        }
         if s.think <= 0.0 {
             s.think = 0.2;
             let eye = tr.translation + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
@@ -815,13 +1014,31 @@ fn think(
             // Low and still is hard to see; running is easy.
             range *= (1.0 - player.crouch * 0.35) * (1.0 - player.prone * 0.4) * if player.sprinting { 1.2 } else { 1.0 };
             let in_cone = angle < 1.25 || dist < 7.0 || s.mode == Mode::Engage;
-            let protected = (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
-            s.sees = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
+            let protected = !minds || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
+            let you = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
+            // Then anybody else they've a quarrel with, the nearest first.
+            let reach = if clock.is_night() { 34.0 } else { 75.0 };
+            let mut near: Vec<(f32, &Mark)> = folk
+                .iter()
+                .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
+                .map(|m| (m.at.distance(tr.translation), m))
+                .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
+                // (Whoever's with you doesn't start it.)
+                .filter(|(d, m)| !s.follows || m.roused || *d < 16.0 || ties.as_ref().is_some_and(|t| t.hot > 0.0))
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let found = near.into_iter().take(3).find(|(d, m)| (!you || *d < dist * 0.6) && line_of_sight(eye, m.eye, &colliders, &terrain) && !crate::grenade::smoked(eye, m.eye, clouds.iter())).map(|(_, m)| m);
+            s.sees = you || found.is_some();
+            if found.is_some() || you {
+                (s.foe, foe) = (found.and_then(|m| m.who), found);
+            }
         }
-        let dist = tr.translation.distance(ptr.translation);
+        // Whoever it is they're after.
+        let (mark, yours) = foe.map_or((ptr.translation, true), |m| (m.at, false));
+        let dist = tr.translation.distance(mark);
         s.suppress = (s.suppress - dt * if s.role == Role::Sexton { 1.2 } else { 0.55 }).max(0.0);
         // Footsteps: they turn and come looking once they've heard enough.
-        let quiet = (grace || in_safe_zone) && !s.raid;
+        let quiet = !minds || !yours || (grace || in_safe_zone) && !s.raid;
         if alive && !quiet && !s.sees && dist < player.noise && s.mode != Mode::Engage {
             s.awareness = (s.awareness + dt * (0.35 + 0.9 * (1.0 - dist / player.noise))).min(0.95);
             if s.awareness > 0.6 {
@@ -835,10 +1052,10 @@ fn think(
             if s.awareness >= 1.0 {
                 if s.mode != Mode::Engage {
                     s.engaged_t = 0.0;
-                    seen_from = Some(tr.translation);
+                    seen_from.push((tr.translation, s.side, mark));
                 }
                 s.mode = Mode::Engage;
-                s.last_seen = Some(ptr.translation);
+                s.last_seen = Some(mark);
                 s.lost_t = 0.0;
             }
         } else if s.mode == Mode::Engage {
@@ -853,15 +1070,15 @@ fn think(
         }
         s.rush = (s.rush - dt).max(0.0);
         // One or two of them come at you while your gun's in pieces, if they're in a state to.
-        if caught && skill.team && s.mode == Mode::Engage && dist < 26.0 && s.hp > 50.0 && s.suppress < 0.6 && s.heal_t <= 0.0 && (dist < 12.0 || e.index_u32() % 2 == 0) {
+        if caught && yours && skill.team && s.mode == Mode::Engage && dist < 26.0 && s.hp > 50.0 && s.suppress < 0.6 && s.heal_t <= 0.0 && (dist < 12.0 || e.index_u32() % 2 == 0) {
             s.rush = 3.2;
-            s.shout = Some("scav_rush");
+            s.shout = Some("rush");
         }
     }
-    if let Some(at) = seen_from {
+    for (at, side, mark) in seen_from {
         for (_, tr, mut s) in &mut scavs {
-            if !s.dead && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 {
-                (s.last_seen, s.mode, s.sweep) = (Some(ptr.translation), Mode::Search, 2);
+            if !s.dead && s.side == side && !s.follows && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 {
+                (s.last_seen, s.mode, s.sweep) = (Some(mark), Mode::Search, 2);
                 s.awareness = s.awareness.max(0.7);
             }
         }
@@ -898,10 +1115,13 @@ fn act(
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
     let taken: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(e, _, s)| s.cover.map(|c| (e, c.at))).chain(others.iter().copied()).collect();
+    let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
+    let you = Mark { who: None, side: Side::Yours, at: ptr.translation, eye: pcam, vel: player.vel, moving: player.moving, crouch: player.crouch, prone: player.prone, lean: player.lean, roused: false };
     for (e, mut tr, mut s) in &mut scavs {
-        if s.dead {
+        if s.dead || s.afar.is_some() {
             continue;
         }
+        let mark = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f))).copied().unwrap_or(you);
         s.flinch = (s.flinch - dt * 2.4).max(0.0);
         if s.reload_t > 0.0 {
             s.reload_t -= dt;
@@ -915,7 +1135,7 @@ fn act(
             continue;
         }
         s.raised = false;
-        let to_player = ptr.translation - pos;
+        let to_player = mark.at - pos;
         let dist = to_player.length();
         let mut want = Vec3::ZERO;
         // Where that's towards, if it's a place and not only a direction.
@@ -927,6 +1147,21 @@ fn act(
             (Role::Guard(who), Some((e, at))) if who == e && !crate::trailer::active() => Some(at),
             _ => None,
         };
+        // And those with you keep to you: at a run if they've fallen behind.
+        let mut late = 1.0f32;
+        if s.follows {
+            let gap = pos.distance(you.at);
+            s.home = you.at;
+            if gap > 38.0 && s.mode != Mode::Idle && s.mode != Mode::Patrol && !s.sees {
+                (s.mode, s.foe, s.last_seen, s.cover, s.awareness) = (Mode::Idle, None, None, None, 0.0);
+            }
+            if gap > 5.5 && (s.mode == Mode::Idle || s.goal.distance(you.at) > 5.0) && matches!(s.mode, Mode::Idle | Mode::Patrol) {
+                let side = if e.index_u32() % 2 == 0 { 1.0 } else { -1.0 };
+                let ahead = Quat::from_rotation_y(player.yaw);
+                (s.goal, s.mode) = (you.at + ahead * Vec3::new(1.7 * side, 0.0, 1.6 + (e.index_u32() % 3) as f32), Mode::Patrol);
+            }
+            late = if gap > 16.0 { 4.9 } else if gap > 8.0 { 3.4 } else { 1.9 };
+        }
         if let Some(at) = ward {
             s.home = at;
             if s.mode == Mode::Idle && pos.distance(at) > 7.0 {
@@ -935,13 +1170,16 @@ fn act(
             // Falling behind, they jog to catch up.
             speed = if pos.distance(at) > 9.0 { 2.8 } else { 1.6 };
         }
+        if s.follows {
+            speed = late;
+        }
         match s.mode {
             Mode::Idle => {
                 (s.aiming, s.crouch) = (false, false);
                 s.idle_t -= dt;
                 if s.idle_t <= 0.0 {
                     let a = rng.random_range(0.0..6.28f32);
-                    let (near, r) = if ward.is_some() { (1.8, 4.5) } else if s.raid { (3.0, 8.0) } else { (3.0, 22.0) };
+                    let (near, r) = if ward.is_some() || s.follows { (1.8, 4.5) } else if s.raid { (3.0, 8.0) } else { (3.0, 22.0) };
                     s.goal = s.home + Vec3::new(a.cos(), 0.0, a.sin()) * rng.random_range(near..r);
                     if s.role == Role::Sexton {
                         // Up and down the middle of the road.
@@ -1000,29 +1238,39 @@ fn act(
                 face = Some(to_player);
                 speed = 2.8;
                 let flat = to_player.with_y(0.0).normalize_or_zero();
+                // If they were sent to take the place, they won't trade shots across it all day: now and then
+                // one goes in while the others keep you busy.
+                let fit = s.hp > 55.0 && s.suppress < 0.5 && s.heal_t <= 0.0 && s.reload_t <= 0.0 && s.rush <= 0.0;
+                if s.raid && skill.team && fighting > 1 && fit && s.sees && s.engaged_t > 12.0 && (15.0..34.0).contains(&dist) && rng.random::<f32>() < 0.03 * dt {
+                    // (As far as is worth it: near enough to hurt you, and still with something to get behind.)
+                    s.rush = ((dist - 9.5) / 4.2).min(4.0);
+                    s.shout = Some("rush");
+                }
                 // Fight from cover: pick something to put between you and the player, run there,
                 // then lean out to shoot and get back behind it. Move on now and then.
                 s.cover_t -= dt;
                 // Badly hurt, they get further back and see to it before they come on again.
                 if s.hp < 45.0 && s.meds > 0 && s.heal_t <= 0.0 {
                     (s.meds, s.heal_t, s.rush, s.flank) = (s.meds - 1, HEAL_SECS, 0.0, 0.0);
-                    s.cover = find_cover(pos - flat * 8.0, 16.0, pcam, &colliders, &terrain, |c| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6));
+                    s.cover = find_cover(pos - flat * 8.0, 16.0, mark.eye, &colliders, &terrain, |c| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6));
                     s.cover_t = 14.0;
                     (s.out, s.peek_t) = (false, 0.0);
                     if fighting > 1 {
-                        s.shout = Some("scav_heal");
+                        s.shout = Some("heal");
                     }
                 }
-                if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(ptr.translation) < 6.0)) {
+                if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(mark.at) < 6.0)) {
                     // With someone else keeping you busy, some of them come round the side.
                     let friends = fighting - 1;
                     s.flank = if skill.team && friends > 0 && dist > 14.0 && rng.random::<f32>() < 0.45 { if rng.random::<bool>() { 1.0 } else { -1.0 } } else { 0.0 };
-                    let around = pos + (Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * 7.0) * s.flank.abs();
+                    // Sent to take the place off you, they come on from cover to cover: most of them, most of the time.
+                    let on = if s.raid && friends > 0 && s.hp > 45.0 && rng.random::<f32>() < 0.65 { (dist - 9.0).clamp(0.0, 11.0) } else { 0.0 };
+                    let around = pos + Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * on.max(7.0 * s.flank.abs());
                     let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6);
-                    s.cover = find_cover(around, 14.0, pcam, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, pcam, &colliders, &terrain, full));
+                    s.cover = find_cover(around, 14.0, mark.eye, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, mark.eye, &colliders, &terrain, full));
                     s.cover_t = rng.random_range(6.0..12.0) + 3.0 * s.flank.abs();
                     if s.flank != 0.0 && rng.random::<f32>() < 0.5 {
-                        s.shout = Some("scav_flank");
+                        s.shout = Some("flank");
                     }
                     if s.cover.is_none() {
                         s.cover_t = 2.0;
@@ -1064,7 +1312,7 @@ fn act(
                     }
                 } else if dist > 35.0 || !s.sees {
                     // On to where you are, or were when they last saw you.
-                    let at = if s.sees { ptr.translation } else { s.last_seen.unwrap_or(ptr.translation) };
+                    let at = if s.sees { mark.at } else { s.last_seen.unwrap_or(mark.at) };
                     let d = (at - pos).with_y(0.0);
                     if d.length() > 1.5 {
                         (want, going) = (d.normalize(), Some(at));
@@ -1084,7 +1332,7 @@ fn act(
                     // You're busy with your gun: now.
                     (s.cover, s.cover_t) = (None, 0.5);
                     (want, speed, face, holding) = (flat, 4.2, Some(to_player), false);
-                    going = Some(ptr.translation);
+                    going = Some(mark.at);
                 }
                 if s.heal_t > 0.0 && holding {
                     s.heal_t -= dt;
@@ -1098,7 +1346,7 @@ fn act(
                 if !s.sees && holding && !healing && s.engaged_t > 3.0 && s.cover_t < 3.0 && (2.0..6.0).contains(&s.lost_t) {
                     // Lost sight from cover: push forward to find the player again.
                     s.cover = None;
-                    going = Some(s.last_seen.unwrap_or(ptr.translation));
+                    going = Some(s.last_seen.unwrap_or(mark.at));
                     want = flat;
                     holding = false;
                 }
@@ -1121,21 +1369,21 @@ fn act(
                     let g = gun(kind);
                     let parts = crate::guns::combined(&s.mods);
                     let quiet = g.loud * parts.loud < 50.0;
-                    let round = crate::ballistics::round(s.weapon.rounds()[0]);
+                    let round = crate::ballistics::round(s.weapon.rounds().first().copied().unwrap_or(ItemId::Ammo762));
                     let muzzle = barrel(&s, pos, &colliders);
-                    let mut aim = pcam - Vec3::Y * if player.prone > 0.5 { 0.05 } else { 0.35 };
+                    let mut aim = mark.eye - Vec3::Y * if mark.prone > 0.5 { 0.05 } else { 0.35 };
                     if pinning {
-                        aim = s.last_seen.unwrap_or(ptr.translation) + Vec3::Y * 1.25;
+                        aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.25;
                         if s.burst == 0 && rng.random::<f32>() < 0.3 {
-                            s.shout = Some("scav_pin");
+                            s.shout = Some("pin");
                         }
                     }
                     // They hold over for the drop and lead a runner, though not perfectly.
                     let speed = round.speed * g.barrel;
                     let (drop, eta) = crate::ballistics::drop_at(&round, speed, muzzle.distance(aim));
-                    aim += Vec3::Y * drop + if pinning { Vec3::ZERO } else { player.vel.with_y(0.0) * eta * 0.75 };
-                    let mut spread = (2.2 + dist * 0.05 + player.moving * 0.4 - (s.engaged_t * 0.4).min(1.4)).max(0.8);
-                    spread += 0.6 * player.crouch + 0.5 * player.prone + 0.5 * player.lean.abs() + 2.2 * s.suppress + s.shaky;
+                    aim += Vec3::Y * drop + if pinning { Vec3::ZERO } else { mark.vel.with_y(0.0) * eta * 0.75 };
+                    let mut spread = (2.2 + dist * 0.05 + mark.moving * 0.4 - (s.engaged_t * 0.4).min(1.4)).max(0.8);
+                    spread += 0.6 * mark.crouch + 0.5 * mark.prone + 0.5 * mark.lean.abs() + 2.2 * s.suppress + s.shaky;
                     if s.role != Role::Scav {
                         spread *= 0.8;
                     }
@@ -1170,7 +1418,7 @@ fn act(
                     if s.mag == 0 {
                         s.reload_t = rng.random_range(2.6..3.8);
                         s.reload_all = s.reload_t;
-                        s.shout = Some("scav_reload");
+                        s.shout = Some("reload");
                     }
                     s.burst += 1;
                     let burst_len = if g.auto { rng.random_range(2..5) } else if round.pellets > 1 { 1 } else { 2 };
@@ -1193,7 +1441,7 @@ fn act(
         if s.mode == Mode::Engage && s.frags > 0 && s.frag_cd <= 0.0 && *calm <= 0.0 && s.engaged_t > 6.0 && (10.0..27.0).contains(&dist) && !s.sees && s.lost_t < 4.0 {
             s.frag_cd = rng.random_range(2.0..5.0);
             let from = pos + Vec3::Y * 1.75;
-            let to = s.last_seen.unwrap_or(ptr.translation) + Vec3::new(rng.random_range(-2.0..2.0), 0.0, rng.random_range(-2.0..2.0));
+            let to = s.last_seen.unwrap_or(mark.at) + Vec3::new(rng.random_range(-2.0..2.0), 0.0, rng.random_range(-2.0..2.0));
             let vel = crate::grenade::lob(from, to);
             // Not into the wall or the branch right in front of them.
             if rng.random::<f32>() < 0.6 && colliders.raycast(from, vel.normalize(), 5.0).is_none() {
@@ -1201,6 +1449,7 @@ fn act(
                 *calm = 14.0;
                 s.fire_cd = s.fire_cd.max(1.6);
                 s.throw = Some((0.0, Some(to)));
+                s.shout = Some("throw");
             }
         }
         // Back, over and away: it leaves the hand part of the way through.
@@ -1211,7 +1460,7 @@ fn act(
                 let head = pos + Vec3::Y * 1.75;
                 let from = if s.hand.distance(head) < 1.2 { s.hand } else { head };
                 let vel = crate::grenade::lob(from, to);
-                throws.write(crate::grenade::Throw { kind: ItemId::FragGrenade, from: from + vel.normalize() * 0.25, vel, by_player: false, fuse: None });
+                throws.write(crate::grenade::Throw { kind: ItemId::FragGrenade, from: from + vel.normalize() * 0.25, vel, by_player: false, fuse: None, show: false });
                 left = None;
             }
             s.throw = (t < THROW_SECS).then_some((t, left));
@@ -1238,6 +1487,9 @@ fn act(
             want = (pos - gt.translation).with_y(0.0).normalize_or(Vec3::X);
             speed = 5.0;
             face = None;
+            if s.aiming || s.cover.is_some() {
+                s.shout = Some("nade");
+            }
             (s.aiming, s.crouch, s.raised) = (false, false, false);
             (s.cover, s.cover_t) = (None, 0.0);
             s.fire_cd = s.fire_cd.max(0.8);
@@ -1304,7 +1556,7 @@ fn act(
         tr.rotation = Quat::from_rotation_y(s.yaw);
         // Eyes: on what they're fighting, on a noise they aren't sure of, or here and there.
         let eyes = next + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
-        let at = if s.sees { Some(pcam - Vec3::Y * 0.3) } else { s.last_seen.map(|p| p + Vec3::Y * 1.2) };
+        let at = if s.sees { Some(mark.eye - Vec3::Y * 0.3) } else { s.last_seen.map(|p| p + Vec3::Y * 1.2) };
         s.pitch = at.filter(|_| s.mode == Mode::Engage).map_or(0.0, |a| (a.y - eyes.y).atan2(a.xz().distance(eyes.xz()).max(0.5)));
         let t = time.elapsed_secs() + e.index_u32() as f32 * 3.7;
         s.look = if s.mode == Mode::Engage || s.awareness > 0.25 && dist < 60.0 {
@@ -1333,6 +1585,16 @@ fn barrel(s: &Scav, pos: Vec3, colliders: &Colliders) -> Vec3 {
 }
 
 impl Scav {
+    pub fn pose(&self, at: Vec3) -> Pose {
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots }
+    }
+
+    pub fn stand(&mut self, p: &Pose) {
+        (self.yaw, self.pitch, self.look, self.speed) = (p.yaw, p.pitch, Vec2::from_array(p.look), p.speed);
+        (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
+        [self.reload_t, self.reload_all] = p.reload;
+    }
+
     /// In and out from behind cover `c`, once they're at it.
     fn peek(&mut self, c: &Cover, dt: f32, pos: Vec3, rng: &mut impl Rng) {
         let there = pos.with_y(c.at.y).distance(c.at) < c.at.distance(c.peek) + 0.5;
@@ -1494,26 +1756,28 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
         items.push(Item::new(ItemId::Ammo545Ap, rng.random_range(20..45)));
         items.extend([ItemId::SafeKey, ItemId::IntelFolder, ItemId::GoldChain, ItemId::Medkit, ItemId::Adrenaline].map(|id| Item::new(id, 1)));
     }
-    if s.role == Role::Garrison {
+    if s.side == Side::Garrison {
         items.push(Item::new(ItemId::DogTag, 1));
     }
     for _ in 0..s.frags {
         items.push(Item::new(ItemId::FragGrenade, 1));
     }
-    commands.entity(e).insert((
-        LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, if boss || s.pack.is_some() { 9 } else { 7 }, items),
-        Interactable { kind: Interact::Loot, label: if boss { "Search the Sexton" } else { "Search body" }.into(), radius: 0.9 },
-    ));
+    lie(commands, e, boss, LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, if boss || s.pack.is_some() { 9 } else { 7 }, items));
+}
+
+/// A body to search.
+pub fn lie(commands: &mut Commands, e: Entity, boss: bool, left: LootBox) {
+    commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: if boss { "Search the Sexton" } else { "Search body" }.into(), radius: 0.9 }));
 }
 
 fn animate(
     time: Res<Time>,
     terrain: Res<Terrain>,
     a: Res<ScavAssets>,
-    mut scavs: Query<(&mut Scav, &mut Transform, Option<&mut ScavRig>)>,
+    mut scavs: Query<(&mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    for (mut s, mut tr, rig) in &mut scavs {
+    for (mut s, mut tr, mut vis, rig) in &mut scavs {
         if s.dead {
             // Go down, then stay down, lying with the slope.
             if s.death_t < 1.0 {
@@ -1558,6 +1822,9 @@ fn animate(
         if rig.clip != clip {
             transitions.play(&mut player, node, std::time::Duration::from_secs_f32(BLEND_SECS)).repeat();
             rig.clip = clip;
+        } else {
+            // Not seen until they're moving: the model stands with its arms out before that.
+            vis.set_if_neq(if s.sat { Visibility::Hidden } else { Visibility::Inherited });
         }
         if let Some(active) = player.animation_mut(node) {
             active.set_speed(rate.clamp(0.5, 1.6));
@@ -1567,6 +1834,29 @@ fn animate(
 
 /// Bodies kept on the map before the furthest are cleared away.
 const MAX_BODIES: usize = 6;
+
+/// Once you've had everything off somebody they're gone: down into the ground, and away.
+fn cleared(mut commands: Commands, time: Res<Time>, looting: Res<crate::Looting>, mut bodies: Query<(Entity, &Scav, Ref<LootBox>, &mut Transform)>, mut going: Local<Vec<(Entity, f32)>>) {
+    for (e, s, b, _) in &bodies {
+        // (Somebody who never had anything on them hasn't been looted.)
+        let looted = s.dead && b.grid.items.is_empty() && b.last_changed() != b.added();
+        if looted && looting.0 != Some(e) && going.iter().all(|g| g.0 != e) {
+            going.push((e, 0.0));
+            commands.entity(e).remove::<Interactable>();
+        }
+    }
+    going.retain_mut(|(e, t)| {
+        let Ok((_, _, _, mut tr)) = bodies.get_mut(*e) else { return false };
+        *t += time.delta_secs();
+        if *t > 1.0 {
+            tr.translation.y -= time.delta_secs() * 0.45;
+        }
+        if *t > 2.2 {
+            commands.entity(*e).despawn();
+        }
+        *t <= 2.2
+    });
+}
 
 #[allow(clippy::too_many_arguments)]
 fn director(
@@ -1581,7 +1871,7 @@ fn director(
     players: Query<&Transform, With<Player>>,
     mut rng: ResMut<WorldRng>,
     mut notify: MessageWriter<Notify>,
-    power: Res<crate::power::Power>,
+    (power, friends): (Res<crate::power::Power>, Res<crate::coop::Friends>),
 ) {
     let ppos = players.single().map(|t| t.translation).unwrap_or_default();
     let rng = &mut rng.0;
@@ -1606,16 +1896,20 @@ fn director(
     // (They're put away while you're across the map, and there again when you're not.)
     let off = ppos.distance(ROW);
     if boss && off > 330.0 && scavs.iter().filter(|(_, s, _)| gang(s)).all(|(_, _, t)| t.translation.distance(ppos) > 230.0) {
-        for (e, ..) in scavs.iter().filter(|(_, s, _)| gang(s)) {
-            commands.entity(e).despawn();
+        for (e, _, t) in scavs.iter().filter(|(_, s, _)| gang(s) && s.afar.is_none()) {
+            friends.part(&mut commands, e, t.translation.xz(), None);
         }
         dir.gang = (false, clock.day);
         return;
     }
     let early = std::env::var("HOLDOUT_GANG").is_ok();
+    // (A friend's game may have been the one to put him there.)
+    if boss {
+        dir.gang = (true, u32::MAX);
+    }
     if dir.gang.0 && !boss {
         dir.gang = (false, clock.day + 2);
-    } else if !boss && (clock.day >= dir.gang.1 && (80.0..280.0).contains(&off) || early && dir.gang.1 == 1) {
+    } else if !boss && friends.falls_to_you(ROW, ppos) && (clock.day >= dir.gang.1 && (80.0..280.0).contains(&off) || early && dir.gang.1 == 1) {
         spawn_gang(&mut commands, &assets, &terrain, rng);
         dir.gang = (true, u32::MAX);
     }
@@ -1640,7 +1934,8 @@ fn director(
             dir.raided_day = clock.day;
             notify.write(Notify("You hear voices in the treeline. Raiders are coming.".into()));
             let (_, a, n, _) = dir.omen.unwrap_or((0, 0.0, 3, false));
-            for k in 0..n {
+            // (One lot of them, however many of you live there.)
+            for k in 0..if friends.falls_to_you(center, ppos) { n } else { 0 } {
                 let p = center + Vec3::new((a + k as f32 * 0.15).cos(), 0.0, (a + k as f32 * 0.15).sin()) * 95.0;
                 if terrain.in_play_area(p.x, p.z) {
                     let e = spawn_scav(&mut commands, &assets, &terrain, p, center, true, rng);
@@ -1662,7 +1957,7 @@ mod tests {
         let n = u32::from_le_bytes(d[12..16].try_into().unwrap()) as usize;
         let json = String::from_utf8_lossy(&d[20..20 + n]).into_owned();
         use ItemId::*;
-        for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, HikingPack, AssaultPack] {
+        for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, ChestRig, HikingPack, AssaultPack, RaidPack, FieldRucksack, DuffelBag] {
             let name = crate::icons::worn_layer(id).unwrap();
             assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {WORN}");
         }
@@ -1709,6 +2004,41 @@ mod tests {
         assert!(s(0).mode == Mode::Engage);
         assert!(s(1).mode == Mode::Search && s(1).last_seen.is_some(), "he heard the shout");
         assert!(!matches!(s(2).mode, Mode::Search | Mode::Engage), "too far off to hear");
+    }
+
+    /// People with no quarrel with you leave you be, until you give them one.
+    #[test]
+    fn they_mind_their_own_business() {
+        let (mut app, all) = field(vec![(Vec3::new(0.0, 0.0, 20.0), 0.0), (Vec3::new(3.0, 0.0, 22.0), 0.0)]);
+        app.init_resource::<Ties>();
+        for (e, side) in all.iter().zip([Side::Union, Side::Yours]) {
+            app.world_mut().get_mut::<Scav>(*e).unwrap().side = side;
+        }
+        run(&mut app, 4.0);
+        assert!(all.iter().all(|e| app.world().get::<Scav>(*e).unwrap().mode != Mode::Engage));
+        app.world_mut().get_mut::<Scav>(all[0]).unwrap().riled = 60.0;
+        run(&mut app, 3.0);
+        assert!(app.world().get::<Scav>(all[0]).unwrap().mode == Mode::Engage, "you shot at him");
+        // And then whoever's with you takes your part.
+        assert!(app.world().get::<Scav>(all[1]).unwrap().foe.is_none(), "it's only between him and you");
+    }
+
+    /// Two sides who can't stand each other fight it out, whether you're there or not.
+    #[test]
+    fn old_enemies_find_each_other() {
+        let far = Vec3::new(300.0, 0.0, 300.0);
+        let (mut app, all) = field(vec![(far, 0.0), (far - Vec3::Z * 40.0, std::f32::consts::PI), (far + Vec3::X * 8.0, 0.0)]);
+        app.init_resource::<Ties>();
+        for (e, side) in all.iter().zip([Side::Garrison, Side::Tide, Side::Union]) {
+            app.world_mut().get_mut::<Scav>(*e).unwrap().side = side;
+        }
+        run(&mut app, 5.0);
+        let foe = |app: &App, i: usize| app.world().get::<Scav>(all[i]).unwrap().foe;
+        assert_eq!((foe(&app, 0), foe(&app, 1), foe(&app, 2)), (Some(all[1]), Some(all[0]), Some(all[1])));
+        // One of them goes down, and that's the end of it.
+        app.world_mut().get_mut::<Scav>(all[1]).unwrap().dead = true;
+        run(&mut app, 2.0);
+        assert!(foe(&app, 0).is_none() && app.world().get::<Scav>(all[0]).unwrap().mode != Mode::Engage);
     }
 
     /// What came of a fight.
@@ -1791,27 +2121,35 @@ mod tests {
     /// out, shoot, and keep clear of each other.
     #[test]
     fn a_fight() {
-        let mut c = Colliders::default();
-        let mut n = 0;
-        let mut put = |at: Vec3, half: Vec3, kind| {
-            n += 1;
-            c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
-        };
-        // Shops down both sides with alleys between them, two cars and a barrel in the road.
-        for z in [0.0, 14.0, 28.0, 42.0] {
-            for side in [-1.0, 1.0] {
-                put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
-                put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
-                put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+        let street = || {
+            let mut c = Colliders::default();
+            let mut n = 0;
+            let mut put = |at: Vec3, half: Vec3, kind| {
+                n += 1;
+                c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
+            };
+            // Shops down both sides with alleys between them, two cars and a barrel in the road.
+            for z in [0.0, 14.0, 28.0, 42.0] {
+                for side in [-1.0, 1.0] {
+                    put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
+                    put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+                    put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+                }
             }
-        }
-        put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
-        put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
-        put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
+            put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
+            put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
+            put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
+            c
+        };
         let four = [Vec3::new(-6.0, 0.0, 30.0), Vec3::new(-2.0, 0.0, 33.0), Vec3::new(3.0, 0.0, 31.0), Vec3::new(7.0, 0.0, 34.0)];
-        let end = fight(c, Terrain::flat(), Vec3::ZERO, &four, 60.0, 5, false);
-        assert!(end.hidden * 4 > end.frames && end.peeks > 12 && end.shots > 30, "{end:?}");
-        assert!(end.close * 20 < end.frames, "on top of each other: {end:?}");
+        // Four fights: how one of them goes has a lot of luck in it, and whether anybody charges.
+        let ends: Vec<_> = (4..8).map(|seed| fight(street(), Terrain::flat(), Vec3::ZERO, &four, 60.0, seed, false)).collect();
+        for end in &ends {
+            assert!(end.peeks > 12 && end.shots > 30, "{end:?}");
+            assert!(end.close * 20 < end.frames, "on top of each other: {end:?}");
+        }
+        let (hidden, frames) = ends.iter().fold((0, 0), |n, e| (n.0 + e.hidden, n.1 + e.frames));
+        assert!(hidden * 4 > frames, "out in the open: {ends:?}");
     }
 
     /// The same on Market Row as it really is, from a few places.

@@ -16,7 +16,7 @@ pub use imp::*;
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use crate::work::{EXE, GAME};
+    use crate::work::{GAME, THE_LAUNCHER, front};
     use windows::{
         Win32::{
             Storage::FileSystem::GetDiskFreeSpaceExW,
@@ -68,13 +68,12 @@ mod imp {
 
     /// Shortcuts, and a line in Settings > Apps.
     pub fn settle_in(dir: &Path, on_desktop: bool) {
-        let exe = dir.join(EXE);
         if let Some(l) = start_menu() {
-            _ = link(&l, &exe);
+            _ = link(&l, &front(dir));
         }
         if let Some(l) = desktop() {
             if on_desktop {
-                _ = link(&l, &exe);
+                _ = link(&l, &front(dir));
             }
         }
         let remover = dir.join("Uninstall.exe");
@@ -86,10 +85,11 @@ mod imp {
         if let Ok((k, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(ENTRY) {
             let text = |n: &str, v: String| _ = k.set_value(n, &v);
             text("DisplayName", GAME.into());
-            text("DisplayIcon", exe.display().to_string());
+            text("DisplayIcon", front(dir).display().to_string());
             text("InstallLocation", dir.display().to_string());
             text("UninstallString", format!("\"{}\" --uninstall", remover.display()));
             text("Publisher", GAME.into());
+            text("DisplayVersion", THE_LAUNCHER.build_here(dir).map_or("Demo".into(), |b| format!("Demo build {b}")));
             _ = k.set_value("NoModify", &1u32);
             _ = k.set_value("NoRepair", &1u32);
             _ = k.set_value("EstimatedSize", &((crate::work::weight(dir) >> 10) as u32));
@@ -101,12 +101,17 @@ mod imp {
             _ = std::fs::remove_file(l);
         }
         _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey(ENTRY);
+        // What the launcher kept, so that nobody's still logged in on this computer.
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+            _ = std::fs::remove_dir_all(PathBuf::from(d).join("Redmarch Launcher"));
+        }
     }
 
-    /// A program can't delete itself: carry on from a copy in the temporary folder.
+    /// A program can't delete itself, or the folder it was started in: carry on from a copy in the
+    /// temporary folder.
     pub fn step_aside(dir: &Path) -> bool {
         let copy = std::env::temp_dir().join("EscapeFromRedmarch-Uninstall.exe");
-        std::env::current_exe().and_then(|me| std::fs::copy(me, &copy)).and_then(|_| std::process::Command::new(&copy).arg("--uninstall").arg(dir).spawn()).is_ok()
+        std::env::current_exe().and_then(|me| std::fs::copy(me, &copy)).and_then(|_| std::process::Command::new(&copy).arg("--uninstall").arg(dir).current_dir(std::env::temp_dir()).spawn()).is_ok()
     }
 }
 

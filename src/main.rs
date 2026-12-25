@@ -15,6 +15,7 @@ mod aid;
 mod audio;
 mod ballistics;
 mod bench;
+mod cab;
 mod body_hud;
 mod building;
 mod carpentry;
@@ -22,14 +23,24 @@ mod calm_shaders;
 mod camp;
 mod carto;
 mod cinema;
+mod coop;
+mod cities;
 mod clips;
+mod clouds;
 mod deeds;
 mod devview;
+mod dress;
 mod drive;
 mod drops;
 mod errands;
+mod factions;
+mod felling;
+mod figure;
 mod fire;
+mod folk;
 mod fonts;
+mod goods;
+mod gym;
 mod grass;
 mod grenade;
 mod ground;
@@ -40,7 +51,10 @@ mod arsenal;
 mod guns;
 mod health;
 mod hearing;
+mod holes;
 mod homes;
+mod homestead;
+mod household;
 mod hud;
 mod icons;
 mod inventory_ui;
@@ -50,6 +64,8 @@ mod menu;
 mod minimap;
 mod nav;
 mod optics;
+mod outposts;
+mod own_body;
 mod physics;
 mod player;
 mod power;
@@ -58,6 +74,8 @@ mod quick;
 mod rack;
 mod reach;
 mod land;
+mod landmarks;
+mod works;
 mod mason;
 mod region;
 mod rest;
@@ -67,25 +85,34 @@ mod memreport;
 mod rtx;
 mod scans;
 mod safety;
+mod same_maths;
 mod save;
+mod settle;
 mod settings;
+mod share;
 mod shelter;
 mod showcase;
 mod level;
 mod limbs;
+
+mod line;
 mod loading;
 mod locks;
 mod mags;
+mod market;
 mod dry_run;
 mod monkey;
 mod skills;
+mod skin;
 mod sky;
 mod smooth;
 mod spring;
+mod steady;
 mod story;
 mod street;
 mod surface;
 mod terrain;
+mod throw_hand;
 mod trade;
 mod terrain_mat;
 mod models;
@@ -95,6 +122,7 @@ mod trailer;
 mod trees;
 mod village;
 mod voice;
+mod washing;
 mod weapons;
 mod world;
 
@@ -120,6 +148,8 @@ pub enum UiMode {
     Trade,
     /// In your sleeping bag, with the clock running fast (rest.rs).
     Asleep,
+    /// At the weights, the punch bag or the pull-up bar (gym.rs).
+    Workout,
 }
 
 pub fn in_play(mode: Res<UiMode>) -> bool {
@@ -145,6 +175,8 @@ pub enum Interact {
     Door,
     Workbench,
     SleepingBag,
+    /// Somebody else's bed, for the night (rest.rs).
+    Bunk,
     /// Light it or put it out.
     Lantern,
     /// Fill a bottle, or drink.
@@ -155,6 +187,10 @@ pub enum Interact {
     Floodlight,
     /// Says what it has heard.
     Radio,
+    /// Plant it, feed it or pick it (homestead.rs).
+    Farm,
+    /// Lift it, hit it or hang from it (gym.rs).
+    Train,
     /// Talk to a person (story.rs).
     Talk,
     /// Something a task wants seen to (errands.rs).
@@ -166,6 +202,8 @@ pub enum Interact {
     /// One thing lying there, and a pack put down (drops.rs).
     Take,
     Wear,
+    /// A friend who's down, for as long as you hold the key (coop.rs).
+    Help,
 }
 
 /// Anything you can press E on.
@@ -193,6 +231,12 @@ fn data_dir() -> Option<&'static std::path::Path> {
     static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
         let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        // (On a Mac nothing's kept inside the app: it's replaced whole by the next one.)
+        if let Some(home) = std::env::var_os("HOME").filter(|_| resources().is_some()) {
+            let dir = std::path::PathBuf::from(home).join("Library/Application Support/Escape from Redmarch");
+            std::fs::create_dir_all(&dir).ok()?;
+            return Some(dir);
+        }
         let probe = exe_dir.join("saves");
         let writable = std::fs::create_dir_all(&probe).is_ok() && {
             let test = probe.join(".write_test");
@@ -212,6 +256,13 @@ fn data_dir() -> Option<&'static std::path::Path> {
         Some(dir)
     })
     .as_deref()
+}
+
+/// On a Mac, the folder in the app that the assets are in.
+fn resources() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let inside = exe.parent().filter(|_| cfg!(target_os = "macos")).filter(|p| p.ends_with("Contents/MacOS"))?;
+    Some(inside.parent()?.join("Resources"))
 }
 
 /// `logs/` in the data folder: where the log and any crash report go, since release builds on
@@ -236,6 +287,10 @@ fn size() -> (u32, u32) {
 }
 
 fn main() {
+    if let Some(dir) = resources().filter(|_| std::env::var_os("BEVY_ASSET_ROOT").is_none()) {
+        // SAFETY: nothing else has started yet.
+        unsafe { std::env::set_var("BEVY_ASSET_ROOT", dir) };
+    }
     // A crash writes its message and where it happened to `logs/crash.txt`, so it can be sent in.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -247,16 +302,19 @@ fn main() {
     }));
     // Saves, settings and screenshots use paths relative to the working folder. When the game's
     // own folder is read-only (a Store install), work from the per-user data folder instead.
+    // (However it was started: from a pinned icon the working folder can be anywhere.)
     // Assets still load from beside the exe: Bevy finds them from the exe's path, not this.
     if let (Some(dir), Ok(exe)) = (data_dir(), std::env::current_exe())
-        && exe.parent() != Some(dir)
+        && (exe.parent() != Some(dir) || cfg!(not(debug_assertions)))
     {
         let _ = std::env::set_current_dir(dir);
     }
-    let end = App::new()
-        .add_plugins(monkey::quiet(
+    let mut app = App::new();
+    app.add_plugins(monkey::quiet(
             DefaultPlugins
                 .set(WindowPlugin {
+                    // (It's saved first: see save.rs.)
+                    close_when_requested: false,
                     primary_window: Some(Window {
                         title: "Escape from Redmarch".into(),
                         resolution: size().into(),
@@ -285,14 +343,14 @@ fn main() {
         .configure_sets(Startup, (StartupSet::World, StartupSet::Player, StartupSet::Late).chain())
         .add_plugins((
             terrain::TerrainPlugin,
-            sky::SkyPlugin,
+            (sky::SkyPlugin, clouds::CloudsPlugin),
             (world::WorldPlugin, land::LandPlugin, town::TownPlugin, homes::HomesPlugin),
             grass::GrassPlugin,
             player::PlayerPlugin,
             weapons::WeaponsPlugin,
             guns::GunsPlugin,
             building::BuildingPlugin,
-            (ai::AiPlugin, limbs::LimbsPlugin),
+            (ai::AiPlugin, factions::FactionsPlugin, folk::FolkPlugin, limbs::LimbsPlugin, own_body::OwnBodyPlugin, figure::FigurePlugin),
             hud::HudPlugin,
             inventory_ui::InventoryUiPlugin,
             showcase::ShowcasePlugin,
@@ -300,13 +358,14 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin), grenade::GrenadePlugin, gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
-        .add_plugins((drive::DrivePlugin, quick::QuickPlugin, rest::RestPlugin, airdrop::AirdropPlugin, rack::RackPlugin))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
-        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, scans::ScansPlugin, devview::DevViewPlugin))
+        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
-        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, monkey::MonkeyPlugin))
-        .run();
+        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, steady::SteadyPlugin, monkey::MonkeyPlugin, coop::CoopPlugin, share::SharePlugin));
+    smooth::fewer_handovers(&mut app);
+    let end = app.run();
     if end.is_success() {
         safety::closed_well();
     }

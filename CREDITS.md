@@ -127,6 +127,7 @@ Guns (`assets/guns/`, normalised by `tools/build_gun.py`; item pictures rendered
 - MR-133: "Shotgun MR-133 (animated)" by VITALIY MARUSEV, https://sketchfab.com/3d-models/shotgun-mr-133-animated-567b79c2367e4b0d8090a1bafd7cafcc
 - VSS: "VSS Vintorez" by Artem Goyko, https://sketchfab.com/3d-models/vss-vintorez-18e1f60286d346728f650984f4ae70aa
 - PM pistol: "Makarov pistol" by FractalStructure, https://sketchfab.com/3d-models/makarov-pistol-706d9e315ed44f8ab140beb9c8325b4b
+- RPK-74, Saiga-12 and PP-19-01: made by us out of the pieces of the AK-74M above, reshaped, with new wood (`tools/build_family.py`). Stechkin APS: the same, from the PM pistol above.
 
 The other downloads (more guns, pistols, tools) are listed with their licences in `docs/MODEL_SHORTLIST.md` and get credited here as each one goes into the game.
 
@@ -143,6 +144,8 @@ Barlow and Barlow Condensed by Jeremy Tribby, [SIL Open Font Licence 1.1](https:
 ## Survivors (`assets/characters/`)
 
 Microsoft Rocketbox (MIT, "Copyright (c) 2020 Microsoft"): `Female_Adult_08` (mara.glb) and `Male_Adult_05` (corwin.glb), each with the `idle_neutral_01` motion capture, converted by `tools/rocketbox_to_glb.py`.
+
+Also from Microsoft Rocketbox (MIT), added 24 Dec, converted the same way at 1K: `Female_Adult_04` (folk_drover.glb), `_07` (folk_townswoman.glb), `_09` (folk_matron.glb), `_12` (folk_runner.glb), `_13` (folk_skipper.glb), `_14` (folk_jacket.glb), `Construction_Female_01` (folk_fitter.glb), `Medical_Female_01` (folk_nurse.glb), `Male_Adult_03` (folk_elder.glb), `_12` (folk_denim.glb), `_13` (folk_porter.glb), `Wood_Male_01` (folk_wood.glb), `Construction_Male_01` (folk_rigger.glb) and `Medical_Male_01` (folk_doctor.glb).
 
 ## Building kit: Market Row facades and roofs (20 Dec, night), Poly Haven, CC0
 
@@ -180,7 +183,7 @@ Manhole, inspection cover and drain (`assets/textures/street/`): ambientCG `Manh
 
 # Skill icons (22 Dec 2026)
 
-The pictures for skills (`assets/icons/skills/`) are drawn by `tools/skill_icons.py` round glyphs by Lorc, Delapouite and other contributors from https://game-icons.net, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and put on plates: run, biceps, heart-beats, mailed-fist, stomach, human-ear, on-target, gunshot, hand-grip, machine-gun-magazine, throwing-ball, crossed-axes, kevlar-vest, bandage-roll, footsteps, backpack, monkey-wrench, hammer-nails, anvil and shaking-hands. The weapon masteries use this game's own gun pictures, and the level badges are drawn in the script.
+The pictures for skills (`assets/icons/skills/`) are drawn by `tools/skill_icons.py` round glyphs by Lorc, Delapouite and other contributors from https://game-icons.net, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and put on plates: run, biceps, heart-beats, mailed-fist, stomach, human-ear, axe-in-log, on-target, gunshot, hand-grip, machine-gun-magazine, throwing-ball, crossed-axes, kevlar-vest, rally-the-troops, bandage-roll, footsteps, backpack, monkey-wrench, hammer-nails, anvil, shaking-hands and steering-wheel. The weapon masteries use this game's own gun pictures, and the level badges are drawn in the script.
 
 # Sounds (`assets/audio/`, 22 Dec 2026)
 

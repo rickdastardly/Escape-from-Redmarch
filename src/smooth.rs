@@ -33,7 +33,7 @@ pub struct Rung {
 }
 
 pub const LADDER: [Rung; 8] = [
-    Rung { fog: 56, shadow_map: 4096, shadow_far: 150.0, occlusion: 4, mirror: 192, scale: 1.0 },
+    Rung { fog: 56, shadow_map: 4096, shadow_far: 500.0, occlusion: 4, mirror: 192, scale: 1.0 },
     Rung { fog: 40, shadow_map: 4096, shadow_far: 130.0, occlusion: 3, mirror: 128, scale: 1.0 },
     Rung { fog: 32, shadow_map: 2048, shadow_far: 110.0, occlusion: 3, mirror: 96, scale: 1.0 },
     Rung { fog: 32, shadow_map: 2048, shadow_far: 90.0, occlusion: 3, mirror: 96, scale: 0.88 },
@@ -301,5 +301,26 @@ mod tests {
             let (a, b) = (w[0], w[1]);
             assert!(b.fog <= a.fog && b.shadow_map <= a.shadow_map && b.shadow_far < a.shadow_far && b.occlusion <= a.occlusion && b.mirror <= a.mirror && b.scale <= a.scale, "{a:?} {b:?}");
         }
+    }
+}
+
+/// Most of what runs each frame is hundreds of jobs of a few microseconds. Handing each one to
+/// another thread and back takes longer than the job does, so those schedules run straight through
+/// on one thread. (The big jobs share themselves out from within, as they always did.)
+/// `HOLDOUT_SHARED=<letters>` gives some back to compare: `u`pdate, `p`ost-update, `o`thers.
+pub fn fewer_handovers(app: &mut App) {
+    use bevy::ecs::schedule::{ScheduleLabel, SingleThreadedExecutor};
+    let shared = std::env::var("HOLDOUT_SHARED").unwrap_or_default();
+    let mut one = |label: bevy::ecs::schedule::InternedScheduleLabel, which: char| {
+        if !shared.contains(which) {
+            app.edit_schedule(label, |s| {
+                s.set_executor(SingleThreadedExecutor::new());
+            });
+        }
+    };
+    one(Update.intern(), 'u');
+    one(PostUpdate.intern(), 'p');
+    for l in [First.intern(), PreUpdate.intern(), RunFixedMainLoop.intern(), FixedFirst.intern(), FixedPreUpdate.intern(), FixedUpdate.intern(), FixedPostUpdate.intern(), FixedLast.intern(), SpawnScene.intern(), Last.intern()] {
+        one(l, 'o');
     }
 }

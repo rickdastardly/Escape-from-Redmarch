@@ -32,9 +32,9 @@ pub struct InvUi {
     /// The equipment slot under the mouse (for drops and the tooltip).
     hover_gear: Option<GearSlot>,
     /// The slot the held item was taken from, so a fumbled drag puts it back.
-    held_slot: Option<Slot>,
+    held_slot: Option<GearSlot>,
     /// The right-click menu, open on an equipped item.
-    slot_menu: Option<(Slot, Vec2)>,
+    slot_menu: Option<(GearSlot, Vec2)>,
     /// Which recipes the crafting panel lists.
     pub group: CraftGroup,
     /// Magazines asked to be filled or emptied (mags.rs does the pressing).
@@ -87,6 +87,15 @@ enum MenuAct {
     LoadAll,
     /// Put a magazine in the gun in your hands.
     Insert,
+    /// See how many rounds are in it.
+    Count,
+    /// Look in a case.
+    Open,
+}
+
+/// How full a magazine feels.
+pub fn by_feel(f: f32) -> &'static str {
+    if f >= 0.95 { "Feels full" } else if f > 0.6 { "Feels over half full" } else if f > 0.4 { "Feels about half full" } else { "Feels light" }
 }
 
 /// The count on a magazine, and the bar that shows how full it is: they follow the rounds going in
@@ -210,6 +219,7 @@ fn toggle(
     mut loot: Query<&mut LootBox>,
     mut commands: Commands,
     player: Query<&Transform, With<Player>>,
+    driving: Res<crate::drive::Driving>,
 ) {
     let open = binds.just_pressed(&keys, crate::settings::Action::Inventory);
     // Esc closes an open menu or examine window before the inventory itself.
@@ -224,6 +234,8 @@ fn toggle(
     match *mode {
         UiMode::Play if open => {
             *mode = UiMode::Inventory;
+            // From the driver's seat you can reach the glovebox.
+            looting.0 = driving.truck.and(driving.glovebox);
             ui.dirty = true;
         }
         UiMode::Inventory if close => {
@@ -241,20 +253,17 @@ fn toggle(
         if let Some((item, origin)) = ui.held.take() {
             let mut rest = Some(item);
             if let (Some((r, x, y)), Some(it)) = (origin, rest.take()) {
-                let res = if r == GridRef::Loot {
-                    looting.0.and_then(|e| loot.get_mut(e).ok()).map(|mut l| l.grid.place(it.clone(), x, y)).unwrap_or(Err(it))
-                } else {
-                    inv.grid_mut(r).map(|g| g.place(it.clone(), x, y)).unwrap_or(Err(it))
-                };
-                rest = res.err();
+                let mut lb = looting.0.and_then(|e| loot.get_mut(e).ok());
+                rest = grid_in(r, &mut inv, lb.as_deref_mut()).map(|g| g.place(it.clone(), x, y)).unwrap_or(Err(it)).err();
             }
-            if let Some(it) = rest {
+            if let Some(it) = rest.and_then(|it| inv.back_on(it)) {
                 if let Some(it) = inv.add(it) {
                     let pos = player.single().map(|t| t.translation).unwrap_or_default();
                     drop_at(&mut commands, pos, vec![it]);
                 }
             }
         }
+        inv.bypass_change_detection().open = None;
         looting.0 = None;
         if let Some(r) = ui.root.take() {
             commands.entity(r).despawn();
@@ -294,7 +303,8 @@ fn rebuild(
     (vitals, body, art, scrolls): (Res<Vitals>, Res<Body>, Res<crate::body_hud::BodyArt>, Res<Scrolls>),
     stations: Stations,
     changed_loot: Query<(), Changed<LootBox>>,
-    fresh: Res<FreshFind>,
+    (fresh, built): (Res<FreshFind>, Query<&crate::building::Structure>),
+    portrait: Option<Res<crate::figure::Portrait>>,
     (binds, quick, level): (Res<crate::settings::Binds>, Res<crate::quick::Quick>, Res<crate::level::Level>),
 ) {
     if *mode != UiMode::Inventory {
@@ -327,53 +337,44 @@ fn rebuild(
             column(p, "CHARACTER", px(506), 0.0, |_| {}, |c| {
                 use crate::settings::Action;
                 let key = |a: Action| key_name(&binds, a);
-                c.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+                // What you wear down one side, you in the middle, and what you carry to work or fight
+                // with down the other.
+                c.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
+                    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
+                        gear_slot(col, GearSlot::Weapon(Slot::Head), 92.0, 110.0, &inv, None);
+                        gear_slot(col, GearSlot::Rig, 92.0, 122.0, &inv, None);
+                        gear_slot(col, GearSlot::Backpack, 92.0, 122.0, &inv, None);
+                    });
                     row.spawn((
-                        Node { width: px(180), height: px(382), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
-                        BackgroundGradient::from(RadialGradient {
-                            position: UiPosition::CENTER,
-                            shape: RadialGradientShape::FarthestCorner,
-                            stops: vec![ColorStop::percent(Color::srgba(0.62, 0.64, 0.58, 0.17), 0.0), ColorStop::percent(Color::srgba(0.2, 0.21, 0.19, 0.05), 85.0)],
-                            ..default()
-                        }),
+                        Node { flex_grow: 1.0, height: px(370), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
+                        BackgroundGradient(vec![
+                            LinearGradient::to_bottom(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 78.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.55), 100.0)]).into(),
+                            RadialGradient {
+                                position: UiPosition::CENTER,
+                                shape: RadialGradientShape::FarthestCorner,
+                                stops: vec![ColorStop::percent(Color::srgba(0.55, 0.58, 0.54, 0.30), 0.0), ColorStop::percent(Color::srgba(0.12, 0.13, 0.12, 0.10), 80.0)],
+                                ..default()
+                            }
+                            .into(),
+                        ]),
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                     ))
-                    .with_children(|f| {
-                        for l in layers(&inv) {
-                            if let Some(img) = crate::icons::loadout_layer(l) {
-                                f.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, Pickable::IGNORE));
-                            }
-                        }
-                        // What the armour's worth, across the feet.
-                        let vest = inv.rig.as_ref().and_then(|(i, _)| i.id.armour().map(|a| ("PLATES", i, a.0)));
-                        let helmet = inv.slot(Slot::Head).and_then(|i| i.id.helmet().map(|a| ("HELMET", i, a)));
-                        for (k, (what, it, rating)) in [vest, helmet].into_iter().flatten().enumerate() {
-                            f.spawn((Node { position_type: PositionType::Absolute, left: px(0), right: px(0), bottom: px(22.0 * k as f32), padding: UiRect::axes(px(8), px(4)), justify_content: JustifyContent::SpaceBetween, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), Pickable::IGNORE)).with_children(|r| {
-                                r.spawn((Text::new(format!("ARMOUR {rating:.0}")), font(11.0), TextColor(TEXT), Pickable::IGNORE));
-                                r.spawn((Text::new(format!("{what} {:.0}%", it.condition * 100.0)), font(11.0), TextColor(crate::body_hud::part_colour(it.condition)), Pickable::IGNORE));
-                            });
-                        }
-                    });
+                    .with_children(|f| crate::figure::show(f, portrait.as_deref()));
                     row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
-                        gear_slot(col, GearSlot::Weapon(Slot::Primary), 286.0, 100.0, &inv, key(Action::Rifle));
-                        gear_slot(col, GearSlot::Weapon(Slot::Secondary), 286.0, 100.0, &inv, key(Action::Secondary));
-                        col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                            gear_slot(r, GearSlot::Weapon(Slot::Sidearm), 90.0, 79.0, &inv, key(Action::Pistol));
-                            gear_slot(r, GearSlot::Weapon(Slot::Axe), 90.0, 79.0, &inv, key(Action::Hatchet));
-                            gear_slot(r, GearSlot::Weapon(Slot::Pick), 90.0, 79.0, &inv, key(Action::Pickaxe));
-                        });
-                        col.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                            gear_slot(r, GearSlot::Weapon(Slot::Head), 90.0, 79.0, &inv, None);
-                            gear_slot(r, GearSlot::Rig, 90.0, 79.0, &inv, None);
-                            gear_slot(r, GearSlot::Backpack, 90.0, 79.0, &inv, None);
-                        });
+                        gear_slot(col, GearSlot::Weapon(Slot::Sidearm), 92.0, 110.0, &inv, key(Action::Pistol));
+                        gear_slot(col, GearSlot::Weapon(Slot::Axe), 92.0, 122.0, &inv, key(Action::Hatchet));
+                        gear_slot(col, GearSlot::Weapon(Slot::Pick), 92.0, 122.0, &inv, key(Action::Pickaxe));
                     });
+                });
+                c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(2)), ..default() }).with_children(|row| {
+                    gear_slot(row, GearSlot::Weapon(Slot::Primary), 234.0, 88.0, &inv, key(Action::Rifle));
+                    gear_slot(row, GearSlot::Weapon(Slot::Secondary), 234.0, 88.0, &inv, key(Action::Secondary));
                 });
                 c.spawn(Node { height: px(4), ..default() });
                 condition(c, &body, &art, &inv);
             });
             // What you're carrying.
-            column(p, "CARRIED", px(436), 0.0, |_| {}, |c| {
+            column(p, "CARRIED", px(450), 0.0, |_| {}, |c| {
                 c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| container(c, "POCKETS", &inv.pockets, GridRef::Pockets));
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| crate::quick::row(c, &quick, &inv, &binds));
@@ -385,9 +386,9 @@ fn rebuild(
                             container(c, it.id.def().name, g, GridRef::Rig);
                         }
                     });
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(110), ..default() }).with_children(|c| {
-                        container(c, "POUCH", &inv.pouch, GridRef::Pouch);
-                        c.spawn((Text::new("You keep this even if you're killed"), font(11.0), TextColor(MUTED)));
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(146), ..default() }).with_children(|c| {
+                        container(c, "PRISON POCKET", &inv.pouch, GridRef::Pouch);
+                        c.spawn((Text::new("Whatever's in here is still yours if you're killed"), font(11.0), TextColor(MUTED)));
                     });
                 });
                 if let Some((it, g)) = &inv.backpack {
@@ -409,6 +410,21 @@ fn rebuild(
                             button(r, "SORT".into(), found > 1, TidyButton(GridRef::Loot)).observe(on_tidy);
                         }
                     });
+                    // One of your own can be built bigger.
+                    let own = looting.0.and_then(|e| built.get(e).ok()).filter(|s| s.player_built);
+                    if let Some((next, cost)) = own.and_then(|s| s.piece.upgrade(s.make))
+                        && let Some((name, w, h)) = own.and_then(|s| crate::homestead::room(s.piece, next))
+                    {
+                        let bill: Vec<String> = cost.iter().map(|(id, n)| format!("{} {}/{n}", id.def().name.to_lowercase(), inv.count(*id))).collect();
+                        c.spawn(Node { column_gap: px(12), align_items: AlignItems::Center, margin: UiRect::top(px(8)), ..default() }).with_children(|r| {
+                            button(r, format!("UPGRADE TO {}  ({w}x{h})", name.to_uppercase()), inv.has_all(cost), ()).observe(|_: On<PointerClick>, looting: Res<Looting>, mut ask: MessageWriter<crate::building::Better>| {
+                                if let Some(e) = looting.0 {
+                                    ask.write(crate::building::Better(e));
+                                }
+                            });
+                            r.spawn((Text::new(bill.join(",  ")), font(11.0), TextColor(if inv.has_all(cost) { TEXT } else { MUTED })));
+                        });
+                    }
                 });
             } else {
                 column(p, "CRAFTING", auto(), 1.0, |t| {
@@ -425,6 +441,10 @@ fn rebuild(
                 });
             }
         });
+        // A case, open over whatever's on the right.
+        if let Some((g, id)) = seen(GridRef::Case, &inv, lootbox).and_then(|g| Some((g, g.only?))) {
+            case_window(p, id, g);
+        }
         // Item tooltip, beside the mouse.
         p.spawn((
             Node { position_type: PositionType::Absolute, max_width: px(360), padding: UiRect::axes(px(12), px(8)), flex_direction: FlexDirection::Column, row_gap: px(3), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
@@ -442,15 +462,15 @@ fn rebuild(
         });
         // The right-click menu.
         if let Some(m) = ui.menu {
-            let g = if m.r == GridRef::Loot { lootbox.map(|l| &l.grid) } else { inv.grid(m.r) };
+            let g = seen(m.r, &inv, lootbox);
             if let Some(it) = g.and_then(|g| g.at(m.x, m.y).map(|i| g.items[i].item.clone())) {
-                let acts = menu_actions(&it, m.r);
+                let acts = menu_actions(&it, if away(m.r, &inv) { GridRef::Loot } else { m.r });
                 menu_popup(p, &it, m.at, acts);
             }
         }
         // The right-click menu on an equipped item.
         if let Some((s, at)) = ui.slot_menu {
-            if let Some(it) = inv.slot(s).cloned() {
+            if let Some(it) = gear_item(&inv, s) {
                 let acts = slot_actions(&it, inv.hands == Some(it.uid));
                 menu_popup(p, &it, at, acts);
             }
@@ -617,6 +637,32 @@ fn column(p: &mut ChildSpawnerCommands, title: &str, width: Val, grow: f32, extr
     });
 }
 
+/// The inside of a case: what it is, what it takes, and what's in it.
+fn case_window(p: &mut ChildSpawnerCommands, id: ItemId, g: &Grid) {
+    p.spawn((
+        Node { position_type: PositionType::Absolute, right: px(40), bottom: px(56), padding: UiRect::all(px(14)), flex_direction: FlexDirection::Column, row_gap: px(6), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+        BackgroundColor(Color::srgb(0.035, 0.042, 0.038)),
+        BorderColor::all(ACCENT.with_alpha(0.45)),
+        BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.7), px(0), px(8), px(0), px(24)),
+        GlobalZIndex(20),
+    ))
+    .with_children(|w| {
+        w.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(18), ..default() }).with_children(|t| {
+            t.spawn((Text::new(id.def().name.to_uppercase()), font(15.0), TextColor(ACCENT)));
+            button(t, "CLOSE".into(), false, ()).observe(|_: On<PointerClick>, mut inv: ResMut<Inventory>| {
+                (inv.open, inv.dirty) = (None, true);
+            });
+        });
+        let holds = match id.def().cat {
+            Category::Rig => "Anything that isn't worn",
+            Category::Backpack => "Anything but another pack",
+            _ => id.def().desc.split(". ").last().unwrap_or("").trim_end_matches('.'),
+        };
+        container(w, holds, g, GridRef::Case);
+        w.spawn((Text::new("Ctrl-click puts things in and takes them out"), font(11.0), TextColor(MUTED)));
+    });
+}
+
 fn section(c: &mut ChildSpawnerCommands, title: &str) {
     c.spawn((Text::new(title), font(11.0), TextColor(MUTED), Node { margin: UiRect::top(px(6)), ..default() }));
 }
@@ -624,7 +670,7 @@ fn section(c: &mut ChildSpawnerCommands, title: &str) {
 /// Something you're carrying things in: its name, how full it is, a sort button and its cells.
 fn container(c: &mut ChildSpawnerCommands, name: &str, g: &Grid, r: GridRef) {
     let (used, all) = g.used();
-    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
+    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Case => 290.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
         t.spawn((Text::new(name.to_uppercase()), font(11.0), TextColor(TEXT.with_alpha(0.8))));
         t.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
             t.spawn((Text::new(format!("{used} / {all}")), font(11.0), TextColor(if used == all { Color::srgb(0.95, 0.55, 0.25) } else { MUTED })));
@@ -940,7 +986,7 @@ fn gear_slot(c: &mut ChildSpawnerCommands, g: GearSlot, w: f32, h: f32, inv: &In
         let short = it.id.def().short;
         t.spawn((Text::new(if it.mods.is_empty() { short.to_string() } else { format!("{short}  +{}", it.mods.len()) }), font(10.0), TextColor(TEXT.with_alpha(0.85)), shadow, Node { position_type: PositionType::Absolute, left: px(5), bottom: px(4), ..default() }, Pickable::IGNORE));
         let right = match crate::guns::capacity(&it) {
-            Some(cap) => Some(format!("{}/{cap}", it.loaded)),
+            Some(cap) => Some(it.rounds_known(cap)),
             None => extra,
         };
         wear_bar(t, &it);
@@ -1007,9 +1053,9 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
     let (w, h) = it.size();
     let base = it.id.tile_color();
     let label = if let Some(c) = crate::guns::capacity(it) {
-        format!("{}/{c}", it.loaded)
+        it.rounds_known(c)
     } else if let Some(c) = crate::mags::holds(it.id) {
-        format!("{}/{c}", it.loaded)
+        it.rounds_known(c)
     } else if it.count > 1 {
         it.count.to_string()
     } else if let Some((left, max)) = it.charge_left().filter(|(_, m)| *m > 1) {
@@ -1044,23 +1090,33 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
             ));
         }
         let shadow = TextShadow { offset: Vec2::splat(1.0), color: Color::srgba(0.0, 0.0, 0.0, 0.9) };
+        // Each on a dark strip of its own, or it's lost against a pale picture.
+        let strip = BackgroundColor(Color::srgba(0.02, 0.022, 0.02, 0.62));
+        let one_line = || TextLayout::default().with_no_wrap();
         t.spawn((
             Text::new(it.id.def().short),
+            one_line(),
             font(9.0),
-            TextColor(TEXT.with_alpha(0.85)),
+            TextColor(TEXT.with_alpha(0.95)),
             shadow,
-            Node { position_type: PositionType::Absolute, right: px(3), top: px(1), ..default() },
+            strip,
+            Node { position_type: PositionType::Absolute, right: px(0), top: px(0), padding: UiRect::horizontal(px(3)), ..default() },
             Pickable::IGNORE,
         ));
-        let mut count = t.spawn((Text::new(label), font(11.0), TextColor(ACCENT), shadow, Node { position_type: PositionType::Absolute, right: px(3), bottom: px(2), ..default() }, Pickable::IGNORE));
+        let bare = label.is_empty();
+        let mut count = t.spawn((Text::new(label), one_line(), font(11.0), TextColor(ACCENT), shadow, if bare { BackgroundColor(Color::NONE) } else { strip }, Node { position_type: PositionType::Absolute, right: px(0), bottom: px(0), padding: UiRect::horizontal(px(3)), ..default() }, Pickable::IGNORE));
         if let Some(cap) = crate::mags::holds(it.id) {
             count.insert(RoundsLeft(it.uid));
-            let f = it.loaded as f32 / cap as f32;
+            let f = it.heft(cap);
             t.spawn((Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), top: px(0), width: px(4), flex_direction: FlexDirection::ColumnReverse, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)), Pickable::IGNORE))
                 .with_child((RoundsBar(it.uid), Node { width: percent(100), height: percent(f * 100.0), ..default() }, BackgroundColor(BRASS), Pickable::IGNORE));
         }
         if !it.mods.is_empty() {
             t.spawn((Text::new(format!("+{}", it.mods.len())), font(10.0), TextColor(Color::srgb(0.62, 0.78, 0.50)), shadow, Node { position_type: PositionType::Absolute, left: px(3), bottom: px(2), ..default() }, Pickable::IGNORE));
+        }
+        if let Some(g) = it.inside.as_ref().filter(|g| !g.items.is_empty()) {
+            let (used, all) = g.used();
+            t.spawn((Text::new(format!("{used}/{all}")), one_line(), font(10.0), TextColor(ACCENT), shadow, strip, Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), padding: UiRect::horizontal(px(3)), ..default() }, Pickable::IGNORE));
         }
         wear_bar(t, it);
     });
@@ -1193,7 +1249,7 @@ fn tooltip(
 ) {
     let lb = looting.0.and_then(|e| loot.get(e).ok());
     let item = ui.hover.and_then(|(r, x, y)| {
-        let g = if r == GridRef::Loot { lb.map(|l| &l.grid) } else { inv.grid(r) }?;
+        let g = seen(r, &inv, lb)?;
         let it = &g.items[g.at(x, y)?].item;
         Some((it.clone(), r == GridRef::Loot && lb.is_some_and(|l| l.is_hidden(it.uid))))
     })
@@ -1217,9 +1273,9 @@ fn tooltip(
         let (w, h) = it.size();
         let mut extra = format!("{cat}  |  {w}x{h}");
         if let Some(cap) = crate::guns::capacity(&it) {
-            extra += &format!("  |  {}/{cap} {}", it.loaded, it.round().map_or("", |r| r.def().short));
+            extra += &format!("  |  {} {}", it.rounds_known(cap), it.round().map_or("", |r| r.def().short));
         } else if let Some(cap) = crate::mags::holds(it.id) {
-            extra += &if it.loaded > 0 { format!("  |  {}/{cap} {}", it.loaded, it.round().map_or("", |r| r.def().short)) } else { format!("  |  empty, holds {cap}") };
+            extra += &if it.loaded > 0 { format!("  |  {} {}", it.rounds_known(cap), it.round().map_or("", |r| r.def().short)) } else { format!("  |  empty, holds {cap}") };
         } else if d.stack > 1 {
             extra += &format!("  |  {} / {}", it.count, d.stack);
         } else if let Some((left, max)) = it.charge_left().filter(|(_, m)| *m > 1) {
@@ -1228,6 +1284,12 @@ fn tooltip(
         extra += &format!("  |  {} kg", trim((it.weight() * 100.0).round() / 100.0));
         if it.id.magazine().is_some() || it.id.is_armour() {
             extra += &format!("\nCondition {:.0}%", it.condition * 100.0);
+        }
+        if let Some(g) = it.inside.as_ref().filter(|g| !g.items.is_empty()) {
+            let mut names: Vec<_> = g.items.iter().map(|p| if p.item.count > 1 { format!("{} {}", p.item.count, p.item.id.def().short) } else { p.item.id.def().short.to_string() }).collect();
+            let more = names.len().saturating_sub(6);
+            names.truncate(6);
+            extra += &format!("\nHolds {}{}", names.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() });
         }
         if !it.mods.is_empty() {
             extra += &format!("\nFitted: {}", it.mods.iter().map(|m| m.def().name).collect::<Vec<_>>().join(", "));
@@ -1340,7 +1402,7 @@ fn cursor(windows: &Query<&Window>, scale: &UiScale) -> Option<Vec2> {
 /// With something on the cursor, the cells it would fill show green, or red if it won't go there.
 fn tint_cells(ui: Res<InvUi>, inv: Res<Inventory>, looting: Res<Looting>, loot: Query<&LootBox>, mut cells: Query<(&Cell, &mut BackgroundColor)>) {
     let spot = ui.held.as_ref().zip(ui.hover).and_then(|((it, _), (r, x, y))| {
-        let g = if r == GridRef::Loot { looting.0.and_then(|e| loot.get(e).ok()).map(|l| &l.grid) } else { inv.grid(r) }?;
+        let g = seen(r, &inv, looting.0.and_then(|e| loot.get(e).ok()))?;
         let (w, h) = it.size();
         let stacks = g.at(x, y).is_some_and(|i| g.items[i].item.id == it.id && it.id.def().stack > 1);
         Some((r, x, y, w, h, stacks || g.fits(w, h, x, y)))
@@ -1368,7 +1430,7 @@ fn goes_with(a: ItemId, b: ItemId) -> bool {
 /// rounds and parts for a gun, or the guns that take a part.
 fn light_tiles(ui: Res<InvUi>, inv: Res<Inventory>, looting: Res<Looting>, loot: Query<&LootBox>, mut tiles: Query<(&Tile, &mut BorderColor)>) {
     let over = ui.hover.and_then(|(r, x, y)| {
-        let g = if r == GridRef::Loot { looting.0.and_then(|e| loot.get(e).ok()).map(|l| &l.grid) } else { inv.grid(r) }?;
+        let g = seen(r, &inv, looting.0.and_then(|e| loot.get(e).ok()))?;
         let p = &g.items[g.at(x, y)?];
         Some((Some((r, p.x, p.y)), p.item.id))
     });
@@ -1409,7 +1471,8 @@ pub(crate) fn consume(id: ItemId, v: &mut Vitals, body: &mut Body) -> Option<Str
     Some(match id {
         ItemId::LakeWater => "Your stomach cramps. Boil it first next time.".into(),
         ItemId::HotStew | ItemId::PineTea => "Warm all the way down".into(),
-        _ if w > 0.0 => format!("Drank {}", id.def().name.to_lowercase()),
+        ItemId::Lemonade => "Flat, warm and wonderful".into(),
+        _ if w > e => format!("Drank {}", id.def().name.to_lowercase()),
         _ => format!("Ate {}", id.def().name.to_lowercase()),
     })
 }
@@ -1423,7 +1486,7 @@ pub(crate) fn effects(id: ItemId) -> Option<(f32, f32)> {
         ItemId::LakeWater => (0.0, 40.0),
         ItemId::HotStew => (70.0, 10.0),
         ItemId::PineTea => (8.0, 45.0),
-        _ => return None,
+        _ => return crate::goods::feeds(id),
     })
 }
 
@@ -1441,9 +1504,10 @@ pub fn load_label(load: &crate::items::Load) -> (&'static str, Color) {
 /// Put the held item down at (x, y) in grid `r`, swapping with a single item underneath if the
 /// held one fits in its place. Leaves it held (and says so) if it doesn't fit.
 #[allow(clippy::too_many_arguments)]
-fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox>, r: GridRef, x: u8, y: u8, notify: &mut MessageWriter<Notify>, sfx: &mut MessageWriter<crate::audio::Sfx>) {
+fn place_held(ui: &mut InvUi, inv: &mut Inventory, mut loot_box: Option<&mut LootBox>, r: GridRef, x: u8, y: u8, notify: &mut MessageWriter<Notify>, sfx: &mut MessageWriter<crate::audio::Sfx>) {
     let Some((item, origin)) = ui.held.take() else { return };
-    let g = if r == GridRef::Loot { loot_box.map(|l| &mut l.grid) } else { inv.grid_mut(r) };
+    let far = away(r, inv);
+    let g = grid_in(r, inv, loot_box.as_deref_mut());
     let Some(g) = g else {
         ui.held = Some((item, origin));
         return;
@@ -1452,7 +1516,7 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
     if let Some(i) = g.at(x, y).filter(|i| g.items[*i].item.uid != item.uid) {
         let under = &mut g.items[i].item;
         if crate::mags::holds(under.id).is_some() && under.id.rounds().contains(&item.id) {
-            if r == GridRef::Loot {
+            if far {
                 notify.write(Notify("Take the magazine first".into()));
                 ui.held = Some((item, origin));
                 return;
@@ -1464,6 +1528,18 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
                 None => Some(item),
             };
             ui.held = back.and_then(|it| inv.stow(it)).map(|it| (it, None));
+            inv.dirty = true;
+            ui.dirty = true;
+            return;
+        }
+        // Dropped on a case it goes inside, if it's something that case is for.
+        open_up(under);
+        if let Some(case) = under.inside.as_mut().filter(|c| c.takes(item.id)) {
+            ui.held = case.insert(item).map(|it| (it, origin));
+            if ui.held.is_some() {
+                notify.write(Notify("There's no room left in there".into()));
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
             inv.dirty = true;
             ui.dirty = true;
             return;
@@ -1489,7 +1565,7 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
             if let Some(i) = g.at(x, y) {
                 let under = g.items.remove(i);
                 let (w, h) = item.size();
-                if g.fits(w, h, x, y) && under.item.id != item.id {
+                if g.takes(item.id) && g.fits(w, h, x, y) && under.item.id != item.id {
                     g.items.push(crate::items::Placed { item: item.clone(), x, y });
                     swapped = Some(under.item);
                 } else {
@@ -1502,8 +1578,8 @@ fn place_held(ui: &mut InvUi, inv: &mut Inventory, loot_box: Option<&mut LootBox
                     true
                 }
                 None => {
+                    notify.write(Notify(if g.takes(item.id) { "Doesn't fit there" } else { "That doesn't go in there" }.into()));
                     ui.held = Some((item, origin));
-                    notify.write(Notify("Doesn't fit there".into()));
                     false
                 }
             }
@@ -1536,8 +1612,7 @@ fn on_cell_drag_start(
     if r == GridRef::Loot && still_hidden(loot_box.as_deref(), x, y) {
         return;
     }
-    let g = if r == GridRef::Loot { loot_box.as_mut().map(|l| &mut l.grid) } else { inv.grid_mut(r) };
-    let Some(g) = g else { return };
+    let Some(g) = grid_in(r, &mut inv, loot_box.as_deref_mut()) else { return };
     let Some(i) = g.at(x, y) else { return };
     let placed = g.items.remove(i);
     ui.held = Some((placed.item, Some((r, placed.x, placed.y))));
@@ -1578,9 +1653,9 @@ fn drop_dragged(
         match origin {
             Some((r, x, y)) if on_gear.is_some() || target != origin => place_held(&mut ui, &mut inv, loot_box.as_deref_mut(), r, x, y, &mut notify, &mut sfx),
             None => {
-                if let Some(s) = ui.held_slot.filter(|s| inv.slot(*s).is_none()) {
+                if let Some(s) = ui.held_slot.filter(|s| gear_item(&inv, *s).is_none()) {
                     if let Some((it, _)) = ui.held.take() {
-                        let _ = inv.equip(s, it);
+                        let _ = if let GearSlot::Weapon(s) = s { inv.equip(s, it) } else { inv.equip_container(it) };
                         ui.dirty = true;
                     }
                 }
@@ -1623,7 +1698,12 @@ fn loot_labels(mut q: Query<(&LootBox, &mut Interactable), (Changed<LootBox>, Wi
             continue;
         }
         let name = lb.name.to_lowercase();
-        let label = if !lb.hidden.is_empty() {
+        let label = if lb.name == crate::drive::TRUCK_BED {
+            match lb.grid.items.len() {
+                0 => "Access storage: empty".to_string(),
+                n => format!("Access storage ({n})"),
+            }
+        } else if !lb.hidden.is_empty() {
             format!("Search {name}")
         } else if lb.grid.items.is_empty() {
             format!("{}: empty", lb.name)
@@ -1655,7 +1735,7 @@ fn on_cell_click(
     let mut loot_box = looting.0.and_then(|e| loot.get_mut(e).ok());
     macro_rules! grid {
         () => {
-            if r == GridRef::Loot { loot_box.as_mut().map(|l| &mut l.grid) } else { inv.grid_mut(r) }
+            grid_in(r, &mut inv, loot_box.as_deref_mut())
         };
     }
     match ev.button {
@@ -1681,16 +1761,17 @@ fn on_cell_click(
             let Some(i) = g.at(x, y) else { return };
             let placed = g.items.remove(i);
             if shift {
-                let rest = if r == GridRef::Loot {
+                let rest = if matches!(r, GridRef::Loot | GridRef::Case) {
                     inv.add(placed.item)
+                } else if let Some(case) = grid_in(GridRef::Case, &mut inv, loot_box.as_deref_mut()).filter(|c| c.takes(placed.item.id)) {
+                    case.insert(placed.item)
                 } else if let Some(lb) = loot_box.as_mut() {
                     lb.grid.insert(placed.item)
                 } else {
                     Some(placed.item)
                 };
                 if let Some(it) = rest {
-                    let g = if r == GridRef::Loot { loot_box.as_mut().map(|l| &mut l.grid) } else { inv.grid_mut(r) };
-                    if let Some(g) = g {
+                    if let Some(g) = grid!() {
                         g.items.push(crate::items::Placed { item: it, x: placed.x, y: placed.y });
                     }
                     notify.write(Notify("No room".into()));
@@ -1716,9 +1797,34 @@ fn on_cell_click(
     }
 }
 
-/// The grid `r`: one of the player's, or the open container's.
+/// The grid `r`: one of the player's, or the open container's, or that of a case or a vest in either.
 fn grid_in<'a>(r: GridRef, inv: &'a mut Inventory, lb: Option<&'a mut LootBox>) -> Option<&'a mut Grid> {
-    if r == GridRef::Loot { lb.map(|l| &mut l.grid) } else { inv.grid_mut(r) }
+    match r {
+        GridRef::Loot => lb.map(|l| &mut l.grid),
+        GridRef::Case if away(r, inv) => lb?.grid.case_mut(inv.open?),
+        _ => inv.grid_mut(r),
+    }
+}
+
+/// The same, only to look at.
+fn seen<'a>(r: GridRef, inv: &'a Inventory, lb: Option<&'a LootBox>) -> Option<&'a Grid> {
+    match r {
+        GridRef::Loot => lb.map(|l| &l.grid),
+        GridRef::Case if away(r, inv) => lb?.grid.case(inv.open?),
+        _ => inv.grid(r),
+    }
+}
+
+/// Whether what's in `r` isn't on you: it's in the open container, or in something that is.
+fn away(r: GridRef, inv: &Inventory) -> bool {
+    r == GridRef::Loot || r == GridRef::Case && inv.grid(GridRef::Case).is_none()
+}
+
+/// Vests and packs from before they could be packed with things in them get their room.
+fn open_up(it: &mut Item) {
+    if it.inside.is_none() {
+        it.inside = crate::goods::inside(it.id);
+    }
 }
 
 /// What the right-click menu offers for an item, best first.
@@ -1726,7 +1832,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     let mut v = vec![(MenuAct::Examine, "Examine")];
     let in_loot = r == GridRef::Loot;
     match it.id.def().cat {
-        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea) => v.push((MenuAct::Use, "Drink")),
+        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea | ItemId::Lemonade) => v.push((MenuAct::Use, "Drink")),
         Category::Food => v.push((MenuAct::Use, "Eat")),
         Category::Medical if !in_loot => v.push((MenuAct::Use, "Use")),
         Category::Ammo if matches!(it.id, ItemId::FragGrenade | ItemId::SmokeGrenade) => {}
@@ -1737,7 +1843,8 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
             v.push((MenuAct::Insert, "Reload with this"));
         }
         Category::Weapon | Category::Tool | Category::Helmet if !in_loot => v.push((MenuAct::Equip, "Equip")),
-        Category::Backpack | Category::Rig => v.push((MenuAct::Use, "Equip")),
+        Category::Backpack | Category::Rig => v.extend([(MenuAct::Open, "Open"), (MenuAct::Use, "Equip")]),
+        Category::Case => v.push((MenuAct::Open, "Open")),
         _ => {}
     }
     if !in_loot && !crate::guns::slots(it.id).is_empty() {
@@ -1749,6 +1856,9 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     if !in_loot && it.loaded > 0 && (it.id.magazine().is_some() || crate::mags::holds(it.id).is_some()) {
         v.push((MenuAct::Unload, "Unload rounds"));
     }
+    if !in_loot && !it.sure() && (it.id.magazine().is_some() || crate::mags::holds(it.id).is_some()) {
+        v.insert(1, (MenuAct::Count, "Count the rounds"));
+    }
     v.push(if in_loot { (MenuAct::Take, "Take") } else { (MenuAct::Discard, "Discard") });
     v
 }
@@ -1758,12 +1868,18 @@ fn slot_actions(it: &Item, in_hands: bool) -> Vec<(MenuAct, &'static str)> {
     if it.id.helmet().is_some() {
         return vec![(MenuAct::Examine, "Examine"), (MenuAct::Unequip, "Take off"), (MenuAct::Discard, "Discard")];
     }
+    if it.id.grid().is_some() {
+        return vec![(MenuAct::Examine, "Examine"), (MenuAct::Unequip, "Take off, with what's in it")];
+    }
     let mut v = vec![(MenuAct::Examine, "Examine"), (MenuAct::Use, if in_hands { "Put away" } else { "Hold in hands" })];
     if !crate::guns::slots(it.id).is_empty() {
         v.push((MenuAct::Modify, "Modify"));
     }
     if it.id.magazine().is_some() && it.loaded > 0 {
         v.push((MenuAct::Unload, "Unload rounds"));
+    }
+    if it.id.magazine().is_some() && !it.sure() {
+        v.insert(1, (MenuAct::Count, "Check the magazine"));
     }
     v.push((MenuAct::Unequip, "Unequip (to your bags)"));
     v.push((MenuAct::Discard, "Discard"));
@@ -1806,6 +1922,12 @@ fn slot_act(s: Slot, act: MenuAct, inv: &mut Inventory, ui: &mut InvUi, notify: 
     match act {
         MenuAct::Examine => ui.examine = Some((it, GridRef::Pockets)),
         MenuAct::Use => inv.hands = if inv.hands == Some(it.uid) { None } else { Some(it.uid) },
+        MenuAct::Count => {
+            if let Some(gun) = inv.find_mut(it.uid) {
+                gun.known = Some(gun.loaded);
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Press, at: None });
+        }
         MenuAct::Unload => {
             let Some(ammo) = it.round() else { return };
             let n = it.loaded;
@@ -1846,12 +1968,13 @@ fn slot_act(s: Slot, act: MenuAct, inv: &mut Inventory, ui: &mut InvUi, notify: 
 /// Eat, drink, use, hold or equip the item at (x, y).
 #[allow(clippy::too_many_arguments)]
 fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut lb: Option<&mut LootBox>, vitals: &mut Vitals, body: &mut Body, start: &mut Option<(u32, Option<Part>)>, load: &mut Option<ItemId>, notify: &mut MessageWriter<Notify>) {
+    let far = away(r, inv);
     let Some(g) = grid_in(r, inv, lb.as_deref_mut()) else { return };
     let Some(i) = g.at(x, y) else { return };
     let it = g.items[i].item.clone();
     match it.id.def().cat {
         Category::Medical => {
-            if r == GridRef::Loot {
+            if far {
                 notify.write(Notify("Take it first".into()));
                 return;
             }
@@ -1863,7 +1986,7 @@ fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut l
             }
         }
         Category::Ammo => {
-            if r == GridRef::Loot {
+            if far {
                 notify.write(Notify("Take it first".into()));
                 return;
             }
@@ -1874,7 +1997,7 @@ fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut l
             *load = Some(it.id);
         }
         // From your own gear it takes a moment, with your hands full (see `health::medic`).
-        Category::Food if r != GridRef::Loot => {
+        Category::Food if !far => {
             if effects(it.id).is_some() {
                 *start = Some((it.uid, None));
             }
@@ -1894,7 +2017,7 @@ fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut l
             }
         }
         Category::Weapon | Category::Tool => {
-            if r == GridRef::Loot {
+            if far {
                 notify.write(Notify("Take it first".into()));
             } else {
                 inv.hands = Some(it.uid);
@@ -1939,6 +2062,27 @@ fn on_menu(
     let Ok(&MenuButton(act)) = buttons.get(ev.event_target()) else { return };
     if let Some((s, _)) = ui.slot_menu.take() {
         ui.dirty = true;
+        let GearSlot::Weapon(s) = s else {
+            let Some(it) = gear_item(&inv, s) else { return };
+            match act {
+                MenuAct::Examine => ui.examine = Some((it, GridRef::Pockets)),
+                _ => {
+                    // Into the box that's open, or the cursor holds it.
+                    let Some(it) = inv.take_off(it.id.def().cat) else { return };
+                    let mut lb = looting.0.and_then(|e| loot.get_mut(e).ok());
+                    let rest = match lb.as_deref_mut() {
+                        Some(l) => l.grid.insert(it),
+                        None => inv.stow(it),
+                    };
+                    if let Some(it) = rest {
+                        ui.held = Some((it, None));
+                        ui.held_slot = Some(s);
+                    }
+                    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+                }
+            }
+            return;
+        };
         if act == MenuAct::Modify {
             // The bench works on whatever is in your hands.
             inv.hands = inv.slot(s).map(|i| i.uid);
@@ -1956,7 +2100,7 @@ fn on_menu(
     match act {
         MenuAct::Examine => {
             let item = grid_in(r, &mut inv, lb.as_deref_mut()).and_then(|g| g.at(x, y).map(|i| g.items[i].item.clone()));
-            ui.examine = item.map(|it| (it, r));
+            ui.examine = item.map(|it| (it, if away(r, &inv) { GridRef::Loot } else { r }));
         }
         MenuAct::Use => {
             let (mut start, mut load) = (None, None);
@@ -2002,6 +2146,14 @@ fn on_menu(
             }
         }
         MenuAct::Unequip => {}
+        MenuAct::Open => {
+            let uid = grid_in(r, &mut inv, lb.as_deref_mut()).and_then(|g| {
+                let i = g.at(x, y)?;
+                open_up(&mut g.items[i].item);
+                Some(g.items[i].item.uid)
+            });
+            inv.open = uid;
+        }
         MenuAct::Load | MenuAct::LoadAll => {
             let Some(it) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.clone())) else { return };
             let jobs = if act == MenuAct::Load {
@@ -2029,6 +2181,15 @@ fn on_menu(
             let Some(uid) = inv.grid(r).and_then(|g| g.at(x, y).map(|i| g.items[i].item.uid)) else { return };
             ui.press.push(Press { mag: uid, with: None, out: true });
         }
+        MenuAct::Count => {
+            if let Some(g) = inv.grid_mut(r)
+                && let Some(i) = g.at(x, y)
+            {
+                let it = &mut g.items[i].item;
+                it.known = Some(it.loaded);
+            }
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Press, at: None });
+        }
         MenuAct::Unload => {
             let Some(g) = inv.grid_mut(r) else { return };
             let Some(i) = g.at(x, y) else { return };
@@ -2047,11 +2208,13 @@ fn on_menu(
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
         }
         MenuAct::Take => {
-            let Some(l) = lb.as_deref_mut() else { return };
-            let Some(i) = l.grid.at(x, y) else { return };
-            let placed = l.grid.items.remove(i);
-            if let Some(rest) = inv.add(placed.item) {
-                l.grid.items.push(crate::items::Placed { item: rest, x: placed.x, y: placed.y });
+            let Some(g) = grid_in(r, &mut inv, lb.as_deref_mut()) else { return };
+            let Some(i) = g.at(x, y) else { return };
+            let placed = g.items.remove(i);
+            if let Some(rest) = inv.add(placed.item)
+                && let Some(g) = grid_in(r, &mut inv, lb.as_deref_mut())
+            {
+                g.items.push(crate::items::Placed { item: rest, x: placed.x, y: placed.y });
                 notify.write(Notify("No room".into()));
             }
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPick, at: None });
@@ -2087,16 +2250,16 @@ fn rounds_left(inv: Res<Inventory>, pressing: Res<crate::mags::Pressing>, mut te
     if !inv.is_changed() && !pressing.is_changed() {
         return;
     }
-    let now = |uid: u32| inv.find(uid).and_then(|m| Some((m.loaded, crate::mags::holds(m.id)?)));
+    let now = |uid: u32| inv.find(uid).and_then(|m| crate::mags::holds(m.id).map(|cap| (m.rounds_known(cap), m.heft(cap))));
     for (l, mut t, mut c) in &mut texts {
-        if let Some((n, cap)) = now(l.0) {
-            t.set_if_neq(Text::new(format!("{n}/{cap}")));
+        if let Some((words, _)) = now(l.0) {
+            t.set_if_neq(Text::new(words));
             c.set_if_neq(TextColor(if pressing.jobs.front().is_some_and(|j| j.mag == l.0) { Color::srgb(0.98, 0.93, 0.78) } else { ACCENT }));
         }
     }
     for (b, mut n) in &mut bars {
-        if let Some((have, cap)) = now(b.0) {
-            let h = percent(have as f32 / cap as f32 * 100.0);
+        if let Some((_, full)) = now(b.0) {
+            let h = percent(full * 100.0);
             if n.height != h {
                 n.height = h;
             }
@@ -2190,7 +2353,7 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
         let ammo = it.round().unwrap_or(ItemId::Ammo9);
         let b = crate::ballistics::round(ammo);
         v.push(("LOADED WITH".into(), ammo.def().name.trim_end_matches(" rounds").to_string()));
-        v.push(("MAGAZINE".into(), format!("{} / {}", it.loaded, crate::guns::capacity(it).unwrap_or(0))));
+        v.push(("MAGAZINE".into(), it.rounds_known(crate::guns::capacity(it).unwrap_or(0))));
         v.push(("DAMAGE".into(), if b.pellets > 1 { format!("{} x {:.0}", b.pellets, b.damage) } else { format!("{:.0}", b.damage) }));
         v.push(("PENETRATION".into(), format!("{:.0}", b.pen)));
         v.push(("MUZZLE SPEED".into(), format!("{:.0} m/s", b.speed * g.barrel)));
@@ -2215,7 +2378,7 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
         v.push(("GOES THROUGH".into(), format!("{:.0} cm of wood", b.wood)));
     }
     if let Some(cap) = crate::mags::holds(it.id) {
-        v.push(("ROUNDS".into(), format!("{} / {cap}", it.loaded)));
+        v.push(("ROUNDS".into(), if it.sure() { it.rounds_known(cap) } else { format!("{}. Count them to be sure", by_feel(it.heft(cap))) }));
         v.push((if it.loaded > 0 { "LOADED WITH" } else { "TAKES" }.into(), it.round().map_or(String::new(), |r| r.def().name.trim_end_matches(" rounds").to_string())));
         v.push(("TO FILL IT".into(), format!("{:.0} s, before any skill at it", crate::mags::per_round(it.id) * cap as f32)));
     }
@@ -2245,7 +2408,7 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
             v.push((if it.id == ItemId::Medkit { "HEALING LEFT" } else { "USES LEFT" }.into(), format!("{c} / {max}")));
         }
     }
-    if let Some((rating, covers)) = it.id.armour().map(|(r, belly)| (r, if belly { "chest and belly" } else { "chest" })).or(it.id.helmet().map(|r| (r, "head"))) {
+    if let Some((rating, covers)) = it.id.armour().map(|(r, belly)| (r, if belly { "chest and stomach" } else { "chest" })).or(it.id.helmet().map(|r| (r, "head"))) {
         v.push(("ARMOUR".into(), format!("{rating:.0}, {covers}")));
         v.push((if covers == "head" { "SHELL" } else { "PLATES" }.into(), format!("{:.0}%", it.condition * 100.0)));
         let stops: Vec<&str> = AMMO.into_iter().filter(|a| crate::ballistics::pen_chance(crate::ballistics::round(*a).pen, rating, it.condition) < 0.35).map(|a| a.def().short).collect();
@@ -2343,8 +2506,13 @@ fn drop_on_gear(g: GearSlot, ui: &mut InvUi, inv: &mut Inventory, notify: &mut M
 }
 
 /// Take what's equipped in slot `s` onto the cursor.
-fn pick_from_slot(s: Slot, ui: &mut InvUi, inv: &mut Inventory, sfx: &mut MessageWriter<crate::audio::Sfx>) -> bool {
-    let Some(it) = inv.unequip(s) else { return false };
+fn pick_from_slot(s: GearSlot, ui: &mut InvUi, inv: &mut Inventory, sfx: &mut MessageWriter<crate::audio::Sfx>) -> bool {
+    let off = match s {
+        GearSlot::Weapon(s) => inv.unequip(s),
+        GearSlot::Rig => inv.take_off(Category::Rig),
+        GearSlot::Backpack => inv.take_off(Category::Backpack),
+    };
+    let Some(it) = off else { return false };
     ui.held = Some((it, None));
     ui.held_slot = Some(s);
     ui.dirty = true;
@@ -2364,30 +2532,28 @@ fn on_gear_click(ev: On<PointerClick>, gears: Query<&GearSlot>, mut inv: ResMut<
             }
             if ui.held.is_some() {
                 drop_on_gear(g, &mut ui, &mut inv, &mut notify, &mut sfx);
-            } else if let GearSlot::Weapon(s) = g {
-                pick_from_slot(s, &mut ui, &mut inv, &mut sfx);
+            } else {
+                pick_from_slot(g, &mut ui, &mut inv, &mut sfx);
             }
         }
         PointerButton::Secondary => {
-            if let (GearSlot::Weapon(s), None) = (g, &ui.held) {
-                if inv.slot(s).is_some() {
-                    let at = cursor(&windows, &scale).unwrap_or(Vec2::new(400.0, 300.0));
-                    ui.menu = None;
-                    ui.slot_menu = Some((s, at));
-                    ui.dirty = true;
-                }
+            if ui.held.is_none() && gear_item(&inv, g).is_some() {
+                let at = cursor(&windows, &scale).unwrap_or(Vec2::new(400.0, 300.0));
+                ui.menu = None;
+                ui.slot_menu = Some((g, at));
+                ui.dirty = true;
             }
         }
         _ => {}
     }
 }
 
-/// Dragging from a weapon or tool slot picks the item up; it drops where the button is released.
+/// Dragging from a slot picks the item up; it drops where the button is released.
 fn on_gear_drag_start(ev: On<PointerDragStart>, gears: Query<&GearSlot>, mut inv: ResMut<Inventory>, mut ui: ResMut<InvUi>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     if ev.button != PointerButton::Primary || ui.held.is_some() {
         return;
     }
-    if let Ok(&GearSlot::Weapon(s)) = gears.get(ev.event_target()) {
+    if let Ok(&s) = gears.get(ev.event_target()) {
         if pick_from_slot(s, &mut ui, &mut inv, &mut sfx) {
             ui.dragging = true;
         }
@@ -2451,4 +2617,4 @@ fn still_hidden(lb: Option<&LootBox>, x: u8, y: u8) -> bool {
 pub use crate::drops::drop_at;
 
 /// Every kind of round, for the armour panel.
-const AMMO: [ItemId; 10] = [ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];
+const AMMO: [ItemId; 13] = [ItemId::Ammo303, ItemId::Ammo556, ItemId::Ammo45, ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];

@@ -1,11 +1,12 @@
 //! The journal: the map of Redmarch (M), the task log (J) and your skills.
 //!
-//! The map shows the eight territories, with the one you're in drawn in detail (minimap.rs): roll the
+//! The map shows the twelve territories, with the one you're in drawn in detail (minimap.rs): roll the
 //! wheel to go in, drag to move about, click to put up a mark of your own. The log lists open and finished tasks; click one to follow it on the HUD.
 
 #![allow(deprecated)]
 
 use crate::{
+    factions::{Crests, Naming, Ties},
     UiMode, fonts,
     hud::font,
     items::Inventory,
@@ -31,6 +32,7 @@ pub enum Tab {
     Map,
     Tasks,
     Skills,
+    Factions,
 }
 
 #[derive(Resource, Default)]
@@ -59,6 +61,11 @@ impl Journal {
         self.open_at(Tab::Map);
     }
 
+    /// Something it shows has changed.
+    pub fn stale(&mut self) {
+        self.dirty = true;
+    }
+
     /// Have it show `tab` when it next opens.
     pub fn open_at(&mut self, tab: Tab) {
         self.tab = tab;
@@ -78,19 +85,6 @@ enum JBtn {
 }
 
 
-/// The territories, west to east roughly as the story runs east to west: (name, blurb, centre
-/// on the overview in px, size in px).
-const TERRITORIES: [(&str, &str, Vec2, Vec2); 8] = [
-    ("Hollow Pines", "Forest round the old shelters. Market Row.", Vec2::new(430.0, 300.0), Vec2::new(120.0, 100.0)),
-    ("Cinderbrook", "A burned river town and its mill.", Vec2::new(318.0, 360.0), Vec2::new(110.0, 84.0)),
-    ("Ironreach Works", "Steelworks, rail yards, slag hills.", Vec2::new(330.0, 220.0), Vec2::new(116.0, 92.0)),
-    ("Barrow Fields", "Farmland, grain silos, mass graves.", Vec2::new(200.0, 400.0), Vec2::new(120.0, 84.0)),
-    ("Signal Hill", "The old radar station on the ridge.", Vec2::new(214.0, 150.0), Vec2::new(104.0, 92.0)),
-    ("Fort Varn", "The Garrison's fortress city.", Vec2::new(186.0, 272.0), Vec2::new(116.0, 96.0)),
-    ("Lowmere", "Flooded suburbs and the reservoir.", Vec2::new(80.0, 380.0), Vec2::new(104.0, 92.0)),
-    ("Westgate", "The border crossing. Beyond it, the Respite.", Vec2::new(64.0, 210.0), Vec2::new(100.0, 120.0)),
-];
-
 pub struct JournalPlugin;
 
 impl Plugin for JournalPlugin {
@@ -99,8 +93,9 @@ impl Plugin for JournalPlugin {
     }
 }
 
-fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<UiMode>, mut j: ResMut<Journal>, menu: Res<crate::menu::Menu>) {
-    if !menu.started {
+fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<UiMode>, mut j: ResMut<Journal>, menu: Res<crate::menu::Menu>, naming: Res<Naming>) {
+    // (Nor while a name's being typed.)
+    if !menu.started || naming.0.is_some() {
         return;
     }
     let map = binds.just_pressed(&keys, Action::Map);
@@ -154,6 +149,7 @@ fn rebuild(
     player: Query<&Transform, With<Player>>,
     (sheets, mut materials): (Res<crate::minimap::Sheets>, ResMut<Assets<crate::minimap::MapMaterial>>),
     roots: Query<Entity, With<JournalRoot>>,
+    (ties, naming, mut images, mut crests): (Res<Ties>, Res<Naming>, ResMut<Assets<Image>>, ResMut<Crests>),
     mut last: Local<(bool, u32)>,
 ) {
     let open = *mode == UiMode::Journal;
@@ -169,8 +165,8 @@ fn rebuild(
         return;
     }
     let tab = j.tab;
-    let at = player.single().map_or(Vec2::ZERO, |t| t.translation.xz());
-    let (at, mpp) = j.jump.take().or(j.view).unwrap_or((at, 2.0));
+    let me = player.single().map_or(Vec2::ZERO, |t| t.translation.xz());
+    let (at, mpp) = j.jump.take().or(j.view).unwrap_or((me, 2.0));
     let pane = crate::minimap::Pane { size: Vec2::splat(MAP), at, mpp, turn: 0.0, round: false, big: true };
     // Default selection: the followed task, else the first open one.
     if j.selected.is_none_or(|s| s >= story.defs.len() || story.status[s] == Status::Locked) {
@@ -192,9 +188,9 @@ fn rebuild(
             root.spawn(Node { align_items: AlignItems::End, column_gap: px(36), ..default() }).with_children(|h| {
                 h.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|t| {
                     t.spawn((Text::new("REDMARCH"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(5.0), TextColor(GOLD)));
-                    t.spawn((Text::new("HOLLOW PINES"), fonts::title(44.0), LetterSpacing::Px(3.0), TextColor(INK)));
+                    t.spawn((Text::new(crate::region::REGION.lands[crate::region::REGION.land_at(me)].name.to_uppercase()), fonts::title(44.0), LetterSpacing::Px(3.0), TextColor(INK)));
                 });
-                for (label, t) in [("MAP  (M)", Tab::Map), ("TASKS  (J)", Tab::Tasks), ("SKILLS AND LEVEL", Tab::Skills)] {
+                for (label, t) in [("MAP  (M)", Tab::Map), ("TASKS  (J)", Tab::Tasks), ("SKILLS AND LEVEL", Tab::Skills), ("FACTIONS", Tab::Factions)] {
                     h.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, JBtn::Tab(t), Node { padding: UiRect::new(px(4), px(4), px(4), px(6)), border: UiRect::bottom(px(2)), margin: UiRect::bottom(px(6)), ..default() }, BorderColor::all(if t == tab { GOLD } else { Color::NONE })))
                         .with_child((Text::new(label), fonts::with(&fonts::TITLE_MEDIUM, 24.0), LetterSpacing::Px(3.0), TextColor(if t == tab { INK } else { DIM })));
                 }
@@ -204,9 +200,10 @@ fn rebuild(
                 h.spawn((Text::new(format!("Main tasks  {md} / {mt}        Side tasks  {sd} / {st}        Day {}", clock.day)), font(15.0), TextColor(DIM), Node { margin: UiRect::bottom(px(10)), ..default() }));
             });
             match tab {
-                Tab::Map => map_tab(root, pane, &sheets, &mut materials),
+                Tab::Map => map_tab(root, pane, &sheets, &mut materials, me),
                 Tab::Tasks => tasks_tab(root, &story, &inv, &clock, selected),
                 Tab::Skills => skills_tab(root, &skills, &level, chosen),
+                Tab::Factions => crate::factions::page(root, &ties, &naming, &mut images, &mut crests, clock.now()),
             }
             let help = if tab == Tab::Map { "Wheel: closer and further.   Drag: move about.   Click: put up a mark, or take one down.   Esc or the same key closes" } else { "Esc or the same key closes" };
             root.spawn((Text::new(help), font(12.0), TextColor(DIM)));
@@ -281,7 +278,8 @@ fn explore(
     }
 }
 
-fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: &crate::minimap::Sheets, materials: &mut Assets<crate::minimap::MapMaterial>) {
+fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: &crate::minimap::Sheets, materials: &mut Assets<crate::minimap::MapMaterial>, me: Vec2) {
+    let (lands, at) = (&crate::region::REGION.lands, crate::region::REGION.land_at(me));
     root.spawn(Node { column_gap: px(40), flex_grow: 1.0, ..default() }).with_children(|row| {
         // Hollow Pines in detail.
         row.spawn(Node { width: px(MAP), height: px(MAP), flex_shrink: 0.0, ..default() }).with_children(|m| {
@@ -296,12 +294,12 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
         });
         // All of Redmarch.
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(10), ..default() }).with_children(|col| {
-            col.spawn((Text::new("THE EIGHT TERRITORIES"), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
-            col.spawn((Node { width: px(520), height: px(470), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|o| {
+            col.spawn((Text::new("THE TWELVE TERRITORIES"), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
+            col.spawn((Node { width: px(710), height: px(424), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|o| {
                 // The way west, out to the Respite.
-                o.spawn((Text::new("< THE RESPITE"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(DONE), Node { position_type: PositionType::Absolute, left: px(2), top: px(130), ..default() }));
-                for (n, (name, blurb, c, size)) in TERRITORIES.iter().enumerate() {
-                    let here = n == 0;
+                o.spawn((Text::new("< THE RESPITE"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(DONE), Node { position_type: PositionType::Absolute, left: px(12), top: px(118), ..default() }));
+                for (n, land) in lands.iter().enumerate() {
+                    let (here, c, size) = (n == at, Vec2::new(355.0, 212.0) + land.at / HALF * Vec2::new(312.0, 206.0), Vec2::new(150.0, 62.0));
                     o.spawn((
                         Node {
                             position_type: PositionType::Absolute,
@@ -311,7 +309,7 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
                             height: px(size.y),
                             flex_direction: FlexDirection::Column,
                             justify_content: JustifyContent::End,
-                            padding: UiRect::all(px(7)),
+                            padding: UiRect::axes(px(8), px(5)),
                             border: UiRect::all(px(if here { 2.0 } else { 1.0 })),
                             ..default()
                         },
@@ -319,19 +317,16 @@ fn map_tab(root: &mut ChildSpawnerCommands, pane: crate::minimap::Pane, sheets: 
                         BackgroundColor(if here { Color::srgba(0.93, 0.76, 0.36, 0.12) } else { Color::srgba(0.0, 0.0, 0.0, 0.35) }),
                     ))
                     .with_children(|t| {
-                        t.spawn((Text::new(format!("{}", n + 1)), fonts::title(14.0), TextColor(if here { GOLD } else { DIM })));
-                        t.spawn((Text::new(name.to_uppercase()), fonts::title(17.0), LetterSpacing::Px(1.0), TextColor(if here { INK } else { DIM })));
-                        if here {
-                            t.spawn((Text::new("YOU ARE HERE"), font(10.0), TextColor(GOLD)));
-                        }
+                        t.spawn((Text::new(format!("{}{}", n + 1, if here { "   YOU ARE HERE" } else { "" })), fonts::title(13.0), LetterSpacing::Px(1.0), TextColor(if here { GOLD } else { DIM })));
+                        t.spawn((Text::new(land.name.to_uppercase()), fonts::title(17.0), LetterSpacing::Px(1.0), TextColor(if here { INK } else { DIM })));
                     });
-                    let _ = blurb;
                 }
             });
-            for (n, (name, blurb, ..)) in TERRITORIES.iter().enumerate() {
-                let state = if n == 0 { "" } else { "  (not reachable yet)" };
-                col.spawn((Text::new(format!("{}  {}: {}{state}", n + 1, name, blurb)), font(13.0), TextColor(if n == 0 { INK } else { DIM })));
-            }
+            col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|list| {
+                for (n, land) in lands.iter().enumerate() {
+                    list.spawn((Text::new(format!("{}  {}: {}", n + 1, land.name, land.about)), font(13.0), TextColor(if n == at { INK } else { DIM })));
+                }
+            });
         });
     });
 }
@@ -347,7 +342,7 @@ struct Detail;
 fn skills_tab(root: &mut ChildSpawnerCommands, skills: &Skills, level: &Level, chosen: Option<Skill>) {
     root.spawn(Node { column_gap: px(36), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|row| {
         row.spawn(Node { width: px(336), flex_direction: FlexDirection::Column, row_gap: px(9), flex_shrink: 0.0, ..default() }).with_children(|c| you(c, level));
-        row.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, row_gap: px(10), ..default() }).with_children(|c| {
+        row.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|c| {
             for g in Group::ALL {
                 c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|c| {
                     c.spawn((Text::new(g.name()), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
@@ -404,25 +399,40 @@ fn short(s: Skill) -> &'static str {
     s.gun().map_or(s.name(), |g| g.def().short)
 }
 
+/// The skill you're pointing at: what it's about, what it does for you now, what the next rank and
+/// the tenth do, and how to get there.
 fn explain(d: &mut ChildSpawnerCommands, skills: &Skills, s: Skill) {
     let r = skills.rank(s);
+    let mastered = r >= skills::TOP;
     if let Some(img) = crate::icons::skill(s.key()) {
         d.spawn((ImageNode::new(img), Node { width: px(104), height: px(104), flex_shrink: 0.0, ..default() }));
     }
-    d.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), flex_grow: 1.0, ..default() }).with_children(|c| {
+    d.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(7), flex_grow: 1.0, flex_basis: px(0), ..default() }).with_children(|c| {
         c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Baseline, ..default() }).with_children(|h| {
             h.spawn((Text::new(s.name().to_uppercase()), fonts::title(26.0), LetterSpacing::Px(1.5), TextColor(INK)));
-            h.spawn((Text::new(if r >= skills::TOP { "MASTERED".to_string() } else { format!("RANK {r} OF {}", skills::TOP) }), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(if r > 0 { GOLD } else { DIM })));
+            h.spawn((Text::new(if mastered { "MASTERED".to_string() } else { format!("RANK {r} OF {}", skills::TOP) }), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(if r > 0 { GOLD } else { DIM })));
         });
         pips(c, skills, s, 6.0);
-        if r > 0 {
-            c.spawn((Text::new(s.gives(r)), font(15.0), TextColor(INK)));
-        }
-        if r < skills::TOP {
-            c.spawn((Text::new(format!("Rank {}:  {}", r + 1, s.gives(r + 1))), font(14.0), TextColor(if r > 0 { DIM } else { INK.with_alpha(0.75) })));
-        }
-        c.spawn((Text::new(format!("Rank {}:  {}", skills::TOP, s.top())), font(14.0), TextColor(if r >= skills::TOP { GOLD } else { GOLD.with_alpha(0.6) })));
-        c.spawn((Text::new(format!("To get better:  {}", s.how().to_lowercase())), font(13.0), TextColor(DIM)));
+        c.spawn((Text::new(s.about()), font(13.5), TextColor(INK.with_alpha(0.82))));
+        c.spawn(Node { column_gap: px(10), ..default() }).with_children(|row| {
+            let now = if r > 0 { s.gives(r) } else { "Nothing yet: the first rank comes quickly".into() };
+            let mut cell = |head: String, body: String, lit: bool, gold: bool| {
+                let edge = if gold { GOLD.with_alpha(if lit { 0.8 } else { 0.35 }) } else { LINE };
+                row.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(3), flex_grow: 1.0, flex_basis: px(0), padding: UiRect::axes(px(10), px(7)), border: UiRect::left(px(3)), ..default() }, BorderColor::all(edge), BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if lit { 0.045 } else { 0.015 }))))
+                    .with_children(|b| {
+                        b.spawn((Text::new(head), fonts::with(&fonts::TITLE_MEDIUM, 12.0), LetterSpacing::Px(2.0), TextColor(if gold { GOLD } else { DIM })));
+                        b.spawn((Text::new(body), font(13.5), TextColor(INK.with_alpha(if lit { 1.0 } else { 0.62 }))));
+                    });
+            };
+            cell("NOW".into(), now, r > 0, false);
+            if !mastered {
+                cell(format!("RANK {}", r + 1), s.gives(r + 1), false, false);
+            }
+            cell(format!("RANK {}", skills::TOP), if mastered { s.top().into() } else { format!("{}. {}", s.gives(skills::TOP), s.top()) }, mastered, true);
+        });
+        let (so_far, wanted) = skills.towards(s);
+        let how = if mastered { "Nothing left to learn, and you keep it when you die".into() } else { format!("{}.  Practice towards rank {}:  {so_far:.0} of {wanted:.0}", s.how(), r + 1) };
+        c.spawn((Text::new(how), font(13.0), TextColor(DIM)));
     });
 }
 

@@ -16,24 +16,36 @@
 //! - `reach=<handle|open|pick|press|key|dip>/<0..1>` your left hand partway through using something
 //! - `reload=<0..1>` holds a reload at that point (`dry` for an empty gun, `fast` in a hurry), `clearjam=`,
 //!   `check=` and `chamber=` likewise
+//! - `carry=<Item+Item>` swaps your pack or your rig for that one, `open=<case>` opens one with a few
+//!   things in it, `bedload` fills the bed of the nearest pickup
 //! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
 //! - `pinned=<0..1>` as if rounds were passing close
 //! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
+//! - `draw=<0..1>` that far through bringing up what's in your hands, `swing=<s>` that long into a
+//!   blow with an axe or a pickaxe (`bite` if it's hit something)
 //! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink)
 //! - `burst=<s>` fires the gun for that long, a second after the view changes (with `freeze` a little
 //!   over a second later, the cases are caught in the air)
 //! - `truck=<n>` puts you at the wheel of the nth pickup (yaw and pitch from straight ahead), with
 //!   `do=<forward|back|left|right|jump|light>+...` held down (light is a tap); `bytruck=<n>` stands you where x,z,yaw
-//!   say, measured from it
+//!   say, measured from it. Without either, `do=<forward|back|left|right|jump|sprint>+...` walks you off
+//! - `fly=<m>` holds you that far off the ground, with nothing in your hands
+//! - `own` puts your banner up over the site nearest to you, `ask` starts a talk with whoever's (or
+//!   whichever pole is) nearest, `factions` opens that page, `friends=<n>` has that many with you,
+//!   and `clash=<side>/<side>` stands three of each across from one another
+//! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
-//!   `HOLDOUT_YARD=x,z` puts one of everything you can build there
+//!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
+//!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
+//! - `train=<bag|bench|bar>` works out on the nearest of those, `pin=<0 to 1>` holding one moment
+//! - `settle=<n>` builds you a cabin on the most level ground near there (the log says where) and moves that many friends in, who build round it at once
 //!
 //! `HOLDOUT_WALLS=<file>` writes down everything solid within 70 m of the view, for the tests.
 
 use crate::{items::{Inventory, Item, ItemId}, player::Player, rtx::RtxState, settings::Settings, sky::{DayClock, ExposureState}, terrain::Terrain, weapons::Hands};
 use bevy::prelude::*;
 
-const WEAPONS: [ItemId; 10] = [ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
+const WEAPONS: [ItemId; 20] = [ItemId::L85, ItemId::No4, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Saiga12, ItemId::Vityaz, ItemId::Stechkin, ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
 
 #[derive(Resource)]
 struct LookFile(String);
@@ -49,8 +61,132 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(PreUpdate, truck.after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
         }
+    }
+}
+
+/// `settle=<n>`: a cabin of yours on level ground near the view, and that many friends come to live there, who
+/// get through the work as fast as it can be shown. `settle=<n>/<s>` stops them after
+/// that long.
+#[allow(clippy::too_many_arguments)]
+fn settle(
+    mut commands: Commands,
+    file: Res<LookFile>,
+    (a, world, terrain): (Option<Res<crate::building::BuildAssets>>, Option<Res<crate::world::WorldAssets>>, Option<Res<Terrain>>),
+    (mut colliders, mut grid, mut ties): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, ResMut<crate::factions::Ties>),
+    time: Res<Time>,
+    mut since: Local<Option<f32>>,
+) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Some(want) = line.split_whitespace().find_map(|w| w.strip_prefix("settle=")) else { return };
+    let (Some(a), Some(world), Some(terrain)) = (a, world, terrain) else { return };
+    let (n, long) = want.split_once('/').unwrap_or((want, "100000"));
+    let (Ok(n), Ok(long)) = (n.parse::<usize>(), long.parse::<f32>()) else { return };
+    let began = *since.get_or_insert_with(|| {
+        let at: Vec<f32> = line.split([',', ' ']).map_while(|v| v.parse().ok()).collect();
+        let cell = |v: f32| (v / crate::building::CELL).floor() as i32;
+        let at = crate::settle::level(Vec2::new(at[0], at[1]), &terrain, &colliders);
+        info!("settling at {at}");
+        for plan in crate::settle::house((cell(at.x), cell(at.y), 0), &terrain) {
+            crate::building::spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, crate::building::Make::Wood, true, None);
+        }
+        for p in crate::folk::PEOPLE.iter().step_by(3).take(n) {
+            ties.folk.insert(p.id.into(), crate::folk::Bond { friend: true, post: Some(crate::settle::HERE.into()), ..default() });
+        }
+        ties.rev += 1;
+        time.elapsed_secs()
+    });
+    ties.camp.rush = true;
+    ties.camp.work = if time.elapsed_secs() - began < long { 900.0 } else { 0.0 };
+}
+
+/// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.
+fn train(file: Res<LookFile>, pieces: Query<(Entity, &crate::building::Structure)>, me: Query<(&Player, &Transform)>, mut workout: ResMut<crate::gym::Workout>, mut mode: ResMut<crate::UiMode>, mut was: Local<String>) {
+    use crate::building::Piece;
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k));
+    let Some(what) = val("train=") else { return };
+    let want = match what {
+        "bag" => Piece::PunchBag,
+        "bench" => Piece::WeightBench,
+        _ => Piece::PullUpBar,
+    };
+    workout.pin = val("pin=").and_then(|p| p.parse().ok());
+    if *was != line
+        && let Ok((p, t)) = me.single()
+        && let Some((e, _)) = pieces.iter().filter(|(_, s)| s.piece == want).min_by(|a, b| a.1.plan.pos.distance(t.translation).total_cmp(&b.1.plan.pos.distance(t.translation)))
+    {
+        was.clone_from(&line);
+        workout.begin(e, want, (t.translation, p.yaw));
+    }
+    *mode = crate::UiMode::Workout;
+}
+
+/// `box=<0 to 2>`: a storage box of each make in a row in front of you, and with `inv` that one
+/// open, a full vest in it. `vest` opens the vest too.
+#[allow(clippy::too_many_arguments)]
+fn boxes(
+    file: Res<LookFile>,
+    mut commands: Commands,
+    (ba, wa): (Option<Res<crate::building::BuildAssets>>, Option<Res<crate::world::WorldAssets>>),
+    (mut colliders, mut grid, terrain): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, Option<Res<Terrain>>),
+    me: Query<(&Player, &Transform)>,
+    (mut looting, mut inv): (ResMut<crate::Looting>, ResMut<Inventory>),
+    mut made: Local<Vec<(Entity, u32)>>,
+) {
+    use crate::building::{Make, Piece, Slot};
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Some(n) = line.split_whitespace().find_map(|w| w.strip_prefix("box=")).and_then(|n| n.parse::<usize>().ok()) else { return };
+    let (Ok((p, t)), Some(ba), Some(wa), Some(terrain)) = (me.single(), ba, wa, terrain) else { return };
+    if made.is_empty() {
+        for (k, make) in [Make::Wood, Make::Stone, Make::Steel].into_iter().enumerate() {
+            let at = t.translation + Quat::from_rotation_y(p.yaw) * Vec3::new(k as f32 * 1.3 - 1.3, 0.0, -2.0);
+            let mut vest = Item::new(ItemId::ChestRig, 1);
+            for id in [ItemId::Bandage, ItemId::Mag545x30, ItemId::Water] {
+                vest.inside.as_mut().unwrap().insert(Item::new(id, 1));
+            }
+            made.push((Entity::PLACEHOLDER, vest.uid));
+            let mut g = crate::items::Grid::new(6, 5);
+            for it in [vest, Item::new(ItemId::Wood, 30), Item::new(ItemId::MetalParts, 12), Item::new(ItemId::Ammo545, 60), Item::new(ItemId::Medkit, 1)] {
+                g.insert(it);
+            }
+            let s = crate::save::StructureSave { piece: Piece::Storage, pos: at.with_y(terrain.height(at.x, at.z)).to_array(), yaw: p.yaw, depth: 0.0, slot: Slot::Free, hp: Piece::Storage.hp(make), make, fill: 0.0, on: false, storage: Some(g) };
+            made[k].0 = s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
+        }
+    }
+    let on = line.split_whitespace().any(|w| w == "inv");
+    looting.0 = on.then(|| made[n.min(2)].0);
+    if on && line.split_whitespace().any(|w| w == "vest") && inv.open.is_none() {
+        (inv.open, inv.dirty) = (Some(made[n.min(2)].1), true);
+    }
+}
+
+/// `bedload`: something to sell in the back of the nearest pickup.
+fn bedload(file: Res<LookFile>, me: Query<&GlobalTransform, With<Player>>, mut beds: Query<(&GlobalTransform, &mut crate::items::LootBox), With<crate::drive::Bed>>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Ok(me) = me.single() else { return };
+    if !line.split_whitespace().any(|w| w == "bedload") {
+        return;
+    }
+    let Some((_, mut b)) = beds.iter_mut().min_by(|a, b| a.0.translation().distance(me.translation()).total_cmp(&b.0.translation().distance(me.translation()))) else { return };
+    if b.grid.items.is_empty() {
+        for id in [ItemId::Batteries, ItemId::Mr133, ItemId::CopperWire, ItemId::CannedStew, ItemId::Medkit, ItemId::GoldChain, ItemId::M4] {
+            b.grid.insert(Item::new(id, 1));
+        }
+    }
+}
+
+/// `fly=<m>`.
+fn fly(file: Res<LookFile>, terrain: Res<Terrain>, mut player: Query<(&mut Player, &mut Transform)>, mut view: Query<&mut Visibility, With<crate::weapons::ViewModel>>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Some(h) = line.split_whitespace().find_map(|w| w.strip_prefix("fly=")?.parse::<f32>().ok()) else { return };
+    let mut at = line.split([',', ' ']).map_while(|v| v.parse::<f32>().ok());
+    let (Some(x), Some(z), Ok((mut p, mut t))) = (at.next(), at.next(), player.single_mut()) else { return };
+    p.vel = Vec3::ZERO;
+    t.translation = Vec3::new(x, terrain.height(x, z) + h, z);
+    for mut v in &mut view {
+        v.set_if_neq(Visibility::Hidden);
     }
 }
 
@@ -61,7 +197,7 @@ fn truck(
     file: Res<LookFile>,
     trucks: Query<(Entity, &crate::drive::Truck, &Children)>,
     things: Query<&crate::Interactable>,
-    driving: Res<crate::drive::Driving>,
+    mut driving: ResMut<crate::drive::Driving>,
     binds: Res<crate::settings::Binds>,
     terrain: Option<Res<Terrain>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -89,30 +225,25 @@ fn truck(
     }
     let all = crate::drive::doors(&trucks, &things);
     let of = |k: &str| val(k).and_then(|v| v.parse::<usize>().ok()).and_then(|i| all.get(i).copied());
-    if of("bytruck=").is_some() {
-        // Out of it first, if you were at the wheel.
-        let k = binds.key(Action::Interact);
-        if *n == 1 && driving.truck.is_some() {
-            keys.press(k);
-        } else if *n == 2 {
-            keys.release(k);
+    if let Some((_, _, m)) = of("bytruck=") {
+        if driving.truck.is_some() {
+            *driving = default();
         }
-    }
-    if let Some((_, _, m)) = of("bytruck=").filter(|_| (3..7).contains(&*n)) {
         let at = m.at + (Quat::from_rotation_y(m.yaw) * Vec3::new(x, 0.0, z)).xz();
-        info!("by the pickup at {:.1}, {:.1}: standing at {at:.1}, driving {}", m.at.x, m.at.y, driving.truck.is_some());
-        tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.1, at.y);
+        tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
         (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
     }
     if let Some((e, door, m)) = of("truck=") {
-        if *n == 2 && driving.truck != Some(e) {
+        if *n % 20 == 2 && driving.truck != Some(e) {
             tr.translation = Vec3::new(m.at.x, m.y, m.at.y);
             uses.write(crate::drive::Use(door, crate::Interact::Drive));
         }
         if *n > 1 {
             (p.yaw, p.pitch) = (m.yaw + yaw, pitch);
         }
-        for (name, a) in [("forward", Action::Forward), ("back", Action::Back), ("left", Action::Left), ("right", Action::Right), ("jump", Action::Jump), ("light", Action::Light)] {
+    }
+    if val("bytruck=").is_none() {
+        for (name, a) in [("forward", Action::Forward), ("back", Action::Back), ("left", Action::Left), ("right", Action::Right), ("jump", Action::Jump), ("sprint", Action::Sprint), ("light", Action::Light)] {
             let down = val("do=").is_some_and(|d| d.split('+').any(|w| w == name)) && (name != "light" || (8..10).contains(&*n));
             let k = binds.key(a);
             if down && !keys.pressed(k) {
@@ -120,6 +251,87 @@ fn truck(
             } else if !down && keys.pressed(k) {
                 keys.release(k);
             }
+        }
+    }
+}
+
+/// `bynode=` and `chop`.
+fn chop(file: Res<LookFile>, nodes: Query<(&crate::world::ResourceNode, &Transform), Without<Player>>, terrain: Option<Res<Terrain>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, u32)>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
+    let has = |w: &str| line.split_whitespace().any(|x| x == w);
+    if line != was.0 {
+        *was = (line.clone(), 0);
+    }
+    was.1 += 1;
+    let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    if let (3, Some(kind), &[x, z, yaw, ..]) = (was.1, line.split_whitespace().find_map(|w| w.strip_prefix("bynode=")), v.as_slice()) {
+        let from = Vec2::new(x, z);
+        if let Some((n, t)) = nodes.iter().filter(|(n, _)| format!("{:?}", n.kind) == kind).min_by(|a, b| a.1.translation.xz().distance(from).total_cmp(&b.1.translation.xz().distance(from))) {
+            let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+            let at = t.translation.xz() - crate::drive::ahead(yaw) * off;
+            tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
+            (p.yaw, p.pitch) = (yaw, if n.kind == crate::world::NodeKind::Tree { p.pitch } else { -0.5 });
+        }
+    }
+    let down = has("chop") && was.1 > 8;
+    if down && !mouse.pressed(MouseButton::Left) {
+        mouse.press(MouseButton::Left);
+    } else if !down && was.1 < 6 && mouse.pressed(MouseButton::Left) {
+        mouse.release(MouseButton::Left);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sides(
+    mut commands: Commands,
+    file: Res<LookFile>,
+    (terrain, assets): (Option<Res<Terrain>>, Option<Res<crate::ai::ScavAssets>>),
+    mut ties: ResMut<crate::factions::Ties>,
+    mut talk: MessageWriter<crate::story::TalkTo>,
+    who: Query<(Entity, &crate::Interactable, &GlobalTransform)>,
+    player: Query<&Transform, With<Player>>,
+    (mut journal, mut mode): (ResMut<crate::journal::Journal>, ResMut<crate::UiMode>),
+    mut rng: ResMut<crate::WorldRng>,
+    mut was: Local<(String, u32)>,
+) {
+    use crate::factions::{Held, Side, claims};
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let (Some(terrain), Some(assets), Ok(me)) = (terrain, assets, player.single()) else { return };
+    *was = if was.0 == line { (line.clone(), was.1 + 1) } else { (line.clone(), 0) };
+    let has = |w: &str| line.split_whitespace().any(|x| x == w);
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k));
+    if was.1 == 3 {
+        if has("own") {
+            if let Some(c) = claims().min_by(|a, b| a.frame.at.distance(me.translation.xz()).total_cmp(&b.frame.at.distance(me.translation.xz()))) {
+                ties.sites.insert(c.name.into(), Held { by: Side::Yours, guards: 2, since: -5.0, attack: None });
+                ties.founded = true;
+            }
+        }
+        if let Some(n) = val("friends=").and_then(|n| n.parse().ok()) {
+            for p in crate::folk::PEOPLE.iter().step_by(5).take(n) {
+                ties.folk.insert(p.id.into(), crate::folk::Bond { friend: true, along: true, ..default() });
+            }
+        }
+        if let Some((a, b)) = val("clash=").and_then(|c| c.split_once('/')) {
+            for (name, off) in [(a, -9.0f32), (b, 9.0)] {
+                let Some(side) = Side::ALL.into_iter().chain([Side::Loose, Side::Yours]).find(|s| format!("{s:?}") == name) else { continue };
+                for k in 0..3 {
+                    let at = me.translation + me.rotation * Vec3::new(off, 0.0, -11.0 - k as f32 * 2.2);
+                    let e = crate::ai::spawn_for(&mut commands, &assets, &terrain, at, at, false, crate::ai::Role::Scav, side, None, None, &mut rng.0);
+                    commands.entity(e).insert(crate::homes::Walker);
+                }
+            }
+        }
+    }
+    if was.1 == 4 && has("factions") {
+        journal.open_at(crate::journal::Tab::Factions);
+        *mode = crate::UiMode::Journal;
+    }
+    // (They take a moment to turn up.)
+    if was.1 > 4 && was.1 % 6 == 0 && has("ask") && *mode == crate::UiMode::Play {
+        if let Some((e, ..)) = who.iter().filter(|(_, i, _)| i.kind == crate::Interact::Talk).filter(|a| a.2.translation().distance(me.translation) < 60.0).min_by(|a, b| a.2.translation().distance(me.translation).total_cmp(&b.2.translation().distance(me.translation))) {
+            talk.write(crate::story::TalkTo(e));
         }
     }
 }
@@ -140,7 +352,7 @@ fn look(
     (mut ui, mut hidden): (Query<(Entity, &mut Visibility), (With<Node>, Without<ChildOf>)>, Local<Vec<(Entity, Visibility)>>),
     (mut last, mut frames): (Local<String>, Local<u32>),
     (mut reach, mut throws, mut vtime, mut stop, mut build): (ResMut<crate::reach::Reach>, MessageWriter<crate::grenade::Throw>, ResMut<Time<Virtual>>, Local<Option<f32>>, ResMut<crate::building::BuildState>),
-    (mut buttons, mut burst, mut sleep, colliders): (ResMut<ButtonInput<MouseButton>>, Local<Option<(f32, f32)>>, ResMut<crate::rest::Sleep>, Res<crate::physics::Colliders>),
+    (mut buttons, mut burst, mut sleep, colliders, mut lob): (ResMut<ButtonInput<MouseButton>>, Local<Option<(f32, f32)>>, ResMut<crate::rest::Sleep>, Res<crate::physics::Colliders>, ResMut<crate::throw_hand::ThrowHand>),
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     if stop.is_some_and(|t| vtime.elapsed_secs() >= t) {
@@ -163,7 +375,7 @@ fn look(
     clock.t = hour / 24.0;
     let has = |w: &str| words.contains(&w);
     let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
-    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || val("bench").is_some() || has("scope") || val("trade").is_some() {
+    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
         for (e, v) in hidden.drain(..) {
             if let Ok((_, mut u)) = ui.get_mut(e) {
                 *u = v;
@@ -181,7 +393,7 @@ fn look(
     if has("calm") {
         for (mut s, mut t) in &mut scavs {
             (s.awareness, s.last_seen) = (0.0, None);
-            if t.translation.with_y(0.0).distance(Vec3::new(x, 0.0, z)) < 14.0 && !s.dead {
+            if t.translation.with_y(0.0).distance(Vec3::new(x, 0.0, z)) < 14.0 && !s.dead && s.afar.is_none() {
                 t.translation.x += 60.0;
             }
         }
@@ -210,6 +422,12 @@ fn look(
     if let Some(left) = part("clearjam") {
         (hands.clear, hands.reload_total) = (Some(left), 2.0);
     }
+    if let Some(v) = val("draw").and_then(|v| v.parse::<f32>().ok()) {
+        (hands.raise, hands.away) = (v, None);
+    }
+    if let Some(v) = val("swing").and_then(|v| v.parse::<f32>().ok()) {
+        (hands.swing, hands.bite) = (Some((v, true)), has("bite"));
+    }
     if let Some(v) = val("inspect").and_then(|v| v.parse::<f32>().ok()) {
         hands.inspect = Some(v);
     }
@@ -229,6 +447,12 @@ fn look(
     } else {
         hands.thumb = None;
     }
+    // `lob=hold/<seconds>` a grenade held that long, `lob=thrown/<seconds>` that long after a hard throw.
+    lob.pin = val("lob").and_then(|v| v.split_once('/')).and_then(|(how, t)| {
+        use crate::throw_hand::Going;
+        let t = t.parse().ok()?;
+        Some((ItemId::FragGrenade, if how == "hold" { Going::Holding(t) } else { Going::Thrown { ago: t, held: crate::grenade::READY } }))
+    });
     if let Some((what, u)) = val("aid").and_then(|v| v.split_once('@')) {
         use ItemId::*;
         let all = [Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, PineTea, CannedStew, Crackers];
@@ -293,7 +517,8 @@ fn look(
         }
     }
     if let Some(who) = val("trade") {
-        deal.with((who == "corwin") as usize);
+        // A number: anybody, the people on the stalls included.
+        deal.with(who.parse().unwrap_or((who == "corwin") as usize));
     }
     p.want_prone = has("prone");
     p.prone = has("prone") as u8 as f32;
@@ -304,15 +529,32 @@ fn look(
     if val("inspect").is_none() {
         hands.inspect = None;
     }
-    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else { crate::UiMode::Play };
+    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if val("train").is_some() { crate::UiMode::Workout } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
     inv_ui.dirty = true;
     for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
         inv.stow(Item::new(id, (id.def().stack / 2).max(1)));
     }
+    for id in val("carry").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
+        if id.def().cat == crate::items::Category::Rig { inv.rig = None } else { inv.backpack = None }
+        let _ = inv.equip_container(Item::new(id, 1));
+    }
+    inv.open = None;
+    if let Some(id) = val("open").and_then(item) {
+        let mut case = Item::new(id, 1);
+        if let Some(g) = case.inside.as_mut() {
+            for i in crate::icons::every_item().into_iter().filter(|i| crate::goods::takes(id, *i)).take(9) {
+                g.insert(Item::new(i, (i.def().stack / 2).max(1)));
+            }
+        }
+        let uid = case.uid;
+        if inv.add(case).is_none() {
+            inv.open = Some(uid);
+        }
+    }
     if let Some(id) = val("wear").and_then(item) {
         let _ = inv.equip(crate::items::Slot::Head, Item::new(id, 1));
     }
-    settings.overcast = !has("clear");
+    (settings.weather, settings.overcast) = (false, !has("clear"));
     settings.ambient_occlusion = !has("nossao");
     settings.reflections = !has("nossr");
     settings.volumetric_fog = !has("nofog");
@@ -322,7 +564,15 @@ fn look(
         if let Some(id) = item(name).filter(|i| WEAPONS.contains(i)) {
             if inv.first_of(id).is_none() {
                 let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
-                inv.add(Item::new(id, 1));
+                // (No room for yet another: this one instead of the last.)
+                if inv.add(Item::new(id, 1)).is_some() {
+                    for r in [crate::items::GridRef::Backpack, crate::items::GridRef::Rig] {
+                        if let Some(g) = inv.grid_mut(r) {
+                            g.items.clear();
+                        }
+                    }
+                    inv.add(Item::new(id, 1));
+                }
             }
             inv.hands = inv.first_of(id);
         }
@@ -390,7 +640,7 @@ fn look(
     for (word, kind, fuse) in [("boom", ItemId::FragGrenade, 0.05), ("fog", ItemId::SmokeGrenade, 0.05), ("pin", ItemId::FragGrenade, 60.0)] {
         if has(word) {
             let at = Vec3::new(x, 0.0, z) + Quat::from_rotation_y(yaw) * Vec3::NEG_Z * if word == "pin" { 2.0 } else { 8.0 };
-            throws.write(crate::grenade::Throw { kind, from: at.with_y(terrain.height(at.x, at.z) + 0.3), vel: Vec3::ZERO, by_player: true, fuse: Some(fuse) });
+            throws.write(crate::grenade::Throw { kind, from: at.with_y(terrain.height(at.x, at.z) + 0.3), vel: Vec3::ZERO, by_player: true, fuse: Some(fuse), show: false });
         }
     }
     // `burst=<s>` fires for that long, once the gun is up.

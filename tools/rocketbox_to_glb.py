@@ -60,6 +60,10 @@ for mat in bpy.data.materials:
     if col:
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(col[0])
         nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+        if 'opacity' in mat.name:
+            # Hair and lashes are cut out of strips.
+            nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
+            mat.blend_method, mat.alpha_threshold = 'CLIP', 0.4
     if nor:
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(nor[0]); t.image.colorspace_settings.name = 'Non-Color'
         nm = nt.nodes.new('ShaderNodeNormalMap')

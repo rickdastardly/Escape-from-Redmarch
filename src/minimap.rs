@@ -185,6 +185,7 @@ pub enum Icon {
     Ring,
     Dot,
     Truck,
+    Stall,
 }
 
 /// Something worth showing.
@@ -233,6 +234,8 @@ struct Contact {
     yaw: f32,
     age: f32,
     boss: bool,
+    /// Nobody to worry about.
+    calm: bool,
     /// Seen, not only heard: you know which way they're facing.
     seen: bool,
 }
@@ -420,8 +423,10 @@ fn contacts(
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     settings: Res<Settings>,
     power: Option<Res<crate::power::Power>>,
-    (colliders, terrain): (Res<Colliders>, Res<Terrain>),
+    (colliders, terrain, ties): (Res<Colliders>, Res<Terrain>, Res<crate::factions::Ties>),
 ) {
+    let calm = |s: &Scav| s.riled <= 0.0 && !ties.hostile(s.side);
+    let spotter = crate::folk::with_you(&ties, crate::folk::Knack::Lookout);
     let (Ok((me, player)), Ok(cam)) = (players.single(), camera.single()) else {
         gunshots.clear();
         return;
@@ -433,7 +438,9 @@ fn contacts(
     }
     known.shots.retain(|s| s.1 < 2.2);
     for g in gunshots.read().filter(|g| !g.by_player && g.gun.is_some() && g.loud > 0.0) {
-        if settings.map_scavs > 0 && g.pos.distance(me) < g.loud {
+        // (A friend's shots aren't trouble.)
+        let friend = scavs.iter().any(|(_, t, s)| s.afar.is_some_and(|a| a.id == 0) && t.translation.distance(g.pos) < 3.0);
+        if settings.map_scavs > 0 && !friend && g.pos.distance(me) < g.loud {
             // Far off, you only know roughly where.
             let off = (g.pos.distance(me) - 40.0).max(0.0) * 0.08;
             let a = g.pos.x * 12.9 + g.pos.z * 78.2;
@@ -447,7 +454,7 @@ fn contacts(
                 && off == 0.0
             {
                 let boss = s.role == Role::Sexton;
-                let c = known.known.entry(e).or_insert(Contact { at: t.translation, yaw: s.yaw, age: 0.0, boss, seen: false });
+                let c = known.known.entry(e).or_insert(Contact { at: t.translation, yaw: s.yaw, age: 0.0, boss, calm: calm(s), seen: false });
                 (c.at, c.age) = (t.translation, 0.0);
             }
         }
@@ -467,16 +474,17 @@ fn contacts(
     let radar = player.knack.top.radar;
     let (eye, ahead) = (cam.translation(), cam.forward().as_vec3());
     for (e, t, s) in &scavs {
-        if s.dead {
+        // (Friends have marks of their own.)
+        if s.dead || s.afar.is_some_and(|a| a.id == 0) {
             known.known.remove(&e);
             continue;
         }
         let at = t.translation;
         let d = at.distance(me);
-        let told = radio && s.raid || radar && d < SHOW_RANGE * 1.8 || settings.map_scavs == 2 && d < SHOW_RANGE;
+        let told = radio && s.raid || spotter && d < 70.0 || s.side == crate::factions::Side::Yours && d < SHOW_RANGE * 3.0 || radar && d < SHOW_RANGE * 1.8 || settings.map_scavs == 2 && d < SHOW_RANGE;
         let seen = || in_view(eye, ahead, at + Vec3::Y * 1.45, &colliders, &terrain);
         if told || settings.map_scavs > 0 && (d < 9.0 || d < SHOW_RANGE * (1.0 + player.ads * (player.zoom - 1.0).max(0.0)) && seen()) {
-            known.known.insert(e, Contact { at, yaw: s.yaw, age: 0.0, boss: s.role == Role::Sexton, seen: true });
+            known.known.insert(e, Contact { at, yaw: s.yaw, age: 0.0, boss: s.role == Role::Sexton, calm: calm(s), seen: true });
         }
     }
 }
@@ -488,7 +496,8 @@ fn gather(
     known: Res<Contacts>,
     flags: Res<Flags>,
     base: Res<BaseInfo>,
-    (drops, errands, trucks, driving): (Res<crate::airdrop::Drops>, Res<crate::errands::Errands>, Query<&crate::drive::Truck>, Res<crate::drive::Driving>),
+    (ties, drops, errands, trucks, driving): (Res<crate::factions::Ties>, Res<crate::airdrop::Drops>, Res<crate::errands::Errands>, Query<&crate::drive::Truck>, Res<crate::drive::Driving>),
+    friends: Res<crate::coop::Friends>,
     (story, inv, clock): (Res<Story>, Res<crate::items::Inventory>, Res<crate::sky::DayClock>),
     mut wait: Local<u32>,
     mut spots: Local<Vec<Vec3>>,
@@ -519,6 +528,9 @@ fn gather(
     for f in &flags.0 {
         marks.all.push(still(Icon::Flag, *f, GREEN, 18.0, true, ""));
     }
+    for (at, name) in friends.places() {
+        marks.all.push(still(Icon::Person, at, BLUE, 20.0, true, name));
+    }
     if let Some(d) = drops.known {
         marks.all.push(still(Icon::Drop, d.xz(), ORANGE, 21.0, true, "Supply drop"));
     }
@@ -534,7 +546,7 @@ fn gather(
     for (e, c) in &known.known {
         let a = (1.0 - (c.age - 0.4).max(0.0) / (STALE - 0.4)).clamp(0.0, 1.0);
         let icon = if c.boss { Icon::Boss } else if c.seen { Icon::Scav } else { Icon::Dot };
-        let tint = if c.boss { AMBER } else { RED }.with_alpha(0.25 + 0.75 * a);
+        let tint = if c.boss { AMBER } else if c.calm { GREEN } else { RED }.with_alpha(0.25 + 0.75 * a);
         let _ = e;
         marks.all.push(Mark { icon, at: c.at, tint, size: if c.boss { 19.0 } else { 14.0 }, yaw: (icon == Icon::Scav).then_some(c.yaw), keep: false, name: "" });
     }
@@ -544,9 +556,28 @@ fn gather(
         marks.all.push(Mark { icon: Icon::Shot, at: *at, tint: tint(1.0), size: 13.0, yaw: None, keep: true, name: "" });
         marks.all.push(Mark { icon: Icon::Ring, at: *at, tint: tint(0.8), size: 14.0 + 28.0 * k, yaw: None, keep: true, name: "" });
     }
-    let mara = ["Mara's camp", "Corwin's camp", "Varley"];
-    for (p, name) in PEOPLE.iter().zip(mara) {
-        marks.all.push(still(Icon::Person, p.at, GOLD, 17.0, false, name));
+    // Ground to hold: whoever's it is, and yours in trouble before anything.
+    for c in crate::factions::claims() {
+        let h = ties.sites.get(c.name);
+        let (tint, size) = match h {
+            Some(h) if h.attack.is_some() && h.by == crate::factions::Side::Yours => (RED, 21.0),
+            Some(h) if h.by == crate::factions::Side::Yours => (GREEN, 19.0),
+            Some(h) if ties.hostile(h.by) => (RED.with_alpha(0.75), 14.0),
+            Some(_) => (BLUE.with_alpha(0.8), 14.0),
+            None => (Color::srgba(0.86, 0.84, 0.76, 0.6), 13.0),
+        };
+        marks.all.push(still(Icon::Flag, c.frame.at, tint, size, size > 20.0, c.name));
+    }
+    for (i, p) in crate::folk::PEOPLE.iter().enumerate() {
+        if ties.folk.get(p.id).is_some_and(|b| !b.along && b.post.is_none()) {
+            marks.all.push(still(Icon::Person, crate::folk::home(i), GREEN, 15.0, false, p.name));
+        }
+    }
+    for p in &PEOPLE {
+        marks.all.push(still(Icon::Person, p.at, GOLD, 17.0, false, p.label));
+    }
+    for m in crate::market::markets() {
+        marks.all.push(still(Icon::Stall, m.frame.at, GOLD, 18.0, false, m.name));
     }
     marks.all.push(still(Icon::Shelter, crate::shelter::DOOR, BLUE, 16.0, false, "Shelter"));
     for (at, name) in [(Vec2::new(-95.0, 70.0), "West camp"), (Vec2::new(112.0, 92.0), "East camp"), (Vec2::new(-70.0, -112.0), "North camp")] {
@@ -791,7 +822,7 @@ pub fn place_name(p: Vec2) -> &'static str {
     if let Some(l) = REGION.lakes.iter().find(|l| p.distance(l.at) < l.r + 22.0) {
         return l.name;
     }
-    if REGION.road(p).is_some_and(|r| r.0.way == Way::Tarmac) { REGION.road(p).unwrap().0.name } else { "Hollow Pines" }
+    if REGION.road(p).is_some_and(|r| r.0.way == Way::Tarmac) { REGION.road(p).unwrap().0.name } else { REGION.lands[REGION.land_at(p)].name }
 }
 
 fn whereabouts(players: Query<(&Transform, &Player)>, mut lines: Query<(&Whereabouts, &mut Text)>) {

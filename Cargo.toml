@@ -6,6 +6,8 @@ rust-version = "1.97"
 description = "Single-player first-person survival base-builder prototype (Bevy)"
 
 [dependencies]
+# The same sums on every computer (same_maths.rs).
+libm = "0.2"
 # "wav" lets the synthesised sound effects be played from memory. "ktx2" and "zstd_c" load the
 # compressed 4K texture sets in assets/textures/pbr (Bevy's 3D default already has ktx2 and the
 # slower pure-Rust zstd; zstd_c is the faster C decoder).
@@ -16,7 +18,14 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 # Decodes the embedded Poly Haven JPEG textures (same version Bevy already uses).
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+# The line to the server for a shared world (line.rs, coop.rs).
+tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+flate2 = "1"
 
 # How much memory the graphics card has left (safety.rs). Both are what Bevy already uses.
 wgpu = { version = "30", default-features = false }

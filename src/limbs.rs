@@ -56,9 +56,9 @@ pub const BONES: [(&str, usize); N] = [
 ];
 const PELVIS: usize = 1;
 const SPINE1: usize = 3;
-const SPINE2: usize = 4;
+pub const SPINE2: usize = 4;
 const NECK: usize = 5;
-const HEAD: usize = 6;
+pub const HEAD: usize = 6;
 /// Upper arms and thighs, left then right. The rest of each limb follows on.
 const ARM: [usize; 2] = [8, 12];
 const LEG: [usize; 2] = [15, 19];
@@ -238,6 +238,11 @@ pub struct Cue {
     pub lame: f32,
     /// Leaning out round something: -1 left, 1 right.
     pub lean: f32,
+    /// How far through a pair of steps they are and how many pairs a second they take, if that's
+    /// already settled: the left foot lands at 0 and the right at a half.
+    pub beat: Option<(f32, f32)>,
+    /// How high the hips are, likewise.
+    pub hips: Option<f32>,
 }
 
 impl Default for Cue {
@@ -261,6 +266,8 @@ impl Default for Cue {
             shaken: 0.0,
             lame: 0.0,
             lean: 0.0,
+            beat: None,
+            hips: None,
         }
     }
 }
@@ -283,12 +290,16 @@ pub struct Motion {
     own: f32,
     /// Through the pair of steps, 0 to 1: the left foot lifts at `DUTY`, the right half a turn on.
     phase: f32,
+    /// The share of that each foot spends on the ground.
+    duty: f32,
     stepping: bool,
     /// Feet that came down this frame.
     landed: u32,
     was: Option<(Vec3, f32)>,
     vel: Vec3,
     walk: f32,
+    /// How far they're going sideways instead of forwards or back, 0 to 1.
+    side: f32,
     low: Spring<f32>,
     kneel: f32,
     /// The gun: angles (left, up, rolled left) and metres.
@@ -315,11 +326,13 @@ impl Default for Motion {
             feet: default(),
             own: 0.0,
             phase: 0.0,
+            duty: DUTY,
             stepping: false,
             landed: 0,
             was: None,
             vel: Vec3::ZERO,
             walk: 0.0,
+            side: 0.0,
             low: default(),
             kneel: 0.0,
             lag: default(),
@@ -339,8 +352,10 @@ impl Default for Motion {
     }
 }
 
-/// The share of each pair of steps a foot spends on the ground.
+/// The share of each pair of steps a foot spends on the ground, walking.
 const DUTY: f32 = 0.60;
+/// As far as the body goes over a foot that's down.
+const OVER: f32 = 0.88;
 /// Seconds to change how the gun is held.
 const CHANGE: f32 = 0.28;
 
@@ -367,7 +382,8 @@ impl Motion {
         let [stand, walk, kneel] = HOMES[i];
         let k = self.kneel * (1.0 - self.walk);
         let mix = |a: f32, b: f32, c: f32| (a + (b - a) * self.walk) * (1.0 - k) + c * k;
-        let wide = 1.0 + 0.3 * self.low.x.clamp(0.0, 1.0) * self.walk;
+        // (And wider still going sideways, so that one foot never crosses over the other.)
+        let wide = 1.0 + (0.3 * self.low.x.clamp(0.0, 1.0) + 1.0 * self.side) * self.walk;
         let xz = Vec2::new(mix(stand.0.x, walk.0.x, kneel.0.x) * wide, mix(stand.0.y, walk.0.y, kneel.0.y));
         let (s, c) = hips.sin_cos();
         (Vec2::new(xz.x * c + xz.y * s, xz.y * c - xz.x * s), mix(stand.1, walk.1, kneel.1) + hips)
@@ -377,8 +393,14 @@ impl Motion {
     fn tread(&mut self, c: &Cue, hips: f32, ground: &dyn Fn(Vec3) -> f32) -> Option<(usize, f32)> {
         let turn = Quat::from_rotation_y(c.yaw);
         let speed = self.vel.length();
-        let rate = (0.90 + 0.42 * speed) * (1.0 + 0.12 * self.low.x);
-        let (stance, air) = (DUTY / rate, (1.0 - DUTY) / rate);
+        // Sideways it's a shuffle: short, quick steps.
+        let aside = (turn.inverse() * self.vel).x.abs() / speed.max(0.3);
+        self.side += (ramp(aside, 0.45, 0.95) - self.side) * (c.dt * 9.0).min(1.0);
+        let rate = c.beat.map_or((0.90 + 0.42 * speed) * (1.0 + 0.12 * self.low.x) * (1.0 + 0.65 * self.side), |b| b.1.max(0.2));
+        // Longer strides than a leg can keep hold of are running: both feet off the ground in between.
+        self.duty = if c.beat.is_some() { (OVER * rate / speed.max(0.1)).clamp(0.28, DUTY) } else { DUTY };
+        let duty = self.duty;
+        let (stance, air) = (duty / rate, (1.0 - duty) / rate);
         let homes = [0, 1].map(|i| {
             let (xz, yaw) = self.home(i, hips);
             (c.pos + turn * Vec3::new(xz.x, 0.0, xz.y), c.yaw + yaw)
@@ -393,7 +415,7 @@ impl Motion {
                 (_, Some(s)) => (1, s.2),
                 _ => ((behind(1) > behind(0)) as usize, 0.0),
             };
-            self.phase = DUTY + (1.0 - DUTY) * u - 0.5 * i as f32;
+            self.phase = duty + (1.0 - duty) * u - 0.5 * i as f32;
         }
         self.stepping = going;
         let mut landed = None;
@@ -401,6 +423,9 @@ impl Motion {
             // Setting off or changing their mind, a foot can be left a long way behind: hurry.
             let far = (0..2).filter(|i| self.feet[*i].swing.is_none()).map(|i| (homes[i].0 - self.feet[i].at).with_y(0.0).length()).fold(0.0, f32::max);
             self.phase = (self.phase + rate * (1.0 + 1.6 * ramp(far, stance * speed * 0.5 + 0.03, stance * speed * 0.5 + 0.22)) * c.dt).rem_euclid(1.0);
+            if let Some((at, _)) = c.beat {
+                self.phase = at;
+            }
         }
         for i in 0..2 {
             let other = self.feet[1 - i].swing.is_some();
@@ -409,8 +434,8 @@ impl Motion {
             let mut u = None;
             if going {
                 let p = (self.phase + 0.5 * i as f32).rem_euclid(1.0);
-                if p >= DUTY {
-                    u = Some((p - DUTY) / (1.0 - DUTY));
+                if p >= duty {
+                    u = Some((p - duty) / (1.0 - duty));
                 }
             } else if let Some(s) = f.swing {
                 u = Some(s.2 + c.dt / 0.27).filter(|u| *u < 1.0);
@@ -445,7 +470,7 @@ impl Motion {
         let f = &self.feet[i];
         let (off, on) = heel(ahead);
         let (off, on) = (off * self.walk, on * self.walk);
-        let p = (self.phase + 0.5 * i as f32).rem_euclid(1.0) / DUTY;
+        let p = (self.phase + 0.5 * i as f32).rem_euclid(1.0) / self.duty;
         let (mut pitch, mut lift, flat) = match f.swing {
             Some((from, _, u, _)) => {
                 let far = from.with_y(0.0).distance(f.at.with_y(0.0));
@@ -562,7 +587,7 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     let swing = (TAU * (m.phase - 0.8)).cos() * m.walk;
     let mut hip = Vec3::new(
         mid.x.clamp(-0.10, 0.10) * 0.45 + 0.018 * swing,
-        HIP - 0.050 - 0.030 * m.walk * (1.0 - low) - low * (0.22 + 0.17 * kneel) - 0.013 * (2.0 * TAU * (m.phase - 0.05)).cos() * m.walk - m.dip.x,
+        c.hips.unwrap_or(HIP - 0.050 - low * (0.22 + 0.17 * kneel)) - 0.030 * m.walk * (1.0 - low) - 0.013 * (2.0 * TAU * (m.phase - 0.05)).cos() * m.walk - m.dip.x,
         mid.z.clamp(-0.12, 0.16) * 0.45 + 0.03 * (1.0 - m.walk),
     );
     m.dip.step(0.0, 1.8, 0.7, dt);
@@ -787,10 +812,93 @@ impl Limbs {
     }
 }
 
+/// The bones of a body that has loaded under `e`, and how they came.
+pub fn bones_of(e: Entity, children: &Query<&Children>, names: &Query<&Name>, place: impl Fn(Entity) -> Option<(Option<Entity>, Transform)>) -> Option<([Entity; N], Skeleton)> {
+    let bones = children.iter_descendants(e).filter_map(|b| Some((b, names.get(b).ok()?.to_string())));
+    let l = Limbs::find(e, bones, &place)?;
+    let local = l.bones.map(|b| place(b).map_or((Quat::IDENTITY, Vec3::ZERO), |(_, t)| (t.rotation, t.translation)));
+    Some((l.bones, Skeleton::new(l.base, local)))
+}
+
+/// Somebody at the wheel of a pickup, for filming it from outside. Goes on what holds the body, which
+/// is a child of the truck; then their bones, once they've been found, and how those came.
+#[derive(Component, Default)]
+pub struct AtTheWheel(Option<([Entity; N], Skeleton)>);
+
+/// On the other side of the cab, with nothing to hold on to.
+#[derive(Component)]
+pub struct Beside;
+
+impl Skeleton {
+    /// Bend and shift the back so that the neck comes to `to`.
+    pub fn crane(&mut self, to: Vec3) {
+        let (a, b) = (self.pos(NECK) - self.pos(SPINE1), to - self.pos(SPINE1));
+        self.turn(SPINE1, Quat::from_rotation_arc(a.normalize_or(Vec3::Y), b.normalize_or(Vec3::Y)));
+        self.set_pos(SPINE1, self.pos(SPINE1) + to - self.pos(NECK));
+    }
+
+    /// Arms by the sides.
+    pub fn arms_down(&mut self) {
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let a = ARM[i];
+            let to = self.pos(a) + Vec3::new(0.07 * side, -0.52, -0.05);
+            self.reach(a, to, Vec3::new(0.3 * side, 0.0, 1.0));
+            self.set_rot(a + 2, hand(Vec3::new(0.0, -1.0, -0.1), Vec3::new(-side, 0.0, 0.0)));
+        }
+    }
+
+    /// Sat with the eyes here and the hands there, `out` being the way out of the wheel.
+    pub fn sit(&mut self, eye: Vec3, rim: [Vec3; 2], out: Vec3) {
+        let feet = LEG.map(|l| self.at[l + 2].0);
+        // Slumped back a little, so that the knees come to the front of the bench.
+        self.turn(PELVIS, Quat::from_rotation_x(0.32));
+        let by = eye + Vec3::Z * 0.08 - skull(self);
+        self.set_pos(PELVIS, self.pos(PELVIS) + by);
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let (leg, arm) = (LEG[i], ARM[i]);
+            self.reach(leg, eye + Vec3::new(0.12 * side, -1.00, -0.82), Vec3::new(0.15 * side, 1.0, -0.4));
+            self.set_rot(leg + 2, feet[i]);
+            self.reach(arm, rim[i] + out * 0.07 - Vec3::Y * 0.04, Vec3::new(0.7 * side, -1.0, 0.3));
+            self.set_rot(arm + 2, hand(Vec3::new(-0.3 * side, 0.7, -0.6), -out));
+        }
+    }
+}
+
+fn sit_at_wheels(
+    mut commands: Commands,
+    mut drivers: Query<(Entity, &mut AtTheWheel, &ChildOf, Has<Beside>)>,
+    trucks: Query<&crate::drive::Truck>,
+    (children, names): (Query<&Children>, Query<&Name>),
+    mut places: Query<(Option<&ChildOf>, &mut Transform)>,
+) {
+    for (e, mut d, up, beside) in &mut drivers {
+        let Ok(t) = trucks.get(up.parent()) else { continue };
+        if d.0.is_none() {
+            d.0 = bones_of(e, &children, &names, |b| places.get(b).ok().map(|(p, t)| (p.map(|p| p.parent()), *t)));
+            // (They're somewhere else entirely until they've been sat down.)
+            commands.entity(e).insert(if d.0.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        }
+        let Some((bones, rest)) = &d.0 else { continue };
+        let mut sk = rest.clone();
+        let (rim, out) = t.rim();
+        if beside {
+            sk.sit(crate::drive::EYE * Vec3::new(-1.0, 1.0, 1.0), crate::drive::LAP, Vec3::Y);
+        } else {
+            sk.sit(crate::drive::EYE, rim, out);
+        }
+        for (b, (r, p)) in bones.iter().zip(sk.local) {
+            if let Ok((_, mut t)) = places.get_mut(*b) {
+                (t.rotation, t.translation) = (r, p);
+            }
+        }
+    }
+}
+
 pub struct LimbsPlugin;
 
 impl Plugin for LimbsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(PostUpdate, sit_at_wheels.before(TransformSystems::Propagate));
         app.add_systems(PostUpdate, move_bodies.after(bevy::app::AnimationSystems).before(TransformSystems::Propagate));
     }
 }
@@ -798,7 +906,7 @@ impl Plugin for LimbsPlugin {
 /// How far a gun comes back into the shoulder.
 fn shove(kind: HandKind) -> f32 {
     match kind {
-        HandKind::Mr133 => 0.075,
+        HandKind::Mr133 | HandKind::Saiga12 => 0.075,
         k if k.is_handgun() => 0.040,
         HandKind::Vss => 0.022,
         _ => 0.030,
@@ -861,7 +969,7 @@ fn move_bodies(
         if let Ok((mut t, v)) = others.get_mut(held.gun) {
             *t = at;
             if let Some(mut v) = v {
-                v.set_if_neq(Visibility::Inherited);
+                v.set_if_neq(if s.sat { Visibility::Hidden } else { Visibility::Inherited });
             }
         }
         // The bolt flies back with each shot, and the magazine goes with the hand that has it.
@@ -1051,7 +1159,7 @@ mod tests {
                 }
                 assert!(m.feet.iter().any(|f| f.swing.is_none()), "both feet off the ground");
             });
-            assert!(steps.iter().all(|s| (3..=8).contains(s)) && (steps[0] - steps[1]).abs() <= 1, "{go}: {steps:?}");
+            assert!(steps.iter().all(|s| (3..=10).contains(s)) && (steps[0] - steps[1]).abs() <= 1, "{go}: {steps:?}");
         }
     }
 

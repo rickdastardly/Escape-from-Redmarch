@@ -6,6 +6,9 @@
 // The middle 400 metres (the shelter, Market Row, Ashcombe, Thornby and three camps) are laid out by
 // hand elsewhere: keep things here clear of them.
 (
+    name: "Hollow Pines",
+    about: "Pine forest, Pinewick, and the shelter you woke up in.",
+    at: (0, 0),
     lakes: [
         (name: "The lake", at: (62, -48), r: 30),
         (name: "Coldwater Mere", at: (-960, -1130), r: 135),
@@ -43,6 +46,12 @@
         (name: "Withybourne", at: (1010, 1560), heading: 1.4, length: 66, seed: 34),
         (name: "Mossend", at: (-1560, 1500), heading: 0.4, length: 62, seed: 35),
         (name: "Hartsease", at: (480, 330), heading: 2.4, length: 58, seed: 36),
+        (name: "Withern", at: (17, -2776), heading: -0.29, length: 70, seed: 1001),
+        (name: "Little Oxlade", at: (-625, -2909), heading: 0.30, length: 72, seed: 1002),
+        (name: "Pinder's End", at: (2386, 779), heading: -0.75, length: 63, seed: 1003),
+        (name: "Coldharrow", at: (-2343, 699), heading: -0.75, length: 82, seed: 1004),
+        (name: "Tansy Green", at: (-2955, 840), heading: 0.09, length: 92, seed: 1005),
+        (name: "Fallowby", at: (2614, -581), heading: -1.23, length: 89, seed: 1006),
     ],
     // Tarmac. A road starts and ends at a point, a town's gate, or on another road.
     roads: [
@@ -114,5 +123,27 @@
         (kind: Camp, name: "Scav camp", at: (-820, -1620), seed: 114),
         (kind: Camp, name: "Scav camp", at: (640, 60), seed: 115),
         (kind: Camp, name: "Scav camp", at: (-160, 1760), seed: 116),
+        (kind: Claim(Yard), name: "Miller's Yard", at: (-300, 150), seed: 480),
+        (kind: Claim(Quarry), name: "Pine Quarry", at: (520, 480), seed: 481),
+        (kind: Claim(Stockade), name: "The Border Boxes", at: (-720, 420), seed: 482),
+        (kind: Claim(Hilltop), name: "Kestrel Knoll", at: (-351, -726), seed: 483),
+        (kind: Claim(Ruin), name: "Harrow Hall", at: (-1250, 600), seed: 484),
+        (kind: Claim(Garden), name: "The Rectory Garden", at: (300, 330), seed: 485),
+        (kind: Claim(Mast), name: "Ridge Mast", at: (900, -900), seed: 486),
+        (kind: Claim(Shore), name: "Long Water Landing", at: (584, 1274), seed: 487),
+        (kind: Farm, name: "Bracken Farm", at: (76, 2866), seed: 1007),
+        (kind: Farm, name: "Lone Ash Farm", at: (-57, -2315), seed: 1008),
+        (kind: Farm, name: "Pheasant Farm", at: (2371, 1380), seed: 1009),
+        (kind: Station, name: "Pinder Fuel", at: (2943, 1156), seed: 1010),
+        (kind: Camp, name: "Scav camp", at: (-1286, -2721), seed: 1011),
+        (kind: Camp, name: "Scav camp", at: (494, 2499), seed: 1012),
+        (kind: Camp, name: "Scav camp", at: (1163, -2543), seed: 1013),
+        (kind: Camp, name: "Scav camp", at: (-2433, 2816), seed: 1014),
+        (kind: Camp, name: "Scav camp", at: (-981, -2186), seed: 1015),
+        (kind: Church, name: "St Wilfa's", at: (-34, 2158), seed: 1016),
+        (kind: Claim(Yard), name: "Harrow Yard", at: (2643, 59), seed: 1017),
+        // Market places.
+        (kind: Market, name: "Milestone Market", at: (-463, -2674), seed: 2001),
+        (kind: Market, name: "Crossways Market", at: (-436, -283), seed: 2002),
     ],
 )

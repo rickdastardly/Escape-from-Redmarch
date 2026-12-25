@@ -61,6 +61,7 @@ impl Clip {
         self.pcm.len() / self.channels as usize
     }
 
+    #[cfg(test)]
     pub fn secs(&self) -> f32 {
         self.frames() as f32 / self.rate as f32
     }

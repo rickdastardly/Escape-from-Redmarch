@@ -218,7 +218,7 @@ struct Kit {
 
 impl Kit {
     fn new(world: &WorldAssets, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, far: &mut Assets<FarTrees>, swap: f32) -> Self {
-        let (firs, sizes) = trees::firs().into_iter().map(|(t, size)| (TreeLook { bark: meshes.add(t.bark), needles: meshes.add(t.needles) }, size)).unzip();
+        let (firs, sizes) = trees::firs().into_iter().map(|(t, size)| (TreeLook { girth: std::sync::Arc::new(trees::Girth::of(&t.bark)), bark: meshes.add(t.bark), needles: meshes.add(t.needles) }, size)).unzip();
         let mut set = |src: &ModelSrc, tint: Color, shape: fn(Mesh) -> Mesh| {
             let mat = mats.add(m::material(&src.tex, images, tint));
             let both = m::parts_as(src, Detail::Close, |_| true).into_iter().zip(m::parts_as(src, Detail::Far, |_| true));
@@ -251,6 +251,10 @@ impl Kit {
 
 /// How far a thing is drawn. (No margins: Bevy fades within them with a dither pattern, which is
 /// grain by another name.)
+fn dressed(p: &Pair, swap: f32, end: f32, shade: bool) -> crate::dress::Dressed {
+    crate::dress::Dressed::new(p.close.clone(), p.far.clone(), p.mat.clone(), swap, end, shade)
+}
+
 fn seen(from: f32, to: f32) -> VisibilityRange {
     VisibilityRange { start_margin: from..from, end_margin: to..to, use_aabb: false }
 }
@@ -333,6 +337,8 @@ pub struct Land {
     camps: Arc<Vec<Vec3>>,
     swap: f32,
     thin: bool,
+    /// Taken just now, and by whom isn't said: for telling friends (share.rs).
+    pub news: Vec<(Planted, f32)>,
     /// Every square in sight has its trees, as far as it goes.
     pub resting: bool,
 }
@@ -348,6 +354,19 @@ impl Land {
         for q in self.patches.values_mut() {
             q.stale = true;
         }
+    }
+
+    /// Whichever's standing there, if it's near enough to be.
+    pub fn standing(&self, p: Planted) -> Option<Entity> {
+        self.patches.get(&p.square)?.nodes.get(&p.nth).copied()
+    }
+
+    /// A friend's had it. Gives back whatever's standing there, to be taken down.
+    pub fn had(&mut self, p: Planted, left: f32, now: f32) -> Option<Entity> {
+        self.taken.insert(p, now + left);
+        let q = self.patches.get_mut(&p.square)?;
+        q.stale = true;
+        q.nodes.get(&p.nth).copied()
     }
 
     /// What's still to come near `p`, for the log.
@@ -405,14 +424,17 @@ pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<
     // HOLDOUT_LITE thins the world for quick test renders in a software renderer.
     let thin = std::env::var("HOLDOUT_LITE").is_ok() && !crate::trailer::active();
     let swap = if thin { 55.0 } else { SWAP };
+    // (Filming on a slow machine can have the simpler trees begin nearer.)
+    let swap = std::env::var("HOLDOUT_SWAP").ok().and_then(|v| v.parse().ok()).unwrap_or(swap);
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
-    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, resting: false });
+    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false });
 }
 
 /// Keep note of what's been taken, so it's still gone if you walk off and come back.
 fn remember(time: Res<Time>, mut land: ResMut<Land>, cut: Query<(&Planted, &ResourceNode), Added<Depleted>>, picked: Query<(&Planted, &FiberPlant), Changed<FiberPlant>>, mut back: RemovedComponents<Depleted>, nodes: Query<&Planted>, stumps: Query<(Entity, &Stump)>, mut commands: Commands, mut due: Local<f32>) {
     let now = time.elapsed_secs();
     let note = |land: &mut Land, p: Planted, left: f32| {
+        land.news.push((p, left));
         if land.taken.insert(p, now + left).is_none()
             && let Some(q) = land.patches.get_mut(&p.square)
         {
@@ -455,7 +477,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     let p = cam.translation().xz();
     let now = time.elapsed_secs();
     let hurry = !land.ready(p);
-    let Land { kit, patches, taken, camps, swap, thin, resting } = &mut *land;
+    let Land { kit, patches, taken, camps, swap, thin, resting, .. } = &mut *land;
     let reach = |r: usize| [SOLID, *swap + 8.0, FLOOR][r];
 
     patches.retain(|s, q| {
@@ -565,7 +587,12 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
     };
     // Something to cut or break: gone for now if it's been had.
     let mut solid = |commands: &mut Commands, kind: NodeKind, hp: f32, pos: Vec3, shape: Shape, made: ColKind| {
-        let e = commands.spawn((at, show, id)).id();
+        let e = commands.spawn((at, id)).id();
+        // Nine thousand trunks have nothing to show until you're near, and asking each of them
+        // every frame whether it can be seen adds up.
+        if kind != NodeKind::Tree || wait.is_some() {
+            commands.entity(e).insert(show);
+        }
         let col = Collider { entity: e, pos, shape, kind: made, solid: true };
         commands.entity(e).insert(ResourceNode { kind, hp: if wait.is_some() { 0.0 } else { hp }, max: hp, respawn: wait.unwrap_or(0.0), collider: col });
         if wait.is_some() {
@@ -583,7 +610,7 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
     const FLOOR: usize = Ring::Floor as usize;
     Some(match (ring, p.kind) {
         (SOLID, Kind::Fir(k)) => {
-            let e = solid(commands, NodeKind::Tree, 100.0, p.at, Shape::Cyl { r: 0.36 * s, h: 14.0 * s }, ColKind::Tree);
+            let e = solid(commands, NodeKind::Tree, 100.0, p.at, Shape::Cyl { r: kit.firs[k as usize].girth.most() * s, h: 14.0 * s }, ColKind::Tree);
             commands.entity(e).insert(kit.firs[k as usize].clone());
             e
         }
@@ -598,7 +625,7 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
         }
         (SOLID, Kind::Log) => {
             // The scanned trunk is 3 m long and 0.3 m thick.
-            let e = commands.spawn((at, Visibility::default())).with_children(|c| pair(c, &kit.log, 150.0)).id();
+            let e = commands.spawn((at, dressed(&kit.log, CLOSE, 150.0, true))).id();
             colliders.add(Collider { entity: e, pos: p.at, shape: Shape::Box { half: Vec3::new(3.05 * s * 0.5, 0.15 * s, 0.15 * s), yaw: p.yaw }, kind: ColKind::Prop, solid: true });
             e
         }
@@ -615,10 +642,10 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
                     ],
                 ))
                 .id();
-            commands.entity(node?).add_child(e);
+            commands.entity(node?).insert_if_new(Visibility::default()).add_child(e);
             e
         }
-        (NEAR, Kind::Stump) => commands.spawn((at, Visibility::default())).with_children(|c| pair(c, &kit.stump, 110.0)).id(),
+        (NEAR, Kind::Stump) => commands.spawn((at, dressed(&kit.stump, CLOSE, 110.0, true))).id(),
         (NEAR, Kind::Fibre(k)) => commands
             .spawn((
                 Mesh3d(kit.fibre[k as usize % kit.fibre.len()].clone()),
@@ -635,23 +662,11 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
         (FLOOR, Kind::Fern(k)) => {
             // (Two of the scans have three times the leaves of the others.)
             let look = &kit.ferns[k as usize % kit.ferns.len()];
-            commands
-                .spawn((at, Visibility::default()))
-                .with_children(|c| {
-                    c.spawn((Mesh3d(look.close.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(0.0, 18.0), NotShadowCaster));
-                    c.spawn((Mesh3d(look.far.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(18.0, 66.0), NotShadowCaster));
-                })
-                .id()
+            commands.spawn((at, dressed(look, 18.0, 66.0, false))).id()
         }
         (FLOOR, Kind::Branch(k)) => {
             let look = &kit.branches[k as usize % kit.branches.len()];
-            commands
-                .spawn((at, Visibility::default()))
-                .with_children(|c| {
-                    c.spawn((Mesh3d(look.close.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(0.0, 9.0), NotShadowCaster));
-                    c.spawn((Mesh3d(look.far.clone()), MeshMaterial3d(look.mat.clone()), Transform::IDENTITY, seen(9.0, 45.0), NotShadowCaster));
-                })
-                .id()
+            commands.spawn((at, dressed(look, 9.0, 45.0, false))).id()
         }
         _ => return None,
     })

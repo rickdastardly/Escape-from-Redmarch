@@ -21,15 +21,17 @@ pub enum How {
     Key,
     /// Down into the water and up.
     Dip,
+    /// Flat on top of something, taking your weight as you go over it.
+    Brace,
 }
 
 impl How {
     pub fn of(kind: Interact) -> Option<Self> {
         Some(match kind {
             Interact::Door | Interact::Drive => How::Handle,
-            Interact::Loot | Interact::Workbench | Interact::SleepingBag => How::Open,
-            Interact::Fiber | Interact::Take | Interact::Wear => How::Pick,
-            Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand | Interact::Refuel | Interact::Mend => How::Press,
+            Interact::Loot | Interact::Workbench | Interact::SleepingBag | Interact::Bunk | Interact::Help => How::Open,
+            Interact::Fiber | Interact::Take | Interact::Wear | Interact::Farm => How::Pick,
+            Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand | Interact::Refuel | Interact::Mend | Interact::Train => How::Press,
             Interact::RainBarrel => How::Dip,
             Interact::Talk => return None,
         })
@@ -44,6 +46,7 @@ impl How {
             How::Press => (0.55, 0.20),
             How::Key => (1.05, 0.60),
             How::Dip => (0.95, 0.42),
+            How::Brace => (0.62, 0.13),
         }
     }
 }
@@ -78,7 +81,7 @@ impl Reach {
 
     /// Hold it so far through, for looking at (devview.rs): `word` is one of the ways above.
     pub fn pin(&mut self, word: &str, u: f32, at: Vec3) {
-        let all = [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip];
+        let all = [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip, How::Brace];
         if let Some(how) = all.into_iter().find(|h| format!("{h:?}").eq_ignore_ascii_case(word)) {
             self.act = Some(Act { how, what: None, at, t: u * how.secs().0, touched: true, pinned: true });
         }
@@ -122,16 +125,19 @@ fn pose(how: How, to: Vec3, t: f32) -> (Vec3, Quat, f32) {
         How::Pick => (Vec3::new(0.0, 0.10, 0.12) * k(0.05, 0.22), Vec3::new(0.3, 0.0, 0.0) * k(0.05, 0.2)),
         How::Press => (Vec3::new(0.0, 0.0, -0.035) * (k(-0.05, 0.03) - k(0.03, 0.12)), Vec3::ZERO),
         How::Key => (Vec3::ZERO, Vec3::new(0.0, 0.0, 1.1) * k(-0.25, -0.02)),
+        How::Brace => (Vec3::ZERO, Vec3::new(0.25, 0.0, 0.0) * k(0.0, 0.3)),
         How::Dip => (Vec3::new(0.0, -0.05, 0.02) * (k(-0.1, 0.05) - k(0.1, 0.3)), Vec3::new(-0.3, 0.0, 0.5) * k(-0.1, 0.1)),
     };
     // Palm down on a handle, up under a lid or in the water, and to the side with a key.
     let roll = match how {
-        How::Handle | How::Pick => 2.6,
+        How::Handle | How::Pick | How::Brace => 2.6,
         How::Press => 2.2,
         How::Open | How::Key => 1.2,
         How::Dip => 0.2,
     };
-    let held = Quat::from_axis_angle(FOREARM.normalize(), roll) * Quat::from_euler(EulerRot::XYZ, turn.x, turn.y, turn.z);
+    // (A key and a handle turn with the wrist, about the forearm: swinging the elbow round instead
+    // would bring the sleeve up in front of your eyes.)
+    let held = Quat::from_axis_angle(FOREARM.normalize(), roll + turn.z) * Quat::from_euler(EulerRot::XYZ, turn.x, turn.y, 0.0);
     (spot + shift, held, out)
 }
 
@@ -147,9 +153,14 @@ impl Plugin for ReachPlugin {
     }
 }
 
-fn advance(time: Res<Time>, mode: Res<UiMode>, mut r: ResMut<Reach>) {
+fn advance(time: Res<Time>, mode: Res<UiMode>, players: Query<&crate::player::Player>, mut r: ResMut<Reach>) {
     let r = &mut *r;
     r.touch = None;
+    // Setting off over something: a hand goes to the top of it, a little to the left.
+    if let Some(v) = players.single().ok().and_then(|p| p.vault).filter(|v| v.t < 0.1 && r.act.is_none()) {
+        let way = (v.to - v.from).with_y(0.0).normalize_or_zero();
+        r.start(How::Brace, None, (v.from + way * 0.5 + way.cross(Vec3::NEG_Y) * 0.16).with_y(v.over - 0.02));
+    }
     let Some(a) = r.act.as_mut().filter(|a| !a.pinned) else { return };
     // (With a box open, the hand stays in it.)
     let (secs, touch) = a.how.secs();
@@ -158,7 +169,7 @@ fn advance(time: Res<Time>, mode: Res<UiMode>, mut r: ResMut<Reach>) {
     }
     if !a.touched && a.t >= touch {
         a.touched = true;
-        if *mode == UiMode::Play {
+        if *mode == UiMode::Play && a.how != How::Brace {
             r.touch = Some(a.what);
         }
     }
@@ -169,7 +180,8 @@ fn advance(time: Res<Time>, mode: Res<UiMode>, mut r: ResMut<Reach>) {
 
 fn furnish(mut commands: Commands, root: Query<Entity, With<ViewRoot>>, lefts: Query<(&LeftArm, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, made: Query<(), With<FreeHand>>) {
     let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m), made.is_empty()) else { return };
-    commands.spawn((FreeHand, Transform::default(), Visibility::Hidden, ChildOf(root))).with_child((hand.clone(), sleeve.clone(), Transform::from_translation(-left.anchor), NotShadowCaster));
+    let straight = Quat::from_rotation_arc(left.forearm, FOREARM.normalize());
+    commands.spawn((FreeHand, Transform::default(), Visibility::Hidden, ChildOf(root))).with_child((hand.clone(), sleeve.clone(), Transform::from_translation(straight * -left.anchor).with_rotation(straight), NotShadowCaster));
 }
 
 /// Puts the hand where it should be: the free one, or the one that was on the gun, on top of what
@@ -204,7 +216,8 @@ fn show(
         gun.rotation *= Quat::from_euler(EulerRot::XYZ, -0.12 * out, 0.0, -0.10 * out);
         let to_gun = (*root * *gun).compute_affine().inverse();
         let there = to_gun.transform_point3(at);
-        let turned = Quat::from_mat3a(&to_gun.matrix3).normalize() * turn;
+        // (Each gun has its own way of being held: the arm's straightened to the one `pose` knows.)
+        let turned = Quat::from_mat3a(&to_gun.matrix3).normalize() * turn * Quat::from_rotation_arc(arm.forearm, FOREARM.normalize());
         let held = t.transform_point(arm.anchor);
         let rotation = t.rotation.slerp(turned, out);
         *t = Transform { translation: held.lerp(there, out) + dip - rotation * arm.anchor, rotation, ..default() };
@@ -222,7 +235,7 @@ mod tests {
 
     #[test]
     fn the_hand_goes_out_smoothly_and_comes_back() {
-        for how in [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip] {
+        for how in [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip, How::Brace] {
             let (secs, touch) = how.secs();
             assert!(touch < 0.65 && touch < secs * 0.7, "{how:?} keeps you waiting");
             for to in [Vec3::new(0.0, 0.0, -1.5), Vec3::new(0.3, -1.4, -0.4), Vec3::new(-0.6, 0.3, 0.5)] {

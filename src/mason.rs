@@ -4,16 +4,16 @@
 //! so a whole house is a dozen things to draw instead of two hundred.
 
 use crate::{
-    FarCopy, Interact, Interactable,
+    Interact, Interactable,
+    dress::Dressed,
     ground::Ground,
-    items::{Item, LootBox, LootTable, roll_loot},
+    items::{Item, LootBox, LootTable, roll_loot_in, ItemId},
     locks::{Lock, Locked},
     physics::{ColKind, Collider, Colliders, Shape},
     street::{InteriorLight, Kit},
 };
 use bevy::{
     asset::RenderAssetUsages,
-    camera::visibility::VisibilityRange,
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     platform::collections::HashMap,
@@ -30,6 +30,11 @@ pub struct Geo {
     nrm: Vec<[f32; 3]>,
     tan: Vec<[f32; 4]>,
     uv: Vec<[f32; 2]>,
+    /// Metres above the ground the building stands on, and below its eaves: walls are dirtiest
+    /// at both ends (`surface.wesl`).
+    ends: Vec<[f32; 2]>,
+    /// How high the eaves of what's being added are, from the same ground.
+    top: f32,
     idx: Vec<u32>,
 }
 
@@ -40,6 +45,18 @@ const FACES: [(Vec3, Vec3, Vec3); 6] =
 impl Geo {
     /// A box, `tex` metres to a repeat of its picture. (The same one `building::box_mesh` makes.)
     fn slab(&mut self, at: Vec3, rot: Quat, size: Vec3, tex: f32) {
+        self.build(at, rot, size, tex);
+        self.weather();
+    }
+
+    /// Work out how near the ends of its wall everything added since the last time is.
+    fn weather(&mut self) {
+        let top = self.top;
+        let new = &self.pos[self.ends.len()..];
+        self.ends.extend(new.iter().map(|p| [p[1], top - p[1]]));
+    }
+
+    fn build(&mut self, at: Vec3, rot: Quat, size: Vec3, tex: f32) {
         for (n, u, v) in FACES {
             let (w, h) = ((u * size).abs().max_element(), (v * size).abs().max_element());
             let (c, hu, hv) = (n * size * 0.5, u * w * 0.5, v * h * 0.5);
@@ -74,6 +91,7 @@ impl Geo {
             Some(i) => self.idx.extend(i.iter().map(|i| first + i as u32)),
             None => self.idx.extend(first..first + pos.len() as u32),
         }
+        self.weather();
     }
 
     /// Everything in `other` too, moved by `by`.
@@ -83,6 +101,7 @@ impl Geo {
         self.nrm.extend(&other.nrm);
         self.tan.extend(&other.tan);
         self.uv.extend(&other.uv);
+        self.ends.extend(&other.ends);
         self.idx.extend(other.idx.iter().map(|i| first + i));
     }
 
@@ -94,6 +113,7 @@ impl Geo {
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
             .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tan)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.ends)
             .with_inserted_indices(Indices::U32(self.idx))
     }
 }
@@ -116,6 +136,10 @@ struct Thing {
     loot: Option<Loot>,
     lock: Option<Lock>,
     metal: bool,
+    /// The door of a locked room: its size and finish, and which way it opens.
+    door: Option<(Vec3, Mat, f32)>,
+    /// Which of the building's containers it's counted with, if it's a door.
+    nth: u16,
 }
 
 #[derive(Clone)]
@@ -136,6 +160,10 @@ pub struct Stocked {
     pub nth: u16,
 }
 
+/// Somewhere of your own to keep things: what's in it stays there however long you're gone.
+#[derive(Component)]
+pub struct Kept;
+
 /// In a building that's always standing (Market Row's, and the middle villages'): what to fill it
 /// with again once you've been gone a while.
 #[derive(Component)]
@@ -154,6 +182,10 @@ pub struct Recipe {
     solids: Vec<(Option<usize>, Vec3, Shape, ColKind)>,
     floor: Option<Ground>,
     rooms: Vec<Transform>,
+    /// Beds you could sleep in.
+    pub beds: Vec<Vec3>,
+    /// The wicks of lit candles.
+    pub candles: Vec<Vec3>,
     /// Overhead cables.
     wires: Geo,
 }
@@ -164,12 +196,28 @@ fn reach(size: Vec3) -> (f32, f32) {
     (3.0 + s * 6.0, 32.0 + s * 48.0)
 }
 
-/// (No margins: Bevy fades within them with a dither pattern, which is grain by another name.)
-fn seen(from: f32, to: f32) -> VisibilityRange {
-    VisibilityRange { start_margin: from..from, end_margin: to..to, use_aabb: false }
-}
-
 impl Recipe {
+    /// The locked rooms: the key each takes, and the bottom of its door and which way it faces.
+    pub fn doors(&self) -> impl Iterator<Item = (ItemId, Vec3, f32)> + '_ {
+        self.things.iter().filter_map(|t| match (t.lock, &t.door) {
+            (Some(Lock::Room(key)), Some((_, _, into))) => Some((key, t.at.translation, (t.at.rotation * Vec3::Z * *into).xz().to_angle())),
+            _ => None,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn blocks(&self) -> impl Iterator<Item = (Vec3, Vec3, f32)> + '_ {
+        self.solids.iter().map(|(_, at, shape, _)| match *shape {
+            Shape::Box { half, yaw } => (*at, half, yaw),
+            Shape::Cyl { r, h } => (*at + Vec3::Y * h * 0.5, Vec3::new(r, h * 0.5, r), 0.0),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn searchable(&self) -> impl Iterator<Item = (&str, Vec3)> + '_ {
+        self.things.iter().filter_map(|t| t.loot.as_ref().map(|l| (l.label.as_str(), t.at.translation)))
+    }
+
     /// How many things in it can be searched.
     pub fn boxes(&self) -> usize {
         self.things.iter().filter(|t| t.loot.is_some()).count()
@@ -197,11 +245,49 @@ impl Recipe {
         }
         let mut ids = Vec::with_capacity(self.things.len());
         for t in self.things {
-            let mut e = commands.spawn((t.at, Name::new(t.name), Visibility::default()));
+            let mut e = commands.spawn((t.at, Name::new(t.name)));
             if let Some(p) = &t.prop {
                 let (swap, end) = reach(p.size * t.at.scale);
-                e.insert((Mesh3d(p.close.clone()), MeshMaterial3d(p.mat.clone()), seen(0.0, swap)));
-                e.with_child((FarCopy, Mesh3d(p.far.clone()), MeshMaterial3d(p.mat.clone()), Transform::IDENTITY, seen(swap, end)));
+                e.insert(Dressed::new(p.close.clone(), p.far.clone(), p.mat.clone(), swap, end, true));
+            }
+            if let Some((size, mat, into)) = t.door {
+                let id = site.map(|site| Stocked { site, nth: t.nth });
+                let was = id.and_then(|id| {
+                    e.insert(id);
+                    then(id, "Door", 1, 1)
+                });
+                let open = was.is_some_and(|w| w.1);
+                let turn = t.at.rotation;
+                let (yaw, half) = (turn.to_euler(EulerRot::YXZ).0, size.x * 0.5);
+                e.insert((
+                    crate::locks::RoomDoor { hinge: t.at.translation - turn * Vec3::X * half, yaw, into, half, open, angle: 0.0 },
+                    LootBox::open("Door", 1, 1, vec![]),
+                    Interactable { kind: Interact::Loot, label: "Locked room".into(), radius: 0.75 },
+                    Visibility::default(),
+                ));
+                if let Some(lock) = t.lock {
+                    e.insert(Locked { unlocked: open, ..Locked::new(lock) });
+                }
+                let mut leaf = Geo::default();
+                leaf.top = 99.0;
+                leaf.slab(Vec3::Y * size.y * 0.5, Quat::IDENTITY, size, 2.0);
+                if !t.metal {
+                    // Four panels.
+                    for (u, v, w, h) in [(-0.21, 0.72, 0.32, 0.42), (0.21, 0.72, 0.32, 0.42), (-0.21, 0.28, 0.32, 0.26), (0.21, 0.28, 0.32, 0.26)] {
+                        let (c, w, h) = (Vec3::new(u * size.x, v * size.y, 0.0), w * size.x, h * size.y);
+                        for s in [-1.0f32, 1.0] {
+                            leaf.slab(c + Vec3::Y * s * h * 0.5, Quat::IDENTITY, Vec3::new(w + 0.024, 0.024, size.z + 0.018), 2.0);
+                            leaf.slab(c + Vec3::X * s * w * 0.5, Quat::IDENTITY, Vec3::new(0.024, h, size.z + 0.018), 2.0);
+                        }
+                    }
+                }
+                e.with_child((Mesh3d(meshes.add(leaf.mesh())), MeshMaterial3d(mat)));
+                if let Some(Lock::Room(key)) = t.lock
+                    && crate::goods::is_marked(key)
+                {
+                    // The stag, on whichever side you come from.
+                    e.with_child((Mesh3d(meshes.add(Rectangle::new(0.62, 0.62))), MeshMaterial3d(kit.stag.clone()), Transform::from_xyz(0.0, 1.42, -into * (size.z * 0.5 + 0.004)).with_rotation(Quat::from_rotation_y(if into > 0.0 { std::f32::consts::PI } else { 0.0 })), NotShadowCaster));
+                }
             }
             if let Some(l) = t.loot {
                 e.insert(Interactable { kind: Interact::Loot, label: format!("Search {}", l.label.to_lowercase()), radius: l.radius });
@@ -225,6 +311,15 @@ impl Recipe {
             }
             ids.push(id);
         }
+        if !self.candles.is_empty() {
+            let mid = self.candles.iter().sum::<Vec3>() / self.candles.len() as f32 + Vec3::Y * 0.22;
+            let light = PointLight { color: Color::srgb(1.0, 0.66, 0.34), intensity: 0.0, range: 8.0, radius: 0.05, shadow_maps_enabled: false, ..default() };
+            all.push(commands.spawn((Name::new("Candles"), crate::building::Lamplight { lit: true, walls: true }, light, Transform::from_translation(mid))).id());
+        }
+        for at in self.beds {
+            let sleep = crate::Interactable { kind: crate::Interact::Bunk, label: "Sleep here".into(), radius: 0.8 };
+            all.push(commands.spawn((Name::new("Bed"), Transform::from_translation(at), sleep)).id());
+        }
         for (of, pos, shape, kind) in self.solids {
             colliders.add(Collider { entity: of.map_or(body, |i| ids[i]), pos, shape, kind, solid: true });
         }
@@ -246,16 +341,22 @@ pub struct Builder<'a> {
     pub inside: bool,
     /// Paint for the window frames.
     pub trim: Mat,
+    /// How high its eaves are above the ground, if that's to show on its walls.
+    pub top: Option<f32>,
     boxes: u16,
+    /// Which territory it's in, for whose keys turn up in it.
+    pub land: usize,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(kit: &'a Kit, centre: Vec3, shell: bool) -> Self {
-        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), boxes: 0 }
+        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0, land: 0 }
     }
 
     fn part(&mut self, mat: &Mat, shadow: bool) -> &mut Geo {
-        &mut self.out.parts.entry((mat.id(), shadow)).or_insert_with(|| (mat.clone(), Geo::default())).1
+        let geo = &mut self.out.parts.entry((mat.id(), shadow)).or_insert_with(|| (mat.clone(), Geo::default())).1;
+        geo.top = self.top.unwrap_or(99.0);
+        geo
     }
 
     /// Whether something this size is left out.
@@ -298,7 +399,7 @@ impl<'a> Builder<'a> {
     /// A manhole cover or a drain, let into the ground.
     pub fn iron(&mut self, name: &'static str, at: Vec3, yaw: f32) {
         let (mesh, mat) = self.kit.ironwork[name].clone();
-        self.thing(Thing { prop: Some(Prop { close: mesh.clone(), far: mesh, mat, size: Vec3::splat(0.7) }), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot: None, lock: None, metal: false });
+        self.thing(Thing { prop: Some(Prop { close: mesh.clone(), far: mesh, mat, size: Vec3::splat(0.7) }), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot: None, lock: None, metal: false, door: None, nth: 0 });
     }
 
     /// A cable hanging between two points.
@@ -312,13 +413,45 @@ impl<'a> Builder<'a> {
         self.out.solids.push((None, pos, Shape::Box { half, yaw }, ColKind::Masonry));
     }
 
+    /// Something round to bump into, standing on `pos`. Its top can be stood on.
+    pub fn pillar(&mut self, pos: Vec3, r: f32, h: f32) {
+        self.out.solids.push((None, pos, Shape::Cyl { r, h }, ColKind::Masonry));
+    }
+
+    /// Coloured glass: no shadow, like any other pane.
+    pub fn glass(&mut self, c: Vec3, size: Vec3, yaw: f32, mat: &Mat) {
+        if !self.shell {
+            let at = c - self.out.centre;
+            self.part(mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+        }
+    }
+
     /// A see-through pane: no shadow (sunlight comes through), kept out of the ray tracer.
     pub fn pane(&mut self, c: Vec3, size: Vec3, yaw: f32, solid: bool) {
         if self.shell {
+            // From across town it's the sky you see in a window, not the room.
+            if !self.inside {
+                let (mat, at) = (self.kit.glazed.clone(), c - self.out.centre);
+                self.part(&mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+            }
             return;
         }
-        let (mat, at) = (self.kit.glass.clone(), c - self.out.centre);
-        self.part(&mat, false).slab(at, Quat::from_rotation_y(yaw), size, 1.0);
+        // Which pane of `tools/make_glass.py` it is goes by where it is: mostly only dirty, one in
+        // six cracked and one in seven with a hole in it.
+        let nth = (c.dot(Vec3::new(7.3, 11.9, 5.1)).abs() * 97.0) as u32;
+        let (i, j) = match nth % 42 {
+            0..=6 => (0, 1),
+            7..=12 => (1, 1),
+            n => (n % 2, 0),
+        };
+        let from = Vec2::new(i as f32, j as f32) * 0.5 + 0.002;
+        let mut uv = Rect::from_corners(from, from + 0.496);
+        if nth / 42 % 2 == 1 {
+            (uv.min.x, uv.max.x) = (uv.max.x, uv.min.x);
+        }
+        let (across, turn) = if size.x < size.z { (size.z, std::f32::consts::FRAC_PI_2) } else { (size.x, 0.0) };
+        let mat = self.kit.glass.clone();
+        self.film(&mat, c, Quat::from_rotation_y(yaw + turn), Vec2::new(across, size.y), uv);
         if solid {
             self.solid(c, size * 0.5, yaw);
         }
@@ -331,17 +464,65 @@ impl<'a> Builder<'a> {
         if self.shell && (w < 2.0 || h < 0.5) {
             return;
         }
-        let (u1, hw, hh) = (u0 + w / tile, w * 0.5, h * 0.5);
-        let at = c - self.out.centre;
         let mat = if grime { self.kit.grime.clone() } else { self.kit.streaks.clone() };
-        let g = self.part(&mat, false);
+        self.film(&mat, c, rot, Vec2::new(w, h), Rect::new(u0, 0.0, u0 + w / tile, 1.0));
+    }
+
+    /// Something pasted or sprayed on a wall: the `nth` thing in `tools/make_notices.py`, posters
+    /// first (16 of them, twice as many tall as wide) and then the scrawls. It faces `rot * +Z`.
+    pub fn notice(&mut self, c: Vec3, rot: Quat, size: Vec2, nth: usize) {
+        if self.shell {
+            return;
+        }
+        let uv = if nth < 16 {
+            let at = Vec2::new((nth % 8) as f32 * 256.0, (nth / 8) as f32 * 384.0);
+            Rect::from_corners(at, at + Vec2::new(256.0, 384.0))
+        } else {
+            let n = (nth - 16) % 16;
+            let at = Vec2::new((n % 4) as f32 * 512.0, 768.0 + (n / 4) as f32 * 320.0);
+            Rect::from_corners(at, at + Vec2::new(512.0, 320.0))
+        };
+        let mat = self.kit.notices.clone();
+        self.film(&mat, c, rot, size, Rect::from_corners(uv.min / 2048.0, uv.max / 2048.0));
+    }
+
+    /// A lit candle standing on `at`. They give their light together, from the middle of them.
+    pub fn candle(&mut self, at: Vec3, r: f32, h: f32) {
+        if self.shell {
+            return;
+        }
+        let (wax, flame, foot) = (self.kit.trim.clone(), self.kit.flame.clone(), at - self.out.centre);
+        let round = |r: f32, h: f32| Mesh::from(Cylinder::new(r, h).mesh().resolution(12).build());
+        // What's run down it has set in a pool round its foot.
+        for (r, h, y) in [(r, h, h * 0.5), (r * 1.9, 0.006, 0.003), (r * 1.25, 0.02, 0.01)] {
+            self.part(&wax, false).add(&round(r, h), &Transform::from_translation(foot + Vec3::Y * y));
+        }
+        let drop = Sphere::new(0.0085).mesh().uv(8, 8);
+        self.part(&flame, false).add(&drop, &Transform::from_translation(foot + Vec3::Y * (h + 0.026)).with_scale(Vec3::new(1.0, 2.5, 1.0)));
+        self.out.candles.push(at + Vec3::Y * h);
+    }
+
+    /// The red stag, `size` across, on something that faces `rot * +Z`.
+    pub fn emblem(&mut self, c: Vec3, rot: Quat, size: f32) {
+        if !self.shell {
+            let mat = self.kit.stag.clone();
+            self.film(&mat, c, rot, Vec2::splat(size), Rect::new(0.0, 0.0, 1.0, 1.0));
+        }
+    }
+
+    /// A flat picture lying on a wall, `size` across, showing `uv` of its texture.
+    fn film(&mut self, mat: &Mat, c: Vec3, rot: Quat, size: Vec2, uv: Rect) {
+        let half = size * 0.5;
+        let at = c - self.out.centre;
+        let g = self.part(mat, false);
         let first = g.pos.len() as u32;
-        for (p, uv) in [([-hw, -hh], [u0, 1.0]), ([hw, -hh], [u1, 1.0]), ([hw, hh], [u1, 0.0]), ([-hw, hh], [u0, 0.0])] {
+        for (p, uv) in [([-half.x, -half.y], [uv.min.x, uv.max.y]), ([half.x, -half.y], [uv.max.x, uv.max.y]), ([half.x, half.y], [uv.max.x, uv.min.y]), ([-half.x, half.y], [uv.min.x, uv.min.y])] {
             g.pos.push((at + rot * Vec3::new(p[0], p[1], 0.0)).to_array());
             g.nrm.push((rot * Vec3::Z).to_array());
             g.tan.push((rot * Vec3::X).extend(1.0).to_array());
             g.uv.push(uv);
         }
+        g.weather();
         g.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
 
@@ -357,14 +538,14 @@ impl<'a> Builder<'a> {
 
     pub fn decor_as(&mut self, name: &'static str, at: Transform) {
         if !self.shell {
-            self.thing(Thing { prop: Some(self.kit.props[name].clone()), at, name, loot: None, lock: None, metal: false });
+            self.thing(Thing { prop: Some(self.kit.props[name].clone()), at, name, loot: None, lock: None, metal: false, door: None, nth: 0 });
         }
     }
 
     /// Something to bump into that `decor` has already drawn: a heap of tyres, a stack of crates.
     pub fn block(&mut self, name: &'static str, at: Vec3, half: Vec3, yaw: f32) {
         if !self.shell {
-            let i = self.thing(Thing { prop: None, at: Transform::from_translation(at - Vec3::Y * half.y), name, loot: None, lock: None, metal: false });
+            let i = self.thing(Thing { prop: None, at: Transform::from_translation(at - Vec3::Y * half.y), name, loot: None, lock: None, metal: false, door: None, nth: 0 });
             self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
         }
     }
@@ -379,12 +560,39 @@ impl<'a> Builder<'a> {
         let size = prop.size;
         let loot = loot.map(|(label, w, h, table, radius)| {
             self.boxes += 1;
-            Loot { label: label.into(), grid: (w, h), table, items: roll_loot(table, rng), radius, nth: self.boxes - 1 }
+            Loot { label: label.into(), grid: (w, h), table, items: roll_loot_in(table, Some(self.land), rng), radius, nth: self.boxes - 1 }
         });
         let metal = !matches!(name, "box" | "cupboard" | "desk" | "drawers" | "low_table" | "sideboard" | "sofa" | "suitcase" | "weapon_crate");
-        let i = self.thing(Thing { prop: Some(prop), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot, lock: None, metal });
+        let i = self.thing(Thing { prop: Some(prop), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot, lock: None, metal, door: None, nth: 0 });
         self.out.solids.push((Some(i), at + Vec3::Y * size.y * 0.5, Shape::Box { half: size * 0.5, yaw }, ColKind::Prop));
         i
+    }
+
+    /// Something to search that's drawn already, its middle at `at`: a fridge, a run of cupboards.
+    /// `half`: how big it is, if there's nothing there yet to bump into.
+    pub fn store(&mut self, label: &str, at: Vec3, yaw: f32, (w, h, table, radius): (u8, u8, LootTable, f32), half: Option<Vec3>, rng: &mut StdRng) {
+        if self.shell {
+            return;
+        }
+        self.boxes += 1;
+        let loot = Loot { label: label.into(), grid: (w, h), table, items: roll_loot_in(table, Some(self.land), rng), radius, nth: self.boxes - 1 };
+        let i = self.thing(Thing { prop: None, at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name: "Cupboards", loot: Some(loot), lock: None, metal: half.is_some(), door: None, nth: 0 });
+        if let Some(half) = half {
+            self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
+        }
+    }
+
+    /// The locked door of a room, `at` the bottom of its middle, opening towards `into` along its
+    /// own z.
+    pub fn door(&mut self, at: Vec3, yaw: f32, size: Vec3, into: f32, mat: Mat, key: ItemId) {
+        if self.shell {
+            return;
+        }
+        self.boxes += 1;
+        let metal = crate::goods::is_marked(key);
+        let i = self.out.things.len();
+        self.out.things.push(Thing { prop: None, at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name: "Locked door", loot: None, lock: Some(Lock::Room(key)), metal, door: Some((size, mat, into)), nth: self.boxes - 1 });
+        self.out.solids.push((Some(i), at + Vec3::Y * size.y * 0.5, Shape::Box { half: size * 0.5, yaw }, ColKind::Masonry));
     }
 
     pub fn lock(&mut self, thing: usize, lock: Lock) {

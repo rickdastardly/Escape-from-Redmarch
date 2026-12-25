@@ -40,6 +40,14 @@ fn shape(mag: ItemId) -> Option<Shape> {
         Mag762x45 => ak("mag/steel", Some((Vec3::new(0.0, -0.06, -0.05), long))),
         Mag545x30 => ak74(None),
         Mag545x45 => ak74(Some((Vec3::new(0.0, 0.0, -0.13), long))),
+        SaigaMag => Shape { of: HandKind::Saiga12, ..ak74(None) },
+        VityazMag => Shape { of: HandKind::Vityaz, top: Vec3::new(0.0, 0.031, -0.120), hold: Vec3::new(0.0, -0.085, -0.155), ..ak74(None) },
+        M4Mag => Shape { of: HandKind::M4, top: Vec3::new(0.0, 0.017, -0.092), hold: Vec3::new(0.0, -0.085, -0.130), ..ak74(None) },
+        No4Mag => Shape { of: HandKind::No4, top: Vec3::new(0.0, 0.030, -0.104), hold: Vec3::new(0.0, -0.030, -0.137), ..ak74(None) },
+        Mp5Mag => Shape { of: HandKind::Mp5, top: Vec3::new(0.0, 0.012, -0.105), hold: Vec3::new(0.0, -0.095, -0.135), ..ak74(None) },
+        SterlingMag => Shape { of: HandKind::Sterling, top: Vec3::new(-0.017, 0.031, -0.142), hold: Vec3::new(-0.115, 0.031, -0.170), ..ak74(None) },
+        M1911Mag => Shape { of: HandKind::M1911, node: "Magazine_", hold: Vec3::new(0.0, -0.060, 0.004), top: Vec3::new(0.0, 0.009, 0.004), long: None },
+        StechkinMag => Shape { of: HandKind::Stechkin, node: "", hold: Vec3::new(0.0, -0.060, 0.004), top: Vec3::new(0.0, -0.020, 0.010), long: None },
         SlrMag20 => slr("Magazine_20"),
         SlrMag30 => slr("Magazine_30"),
         VssMag10 | VssMag20 => Shape { of: HandKind::Vss, node: "", hold: Vec3::new(0.0, -0.045, -0.145), top: Vec3::new(0.0, 0.016, -0.108), long: None },
@@ -177,31 +185,37 @@ fn ramp(x: f32, a: f32, b: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The forearm's direction in the right hand's file, elbow to wrist, and here.
+const REST: Vec3 = Vec3::new(-0.299, 0.418, -0.857);
+const REACH: Vec3 = Vec3::new(-0.55, 0.32, -0.70);
+
 /// Where things are: the left hand with the magazine, the right hand, and the round it holds next
 /// to the magazine's lips (in the left hand's space). `c` is how far through one round you are.
+/// The lips are towards you and the other hand comes in from low on the right, so nothing's ever
+/// in front of the round going in. Far enough out that the nearer hand doesn't look twice the size.
 fn pose(s: &Shape, c: f32, long: f32, up: f32) -> (Transform, Transform, Transform) {
     let away = 1.0 - ramp(up, 0.0, 1.0);
-    // It gives a little under each round.
-    let push = ramp(c, 0.52, 0.72) * (1.0 - ramp(c, 0.74, 0.92));
+    // It gives a little under each round, and comes back up.
+    let push = ramp(c, 0.50, 0.68) * (1.0 - ramp(c, 0.72, 0.95));
     let small = s.of.is_handgun();
     let left = Transform {
-        translation: Vec3::new(-0.050, -0.130, if small { -0.34 } else { -0.40 }) + Vec3::new(-0.10, -0.30, 0.10) * away + Vec3::new(0.0, -0.004, 0.0) * push,
-        rotation: Quat::from_euler(EulerRot::YXZ, -0.30, 0.50 - 0.03 * push, 0.0),
+        translation: Vec3::new(-0.030, -0.052, if small { -0.30 } else { -0.35 }) + Vec3::new(-0.12, -0.32, 0.08) * away + Vec3::new(-0.001, -0.007, 0.002) * push,
+        rotation: Quat::from_euler(EulerRot::YXZ, 0.40 - 0.02 * push, 0.72 + 0.05 * push, 0.30 + 0.03 * push),
         ..default()
     };
-    // In over the back of the lips, down against the spring, and forward under them.
+    // Up from the pouch, over the back of the lips, down against the spring and forward under them.
     let lie = Quat::from_rotation_x(-FRAC_PI_2);
     let seat = s.top - s.hold + Vec3::new(0.0, -0.0075, -0.003 - long * 0.5);
-    let from = seat + Vec3::new(0.055, 0.035, 0.050);
-    let over = seat + Vec3::new(0.0, 0.012, 0.022);
-    let at = from.lerp(over, ramp(c, 0.10, 0.48)).lerp(seat, ramp(c, 0.52, 0.74));
-    let round = Transform { translation: at, rotation: Quat::from_rotation_y(-0.35 * (1.0 - ramp(c, 0.2, 0.5))) * Quat::from_rotation_x(-0.22 * (1.0 - ramp(c, 0.5, 0.72))) * lie, ..default() };
-    // The hand goes with it, and back for the next once it's in.
-    let back = from.lerp(seat, 1.0 - ramp(c, 0.76, 1.0));
-    let held = if c < 0.75 { at } else { back };
-    // Thumb on the round, fingers down behind the magazine.
-    let turn = left.rotation * Quat::from_euler(EulerRot::XYZ, 0.30, 0.40, 0.75);
-    let on = left.transform_point(held + Vec3::new(0.0, 0.010, 0.012));
+    let from = seat + Vec3::new(0.075, -0.045, 0.100);
+    let over = seat + Vec3::new(0.002, 0.013, 0.026);
+    let at = from.lerp(over, ramp(c, 0.0, 0.46)).lerp(seat, ramp(c, 0.50, 0.72));
+    let round = Transform { translation: at, rotation: Quat::from_rotation_y(-0.35 * (1.0 - ramp(c, 0.15, 0.46))) * Quat::from_rotation_x(-0.22 * (1.0 - ramp(c, 0.48, 0.70))) * lie, ..default() };
+    // The hand goes with it. Once it's in, the thumb lifts clear of the lips and goes for the next.
+    let gone = ramp(c, 0.76, 1.0);
+    let held = if c < 0.76 { at } else { seat.lerp(from, gone) + Vec3::Y * 0.030 * (gone * PI).sin() };
+    // Thumb on the back of the case, fingers curled under it.
+    let turn = Quat::from_axis_angle(REACH.normalize(), 0.25 - 0.10 * push) * Quat::from_rotation_arc(REST.normalize(), REACH.normalize());
+    let on = left.transform_point(held + Vec3::new(0.0, 0.008, long * 0.5));
     let right = Transform { translation: on - turn * THUMB + Vec3::new(0.14, -0.30, 0.08) * away, rotation: turn, ..default() };
     (left, right, round)
 }

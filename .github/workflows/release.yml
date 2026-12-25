@@ -1,6 +1,6 @@
 name: Attach the game to its release
 
-# Pushing the `release-files` branch puts the full game and the setup program on the release named in
+# Pushing the `release-files` branch puts the full game, the launcher and the setup program on the release named in
 # its release.txt. The game is too big for one file in git, so it arrives there in pieces.
 # See docs/TRAILER_AND_RELEASE.md.
 
@@ -8,9 +8,10 @@ on:
   push:
     branches: [release-files]
 
-# Writing to releases, and nothing else.
+# Writing to releases and fetching the builds, and nothing else.
 permissions:
   contents: write
+  actions: read
 
 jobs:
   attach:
@@ -27,6 +28,7 @@ jobs:
           rm -r pieces .git
           sha256sum --check SHA256.txt
           unzip -tq EscapeFromRedmarch-Windows.zip
+          unzip -tq EscapeFromRedmarch-Launcher.zip
 
       - name: Attach them
         working-directory: files
@@ -35,6 +37,54 @@ jobs:
         run: |
           tag=$(cat release.txt)
           [[ "$tag" =~ ^demo-build-[0-9.]+$ ]] || { echo "not a release: $tag"; exit 1; }
-          gh release upload "$tag" EscapeFromRedmarch-Setup.exe EscapeFromRedmarch-Windows.zip SHA256.txt \
+          gh release upload "$tag" EscapeFromRedmarch-Setup.exe EscapeFromRedmarch-Launcher.zip EscapeFromRedmarch-Windows.zip SHA256.txt \
             --clobber --repo "$GITHUB_REPOSITORY"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+
+  # The Mac and Linux versions were built and played by mac.yml and linux.yml. The game's files are
+  # the ones in the Windows zip, so everybody has the same ones.
+  mac:
+    needs: attach
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch the build and what it was built from
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
+          gh run download "${run% *}" --repo "$GITHUB_REPOSITORY" --name mac-game --dir built; chmod +x built/holdout
+          git init -q source && cd source && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git config core.sparseCheckout true && printf 'tools/mac/\nPATCH_NOTES.md\n' > .git/info/sparse-checkout
+          git fetch -q --depth 1 --filter=blob:none origin "${run#* }" && git checkout -q FETCH_HEAD
+          cd .. && git clone -q --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
+          cat files/pieces/EscapeFromRedmarch-Windows.zip.* > game.zip && rm -r files/pieces files/.git
+          (grep Windows.zip files/SHA256.txt | sed 's/EscapeFromRedmarch-Windows.zip/game.zip/') | shasum -a 256 -c -
+          unzip -q game.zip && rm game.zip
+      - name: Put it on a disk image and attach it
+        run: |
+          tag=$(cat files/release.txt)
+          [[ "$tag" =~ ^demo-build-[0-9.]+$ ]] || { echo "not a release: $tag"; exit 1; }
+          pip3 install --break-system-packages dmgbuild==1.6.7
+          mkdir out && bash source/tools/mac/pack.sh built/holdout EscapeFromRedmarch out
+          cd out && shasum -a 256 EscapeFromRedmarch-Mac.dmg | tee EscapeFromRedmarch-Mac.dmg.sha256
+          gh release upload "$tag" EscapeFromRedmarch-Mac.dmg EscapeFromRedmarch-Mac.dmg.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+
+  linux:
+    needs: attach
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch the build, pack it with its installer and attach it
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow linux.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/contents/release.txt?ref=release-files" --jq .content | base64 -d)
+          [[ "$tag" =~ ^demo-build-[0-9.]+$ ]] || { echo "not a release: $tag"; exit 1; }
+          d=EscapeFromRedmarch-Linux; mkdir $d
+          gh run download "${run% *}" --repo "$GITHUB_REPOSITORY" --name linux-game --dir built
+          install -m 755 built/holdout $d/EscapeFromRedmarch
+          for f in tools/linux/install.sh installer/art/icon.png; do curl -fsSL -o "$d/$(basename $f)" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/${run#* }/$f"; done
+          chmod 755 $d/install.sh; tar -czf $d.tar.gz $d; sha256sum $d.tar.gz | tee $d.tar.gz.sha256
+          gh release upload "$tag" $d.tar.gz $d.tar.gz.sha256 --clobber --repo "$GITHUB_REPOSITORY"

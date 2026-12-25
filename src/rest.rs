@@ -1,4 +1,4 @@
-//! Sleeping. Your own sleeping bag takes you to the morning, or through three hours in the daytime,
+//! Sleeping. Your own sleeping bag, or any bed you come across, takes you to the morning, or through three hours in the daytime,
 //! while the world runs on: you mend faster than on your feet, you wake hungry and thirsty, and
 //! raiders or footsteps near the bag get you up early.
 
@@ -17,9 +17,11 @@ use bevy::prelude::*;
 const HOURS_A_SECOND: f32 = 1.1;
 /// Going under and coming round, seconds.
 const FADE: f32 = 1.3;
-/// Anyone alive this close keeps you up, or gets you up.
+/// Anyone after you this close keeps you up, or gets you up.
 const TOO_CLOSE: f32 = 45.0;
 const WAKES_YOU: f32 = 26.0;
+/// An enemy who has no idea you're there counts as this much further off: 20 m, and 11.
+const UNAWARE: f32 = 2.25;
 /// When a night's sleep ends.
 const MORNING: f32 = 6.5;
 
@@ -30,6 +32,12 @@ pub struct Sleep {
     /// How dark it is behind your eyelids, 0 to 1.
     pub dark: f32,
     t: f32,
+    /// Hours slept so far.
+    slept: f32,
+    /// Till the morning, and not just for a few hours.
+    night: bool,
+    /// In a bed, with a mattress: worth half as much sleep again.
+    bed: bool,
     /// The day of the last raid when you lay down, to notice a new one.
     raid: u32,
 }
@@ -41,15 +49,21 @@ impl Sleep {
     }
 }
 
+impl Sleep {
+    /// Lying down for the monkey (coop.rs), wherever it is.
+    pub fn lie(&mut self, hour: f32, raid: u32) {
+        *self = Sleep { left: hours_from(hour), night: is_late(hour), raid, ..default() };
+    }
+}
+
 /// How long you'd sleep if you lay down at `hour`.
 pub fn hours_from(hour: f32) -> f32 {
-    if hour >= 18.0 {
-        24.0 - hour + MORNING
-    } else if hour < MORNING - 1.0 {
-        MORNING - hour
-    } else {
-        3.0
-    }
+    if is_late(hour) { (MORNING - hour).rem_euclid(24.0) } else { 3.0 }
+}
+
+/// Whether lying down now is for the night.
+fn is_late(hour: f32) -> bool {
+    !(MORNING - 1.0..18.0).contains(&hour)
 }
 
 /// What stops you from sleeping, if anything does.
@@ -57,7 +71,7 @@ fn restless(body: &Body, v: &Vitals, nearest: f32) -> Option<&'static str> {
     if body.bleeding() != Bleed::None {
         Some("You're bleeding. See to that first.")
     } else if nearest < TOO_CLOSE {
-        Some("Someone's out there, too close to sleep.")
+        Some("There's an enemy too close to sleep")
     } else if v.hydration < 12.0 {
         Some("You're too thirsty to sleep")
     } else if v.energy < 10.0 {
@@ -74,10 +88,10 @@ pub fn is_yours(spawn: &SpawnPoint, bag: Vec3) -> bool {
 
 fn labels(clock: Res<DayClock>, spawn: Res<SpawnPoint>, mut q: Query<(&GlobalTransform, &mut Interactable)>) {
     for (at, mut it) in &mut q {
-        if it.kind != Interact::SleepingBag {
+        if !matches!(it.kind, Interact::SleepingBag | Interact::Bunk) {
             continue;
         }
-        let want = if !is_yours(&spawn, at.translation()) {
+        let want = if it.kind == Interact::SleepingBag && !is_yours(&spawn, at.translation()) {
             "Make this your bed (you wake here if you're killed)"
         } else if hours_from(clock.t * 24.0) > 3.0 {
             "Sleep until morning"
@@ -90,8 +104,20 @@ fn labels(clock: Res<DayClock>, spawn: Res<SpawnPoint>, mut q: Query<(&GlobalTra
     }
 }
 
-fn nearest_scav(scavs: &Query<(&Transform, &crate::ai::Scav), Without<Player>>, me: Vec3) -> f32 {
-    scavs.iter().filter(|(_, s)| !s.dead).map(|(t, _)| t.translation.distance(me)).fold(f32::MAX, f32::min)
+/// How much of a worry somebody is: their distance, or more than that for the ones who don't know
+/// you're here. The ones who don't mind you are none at all.
+fn worry(s: &crate::ai::Scav, minds: bool, far: f32) -> f32 {
+    if s.dead || !minds {
+        f32::MAX
+    } else if s.raid || matches!(s.mode, crate::ai::Mode::Engage | crate::ai::Mode::Search) {
+        far
+    } else {
+        far * UNAWARE
+    }
+}
+
+fn nearest_scav(scavs: &Query<(&Transform, &crate::ai::Scav), Without<Player>>, ties: &crate::factions::Ties, me: Vec3) -> f32 {
+    scavs.iter().map(|(t, s)| worry(s, s.riled > 0.0 || ties.hostile(s.side), t.translation.distance(me))).fold(f32::MAX, f32::min)
 }
 
 /// Lying down: E on your own bag.
@@ -101,9 +127,9 @@ pub fn lie_down(
     focus: Res<Focus>,
     clock: Res<DayClock>,
     spawn: Res<SpawnPoint>,
-    dir: Res<crate::ai::Director>,
+    (dir, ties): (Res<crate::ai::Director>, Res<crate::factions::Ties>),
     (body, v): (Res<Body>, Res<Vitals>),
-    at: Query<&GlobalTransform>,
+    at: Query<(&GlobalTransform, Option<&crate::building::Structure>)>,
     me: Query<&Transform, With<Player>>,
     scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
     mut mode: ResMut<UiMode>,
@@ -113,16 +139,17 @@ pub fn lie_down(
     if *mode != UiMode::Play || !binds.just_pressed(&keys, Action::Interact) {
         return;
     }
-    let Some((e, Interact::SleepingBag, _)) = &focus.target else { return };
-    let (Ok(bag), Ok(me)) = (at.get(*e), me.single()) else { return };
-    if !is_yours(&spawn, bag.translation()) {
+    let Some((e, kind @ (Interact::SleepingBag | Interact::Bunk), _)) = &focus.target else { return };
+    let (Ok((bag, built)), Ok(me)) = (at.get(*e), me.single()) else { return };
+    let bunk = *kind == Interact::Bunk;
+    if !bunk && !is_yours(&spawn, bag.translation()) {
         return;
     }
-    if let Some(why) = restless(&body, &v, nearest_scav(&scavs, me.translation)) {
+    if let Some(why) = restless(&body, &v, nearest_scav(&scavs, &ties, me.translation)) {
         notify.write(Notify(why.into()));
         return;
     }
-    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, raid: dir.raided_day };
+    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, slept: 0.0, night: is_late(clock.t * 24.0), bed: bunk || built.is_some_and(|s| s.piece == crate::building::Piece::Bed), raid: dir.raided_day };
     *mode = UiMode::Asleep;
 }
 
@@ -130,7 +157,7 @@ fn asleep(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     binds: Res<Binds>,
-    dir: Res<crate::ai::Director>,
+    (dir, friends, ties): (Res<crate::ai::Director>, Res<crate::coop::Friends>, Res<crate::factions::Ties>),
     me: Query<&Transform, With<Player>>,
     scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
     mut mode: ResMut<UiMode>,
@@ -152,9 +179,24 @@ fn asleep(
     }
     *was = true;
     sleep.t += dt;
+    let under = sleep.dark >= 1.0;
     sleep.dark = (sleep.dark + dt / FADE).min(1.0);
-    let hours = if sleep.dark >= 1.0 { (HOURS_A_SECOND * dt).min(sleep.left) } else { 0.0 };
+    // The night only goes by when everybody's asleep.
+    let up_yet = friends.awake();
+    if let (false, true, Some(who)) = (under, sleep.dark >= 1.0, up_yet) {
+        notify.write(Notify(format!("The night goes by once {who} lies down too")));
+    }
+    if sleep.night {
+        // Till the same morning as whoever else is asleep, however late you lay down, and whoever's
+        // clock it goes by.
+        let hours = (MORNING - clock.t * 24.0).rem_euclid(24.0);
+        sleep.left = if hours > 13.0 { 0.0 } else { hours };
+    } else if up_yet.is_some() && sleep.slept > 2.0 {
+        sleep.left = 0.0;
+    }
+    let hours = if sleep.dark >= 1.0 && up_yet.is_none() { (HOURS_A_SECOND * dt).min(sleep.left) } else { 0.0 };
     sleep.left -= hours;
+    sleep.slept += hours;
     // In real seconds, an hour takes half as long at night.
     let hour = clock.day_length / 24.0 / if clock.is_night() { 2.0 } else { 1.0 };
     clock.speed = if hours > 0.0 { hours * hour / time.delta_secs().max(1e-4) } else { 1.0 };
@@ -163,7 +205,7 @@ fn asleep(
     if secs > 0.0 {
         let fed = v.energy > 15.0 && v.hydration > 15.0;
         health::passing(secs, &mut body, &mut v, false);
-        let rest = if body.pain > 40.0 && !body.numb() { 0.5 } else { 2.0 };
+        let rest = if body.pain > 40.0 && !body.numb() { 0.5 } else { 2.0 } * if sleep.bed { 1.5 } else { 1.0 };
         body.tick(secs * rest, fed);
     }
     let me = me.single().map(|t| t.translation).unwrap_or_default();
@@ -172,7 +214,7 @@ fn asleep(
     } else if dir.raided_day != sleep.raid {
         // (The raid says so itself.)
         Some("")
-    } else if nearest_scav(&scavs, me) < WAKES_YOU {
+    } else if nearest_scav(&scavs, &ties, me) < WAKES_YOU {
         Some("Footsteps outside. You're wide awake.")
     } else if sleep.left <= 1e-3 && sleep.dark >= 1.0 {
         save.write(SaveRequest::Save { auto: true });
@@ -278,6 +320,20 @@ mod tests {
         v.hydration = 80.0;
         body.part_mut(Part::LeftLeg).bleed = Bleed::Light;
         assert!(restless(&body, &v, 200.0).is_some());
+    }
+
+    #[test]
+    fn only_enemies_keep_you_up_and_most_of_all_the_ones_after_you() {
+        use crate::ai::{Mode, Scav};
+        let mut s = Scav::new(Vec3::ZERO, crate::items::ItemId::Rifle, false);
+        s.mode = Mode::Patrol;
+        assert_eq!(worry(&s, false, 3.0), f32::MAX, "a neighbour");
+        assert!(worry(&s, true, 25.0) > TOO_CLOSE, "over the road, none the wiser");
+        assert!(worry(&s, true, 15.0) < TOO_CLOSE, "next door");
+        s.mode = Mode::Search;
+        assert!(worry(&s, true, 40.0) < TOO_CLOSE, "looking for you");
+        s.dead = true;
+        assert_eq!(worry(&s, true, 3.0), f32::MAX);
     }
 
     #[test]

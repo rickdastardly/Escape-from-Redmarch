@@ -6,4 +6,8 @@
 __pycache__/
 trailer/sound.wav
 installer/target
+launcher/target
 assets/voices/.cache
+# Kept elsewhere: only the game lives here.
+/website
+/server

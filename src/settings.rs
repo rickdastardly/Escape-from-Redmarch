@@ -322,6 +322,8 @@ pub struct Settings {
     pub textures: u8,
     /// Overcast HDRI sky (off: clear procedural sky).
     pub overcast: bool,
+    /// Some days are cloudy and most aren't, whatever `overcast` says.
+    pub weather: bool,
     pub ambient_occlusion: bool,
     pub reflections: bool,
     pub volumetric_fog: bool,
@@ -330,6 +332,9 @@ pub struct Settings {
     pub keep_fps: u16,
     /// The step it had got to.
     pub rung: u8,
+    /// Which defaults for those two the file was saved with.
+    #[serde(default)]
+    pace: u8,
     pub fov: f32,
     /// Exposure offset in stops; positive is brighter.
     pub brightness: f32,
@@ -367,13 +372,15 @@ impl Default for Settings {
         Settings {
             display: DisplayMode::Borderless,
             resolution: 2,
-            vsync: true,
+            vsync: false,
             shadows: 2,
             post_high: true,
             textures: 2,
-            keep_fps: 100,
+            keep_fps: 200,
             rung: 2,
-            overcast: true,
+            pace: PACE_NOW,
+            overcast: false,
+            weather: true,
             ambient_occlusion: true,
             reflections: true,
             volumetric_fog: true,
@@ -468,9 +475,22 @@ impl Binds {
     }
 }
 
+/// Build 29 aims for 200 frames a second, not 100, and doesn't wait for the screen.
+const PACE_NOW: u8 = 1;
+
 impl Settings {
+    /// A file from before that, with what it came with left alone, gets the new defaults.
+    fn quicken(mut self) -> Self {
+        if self.pace < PACE_NOW && self.vsync && self.keep_fps == 100 {
+            (self.vsync, self.keep_fps) = (false, 200);
+        }
+        self.pace = PACE_NOW;
+        self
+    }
+
     pub fn load() -> (Settings, Binds) {
         let s: Settings = std::fs::read_to_string(SETTINGS_FILE).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
+        let s = s.quicken();
         let mut binds = Binds::defaults();
         binds.take(&s.binds, s.keys < KEYS_NOW);
         (s, binds)
@@ -478,7 +498,7 @@ impl Settings {
 
     pub fn save(&self, binds: &Binds) {
         let mut s = self.clone();
-        s.keys = KEYS_NOW;
+        (s.keys, s.pace) = (KEYS_NOW, PACE_NOW);
         s.binds = binds.0.iter().map(|(a, k)| (*a, key_name(*k).to_string())).collect();
         let _ = std::fs::create_dir_all("saves");
         if let Ok(t) = ron::ser::to_string_pretty(&s, ron::ser::PrettyConfig::default()) {
@@ -532,7 +552,8 @@ fn apply(
             w.present_mode = if s.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
         }
     }
-    let (size, far): (usize, f32) = [(1024, 60.0), (2048, 100.0), (4096, 150.0)][s.shadows.min(2) as usize];
+    // (The last is for looking out over a whole town from a hill.)
+    let (size, far): (usize, f32) = [(1024, 60.0), (2048, 100.0), (4096, 150.0), (4096, 500.0)][s.shadows.min(3) as usize];
     let rung = rate.rung();
     let (size, far) = (size.min(rung.shadow_map), far.min(rung.shadow_far));
     // (Filming on a slow machine can ask for a smaller one, and for shadows that end nearer.)
@@ -540,7 +561,7 @@ fn apply(
     shadow_map.size = asked("HOLDOUT_SHADOW_MAP").unwrap_or(size);
     let far = asked("HOLDOUT_SHADOW_FAR").map_or(far, |v| v as f32);
     for e in &suns {
-        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: if s.shadows == 0 { 2 } else { 4 }, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: far, overlap_proportion: 0.25 }.build());
+        commands.entity(e).insert(CascadeShadowConfigBuilder { num_cascades: if s.shadows == 0 || far < 30.0 { 2 } else { 4 }, minimum_distance: 0.1, first_cascade_far_bound: 9.0, maximum_distance: far, overlap_proportion: 0.25 }.build());
     }
     for e in &cams {
         if s.post_high {
@@ -559,6 +580,15 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Somebody who left the frame rate alone gets the new aim; somebody who chose one keeps it.
+    #[test]
+    fn old_files_get_the_new_frame_rate() {
+        let read = |t: &str| ron::from_str::<Settings>(t).unwrap().quicken();
+        assert_eq!((read("(vsync: true, keep_fps: 100)").vsync, read("(vsync: true, keep_fps: 100)").keep_fps), (false, 200));
+        assert_eq!(read("(vsync: true, keep_fps: 144)").keep_fps, 144);
+        assert!(read("(vsync: true, keep_fps: 100, pace: 1)").vsync);
+    }
 
     /// Two actions on one key only where they can't both be meant: turning a piece and reloading,
     /// taking one down and lying down.
