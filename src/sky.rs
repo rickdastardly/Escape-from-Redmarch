@@ -385,10 +385,11 @@ fn update_lighting(
 
     // Exposure follows the light level, but nights still read as dark.
     // Direct sun wants about EV 14-15 ("sunny 16"); 13.3 keeps the forest shade readable.
+    // The eye opens as the sun gets low and red, or the best light of the day is a dull one.
     let target = if h > 0.15 {
-        13.3
+        11.9 + 1.4 * smooth(0.15, 0.62, h)
     } else if h > -0.04 {
-        8.0 + (h + 0.04) / 0.19 * 5.3
+        8.0 + (h + 0.04) / 0.19 * 3.9
     } else {
         2.4 + smooth(-0.2, -0.04, h) * 5.6
     };
