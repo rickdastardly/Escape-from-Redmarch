@@ -206,3 +206,4 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - Its engine, starter, doors and tyres (`assets/audio/vehicle/`, `assets/audio/world/truck/`): made for this game in code by `tools/make_truck_sounds.py`.
 - The hands on its wheel are the hands above, posed by `tools/pose_hands.py`.
 - The bags you put down (`assets/items/ground.glb`): the duffel bag, raid pack and field rucksack named above (Sousinho, yronthal, InReality Solutions, all CC-BY-4.0), made lighter and stood on the ground by `tools/build_dropped.py`.
+- `hessian`: made for this game in code by `tools/make_hessian.py`.

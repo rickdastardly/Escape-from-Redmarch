@@ -563,6 +563,7 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         (Stuff::Steel, steel),
         (Stuff::Iron, StandardMaterial { base_color: Color::srgb(0.16, 0.155, 0.15), metallic: 0.6, perceptual_roughness: 0.62, ..default() }),
         (Stuff::Cloth, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.96, reflectance: 0.25, ..default() }),
+        (Stuff::Sack, material(&crate::textures::HESSIAN, &mut images, 1.15)),
         (Stuff::Water, StandardMaterial { base_color: Color::srgb(0.03, 0.045, 0.045), perceptual_roughness: 0.12, reflectance: 0.5, ..default() }),
         (Stuff::Genset, crate::models::material(&crate::models::GENERATOR.tex, &mut images, Color::WHITE)),
         (Stuff::Radio, crate::models::material(&crate::models::RADIO_SET.tex, &mut images, Color::WHITE)),

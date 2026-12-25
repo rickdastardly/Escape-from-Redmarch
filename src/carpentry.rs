@@ -20,6 +20,8 @@ pub enum Stuff {
     Steel,
     Iron,
     Cloth,
+    /// Woven sacking: sandbags and rope.
+    Sack,
     Water,
     Glow,
     /// The glass of a floodlight.
@@ -75,6 +77,64 @@ pub(crate) struct Form {
     pub col: Vec<[f32; 4]>,
     pub idx: Vec<u32>,
     n: u32,
+}
+
+/// A filled sandbag lying along x: a pillow that's fat in the middle and flat where it's sewn shut at
+/// each end, lumpy, and settled onto whatever's under it. No two seeds are the same shape, or cut
+/// from the same bit of cloth. `rings` by `sides` faces.
+pub fn sandbag(size: Vec3, seed: u32, rings: u32, sides: u32) -> (Vec<Vec3>, Vec<Vec3>, Vec<[f32; 2]>, Vec<u32>) {
+    let sq = |x: f32, p: f32| x.signum() * x.abs().powf(p);
+    let c = |k: u32| chance(seed, 60 + k);
+    let (half, wide) = (size * 0.5, c(0) * 0.08);
+    let at = |u: f32, a: f32| {
+        let (s, k) = a.sin_cos();
+        // Round in the middle, a flat lip at each end.
+        let end = u.abs();
+        let fat = (1.0 - end.powf(3.4)).max(0.0).powf(0.62);
+        let deep = 0.84 + wide + 0.16 * (1.0 - end.powi(4));
+        let lump = 1.0 + 0.045 * (u * 4.1 + c(1) * 6.0 + k * 1.7).sin() + 0.035 * (u * 7.3 + c(2) * 6.0 + s * 2.6).sin();
+        // Puckers where the cloth is gathered into the seam.
+        let pucker = 0.05 * (end - 0.55).max(0.0) * (a * 9.0 + c(3) * 6.0).sin();
+        let y = sq(s, 0.8) * fat * if s < 0.0 { 0.9 } else { 1.0 };
+        let droop = -0.35 * (end - 0.8).max(0.0);
+        Vec3::new(u * half.x * (1.0 - 0.05 * k * k * (1.0 - fat)), (y * lump + 0.05 * s + pucker * s.signum() + droop) * half.y, sq(k, 0.72) * deep * lump * half.z)
+    };
+    let round = 2.0 * (size.y + size.z) * 0.86;
+    let (u0, v0) = (c(4), c(5));
+    let (mut pos, mut nrm, mut uv, mut idx) = (vec![], vec![], vec![], vec![]);
+    for i in 0..=rings {
+        // Closer together towards the ends, where it curves most.
+        let u = sq((i as f32 / rings as f32 * 2.0 - 1.0).clamp(-1.0, 1.0), 0.7);
+        for j in 0..=sides {
+            let a = j as f32 / sides as f32 * TAU;
+            let (p, e) = (at(u, a), 0.02);
+            let long = at((u + e).min(1.0), a) - at((u - e).max(-1.0), a);
+            let about = at(u, a + 0.12) - at(u, a - 0.12);
+            pos.push(p);
+            nrm.push(long.cross(about).normalize_or(Vec3::Y));
+            uv.push([u0 + p.x / 0.5, v0 - j as f32 / sides as f32 * round / 0.5]);
+        }
+    }
+    for i in 0..rings {
+        for j in 0..sides {
+            let a = i * (sides + 1) + j;
+            let b = a + sides + 1;
+            idx.extend([a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    (pos, nrm, uv, idx)
+}
+
+/// The same, as a mesh by itself.
+pub fn sandbag_mesh(size: Vec3, seed: u32, rings: u32, sides: u32) -> Mesh {
+    let (pos, nrm, uv, idx) = sandbag(size, seed, rings, sides);
+    let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx));
+    let _ = m.generate_tangents();
+    m
 }
 
 /// A number from 0 to 1 that's always the same for the same `n` and `k`.
@@ -287,6 +347,24 @@ impl Form {
                 self.idx.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
             }
         }
+    }
+
+    /// A sandbag (see [`sandbag`]), darker underneath and where it meets its neighbours.
+    pub fn sandbag(&mut self, c: Vec3, size: Vec3, yaw: f32) {
+        self.n += 1;
+        let tone = 0.8 + 0.3 * chance(self.n, 3);
+        let rot = Quat::from_rotation_y(yaw);
+        let base = self.pos.len() as u32;
+        let (pos, nrm, uv, idx) = sandbag(size, self.n, 12, 14);
+        for (p, n) in pos.iter().zip(&nrm) {
+            let q = *p / (size * 0.5);
+            let shade = tone * (0.66 + 0.34 * (q.y * 0.5 + 0.5).clamp(0.0, 1.0)) * (1.0 - 0.25 * q.x.abs().powi(6));
+            self.pos.push((c + rot * *p).to_array());
+            self.nrm.push((rot * *n).to_array());
+            self.col.push([shade, shade, shade, 1.0]);
+        }
+        self.uv.extend(uv);
+        self.idx.extend(idx.iter().map(|i| base + i));
     }
 
     /// A sheet of cloth over a square of side `w`, seen from both sides. `y` is its height.
@@ -593,10 +671,10 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
                 for (k, z) in deep.iter().enumerate() {
                     for i in 0..n {
                         let x = (i as f32 - (n as f32 - 1.0) * 0.5) * 0.48 + off;
-                        let f = w.of(Stuff::Cloth);
+                        let f = w.of(Stuff::Sack);
                         let j = |q: u32| chance(f.n + 1, 20 + q) - 0.5;
                         let (at, yaw) = (Vec3::new(x + j(0) * 0.03, y + j(1) * 0.008, z + j(2) * 0.03), j(3) * 0.12);
-                        f.bag(at, Vec3::new(0.52, 0.185, if row < 3 { 0.32 } else { 0.36 }), yaw + k as f32 * 0.02, Vec3::new(0.24, 0.185, 0.115));
+                        f.sandbag(at, Vec3::new(0.54, 0.195, if row < 3 { 0.33 } else { 0.37 }), yaw + k as f32 * 0.02);
                     }
                 }
             }

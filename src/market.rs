@@ -640,12 +640,12 @@ fn goods(b: &mut Builder, o: &Spot, line: Line, rng: &mut StdRng) {
                     turn(b, o, [x - 0.075 + (q % 5) as f32 * 0.0375, TOP + 0.055, z - 0.04 + (q / 5) as f32 * 0.04], &[(0.006, 0.0), (0.006, 0.035), (0.0035, 0.04), (0.0, 0.052)], 7, BRASS);
                 }
             }
-            let bag = crate::landmarks::lathe(&[(0.0, -0.32), (0.09, -0.3), (0.145, -0.2), (0.15, 0.2), (0.09, 0.3), (0.0, 0.32)], 12, 1.0);
+            let bags: Vec<Mesh> = (0..4).map(|i| crate::carpentry::sandbag_mesh(Vec3::new(0.66, 0.2, 0.38), i, 12, 14)).collect();
             for sx in [-1.0f32, 1.0] {
                 for r in 0..4 {
                     for q in 0..2 {
-                        let m = Transform::from_translation(o.at(sx * (w * 0.5 + 0.42), 0.1 + r as f32 * 0.165, 0.2 + q as f32 * 0.6 + (r % 2) as f32 * 0.28)).with_rotation(o.rot * Quat::from_rotation_x(PI * 0.5)).with_scale(Vec3::new(1.25, 1.0, 0.66));
-                        b.piece(&bag, m, k.wares[SACKING].clone(), true);
+                        let m = Transform::from_translation(o.at(sx * (w * 0.5 + 0.42), 0.1 + r as f32 * 0.165, 0.2 + q as f32 * 0.6 + (r % 2) as f32 * 0.28)).with_rotation(o.rot * Quat::from_rotation_y(PI * 0.5));
+                        b.piece(&bags[(r + q * 2) % 4], m, k.sacking.clone(), true);
                     }
                 }
                 b.solid(o.at(sx * (w * 0.5 + 0.42), 0.35, 0.65), Vec3::new(0.19, 0.35, 0.65), o.yaw);

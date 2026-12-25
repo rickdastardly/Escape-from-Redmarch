@@ -47,7 +47,7 @@ fn timber(b: &Builder) -> Finish {
 }
 
 fn canvas(b: &Builder) -> Finish {
-    plain(&b.kit.curtains[1])
+    (b.kit.sacking.clone(), 0.7)
 }
 
 /// A stretch of wall along x, its outside to the front.

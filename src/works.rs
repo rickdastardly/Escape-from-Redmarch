@@ -952,8 +952,8 @@ pub fn stand(b: &mut Builder, o: &Spot, len: f32, rows: u8) {
 
 /// Sandbags in a ring, left open on one side.
 pub fn sandbags(b: &mut Builder, o: &Spot, r: f32, height: impl Fn(Vec3) -> f32, rng: &mut StdRng) {
-    let canvas = b.kit.curtains[1].clone();
-    let bag = lathe(&[(0.0, -0.33), (0.07, -0.3), (0.12, -0.2), (0.13, 0.0), (0.12, 0.2), (0.07, 0.3), (0.0, 0.33)], 8, 1.0);
+    let canvas = b.kit.sacking.clone();
+    let bags: Vec<Mesh> = (0..7).map(|i| crate::carpentry::sandbag_mesh(Vec3::new(0.64, 0.225, 0.36), i, 8, 10)).collect();
     let n = (TAU * r / 0.58) as i32;
     for row in 0..5 {
         for i in 0..n {
@@ -963,9 +963,10 @@ pub fn sandbags(b: &mut Builder, o: &Spot, r: f32, height: impl Fn(Vec3) -> f32,
                 continue;
             }
             let p = o.at(a.sin() * r, 0.0, a.cos() * r);
-            // On its side, along the ring.
-            let turn = o.rot * Quat::from_rotation_y(a + rng.random_range(-0.08..0.08)) * Quat::from_rotation_z(PI * 0.5);
-            b.piece(&bag, Transform::from_translation(p.with_y(height(p) + 0.1 + row as f32 * 0.19)).with_rotation(turn).with_scale(Vec3::new(0.82, 0.95, 1.25)), canvas.clone(), true);
+            // Along the ring, either end first.
+            let turn = o.rot * Quat::from_rotation_y(a + rng.random_range(-0.08..0.08));
+            let face = if rng.random_bool(0.5) { PI } else { 0.0 };
+            b.piece(&bags[rng.random_range(0..bags.len())], Transform::from_translation(p.with_y(height(p) + 0.1 + row as f32 * 0.19)).with_rotation(turn * Quat::from_rotation_y(face)), canvas.clone(), true);
             if row == 0 {
                 b.solid(p.with_y(height(p) + 0.5), Vec3::new(0.33, 0.52, 0.2), o.yaw + a);
             }

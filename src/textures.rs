@@ -32,6 +32,8 @@ macro_rules! tex_set {
 pub const FOREST_GROUND: TexSet = tex_set!("forest_ground_04");
 /// How bright that is on average (linear), for `detail_material`.
 pub const FOREST_GROUND_AVERAGE: f32 = 0.1147;
+/// Sacking, half a metre to the repeat (`tools/make_hessian.py`).
+pub const HESSIAN: TexSet = tex_set!("hessian");
 pub const PLANKS: TexSet = tex_set!("weathered_planks");
 pub const STONE_WALL: TexSet = tex_set!("rustic_stone_wall_02");
 pub const ASPHALT: TexSet = tex_set!("clean_asphalt");
