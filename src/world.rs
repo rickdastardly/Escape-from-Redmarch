@@ -126,13 +126,12 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         log: meshes.add(log.build_smooth(0.0)),
         trunk: meshes.add(m::whole_as(&m::DEAD_TRUNK, m::Detail::Far, |_| true)),
         trunk_mat: mats.add(m::material(&m::DEAD_TRUNK.tex, &mut images, Color::WHITE)),
-        // The weave is the sacking's, dyed olive: the colour takes its brown back out.
         cloth_mat: mats.add(StandardMaterial {
-            base_color: Color::LinearRgba(LinearRgba::rgb(0.29, 0.44, 0.44)),
+            base_color: Color::LinearRgba(LinearRgba::rgb(0.19, 0.205, 0.11)),
             double_sided: true,
             cull_mode: None,
             uv_transform: bevy::math::Affine2::from_scale(Vec2::splat(1.0 / 0.36)),
-            ..crate::textures::material(&crate::textures::HESSIAN, &mut images, 1.0)
+            ..crate::textures::material(&crate::textures::CANVAS, &mut images, 1.0)
         }),
     });
 }

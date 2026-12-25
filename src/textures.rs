@@ -34,6 +34,9 @@ pub const FOREST_GROUND: TexSet = tex_set!("forest_ground_04");
 pub const FOREST_GROUND_AVERAGE: f32 = 0.1147;
 /// Sacking, half a metre to the repeat (`tools/make_hessian.py`).
 pub const HESSIAN: TexSet = tex_set!("hessian");
+/// The same cloth, clean and grey (0.327, linear), to be coloured.
+pub const CANVAS: TexSet = tex_set!("canvas");
+pub const CANVAS_AVERAGE: f32 = 0.327;
 pub const PLANKS: TexSet = tex_set!("weathered_planks");
 pub const STONE_WALL: TexSet = tex_set!("rustic_stone_wall_02");
 pub const ASPHALT: TexSet = tex_set!("clean_asphalt");

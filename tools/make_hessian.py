@@ -1,7 +1,9 @@
 """tools/make_hessian.py <out>: the sacking that sandbags are sewn from, drawn from nothing.
 
 A plain weave, half a metre to the tile: uneven threads that go over and under each other, thick
-slubs, and the dirt that soaks in. Writes `textures/hessian/{diff,nor,arm}.jpg`.
+slubs, and the dirt that soaks in. Writes `textures/hessian/{diff,nor,arm}.jpg`, and the same cloth
+clean and grey as `textures/canvas`, for tents and bedding: their colour comes from elsewhere, and
+stains would show how often it repeats.
 """
 import os
 import sys
@@ -41,12 +43,13 @@ def main(out):
     lumps = noise(((5, 5), 1), ((14, 14), 0.5))
     fibre = noise(((300, 40), 1), ((40, 300), 1))
 
-    relief = high * 1.7 + lumps * 10 + fibre * 0.5
-    dx = (np.roll(relief, -1, 1) - np.roll(relief, 1, 1)) * 0.55
-    dy = (np.roll(relief, -1, 0) - np.roll(relief, 1, 0)) * 0.55
-    n = np.dstack([-dx, dy, np.ones_like(dx)])
-    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    def bumps(relief):
+        dx = (np.roll(relief, -1, 1) - np.roll(relief, 1, 1)) * 0.55
+        dy = (np.roll(relief, -1, 0) - np.roll(relief, 1, 0)) * 0.55
+        n = np.dstack([-dx, dy, np.ones_like(dx)])
+        return n / np.linalg.norm(n, axis=2, keepdims=True) * 127.5 + 127.5
 
+    weave = high * 1.7 + fibre * 0.5
     thread = 0.86 + 0.28 * np.where(warp * (0.6 + 0.4 * side) > weft * (0.6 - 0.4 * side), fat_x, fat_y)
     soil, damp = noise(((3, 3), 1), ((9, 9), 0.6), ((40, 40), 0.25)), noise(((2, 4), 1), ((12, 12), 0.5))
     shade = (0.34 + 0.66 * high) * thread * (0.9 + 0.2 * fibre)
@@ -57,11 +60,13 @@ def main(out):
     colour *= (0.82 + 0.3 * damp)[..., None]
 
     arm = np.dstack([0.45 + 0.55 * high, 0.86 + 0.12 * (1 - damp), np.zeros_like(high)])
-    to = f"{out}/textures/hessian"
-    os.makedirs(to, exist_ok=True)
-    for name, a in (("diff", colour), ("nor", n * 127.5 + 127.5), ("arm", arm * 255)):
-        Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(f"{to}/{name}.jpg", quality=93, subsampling=0)
-    print("average, linear:", (((colour / 255) ** 2.2).mean((0, 1))).round(3))
+    clean = np.repeat((186 * (0.5 + 0.5 * high) * (0.7 + 0.3 * thread) * (0.92 + 0.16 * fibre))[..., None], 3, 2)
+    for cloth, c, relief in (("hessian", colour, weave + lumps * 10), ("canvas", clean, weave)):
+        to = f"{out}/textures/{cloth}"
+        os.makedirs(to, exist_ok=True)
+        for name, a in (("diff", c), ("nor", bumps(relief)), ("arm", arm * 255)):
+            Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(f"{to}/{name}.jpg", quality=93, subsampling=0)
+        print(cloth, "average, linear:", (((c / 255) ** 2.2).mean((0, 1))).round(3))
 
 
 if __name__ == "__main__":
