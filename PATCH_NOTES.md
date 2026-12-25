@@ -4,7 +4,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
-### 24 Dec: a country to drive across, demo build 30
+### 25 Dec: a country to drive across, demo build 30
 
 **The map**
 
