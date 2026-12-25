@@ -16,7 +16,7 @@ list is where the gunfire comes from, so what's heard is what was fired, on the 
 Times in timeline.json are seconds, or "bar:beat" counted from where the music starts ("5:2" is
 bar 5, beat 2, both from 0). Moving the music moves everything pinned to it.
 """
-import glob, json, math, os, re, subprocess, sys
+import glob, json, math, multiprocessing, os, re, subprocess, sys
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
@@ -356,14 +356,20 @@ def captions():
             f.write(f"{i}\n{stamp(when(v['at']))} --> {stamp(when(v['until']))}\n{v['words']}\n\n")
 
 
+def drawn(i):
+    return render(i / FPS).tobytes()
+
+
 def film(out):
     save_sound('sound.wav')
     enc = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', 'sound.wav', '-c:v', 'libx264', '-preset', 'veryfast' if QUICK else 'slow', '-crf', '24' if QUICK else '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', out], stdin=subprocess.PIPE)
     n = int(END * FPS)
-    for i in range(n):
-        enc.stdin.write(render(i / FPS).tobytes())
-        if i % (FPS * 5) == 0:
-            print(f'{i / FPS:.0f} of {END:.0f} s', file=sys.stderr)
+    # Five seconds at a time, shared between the processors.
+    with multiprocessing.Pool() as pool:
+        for a in range(0, n, FPS * 5):
+            for im in pool.imap(drawn, range(a, min(n, a + FPS * 5)), 5):
+                enc.stdin.write(im)
+            print(f'{min(n, a + FPS * 5) / FPS:.0f} of {END:.0f} s', file=sys.stderr)
     enc.stdin.close()
     enc.wait()
 
