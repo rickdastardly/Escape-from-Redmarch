@@ -976,14 +976,15 @@ pub fn sandbags(b: &mut Builder, o: &Spot, r: f32, height: impl Fn(Vec3) -> f32,
 
 /// A few great stones lying about.
 pub fn boulders(b: &mut Builder, o: &Spot, n: u8, height: impl Fn(Vec3) -> f32, rng: &mut StdRng) {
-    let stone = b.kit.stone[2 % b.kit.stone.len()].clone();
+    let kit = b.kit;
+    let shapes = &kit.rocks[b.shell as usize];
     for i in 0..n {
         let (a, out) = (i as f32 / n as f32 * TAU + rng.random_range(-0.4..0.4), rng.random_range(3.0..7.5));
         let p = o.at(a.sin() * out, 0.0, a.cos() * out);
         let r = rng.random_range(0.6..1.5f32);
-        let line: Vec<(f32, f32)> = (0..=6).map(|j| (j as f32 / 6.0 * PI).sin_cos()).map(|(s, c)| (r * s * rng.random_range(0.86..1.1), r * (0.45 - c * 0.75))).collect();
-        let turn = Quat::from_rotation_y(rng.random_range(0.0..TAU)) * Quat::from_rotation_z(rng.random_range(-0.4..0.4));
-        b.piece(&lathe(&line, 9, stone.1), Transform::from_translation(p.with_y(height(p))).with_rotation(turn).with_scale(Vec3::new(1.2, 1.0, 0.9)), stone.0.clone(), true);
+        let turn = Quat::from_rotation_y(rng.random_range(0.0..TAU)) * Quat::from_rotation_z(rng.random_range(-0.15..0.15));
+        let shape = &shapes[rng.random_range(0..shapes.len())];
+        b.piece(shape, Transform::from_translation(p.with_y(height(p) - 0.1 * r)).with_rotation(turn).with_scale(Vec3::splat(r)), kit.rock.clone(), true);
         b.pillar(p.with_y(height(p) - 0.5), r, r * 1.2 + 0.5);
     }
 }
