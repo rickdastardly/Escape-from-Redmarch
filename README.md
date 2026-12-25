@@ -6,11 +6,17 @@ A first-person survival game about scavenging, base building and combat, written
 
 **Status:** early development, demo build 30. The whole of Redmarch is there: twelve territories, sixteen kilometres across, with eight cities five to ten minutes' drive apart.
 
-![Trailer still](media/trailer_still.jpg)
+![A fight in the street](media/trailer_still.jpg)
 
 ## Trailer
 
 [`media/EscapeFromRedmarch-trailer.mp4`](media/EscapeFromRedmarch-trailer.mp4) is just over a minute long, and everything in it is captured in game. The music is an original score written for the game.
+
+| | |
+|---|---|
+| ![Early morning in the Hollow Pines](media/shots/woods.jpg) | ![Port Merrow](media/shots/harbour.jpg) |
+| ![A street in Pinewick](media/shots/street.jpg) | ![The cathedral at Saint Orrin](media/shots/orrin.jpg) |
+| ![At the wheel](media/shots/drive.jpg) | ![Fort Aldous](media/shots/aldous.jpg) |
 
 ## Download and play (Windows)
 
