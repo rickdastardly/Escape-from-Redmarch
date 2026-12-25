@@ -98,6 +98,9 @@ fn open<'a>(story: &'a Story, inv: &'a Inventory, day: u32) -> impl Iterator<Ite
     })
 }
 
+/// Metres between one thing to do and the next.
+const APART: f32 = 3.0;
+
 /// Put out what's wanted near you, and clear away what isn't.
 #[allow(clippy::too_many_arguments)]
 fn stand(
@@ -141,7 +144,10 @@ fn stand(
         }
         let id = &story.defs[g.0].id;
         let mut rng = StdRng::seed_from_u64(id.bytes().fold(g.1 as u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)));
-        let Some(at) = crate::homes::room(round.xy(), (round.z * 0.6).clamp(1.0, 13.0), Vec2::INFINITY, &terrain, &colliders, &mut rng) else { continue };
+        // (Clear of the others: with two in one place you could only ever get at the nearer.)
+        let near = |at: &Vec3| errands.props.values().any(|p| p.at.xz().distance(at.xz()) < APART);
+        let spot = |rng: &mut StdRng| crate::homes::room(round.xy(), (round.z * 0.6).clamp(1.0, 13.0), Vec2::INFINITY, &terrain, &colliders, rng);
+        let Some(at) = (0..12).filter_map(|_| spot(&mut rng)).find(|at| !near(at)).or_else(|| spot(&mut rng)) else { continue };
         let yaw = rng.random_range(0.0..std::f32::consts::TAU);
         let rot = Quat::from_rotation_y(yaw);
         let entity = commands

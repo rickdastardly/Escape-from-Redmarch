@@ -86,7 +86,7 @@ fn go(
     mut send: Send,
     window: Query<Entity, With<PrimaryWindow>>,
     mut player: Query<(&mut Player, &mut Transform)>,
-    (binds, mut mode, focus, errands): (Res<Binds>, ResMut<UiMode>, Res<Focus>, Res<Errands>),
+    (binds, mut mode, focus, errands, homes): (Res<Binds>, ResMut<UiMode>, Res<Focus>, Res<Errands>, Res<crate::homes::Homes>),
     (mut story, mut inv, mut body, mut vitals): (ResMut<Story>, ResMut<Inventory>, ResMut<crate::health::Body>, ResMut<Vitals>),
     (terrain, colliders): (Option<Res<Terrain>>, Res<Colliders>),
     place: crate::menu::Place,
@@ -114,7 +114,9 @@ fn go(
         *mode = UiMode::Play;
     }
     if r.goals.is_empty() {
-        r.goals = (0..story.defs.len()).filter(|i| only.0.split('+').any(|p| story.defs[*i].id.contains(p))).flat_map(|i| story.defs[i].objectives.iter().enumerate().filter(|(_, o)| o.spot().is_some() && !matches!(o, Objective::Search { .. } | Objective::Drive { .. })).map(move |(k, _)| (i, k)).collect::<Vec<_>>()).collect();
+        // (`tasks,2/3`: every third, from the third one on, to share them out between three runs.)
+        let share = only.0.split_once('/').and_then(|(k, n)| Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?)));
+        r.goals = (0..story.defs.len()).filter(|i| share.map_or(true, |(k, n)| i % n == k)).filter(|i| share.is_some() || only.0.split('+').any(|p| story.defs[*i].id.contains(p))).flat_map(|i| story.defs[i].objectives.iter().enumerate().filter(|(_, o)| o.spot().is_some() && !matches!(o, Objective::Search { .. } | Objective::Drive { .. })).map(move |(k, _)| (i, k)).collect::<Vec<_>>()).collect();
         info!("DRY {} goals to try", r.goals.len());
     }
     let press = |a: Action, frames: u32, keys: &mut Vec<(KeyCode, u32)>, send: &mut Send| {
@@ -223,7 +225,20 @@ fn go(
                 }
                 story.rev += 1;
                 // (Those to be shot turn up while you're still a way off.)
-                let to = if matches!(o, Objective::Kill { .. }) { Vec2::new(round.x, round.y + round.z + 40.0) } else { round.xy() };
+                // (Within sight of where some of them live: a city's too wide to see across.)
+                let to = if let Objective::Kill { near, who, .. } = &o {
+                    use crate::{factions::Side, story::Who};
+                    let theirs = |s: Side| match who {
+                        Some(Who::Garrison) => s == Side::Garrison,
+                        Some(Who::Tide) => s == Side::Tide,
+                        Some(Who::Chapter) => s == Side::Chapter,
+                        _ => true,
+                    };
+                    let lived = near.as_ref().and_then(|n| homes.within(n).find(|h| theirs(h.1)));
+                    if round.z > 60.0 && let Some((at, _)) = lived { at + Vec2::new(0.0, 125.0) } else { Vec2::new(round.x, round.y + round.z + 40.0) }
+                } else {
+                    round.xy()
+                };
                 put(&mut tr, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y) + 0.5, to.y));
             } else if matches!(o, Objective::Kill { .. }) {
                 if r.t > 2.0 && place.ready(me.xz()) {

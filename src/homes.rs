@@ -277,6 +277,13 @@ fn rouse(
     }
 }
 
+impl Homes {
+    /// Where people live within a place, and whose they are.
+    pub(crate) fn within<'a>(&'a self, at: &'a crate::story::Spot) -> impl Iterator<Item = (Vec2, Side)> + 'a {
+        self.all.iter().filter(|h| at.holds(h.at, 0.0)).map(|h| (h.at, h.side))
+    }
+}
+
 /// Belongs to no home, so nothing keeps count of them.
 #[derive(Component)]
 pub struct Walker;
