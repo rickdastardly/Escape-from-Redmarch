@@ -201,6 +201,19 @@ impl Recipe {
         })
     }
 
+    #[cfg(test)]
+    pub fn blocks(&self) -> impl Iterator<Item = (Vec3, Vec3, f32)> + '_ {
+        self.solids.iter().map(|(_, at, shape, _)| match *shape {
+            Shape::Box { half, yaw } => (*at, half, yaw),
+            Shape::Cyl { r, h } => (*at + Vec3::Y * h * 0.5, Vec3::new(r, h * 0.5, r), 0.0),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn searchable(&self) -> impl Iterator<Item = (&str, Vec3)> + '_ {
+        self.things.iter().filter_map(|t| t.loot.as_ref().map(|l| (l.label.as_str(), t.at.translation)))
+    }
+
     /// How many things in it can be searched.
     pub fn boxes(&self) -> usize {
         self.things.iter().filter(|t| t.loot.is_some()).count()
@@ -539,6 +552,20 @@ impl<'a> Builder<'a> {
         let i = self.thing(Thing { prop: Some(prop), at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name, loot, lock: None, metal, door: None, nth: 0 });
         self.out.solids.push((Some(i), at + Vec3::Y * size.y * 0.5, Shape::Box { half: size * 0.5, yaw }, ColKind::Prop));
         i
+    }
+
+    /// Something to search that's drawn already, its middle at `at`: a fridge, a run of cupboards.
+    /// `half`: how big it is, if there's nothing there yet to bump into.
+    pub fn store(&mut self, label: &str, at: Vec3, yaw: f32, (w, h, table, radius): (u8, u8, LootTable, f32), half: Option<Vec3>, rng: &mut StdRng) {
+        if self.shell {
+            return;
+        }
+        self.boxes += 1;
+        let loot = Loot { label: label.into(), grid: (w, h), table, items: roll_loot_in(table, Some(self.land), rng), radius, nth: self.boxes - 1 };
+        let i = self.thing(Thing { prop: None, at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name: "Cupboards", loot: Some(loot), lock: None, metal: half.is_some(), door: None, nth: 0 });
+        if let Some(half) = half {
+            self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
+        }
     }
 
     /// The locked door of a room, `at` the bottom of its middle, opening towards `into` along its

@@ -217,6 +217,10 @@ pub struct Kit {
     /// What's sold in markets: red, orange, green, earth, pale, sacking, brown glass, a lit bulb,
     /// brass, leather and slate.
     pub wares: Vec<Handle<StandardMaterial>>,
+    /// Everything there is in a home, on one sheet (`household.rs`), and wallpapers, a metre to
+    /// the repeat.
+    pub things: Handle<StandardMaterial>,
+    pub papers: Vec<Handle<StandardMaterial>>,
 }
 
 /// The kit, for whatever goes up after the start.
@@ -626,12 +630,12 @@ pub fn spawn_street(
     let trim = flat(Color::srgb(0.74, 0.74, 0.71), 0.6, &mut mats);
     let skirting = mats.add(StandardMaterial { base_color: Color::srgb(0.16, 0.14, 0.12), perceptual_roughness: 0.55, ..default() });
     let indoor = indoor_cubemap(&mut images);
-    let mut sheet_of = |png: &[u8]| {
+    let sheet_of = |png: &[u8], images: &mut Assets<Image>| {
         let png = image::load_from_memory(png).expect("a picture").into_rgba8();
         images.add(crate::procgen::image_with_mips(png.width(), png.pixels().map(|p| p.0).collect(), true))
     };
     let glass = mats.add(StandardMaterial {
-        base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/weather/glass.png"))),
+        base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/weather/glass.png"), &mut images)),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.06,
         reflectance: 0.6,
@@ -641,13 +645,28 @@ pub fn spawn_street(
     });
     let glazed = mats.add(StandardMaterial { base_color: Color::srgb(0.09, 0.11, 0.13), perceptual_roughness: 0.12, reflectance: 0.7, ..default() });
     let notices = {
-        let sheet = sheet_of(include_bytes!("../assets/textures/weather/notices.png"));
+        let sheet = sheet_of(include_bytes!("../assets/textures/weather/notices.png"), &mut images);
         mats.add(StandardMaterial { base_color: Color::srgb(0.86, 0.86, 0.86), base_color_texture: Some(sheet), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.92, reflectance: 0.2, ..default() })
     };
     let stag = {
-        let sheet = sheet_of(include_bytes!("../assets/textures/weather/stag.png"));
+        let sheet = sheet_of(include_bytes!("../assets/textures/weather/stag.png"), &mut images);
         mats.add(StandardMaterial { base_color_texture: Some(sheet), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.55, reflectance: 0.35, ..default() })
     };
+    let things = {
+        let shine = image::load_from_memory(include_bytes!("../assets/textures/home/shine.png")).expect("a picture").into_rgba8();
+        let shine = images.add(crate::procgen::image_with_mips(shine.width(), shine.pixels().map(|p| p.0).collect(), false));
+        mats.add(StandardMaterial {
+            base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/home/things.png"), &mut images)),
+            metallic_roughness_texture: Some(shine),
+            perceptual_roughness: 1.0,
+            metallic: 1.0,
+            reflectance: 0.35,
+            ..default()
+        })
+    };
+    let papers = [&include_bytes!("../assets/textures/home/paper0.png")[..], include_bytes!("../assets/textures/home/paper1.png"), include_bytes!("../assets/textures/home/paper2.png")]
+        .map(|png| mats.add(StandardMaterial { base_color_texture: Some(sheet_of(png, &mut images)), perceptual_roughness: 0.92, reflectance: 0.2, ..default() }))
+        .to_vec();
     let flame = mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(5.0, 2.9, 1.0)), unlit: true, ..default() });
     let scans = Scans::load(&mut worn, &mut mats, &mut meshes, &mut images);
     let ironwork: HashMap<&str, _> = [("manhole", 0.8), ("inspection", 0.7), ("gully", 0.56)]
@@ -714,7 +733,7 @@ pub fn spawn_street(
     wares.push(mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.2), metallic: 0.85, perceptual_roughness: 0.38, ..default() }));
     wares.push(flat(Color::srgb(0.17, 0.09, 0.05), 0.55, &mut mats));
     wares.push(flat(Color::srgb(0.07, 0.075, 0.08), 0.7, &mut mats));
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, papers };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
@@ -1264,6 +1283,16 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
             if pl.kind == Kind::House {
                 // A painted front door, left standing open.
                 b.slab(pt(lw * 0.5, dh * 0.5), Vec3::new(lw, dh, 0.05), leaf_yaw, look.fascia.clone(), 1.0, true);
+                // Four panels, a rail across it, and a knob.
+                for (u, v, pw, ph) in [(0.28, 0.72, 0.3, 0.42), (0.72, 0.72, 0.3, 0.42), (0.28, 0.24, 0.3, 0.3), (0.72, 0.24, 0.3, 0.3)] {
+                    let (pw, ph) = (lw * pw, dh * ph);
+                    for (du, dv, sx, sy) in [(0.0, ph * 0.5, pw, 0.022), (0.0, -ph * 0.5, pw, 0.022), (pw * 0.5, 0.0, 0.022, ph), (-pw * 0.5, 0.0, 0.022, ph)] {
+                        b.slab(pt(lw * u + du, dh * v + dv), Vec3::new(sx, sy, 0.068), leaf_yaw, look.fascia.clone(), 1.0, false);
+                    }
+                }
+                let brass = b.kit.wares[8].clone();
+                b.slab(pt(lw - 0.07, dh * 0.47), Vec3::new(0.045, 0.045, 0.17), leaf_yaw, brass.clone(), 1.0, false);
+                b.slab(pt(lw * 0.5, dh * 0.47), Vec3::new(0.24, 0.05, 0.06), leaf_yaw, brass, 1.0, false);
                 continue;
             }
             for u in [0.04, lw - 0.04] {
@@ -1413,14 +1442,27 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
     let ceil = if pl.floors > 1 { STOREY - 0.14 } else { STOREY - 0.05 };
     let paint = b.kit.paint[k].clone();
     let skin = 0.02;
+    // Homes have paper on the walls of the front room, and paint in the kitchen.
+    let home = matches!(pl.kind, Kind::Flats | Kind::House);
+    let (paper, paper_m) = if home { (b.kit.papers[nth % b.kit.papers.len()].clone(), 1.0) } else { (paint.clone(), 2.5) };
     for (cxy, size) in wall_pieces(w, ceil, &ground) {
-        b.slab(at(Vec3::new(cxy.x, cxy.y, WALL + skin * 0.5)), Vec3::new(size.x, size.y, skin), yaw, paint.clone(), 2.5, false);
+        b.slab(at(Vec3::new(cxy.x, cxy.y, WALL + skin * 0.5)), Vec3::new(size.x, size.y, skin), yaw, paper.clone(), paper_m, false);
     }
     for (cxy, size) in wall_pieces(w, ceil, &back_open) {
         b.slab(at(Vec3::new(-cxy.x, cxy.y, DEPTH - WALL - skin * 0.5)), Vec3::new(size.x, size.y, skin), yaw, paint.clone(), 2.5, false);
     }
     for s in [-1.0, 1.0] {
-        b.slab(at(Vec3::new(s * (w * 0.5 - WALL - skin * 0.5), ceil * 0.5, DEPTH * 0.5)), Vec3::new(skin, ceil, DEPTH - 2.0 * WALL), yaw, paint.clone(), 2.5, false);
+        let x = s * (w * 0.5 - WALL - skin * 0.5);
+        if home {
+            // (All the way down the hall.)
+            let to = if s < 0.0 { DEPTH - WALL } else { ACROSS };
+            b.slab(at(Vec3::new(x, ceil * 0.5, (WALL + to) * 0.5)), Vec3::new(skin, ceil, to - WALL), yaw, paper.clone(), paper_m, false);
+            if s > 0.0 {
+                b.slab(at(Vec3::new(x, ceil * 0.5, (to + DEPTH - WALL) * 0.5)), Vec3::new(skin, ceil, DEPTH - WALL - to), yaw, paint.clone(), 2.5, false);
+            }
+        } else {
+            b.slab(at(Vec3::new(x, ceil * 0.5, DEPTH * 0.5)), Vec3::new(skin, ceil, DEPTH - 2.0 * WALL), yaw, paint.clone(), 2.5, false);
+        }
     }
     let ceiling = b.kit.ceiling.clone();
     b.slab(at(Vec3::new(0.0, ceil + skin * 0.5, DEPTH * 0.5)), Vec3::new(w - 2.0 * WALL, skin, DEPTH - 2.0 * WALL), yaw, ceiling, 2.0, false);
@@ -1440,7 +1482,7 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
     // The room's own ambient light (see `InteriorLight`), a little inside the walls.
     b.room(Transform::from_translation(at(Vec3::new(0.0, ceil * 0.5, DEPTH * 0.5))).with_rotation(rot).with_scale(Vec3::new(w - 2.0 * WALL, ceil + 0.4, DEPTH - 2.0 * WALL)));
     // Strip lights on the ceiling (dead: the power's long gone).
-    let rows = if pl.kind == Kind::House {
+    let rows = if home {
         Vec::new()
     } else if w > 11.0 {
         [-w * 0.25, w * 0.25].to_vec()
@@ -1453,7 +1495,29 @@ pub(crate) fn building(b: &mut Builder, pl: &Plot, site: (Vec2, f32), nth: usize
         }
     }
 
-    furnish(b, pl, &at, yaw, door_x, -back_door, rng, loot_rng);
+    if home {
+        dividing_wall(b, &at, yaw, w * 0.5 - WALL - skin, ceil, (&paper, &paint));
+    }
+    furnish(b, pl, &at, yaw, door_x, -back_door, &ground, ceil, rng, loot_rng);
+}
+
+/// How far back the wall is between a home's front room and its kitchen, and how much of the width
+/// is left open beside it for the hall.
+const ACROSS: f32 = 4.55;
+const HALL: f32 = 2.65;
+
+/// That wall, papered on one side and painted on the other.
+fn dividing_wall(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, inner: f32, h: f32, (paper, paint): (&Handle<StandardMaterial>, &Handle<StandardMaterial>)) {
+    let (x0, l) = (-inner + HALL, inner * 2.0 - HALL);
+    let x = x0 + l * 0.5;
+    b.slab(at(Vec3::new(x, h * 0.5, ACROSS - 0.03)), Vec3::new(l, h, 0.06), yaw, paper.clone(), 1.0, false);
+    b.slab(at(Vec3::new(x, h * 0.5, ACROSS + 0.03)), Vec3::new(l, h, 0.06), yaw, paint.clone(), 2.5, false);
+    b.solid(at(Vec3::new(x, h * 0.5, ACROSS)), Vec3::new(l * 0.5, h * 0.5, 0.06), yaw);
+    let skirt = b.kit.skirting.clone();
+    b.slab(at(Vec3::new(x, 0.06, ACROSS)), Vec3::new(l, 0.12, 0.16), yaw, skirt, 1.0, false);
+    // Its end is cased in wood.
+    let trim = b.trim.clone();
+    b.slab(at(Vec3::new(x0, h * 0.5, ACROSS)), Vec3::new(0.04, h, 0.18), yaw, trim, 1.0, false);
 }
 
 /// What sets one front apart from the next: timber round the shop windows, cornerstones, blocks
@@ -2105,7 +2169,8 @@ fn back_room(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, (s, inner, ba
 /// Furniture, fittings and stock for one ground floor, by kind of business. `at` maps the
 /// building's local frame to the world; `back_door_x` is the back door's local x.
 #[allow(clippy::too_many_arguments)]
-fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door_x: f32, back_door_x: f32, rng: &mut StdRng, loot_rng: &mut StdRng) {
+fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door_x: f32, back_door_x: f32, front: &[(f32, f32, f32, f32)], ceil: f32, rng: &mut StdRng, loot_rng: &mut StdRng) {
+    use crate::household::{COUNTER, Home, Joiner, PAINTS, PINE, TILE, WOOD, deliver, fit_out};
     let w = pl.w;
     let inner = w * 0.5 - WALL - 0.05;
     let back = DEPTH - WALL - 0.05;
@@ -2120,6 +2185,13 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
     let face_street = yaw + PI;
     let face_px = yaw + PI * 0.5;
     let face_nx = yaw - PI * 0.5;
+
+    let counter = |b: &mut Builder, c: Vec3, turn: f32, l: f32, panels, top| {
+        let mut j = Joiner::default();
+        j.put(c, turn).counter(l, panels, top);
+        deliver(b, j, Transform::from_translation(at(Vec3::ZERO)).with_rotation(Quat::from_rotation_y(yaw)));
+        b.block("counter", at(c + Vec3::Y * COUNTER * 0.5), Vec3::new(l * 0.5, COUNTER * 0.5, 0.31), yaw + turn);
+    };
 
     let shut = locked_room(pl, at(Vec3::ZERO));
 
@@ -2186,8 +2258,8 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             // Counter by the door with the till on it, aisles of shelving down the middle,
             // and wall shelving on the far side.
             let cx = inner - 0.75;
-            b.place("desk", at(Vec3::new(cx, 0.0, 2.3)), face_px, None, loot_rng);
-            b.place("till", at(Vec3::new(cx + 0.1, 0.79, 2.0)), face_nx, Some(("Till", 3, 2, LootTable::Till, 0.7)), loot_rng);
+            counter(b, Vec3::new(cx, 0.0, 2.3), -PI * 0.5, 2.0, if pl.w > 10.5 { PAINTS[1] } else { WOOD }, PINE);
+            b.place("till", at(Vec3::new(cx + 0.02, COUNTER, 2.0)), face_nx, Some(("Till", 3, 2, LootTable::Till, 0.7)), loot_rng);
             taken.push((Vec2::new(cx - 0.55, 1.2), Vec2::new(inner + 0.3, 3.4)));
             let aisles: Vec<f32> = if w >= 11.0 { vec![-inner + 2.2, 0.35] } else { vec![-0.6] };
             for ax in aisles {
@@ -2223,9 +2295,10 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             // Counter across the room in front of the back shelving, with a gap by the back door.
             let cz = back - 2.0;
             let cx = if back_door_x < 0.0 { 0.6 } else { -0.6 };
-            b.place("desk", at(Vec3::new(cx, 0.0, cz)), face_street, None, loot_rng);
-            b.place("till", at(Vec3::new(cx - 0.3, 0.79, cz)), face_street, Some(("Till", 3, 2, LootTable::Till, 0.7)), loot_rng);
-            taken.push((Vec2::new(cx - 1.1, cz - 0.6), Vec2::new(cx + 1.1, DEPTH)));
+            let (panels, top) = if pl.kind == Kind::Cafe { (TILE, WOOD) } else { (PAINTS[0], WOOD) };
+            counter(b, Vec3::new(cx, 0.0, cz), PI, 2.8, panels, top);
+            b.place("till", at(Vec3::new(cx - 0.3, COUNTER, cz)), face_street, Some(("Till", 3, 2, LootTable::Till, 0.7)), loot_rng);
+            taken.push((Vec2::new(cx - 1.5, cz - 0.6), Vec2::new(cx + 1.5, DEPTH)));
             if pl.kind == Kind::Pharmacy {
                 // Display shelving down both side walls.
                 for s in [-1.0, 1.0] {
@@ -2255,9 +2328,12 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             b.place("sofa", at(Vec3::new(s * (inner - 0.4), 0.0, 3.2)), if s > 0.0 { face_nx } else { face_px }, None, loot_rng);
             b.place("low_table", at(Vec3::new(s * (inner - 1.4), 0.0, 3.2)), yaw + PI * 0.5, None, loot_rng);
             taken.push((Vec2::new(s * inner - 2.0, 2.2), Vec2::new(s * inner + 2.0, 4.2)));
-            let dx = -s * (inner - 1.8);
-            b.place("desk", at(Vec3::new(dx, 0.0, back - 0.5)), face_street, Some(("Desk", 4, 2, LootTable::Desk, 0.9)), loot_rng);
-            taken.push((Vec2::new(dx - 1.1, back - 1.1), Vec2::new(dx + 1.1, DEPTH)));
+            // Against the wall between here and the kitchen.
+            let desk = b.kit.props["desk"].size;
+            let dx = -inner + HALL + 0.15 + desk.x * 0.5;
+            b.place("desk", at(Vec3::new(dx, 0.0, ACROSS - 0.1 - desk.z * 0.5)), face_street, Some(("Desk", 4, 2, LootTable::Desk, 0.9)), loot_rng);
+            taken.push((Vec2::new(dx - desk.x * 0.5, ACROSS - 0.9), Vec2::new(dx + desk.x * 0.5, ACROSS + 0.1)));
+            taken.push((Vec2::new(-inner + HALL - 0.1, ACROSS - 0.1), Vec2::new(inner, ACROSS + 0.1)));
             if let Some(marked) = shut {
                 // Somebody's locked the room at the back.
                 back_room(b, at, yaw, (s, inner, back), (marked, pl.kind), rng, loot_rng);
@@ -2276,10 +2352,13 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             // A long sideboard down the other wall: clothes, bags, the family silver.
             let (sx, sz) = (-s * (inner - 0.36), 3.4);
             let (lo, hi) = (Vec2::new(sx - 0.4, sz - 1.25), Vec2::new(sx + 0.4, sz + 1.25));
-            if free(&taken, lo, hi) {
+            let sideboard = free(&taken, lo, hi);
+            if sideboard {
                 b.place("sideboard", at(Vec3::new(sx, 0.0, sz)), if s > 0.0 { face_px } else { face_nx }, Some(("Sideboard", 5, 3, LootTable::Wardrobe, 1.3)), loot_rng);
                 taken.push((lo, hi));
             }
+            let home = Home { inner, back, ceil, across: ACROSS, hall: -inner + HALL, shut: shut.is_some(), flats: pl.kind == Kind::Flats, front, wall: WALL + 0.02, sideboard, desk: dx + desk.x * 0.5 };
+            fit_out(b, at, yaw, &home, &mut taken, loot_rng);
         }
         Kind::Garage => {
             // Barrels down one side, a toolbox and jerrycans on the floor, a crate of guns now and then.
@@ -2356,5 +2435,89 @@ mod tests {
         for p in [Vec2::new(0.0, 0.5), Vec2::new(0.0, 3.0), Vec2::new(0.0, 6.0), Vec2::new(0.0, 8.5), Vec2::new(1.5, 4.0), Vec2::new(3.0, 6.0), Vec2::new(4.6, 1.0)] {
             assert_eq!(covered(p), 1, "{p:?}");
         }
+    }
+
+    /// A kit with nothing to see in it, but everything the size it is.
+    fn plain_kit() -> Kit {
+        let h = Handle::<StandardMaterial>::default;
+        let mut props = HashMap::new();
+        let mut add = |name: &'static str, src: &m::ModelSrc, tall: Option<f32>| {
+            let size = prop_as(src, m::Detail::Far, |_| true, tall).1;
+            props.insert(name, Prop { close: Handle::default(), far: Handle::default(), mat: h(), size });
+        };
+        for (name, src) in [("drawers", &m::DRAWERS), ("box", &m::CARDBOARD), ("barrel", &m::BARREL), ("shutter", &m::SHUTTER), ("till", &m::TILL), ("medbox", &m::MED_BOX), ("low_table", &m::LOW_TABLE), ("crate", &m::PLASTIC_CRATE)] {
+            add(name, src, None);
+        }
+        for (name, src) in [("toolbox", &m::TOOLBOX), ("jerrycan", &m::JERRYCAN), ("desk", &m::DESK), ("sofa", &m::SOFA), ("safe", &m::SAFE), ("sideboard", &m::SIDEBOARD), ("stash", &m::STASH_CRATE), ("tool_chest", &m::TOOL_CHEST)] {
+            add(name, src, None);
+        }
+        for name in ["milk", "tomatoes", "beans", "sardines", "suitcase", "weapon_crate", "bin", "tyre", "stepladder", "gas", "utility", "tube_light", "aircon", "wall_lamp", "cafe_chair", "cafe_table", "trash_bag", "rusty_can", "security_light"] {
+            add(name, &m::CARDBOARD, Some(0.4));
+        }
+        add("shelves", &m::SHELVES, Some(1.9));
+        add("cupboard", &m::CUPBOARD, Some(1.9));
+        Kit { concrete: Handle::default(), roof: Handle::default(), bricks: vec![(h(), 1.0); 12], roofs: vec![(h(), 1.0); 12], fascias: vec![h(); 16], frames: vec![h(); 16], rollers: vec![(h(), 1.0); 12], terracotta: Handle::default(), planks: Handle::default(), sheet: Handle::default(), paint: std::array::from_fn(|_| h()), floors: std::array::from_fn(|_| (h(), 1.0)), ceiling: Handle::default(), frame: Handle::default(), glass: Handle::default(), glazed: Handle::default(), stained: vec![h(); 16], skirting: Handle::default(), signs: HashMap::new(), renders: vec![(h(), 1.0); 12], upvc: Handle::default(), dark_room: Handle::default(), curtains: vec![h(); 16], linen: vec![h(); 16], sacking: Handle::default(), pipe: Handle::default(), awnings: vec![h(); 16], steel: vec![h(); 16], streaks: Handle::default(), grime: Handle::default(), notices: Handle::default(), stag: Handle::default(), flame: Handle::default(), plinth: Handle::default(), indoor: Handle::default(), props, paving: (h(), 1.0), kerb: Handle::default(), yard: (h(), 1.0), ironwork: HashMap::new(), weeds: vec![Mesh::from(Cuboid::default())], weed_mat: Handle::default(), boards: Handle::default(), sheets: vec![(h(), 1.0); 12], cladding: vec![(h(), 1.0); 12], stone: vec![(h(), 1.0); 12], bark: Handle::default(), rocks: [vec![], vec![]], rock: Handle::default(), chalk: Handle::default(), trim: Handle::default(), wire: Handle::default(), wares: vec![h(); 16], things: Handle::default(), papers: vec![h(); 16] }
+    }
+
+    /// In at the front door of every kind of home, down the hall and out at the back, and within
+    /// reach of everything there is to search on the way.
+    #[test]
+    fn homes_can_be_walked_through() {
+        const STEP: f32 = 0.1;
+        let kit = plain_kit();
+        let look = Look { wall: Handle::default(), tex: 1.0, roof: None, fascia: Handle::default(), frame: Handle::default(), rollers: false };
+        let (mut shut, mut searched) = (0, 0);
+        for n in 0..90 {
+            let flats = n % 2 == 0;
+            let w = if flats { 12.0 + (n % 7) as f32 * 0.5 } else { 7.2 + (n % 9) as f32 * 0.29 };
+            let pl = Plot { x0: 0.0, w, north: true, floors: 2, brick: true, kind: if flats { Kind::Flats } else { Kind::House } };
+            let site = Vec2::new(n as f32 * 31.7, n as f32 * -17.3);
+            let mut b = Builder::new(&kit, Vec3::new(site.x, 0.0, site.y), false);
+            let (mut rng, mut loot) = (StdRng::seed_from_u64(n), StdRng::seed_from_u64(n + 500));
+            building(&mut b, &pl, (site, 0.0), n as usize, &look, 0.0, &mut rng, &mut loot);
+            shut += locked_room(&pl, Vec3::new(site.x, 0.18, site.y)).is_some() as u32;
+            // What's in the way of somebody's knees, body or head.
+            let solid: Vec<_> = b.out.blocks().filter(|(c, half, _)| c.y - half.y < 1.75 && c.y + half.y > 0.18 + 0.36).collect();
+            let hits = |p: Vec2| {
+                solid.iter().any(|(c, half, yaw)| {
+                    let d = Quat::from_rotation_y(-yaw) * Vec3::new(site.x + p.x - c.x, 0.0, site.y + p.y - c.z);
+                    let out = (d.xz().abs() - half.xz()).max(Vec2::ZERO);
+                    out.length() < 0.32
+                })
+            };
+            let (cols, rows) = ((w / STEP) as i32, (DEPTH + 2.0) as i32 * 10);
+            let spot = |i: i32, j: i32| Vec2::new((i as f32 + 0.5) * STEP - w * 0.5, j as f32 * STEP - 1.0);
+            let door_x = -w * 0.5 + if flats { 1.6 } else { 1.5 };
+            let start = (((door_x + w * 0.5) / STEP) as i32, 6);
+            let mut been = std::collections::HashSet::from([start]);
+            let mut next = vec![start];
+            while let Some((i, j)) = next.pop() {
+                for q in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] {
+                    // (Not round the outside.)
+                    let p = spot(q.0, q.1);
+                    if q.0 >= 0 && q.0 < cols && q.1 >= 0 && q.1 < rows && (p.y > 0.0 || (p.x - door_x).abs() < 0.8) && (p.y < DEPTH || (p.x + w * 0.5 - 1.6).abs() < 0.8) && !been.contains(&q) && !hits(p) {
+                        been.insert(q);
+                        next.push(q);
+                    }
+                }
+            }
+            assert!(been.iter().any(|q| spot(q.0, q.1).y > DEPTH + 0.3), "no way out at the back of number {n}, {w} m wide");
+            let locked = locked_room(&pl, Vec3::new(site.x, 0.18, site.y)).is_some();
+            for (label, at) in b.out.searchable() {
+                let p = Vec2::new(at.x - site.x, at.z - site.y);
+                let behind = locked && p.x > w * 0.5 - WALL - ROOM_W - 0.1 && p.y > DEPTH - WALL - ROOM_D - 0.1;
+                if p.y > DEPTH || behind {
+                    continue;
+                }
+                searched += 1;
+                let near = been.iter().map(|q| spot(q.0, q.1).distance(p)).fold(f32::MAX, f32::min);
+                assert!(near < 1.25, "the {label} in number {n} ({w} m wide) is {near} m from anywhere you can stand");
+            }
+            if locked {
+                let door = Vec2::new(w * 0.5 - WALL - 0.05 - ROOM_W * 0.5, DEPTH - WALL - 0.05 - ROOM_D - 0.5);
+                assert!(been.iter().any(|q| spot(q.0, q.1).distance(door) < 0.15), "the locked door in number {n} is blocked");
+            }
+        }
+        assert!(shut > 2 && searched > 400, "{shut} {searched}");
     }
 }

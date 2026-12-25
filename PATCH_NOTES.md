@@ -4,8 +4,13 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
-### Next: tidier screens, demo build 31
+### Next: homes people lived in, demo build 31
 
+- **Every house and flat is a home now.** There's paper on the walls of the front room, a fireplace with books either side, curtains, radiators, a rug and a lamp. Behind it there's a kitchen: a sink, a cooker, tiles, cupboards (some still open), a table laid for tea and a chair knocked over in the rush.
+- **More to search.** Fridges, kitchen cupboards and dressers can all have something left in them.
+- Bigger flats have a bed you can sleep in.
+- Shops, cafes and chemists have proper counters to stand the till on. The flats in tower blocks have wallpaper, gathered curtains, quilts and pictures, and some have a kitchen too.
+- The desk that stood across the back door of every house has gone to the front room, so you can always get out the back.
 - The build menu is narrower, so it no longer covers your health, food and water.
 - What people say to you now shows above the build menu, not on top of it.
 - Tidier bags: the sort button keeps clear of your prison pocket, and the key case has room for its heading.

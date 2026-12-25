@@ -10,6 +10,7 @@
 use crate::{
     goods,
     ground::Ground,
+    household::{COUNTER, CURTAINS, Joiner, LINEN, PAINTS, PINE, QUILTS, WOOD, deliver},
     items::{ItemId, LootTable},
     locks::Lock,
     mason::Builder,
@@ -430,6 +431,8 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
         let y = base + f as f32 * p.storey;
         let clear = p.storey - 0.24;
         let last = f + 1 == p.floors as usize;
+        // Somewhere people lived has paper on the walls.
+        let papered: Finish = if matches!(p.fit, Fit::Flat | Fit::Suite) { (b.kit.papers[(f + p.floors as usize) % b.kit.papers.len()].clone(), 1.0) } else { walls.clone() };
         if f == 0 {
             bx(b, o, [0.0, y + 0.004, zm], [iw, 0.012, p.d - t * 2.0], &p.floor, false);
         } else {
@@ -486,7 +489,7 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
             let seen = |k: usize| (back || f > 0 || k != mid) && !(back && k == mid) && is_open(f, k, back);
             for k in 1..nr {
                 if seen(k - 1) || seen(k) || !back && f == 0 && (k == mid || k == mid + 1) {
-                    bx(b, o, [-iw * 0.5 + rw * k as f32, y + clear * 0.5, (ra + rc) * 0.5], [0.12, clear, rc - ra], &walls, true);
+                    bx(b, o, [-iw * 0.5 + rw * k as f32, y + clear * 0.5, (ra + rc) * 0.5], [0.12, clear, rc - ra], if f == 0 && !back && (k == mid || k == mid + 1) { &walls } else { &papered }, true);
                 }
             }
             for k in 0..nr {
@@ -502,7 +505,7 @@ fn big(b: &mut Builder, o: &Spot, p: &Big, rng: &mut StdRng, loot: &mut StdRng) 
                     _ => (0..p.per_room).map(|i| (gap * (i as f32 + 0.5 - p.per_room as f32 * 0.5), ww, sill, (sill + wh).min(clear - 0.05))).collect(),
                 };
                 let lined = if marked(f, k, back) { vec![] } else { lined };
-                wall(b, o, [rx(k), y, outer], (rw - 0.12, clear, 0.02), &lined, &walls, false);
+                wall(b, o, [rx(k), y, outer], (rw - 0.12, clear, 0.02), &lined, if (k, f) == (mid, 0) { &walls } else { &papered }, false);
                 if k == mid && f == 0 {
                     lobby(b, o, y, (xa, xc, ra, rc), p.fit, rng, loot);
                     continue;
@@ -591,6 +594,12 @@ fn window(b: &mut Builder, o: &Spot, q: &Pane, base: f32, face: f32, out: f32, p
         bx(b, o, [x, y, face - out * (t + 0.35)], [w + 0.5, h + 0.5, 0.02], &plain(&b.kit.dark_room), false);
     }
     if matches!(p.fit, Fit::Flat | Fit::Suite | Fit::Ward) && roll > 0.35 && w < 3.0 {
+        if q.open {
+            let dice = &mut StdRng::seed_from_u64(roll.to_bits() as u64);
+            let of = if p.fit == Fit::Ward { LINEN } else { CURTAINS[dice.random_range(0..2)] };
+            fitted(b, o, |j| j.put(Vec3::new(x, base, face - out * (t + 0.02)), if out > 0.0 { PI } else { 0.0 }).curtains((w, q.from, q.to), of, false, dice));
+            return;
+        }
         let cloth = plain(&b.kit.curtains[(roll * 97.0) as usize % b.kit.curtains.len()]);
         let pw = (w + 0.2 - part) * 0.5;
         for s in [-1.0f32, 1.0] {
@@ -651,7 +660,7 @@ pub fn bed(b: &mut Builder, o: &Spot, at: [f32; 3], head: f32, iron: bool, rng: 
     let [x, y, z] = at;
     let frame: Finish = if iron { plain(&b.kit.frame) } else { (b.kit.boards.clone(), 1.6) };
     let sheet = plain(&b.kit.curtains[4]);
-    let cover = plain(&b.kit.curtains[rng.random_range(0..4)]);
+    let cover = rng.random_range(0..4u32);
     let (l, w) = (2.0, 0.92);
     // (The bottom one, of two.)
     let here = o.at(x, y + 0.5, z);
@@ -660,8 +669,9 @@ pub fn bed(b: &mut Builder, o: &Spot, at: [f32; 3], head: f32, iron: bool, rng: 
     }
     bx(b, o, [x, y + 0.3, z], [l, 0.07, w], &frame, true);
     bx(b, o, [x, y + 0.42, z], [l - 0.06, 0.18, w - 0.05], &sheet, true);
-    bx(b, o, [x - head * 0.22, y + 0.5, z], [l * 0.7, 0.05, w + 0.03], &cover, false);
-    bx(b, o, [x + head * 0.78, y + 0.54, z], [0.34, 0.1, 0.62], &sheet, false);
+    let dice = &mut StdRng::seed_from_u64(((o.origin.x + x * 7.0).to_bits() as u64) << 32 ^ (z * 5.0 + y).to_bits() as u64 ^ cover as u64);
+    let quilt = if iron && cover > 0 { LINEN } else { QUILTS[cover as usize % 2] };
+    fitted(b, o, |j| j.put(Vec3::new(x + head * l * 0.5, y, z), -head * PI * 0.5).bedding(w - 0.05, l, 0.51, 1, quilt, dice));
     for (e, h) in [(head, 1.0f32), (-head, 0.72)] {
         for s in [-1.0f32, 1.0] {
             bx(b, o, [x + e * l * 0.5, y + h * 0.5, z + s * (w * 0.5 - 0.03)], [0.05, h, 0.05], &frame, false);
@@ -698,6 +708,30 @@ fn small_desk(b: &mut Builder, o: &Spot, x: f32, y: f32, z: f32, turn: f32) {
     b.solid(o.at(x, y + 0.36, z), Vec3::new(0.26, 0.36, 0.52), o.yaw + turn);
 }
 
+/// Something from `household.rs`, in the site's own metres.
+fn fitted(b: &mut Builder, o: &Spot, make: impl FnOnce(&mut Joiner)) {
+    let mut j = Joiner::default();
+    make(&mut j);
+    deliver(b, j, Transform::from_translation(o.at(0.0, 0.0, 0.0)).with_rotation(o.rot));
+}
+
+/// A rug in the middle of the floor, `z` along, and pictures on the walls.
+fn homely(b: &mut Builder, o: &Spot, r: &Room, z: f32, rng: &mut StdRng) {
+    let (xa, xc) = r.x;
+    // Dice of its own, so that the rest of the room comes out as it always did.
+    let dice = &mut StdRng::seed_from_u64(rng.random());
+    let taste = dice.random_range(0..4usize);
+    fitted(b, o, |j| {
+        j.put(Vec3::new((xa + xc) * 0.5, r.y + 0.01, z), if xc - xa > 3.6 { PI * 0.5 } else { 0.0 }).rug(taste, 1.15, 1.7, dice);
+        for (x, turn) in [(xa, PI * 0.5), (xc, -PI * 0.5)] {
+            if dice.random_bool(0.6) {
+                let (tilt, size) = (dice.random_range(-0.05..0.05), if dice.random_bool(0.5) { (0.6, 0.45) } else { (0.36, 0.46) });
+                j.put(Vec3::new(x, r.y, z), turn).framed(1.65, size, taste + dice.random_range(0..4), tilt);
+            }
+        }
+    });
+}
+
 fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot: &mut StdRng) {
     let (xa, xc) = r.x;
     let (w, xm, y) = (xc - xa, (xa + xc) * 0.5, r.y + 0.01);
@@ -710,6 +744,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
     match fit {
         Fit::Flat => {
             // A bed one side, the rest of a life the other.
+            homely(b, o, r, z(deep.min(3.2) * 0.5 + 0.35), rng);
             if rng.random_bool(0.7) {
                 let s = side(rng);
                 bed(b, o, [if s > 0.0 { xc - 1.12 } else { xa + 1.12 }, y, z(0.75)], s, false, rng);
@@ -722,6 +757,14 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                 let s = side(rng);
                 let (x, into) = if s > 0.0 { (xc - 0.34, nx) } else { (xa + 0.34, px) };
                 match rng.random_range(0..4) {
+                    0 if deep > 3.6 => {
+                        // A kitchen of sorts.
+                        let (wall, mid) = (if s > 0.0 { xc } else { xa }, z(deep - 1.35));
+                        let paint = PAINTS[rng.random_range(0..3)];
+                        fitted(b, o, |j| j.put(Vec3::new(wall, y, mid), into - o.yaw).kitchen(3, paint, rng));
+                        b.store("Kitchen cupboards", o.at(wall - s * 0.31, y + 0.45, mid), into, (4, 4, LootTable::Groceries, 0.8), Some(Vec3::new(0.9, 0.45, 0.31)), loot);
+                        0
+                    }
                     0 => b.place("cupboard", o.at(x, y, z(deep - 1.2)), into, Some(("Kitchen cupboard", 4, 4, LootTable::Groceries, 0.8)), loot),
                     1 => b.place("sideboard", o.at(x, y, z(deep - 1.4)), into, Some(("Sideboard", 5, 3, LootTable::Wardrobe, 1.3)), loot),
                     2 => b.place("suitcase", o.at(x - s * 0.5, y, z(deep - 1.4)), rng.random_range(0.0..TAU), Some(("Suitcase", 4, 3, LootTable::Suitcase, 0.55)), loot),
@@ -832,6 +875,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
         }
         Fit::Suite => {
             let s = side(rng);
+            homely(b, o, r, z(1.65), rng);
             let (x, opposite, into) = if s > 0.0 { (xc - 1.1, xa + 0.4, px) } else { (xa + 1.1, xc - 0.4, nx) };
             bed(b, o, [x, y, z(1.2)], s, false, rng);
             bed(b, o, [x, y, z(2.12)], s, false, rng);
@@ -897,11 +941,10 @@ fn lobby(b: &mut Builder, o: &Spot, y: f32, (xa, xc, za, zc): (f32, f32, f32, f3
         b.place("box", o.at(xc - 0.5, y, za + 0.8), o.yaw, Some(("Parcel", 3, 2, LootTable::Civilian, 0.5)), loot);
         return;
     }
-    let wood: Finish = (b.kit.boards.clone(), 2.0);
     let zm = (za + zc) * 0.5;
     let l = (zc - za - 1.6).min(3.0);
-    bx(b, o, [xc - 1.0, y + 0.55, zm], [0.5, 1.1, l], &wood, true);
-    bx(b, o, [xc - 1.0, y + 1.12, zm], [0.65, 0.05, l + 0.16], &plain(&b.kit.trim), false);
+    fitted(b, o, |j| j.put(Vec3::new(xc - 1.0, y, zm), -PI * 0.5).counter(l, WOOD, PINE));
+    b.block("counter", o.at(xc - 1.0, y + COUNTER * 0.5, zm), Vec3::new(0.31, COUNTER * 0.5, l * 0.5), o.yaw);
     b.place("drawers", o.at(xc - 0.3, y, zm), o.yaw - PI * 0.5, Some(("Front desk drawers", 4, 3, LootTable::Desk, 0.75)), loot);
     for i in 0..3 {
         b.decor("cafe_chair", o.at(xa + 0.4, y, zm - 0.8 + i as f32 * 0.75), Quat::from_rotation_y(o.yaw + PI * 0.5 + rng.random_range(-0.1..0.1)), 1.0);

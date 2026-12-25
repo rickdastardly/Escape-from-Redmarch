@@ -54,6 +54,7 @@ mod hearing;
 mod holes;
 mod homes;
 mod homestead;
+mod household;
 mod hud;
 mod icons;
 mod inventory_ui;
