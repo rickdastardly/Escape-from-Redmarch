@@ -192,14 +192,14 @@ const REACH: Vec3 = Vec3::new(-0.55, 0.32, -0.70);
 /// Where things are: the left hand with the magazine, the right hand, and the round it holds next
 /// to the magazine's lips (in the left hand's space). `c` is how far through one round you are.
 /// The lips are towards you and the other hand comes in from low on the right, so nothing's ever
-/// in front of the round going in.
+/// in front of the round going in. Far enough out that the nearer hand doesn't look twice the size.
 fn pose(s: &Shape, c: f32, long: f32, up: f32) -> (Transform, Transform, Transform) {
     let away = 1.0 - ramp(up, 0.0, 1.0);
     // It gives a little under each round, and comes back up.
     let push = ramp(c, 0.50, 0.68) * (1.0 - ramp(c, 0.72, 0.95));
     let small = s.of.is_handgun();
     let left = Transform {
-        translation: Vec3::new(-0.025, -0.038, if small { -0.235 } else { -0.27 }) + Vec3::new(-0.12, -0.32, 0.08) * away + Vec3::new(-0.001, -0.007, 0.002) * push,
+        translation: Vec3::new(-0.030, -0.052, if small { -0.30 } else { -0.35 }) + Vec3::new(-0.12, -0.32, 0.08) * away + Vec3::new(-0.001, -0.007, 0.002) * push,
         rotation: Quat::from_euler(EulerRot::YXZ, 0.40 - 0.02 * push, 0.72 + 0.05 * push, 0.30 + 0.03 * push),
         ..default()
     };
