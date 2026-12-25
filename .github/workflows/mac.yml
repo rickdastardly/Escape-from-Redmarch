@@ -25,7 +25,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: kept
         with:
           path: |
             ~/.cargo/registry
@@ -33,11 +34,23 @@ jobs:
           key: mac-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - run: cargo build --release --locked
+      # (Kept even if something further down goes wrong: building it takes half an hour.)
+      - uses: actions/cache/save@v6
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mac-game
+          path: target/release/holdout
+          compression-level: 9
       - name: Put the app together
         run: |
-          mkdir -p out from && ln -s "$PWD/assets" "$PWD/licenses" "$PWD/CREDITS.md" "$PWD/PATCH_NOTES.md" from/
-          rm from/assets && cp -cR assets from/assets
-          tools/mac/pack.sh target/release/holdout from out app
+          mkdir -p out
+          tools/mac/pack.sh target/release/holdout . out app
       - name: Play it
         run: |
           game="out/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch"
@@ -55,3 +68,9 @@ jobs:
           grep -a -i "AdapterInfo\|error\|panick" window.log | cut -c1-400 | head -20; tail -3 window.log | cut -c1-300
           kill -0 $p && echo "still up"; kill $p || true
           sips -Z 900 -s format jpeg -s formatOptions 45 menu.png --out menu.jpg && echo "PICTURE $(base64 < menu.jpg | tr -d '\n')"
+      - name: Put it on a disk image
+        run: |
+          pip3 install --break-system-packages dmgbuild==1.6.7
+          tools/mac/pack.sh target/release/holdout . out
+          ls -la out; hdiutil attach -nobrowse -mountpoint /tmp/disk out/EscapeFromRedmarch-Mac.dmg
+          ls -la /tmp/disk; codesign --verify --strict "/tmp/disk/Escape from Redmarch.app"; hdiutil detach /tmp/disk

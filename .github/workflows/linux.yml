@@ -37,3 +37,8 @@ jobs:
           mkdir game && cp target/release/holdout game/EscapeFromRedmarch && ln -s "$PWD/assets" game/assets
           for what in drops beds 11,3; do HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=$what game/EscapeFromRedmarch 2>&1 | tee play.log | tail -3; ! grep -a "panicked\|: [1-9][0-9]* failed" play.log; done
           objdump -T game/EscapeFromRedmarch | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-game
+          path: target/release/holdout
+          compression-level: 9

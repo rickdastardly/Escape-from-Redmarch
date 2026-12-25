@@ -7,7 +7,7 @@ build=$(grep -o 'demo build [0-9.]*' "$here/../../PATCH_NOTES.md" | head -1 | gr
 app="$out/Escape from Redmarch.app"
 rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$out/icon.iconset"
 cp "$game" "$app/Contents/MacOS/EscapeFromRedmarch"
-for f in assets licenses CREDITS.md PATCH_NOTES.md; do cp -R "$from/$f" "$app/Contents/Resources/"; done
+for f in assets licenses CREDITS.md PATCH_NOTES.md; do cp -RL "$from/$f" "$app/Contents/Resources/"; done
 for s in 16 32 128 256 512; do
   sips -z $s $s "$here/icon.png" --out "$out/icon.iconset/icon_${s}x$s.png" > /dev/null
   sips -z $((s*2)) $((s*2)) "$here/icon.png" --out "$out/icon.iconset/icon_${s}x$s@2x.png" > /dev/null
