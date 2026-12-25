@@ -451,7 +451,11 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
         Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 3) as u8,
         Row::Post => s.post_high = !s.post_high,
         Row::Textures => s.textures = wrap(s.textures as i32 + d, 3) as u8,
-        Row::Sky => s.overcast = !s.overcast,
+        Row::Sky => {
+            let now = if s.weather { 0 } else { 1 + s.overcast as i32 };
+            let next = wrap(now + d, 3);
+            (s.weather, s.overcast) = (next == 0, next == 2);
+        }
         Row::Occlusion => s.ambient_occlusion = !s.ambient_occlusion,
         Row::Reflections => s.reflections = !s.reflections,
         Row::Fog => s.volumetric_fog = !s.volumetric_fog,
@@ -487,7 +491,7 @@ fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
         Row::Shadows => ("Shadow quality", ["Low", "Medium", "High"][s.shadows.min(2) as usize].to_string()),
         Row::Post => ("Anti-aliasing", if s.post_high { "TAA (smooth)".into() } else { "FXAA (sharper)".into() }),
         Row::Textures => ("Town textures (next start)", ["1K", "2K", "4K"][s.textures.min(2) as usize].to_string()),
-        Row::Sky => ("Sky", if s.overcast { "Overcast".into() } else { "Clear".into() }),
+        Row::Sky => ("Sky", if s.weather { "Changes".into() } else if s.overcast { "Overcast".into() } else { "Clear".into() }),
         Row::Occlusion => ("Ambient occlusion", on(s.ambient_occlusion)),
         Row::Reflections => ("Reflections", on(s.reflections)),
         Row::Fog => ("Volumetric fog", on(s.volumetric_fog)),
@@ -520,7 +524,7 @@ fn row_hint(row: Row) -> &'static str {
         Row::Shadows => "A big cost on older cards",
         Row::Post => "TAA is smooth, FXAA is cheaper",
         Row::Textures => "4K wants 6 GB of video memory",
-        Row::Sky => "A photographed overcast sky, or a clear one",
+        Row::Sky => "Whether every day is clear, every day is overcast, or it changes from one day to the next",
         Row::Occlusion => "Soft shade in corners and under things",
         Row::Reflections => "Puddles and wet roads mirror the street",
         Row::Fog => "Light shafts and ground mist",

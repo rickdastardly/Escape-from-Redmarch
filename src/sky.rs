@@ -94,18 +94,34 @@ const OVERCAST_INDOORS: f32 = 0.3;
 /// carries on. Keeping it short keeps the light shafts finely sliced without any jitter.
 const FOG_BOX: Vec3 = Vec3::new(90.0, 40.0, 90.0);
 
+/// What the sky's like today.
+#[derive(Resource, Default)]
+pub struct Weather {
+    pub overcast: bool,
+}
+
+/// It turns at midnight, when there's least to see of it. Everybody in a shared world has the same.
+fn turn_weather(settings: Res<crate::settings::Settings>, clock: Res<DayClock>, mut weather: ResMut<Weather>) {
+    let grey = clock.day > 1 && crate::carpentry::chance(clock.day, 1987) < 0.30;
+    let overcast = if settings.weather { grey } else { settings.overcast };
+    if weather.overcast != overcast {
+        weather.overcast = overcast;
+    }
+}
+
 pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(DayClock { t: 0.31, day: 1, day_length: 32.0 * 60.0, speed: 1.0 })
+            .init_resource::<Weather>()
             .insert_resource(Quality::High)
             .insert_resource(ExposureState { ev100: 13.8, daylight: lux::RAW_SUNLIGHT, ..default() })
             .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(ClearColor(Color::BLACK))
             .add_systems(Startup, setup_sky)
             .add_systems(Update, (advance_clock, update_lighting).chain())
-            .add_systems(Update, (toggle_quality, dress_camera, move_fog))
+            .add_systems(Update, (toggle_quality, (turn_weather, dress_camera).chain(), move_fog))
             .add_systems(Last, rest_sky)
             .add_systems(Update, debug_nofog.run_if(|| std::env::var("HOLDOUT_NOFOG").is_ok()));
     }
@@ -145,7 +161,7 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
     ));
 }
 
-/// The colour grade: slightly muted colours, with extra contrast (`punch`, 0 to 1) on cloudy days
+/// The colour grade: natural colours (AgX mutes them by itself), with extra contrast (`punch`, 0 to 1) on cloudy days
 /// and hardly any at night, so that dark places stay readable. The contrast is a power curve around
 /// a mid tone. Bevy's own `contrast` takes the same amount of light off every pixel, which turned
 /// everything below 4% grey, such as a shaded plinth, pure black.
@@ -159,8 +175,8 @@ fn grading(punch: f32, cold: f32) -> ColorGrading {
     const MID: f32 = 0.3;
     let power = 1.0 + 0.34 * punch;
     let gain = MID.powf(1.0 / power - 1.0);
-    let all = ColorGradingSection { saturation: 0.92, gamma: 1.0 / power, gain, ..default() };
-    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.86, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: all, midtones: all, highlights: all }
+    let all = ColorGradingSection { saturation: 0.97, gamma: 1.0 / power, gain, ..default() };
+    ColorGrading { global: ColorGradingGlobal { post_saturation: 1.03, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: all, midtones: all, highlights: all }
 }
 
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
@@ -248,18 +264,18 @@ fn dress_camera(
     settings: Res<crate::settings::Settings>,
     rtx: Res<crate::rtx::RtxState>,
     calm: Res<crate::calm_shaders::CalmShaders>,
-    overcast: Option<Res<OvercastSky>>,
+    (overcast, weather): (Option<Res<OvercastSky>>, Res<Weather>),
     rate: Res<crate::smooth::Rate>,
     cams: Query<(Entity, Has<Skybox>, Has<AtmosphereSettings>), crate::figure::InTheWorld>,
     new: Query<(), (Added<Camera3d>, crate::figure::InTheWorld)>,
 ) {
     let rung = rate.rung();
-    if new.is_empty() && !rate.is_changed() && !settings.is_changed() && !rtx.is_changed() && !calm.is_changed() {
+    if new.is_empty() && !rate.is_changed() && !settings.is_changed() && !weather.is_changed() && !rtx.is_changed() && !calm.is_changed() {
         return;
     }
     for (e, cloudy, clear) in &cams {
         let mut cam = commands.entity(e);
-        match overcast.as_ref().filter(|_| settings.overcast) {
+        match overcast.as_ref().filter(|_| weather.overcast) {
             Some(_) if cloudy => {}
             None if clear => {}
             // Dark until `update_lighting` sets it for the time of day.
@@ -359,11 +375,11 @@ fn update_lighting(
     }
 
     // Exposure follows the light level, but nights still read as dark.
-    // Direct sun wants about EV 14-15 ("sunny 16"); 13.8 keeps the forest shade readable.
+    // Direct sun wants about EV 14-15 ("sunny 16"); 13.3 keeps the forest shade readable.
     let target = if h > 0.15 {
-        13.8
+        13.3
     } else if h > -0.04 {
-        8.0 + (h + 0.04) / 0.19 * 5.8
+        8.0 + (h + 0.04) / 0.19 * 5.3
     } else {
         2.4 + smooth(-0.2, -0.04, h) * 5.6
     };
@@ -384,7 +400,7 @@ fn update_lighting(
     exposure_state.ev100 += (target - exposure_state.ev100) * adapt;
     if let Ok((mut exp, mut grade, fog, volumetric, sky)) = cam.single_mut() {
         // Sunlight is contrasty enough by itself.
-        *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.2 * day, 0.0) };
+        *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.62 * day, 0.0) };
         exp.ev100 = exposure_state.ev100 - settings.brightness;
         if let Some((mut picture, mut env)) = sky {
             picture.brightness = OVERCAST_NITS * glow;

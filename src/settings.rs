@@ -322,6 +322,8 @@ pub struct Settings {
     pub textures: u8,
     /// Overcast HDRI sky (off: clear procedural sky).
     pub overcast: bool,
+    /// Some days are cloudy and most aren't, whatever `overcast` says.
+    pub weather: bool,
     pub ambient_occlusion: bool,
     pub reflections: bool,
     pub volumetric_fog: bool,
@@ -377,7 +379,8 @@ impl Default for Settings {
             keep_fps: 200,
             rung: 2,
             pace: PACE_NOW,
-            overcast: true,
+            overcast: false,
+            weather: true,
             ambient_occlusion: true,
             reflections: true,
             volumetric_fog: true,

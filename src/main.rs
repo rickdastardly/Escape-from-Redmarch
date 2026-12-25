@@ -26,6 +26,7 @@ mod cinema;
 mod coop;
 mod cities;
 mod clips;
+mod clouds;
 mod deeds;
 mod devview;
 mod dress;
@@ -319,7 +320,7 @@ fn main() {
         .configure_sets(Startup, (StartupSet::World, StartupSet::Player, StartupSet::Late).chain())
         .add_plugins((
             terrain::TerrainPlugin,
-            sky::SkyPlugin,
+            (sky::SkyPlugin, clouds::CloudsPlugin),
             (world::WorldPlugin, land::LandPlugin, town::TownPlugin, homes::HomesPlugin),
             grass::GrassPlugin,
             player::PlayerPlugin,

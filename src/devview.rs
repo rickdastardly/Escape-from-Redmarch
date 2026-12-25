@@ -475,7 +475,7 @@ fn look(
     if let Some(id) = val("wear").and_then(item) {
         let _ = inv.equip(crate::items::Slot::Head, Item::new(id, 1));
     }
-    settings.overcast = !has("clear");
+    (settings.weather, settings.overcast) = (false, !has("clear"));
     settings.ambient_occlusion = !has("nossao");
     settings.reflections = !has("nossr");
     settings.volumetric_fog = !has("nofog");

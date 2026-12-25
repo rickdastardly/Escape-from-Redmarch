@@ -52,7 +52,7 @@ pub struct Grunge {
     pub shifts: Vec4,
     /// Tarmac: the road's middle line (z), half its width and its zebra crossing (x), for the
     /// markings, repairs and gutters the shader draws on. Zero for everything else. The last is 1
-    /// for roofs, which grow moss.
+    /// for roofs, which grow moss, 2 for old render and 3 for cast concrete.
     #[uniform(102)]
     pub road: Vec4,
 }
@@ -277,6 +277,17 @@ impl SurfaceKit<'_> {
         self.surfaces.images.extend([&m.base_color_texture, &m.normal_map_texture, &m.occlusion_texture, &m.depth_map].into_iter().flatten().cloned());
         let plain = mats.add(m);
         self.wear_shifted(&plain, s.metres, finish, Vec4::from_array(s.shifts), mats);
+        let old = match s.id {
+            id if id == RENDER_SOUND.id || id == RENDER_OCHRE.id => 2.0,
+            id if id == CONCRETE_CAST.id || id == CONCRETE_LAYERS.id => 3.0,
+            _ => 0.0,
+        };
+        // (Only where it's a wall that goes by `finish`: the same sets are floors and kerbs elsewhere.)
+        if old > 0.0 && finish.0.size.w > 0.0 {
+            if let Some(mut m) = self.surfaces.worn.get(&plain.id()).and_then(|w| self.materials.get_mut(&w.material)) {
+                m.extension.road.w = old;
+            }
+        }
         Some((plain, s.metres))
     }
 }

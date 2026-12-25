@@ -615,7 +615,7 @@ fn direct(
         clock.t = plan.time;
         exposure.snap = true;
         exposure.thinned = 1.0 - plan.clear.unwrap_or(1.0);
-        settings.overcast = plan.clear.is_none();
+        (settings.weather, settings.overcast) = (false, plan.clear.is_none());
         if plan.own && let Some(c) = crate::factions::claims().min_by(|a, b| a.frame.at.distance(plan.camp).total_cmp(&b.frame.at.distance(plan.camp))) {
             ties.sites.insert(c.name.into(), crate::factions::Held { by: crate::factions::Side::Yours, guards: 2, since: -5.0, attack: None });
             ties.founded = true;
