@@ -266,6 +266,15 @@ impl Joiner {
         self.rod(at + Vec3::new(0.062, 0.045, 0.0), at + Vec3::new(0.038, 0.072, 0.0), 0.005, of);
     }
 
+    /// Whatever somebody had in their hand.
+    pub fn left_behind(&mut self, dice: &mut StdRng) {
+        match dice.random_range(0..3) {
+            0 => self.plates(Vec3::ZERO, 1),
+            1 => self.mug(Vec3::ZERO, PAINTS[2]),
+            _ => self.mug(Vec3::ZERO, STEEL),
+        }
+    }
+
     fn plates(&mut self, at: Vec3, n: usize) {
         for i in 0..n {
             self.round(at + Vec3::Y * 0.011 * i as f32, &[(0.0, 0.0), (0.06, 0.0), (0.12, 0.016), (0.12, 0.02), (0.065, 0.007), (0.0, 0.006)], 14, CHINA);

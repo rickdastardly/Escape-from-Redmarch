@@ -10,7 +10,7 @@ use crate::{
     town::Spot,
 };
 use bevy::prelude::*;
-use rand::{Rng, rngs::StdRng};
+use rand::{Rng, SeedableRng, rngs::StdRng};
 use std::f32::consts::PI;
 
 /// How high their walls are.
@@ -258,8 +258,121 @@ pub fn watchtower(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng
     }
 }
 
+/// A length of tree trunk lying on its side, sawn at both ends. `at` is its middle.
+fn trunk(b: &mut Builder, at: Vec3, along: Vec3, r: f32, long: f32) {
+    let turn = Quat::from_rotation_arc(Vec3::Y, along);
+    let tf = Transform::from_translation(at).with_rotation(turn);
+    let round = |r: f32, h: f32| Mesh::from(Cylinder::new(r, h).mesh().resolution(12).build()).with_generated_tangents().expect("cylinders have UVs");
+    let (bark, wood) = (b.kit.bark.clone(), b.kit.planks.clone());
+    b.piece(&round(r, long), tf, bark, true);
+    b.piece(&round(r * 0.9, long + 0.012), tf, wood, false);
+}
+
+/// What there is about a campfire that people use: logs to sit on, a pot hung over it on three
+/// poles, and wood cut for the night. The side towards the way in is left open.
+pub fn round_the_fire(b: &mut Builder, o: &Spot, ground: &dyn Fn(f32, f32) -> Vec3) {
+    if b.shell {
+        return;
+    }
+    let dice = &mut StdRng::seed_from_u64((o.origin.x.to_bits() as u64) << 32 ^ o.origin.z.to_bits() as u64 ^ 0xf1e);
+    let wood = timber(b);
+    for (i, a) in [0.0f32, PI * 0.5, -PI * 0.5].into_iter().enumerate() {
+        if i > 0 && dice.random_bool(0.25) {
+            continue;
+        }
+        let a = a + dice.random_range(-0.18..0.18);
+        let (x, z) = (a.sin() * 1.78, a.cos() * 1.78);
+        let (r, long) = (dice.random_range(0.17..0.21), dice.random_range(1.15..1.5f32));
+        let across = Vec3::new(a.cos(), 0.0, -a.sin()) * long * 0.4;
+        let (p, q) = (ground(x - across.x, z - across.z), ground(x + across.x, z + across.z));
+        let mid = (p + q) * 0.5 + Vec3::Y * (r - 0.03);
+        trunk(b, mid, (q - p).normalize_or(Vec3::X), r, long);
+        b.block("log seat", mid, Vec3::new(long * 0.5, r, r), o.yaw + a);
+        if dice.random_bool(0.5) {
+            // A mug left on it.
+            let mut j = crate::household::Joiner::default();
+            j.put(Vec3::Y * (r - 0.004), 0.0).left_behind(dice);
+            let at = mid + (q - p).normalize_or(Vec3::X) * dice.random_range(-0.4..0.4);
+            crate::household::deliver(b, j, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(dice.random_range(0.0..6.0))));
+        }
+    }
+    // The pot.
+    if dice.random_bool(0.75) {
+        let top = ground(0.0, 0.0) + Vec3::Y * 1.72;
+        for i in 0..3 {
+            let a = PI / 3.0 + i as f32 * PI * 2.0 / 3.0 + dice.random_range(-0.1..0.1);
+            let foot = ground(a.sin() * 0.82, a.cos() * 0.82) - Vec3::Y * 0.06;
+            let way = top - foot;
+            let tf = Transform::from_translation(foot + way * 0.54).with_rotation(Quat::from_rotation_arc(Vec3::Y, way.normalize()));
+            b.board(tf, Vec3::new(0.045, way.length() * 1.08, 0.045), wood.0.clone(), wood.1);
+        }
+        let iron = b.kit.pipe.clone();
+        b.board(Transform::from_translation(top - Vec3::Y * 0.28), Vec3::new(0.014, 0.56, 0.014), iron.clone(), 1.0);
+        let pot = lathe(&[(0.0, 0.0), (0.1, 0.012), (0.165, 0.07), (0.18, 0.15), (0.155, 0.235), (0.175, 0.26), (0.165, 0.262), (0.145, 0.235), (0.16, 0.15), (0.0, 0.14)], 18, 1.0);
+        b.piece(&pot, Transform::from_translation(top - Vec3::Y * 0.96), iron.clone(), true);
+        // Its handle.
+        for (s, e) in [(-1.0f32, 0.0f32), (0.0, 1.0)] {
+            let at = |u: f32| top + Vec3::new(u * 0.165, -0.55 - u.abs() * 0.16, 0.0);
+            let (p, q) = (at(s), at(e));
+            b.board(Transform::from_translation((p + q) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::X, (q - p).normalize())), Vec3::new(p.distance(q), 0.012, 0.012), iron.clone(), 1.0);
+        }
+    }
+    // Firewood, cut and heaped to one side of the way in.
+    let s = if dice.random_bool(0.5) { 1.0f32 } else { -1.0 };
+    let at = ground(s * 1.75, -1.55);
+    let along = (o.rot * Vec3::new(s * 0.75, 0.0, 0.66)).normalize();
+    let side = along.cross(Vec3::Y);
+    for row in 0..3 {
+        for k in 0..4 - row {
+            let r = 0.062 + dice.random_range(-0.008..0.008);
+            let p = at + side * ((k as f32 - (3 - row) as f32 * 0.5) * 0.135) + Vec3::Y * (0.05 + row as f32 * 0.112) + along * dice.random_range(-0.03..0.03);
+            trunk(b, p, along, r, dice.random_range(0.38..0.46));
+        }
+    }
+    b.block("firewood", at + Vec3::Y * 0.16, Vec3::new(0.24, 0.16, 0.24), o.yaw);
+}
+
 /// How wide and how deep a hut is.
 pub const HUT: (f32, f32) = (5.6, 9.0);
+
+/// A table by the door where they eat when it's dry, and their washing down one side under the
+/// eaves, between the windows.
+fn outside_a_hut(b: &mut Builder, o: &Spot, (w, y): (f32, f32), wood: &Finish) {
+    use crate::{household, washing};
+    let dice = &mut StdRng::seed_from_u64((o.origin.x.to_bits() as u64) << 32 ^ o.origin.z.to_bits() as u64 ^ 0x4a7);
+    let mut j = household::Joiner::default();
+    j.put(Vec3::new(1.85, y - 0.2, -0.5), 0.0).table(1.15, household::PINE, dice);
+    for (x, z, turn) in [(1.55, -1.12, 0.0f32), (2.72, -0.5, -PI * 0.5)] {
+        j.put(Vec3::new(x, y - 0.2, z), turn + dice.random_range(-0.4..0.4)).chair(household::PINE);
+    }
+    household::deliver(b, j, Transform::from_translation(o.origin).with_rotation(o.rot));
+    b.block("table", o.at(1.85, y + 0.17, -0.5), Vec3::new(0.575, 0.37, 0.39), o.yaw);
+    let s = if dice.random_bool(0.5) { 1.0f32 } else { -1.0 };
+    let (x, up) = (s * (w * 0.5 + 0.36), y + 2.12);
+    let (z0, z1) = (2.85f32, 5.95f32);
+    for z in [z0, z1] {
+        bx(b, o, [s * (w * 0.5 + 0.2), up + 0.02, z], [0.42, 0.05, 0.05], wood, false);
+    }
+    b.wire(o.at(x, up, z0), o.at(x, up, z1), 0.07);
+    let sag = |z: f32| {
+        let t = ((z - z0) / (z1 - z0)).clamp(0.0, 1.0);
+        0.07 * 4.0 * t * (1.0 - t)
+    };
+    let mut z = z0 + 0.12;
+    loop {
+        let what = washing::Wash::any(dice);
+        let wide = what.width();
+        if z + wide > z1 - 0.1 {
+            break;
+        }
+        let mid = z + wide * 0.5;
+        let linen = b.kit.linen[dice.random_range(0..b.kit.linen.len())].clone();
+        // (Its own x runs along the wall.)
+        let turn = o.rot * Quat::from_rotation_y(-PI * 0.5);
+        washing::peg(b, what, o.at(x, up - sag(mid), mid), turn, |by| sag(mid + by) - sag(mid), linen, dice);
+        z += wide + dice.random_range(0.06..0.3);
+    }
+}
 
 /// A long hut, its door in the front: bunks down one side, lockers and a table down the other, and
 /// a stove at the end.
@@ -325,6 +438,7 @@ pub fn hut(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
         bx(b, o, [0.0, y + h * 0.5, d * 0.5], [w - 0.5, h - 0.2, d - 0.5], &plain(&k.dark_room), false);
         return;
     }
+    outside_a_hut(b, o, (w, y), &wood);
     b.inside = true;
     b.room(Transform::from_translation(o.at(0.0, 1.5, d * 0.5)).with_rotation(o.rot).with_scale(Vec3::new(w - 0.3, h + rise + 0.6, d - 0.3)));
     for i in 0..5 {

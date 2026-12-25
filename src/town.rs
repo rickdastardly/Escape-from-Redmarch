@@ -389,7 +389,13 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
                 b.out.beds.push(level(-0.62, 0.35) + Vec3::Y * 0.2);
             }
         }
-        Build::Fire => extras.push(Extra::Fire { at: o.origin }),
+        Build::Fire => {
+            extras.push(Extra::Fire { at: o.origin });
+            crate::outposts::round_the_fire(&mut b, &o, &|x, z| {
+                let p = o.at(x, 0.0, z);
+                p.with_y(t.height(p.x, p.z))
+            });
+        }
         &Build::Crates { n } => {
             for i in 0..n {
                 let at = o.at(i as f32 * 1.5 - (n - 1) as f32 * 0.75, 0.0, rng.random_range(-0.4..0.4));

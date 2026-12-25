@@ -10,6 +10,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **More to search.** Fridges, kitchen cupboards and dressers can all have something left in them.
 - Bigger flats have a bed you can sleep in.
 - Shops, cafes and chemists have proper counters to stand the till on. The flats in tower blocks have wallpaper, gathered curtains, quilts and pictures, and some have a kitchen too.
+- **Camps look lived in.** There are logs to sit on round the fire, a pot hung over it and firewood cut for the night. By the huts there's a table to eat at and washing under the eaves, and the bunks have proper pillows and blankets.
 - The desk that stood across the back door of every house has gone to the front room, so you can always get out the back.
 - The build menu is narrower, so it no longer covers your health, food and water.
 - What people say to you now shows above the build menu, not on top of it.
