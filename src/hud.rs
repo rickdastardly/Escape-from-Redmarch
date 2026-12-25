@@ -201,7 +201,7 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
         ))
         .with_children(|root| {
             root.spawn((
-                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(8), padding: UiRect::axes(px(14), px(10)), border_radius: BorderRadius::all(px(8)), ..default() },
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(8), padding: UiRect::axes(px(12), px(10)), border_radius: BorderRadius::all(px(8)), max_width: px(804), ..default() },
                 BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.6)),
             ))
             .with_children(|p| {
@@ -216,19 +216,19 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
                         for (k, piece) in pieces.iter().enumerate() {
                             r.spawn((
                                 BuildCard(row * crate::building::ROW + k),
-                                Node { width: px(94), height: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(5)), ..default() },
+                                Node { width: px(82), height: px(30), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(5)), ..default() },
                                 BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.05)),
                                 BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.1)),
                             ))
                             .with_children(|c| {
-                                c.spawn((Text::new(piece.name()), font(12.0), TextColor(DIM), TextLayout::justify(Justify::Center)));
+                                c.spawn((Text::new(piece.name()), font(11.5), TextColor(DIM), TextLayout::justify(Justify::Center)));
                             });
                         }
                     });
                 }
-                p.spawn((BuildLine::Cost, Text::new(""), font(14.0), TextColor(DIM), shadow()));
-                p.spawn((BuildLine::About, Text::new(""), font(13.0), TextColor(DIM), shadow()));
-                p.spawn((BuildLine::Status, Text::new(""), font(13.0), TextColor(DIM), shadow()));
+                p.spawn((BuildLine::Cost, Text::new(""), font(14.0), TextColor(DIM), TextLayout::justify(Justify::Center), shadow()));
+                p.spawn((BuildLine::About, Text::new(""), font(13.0), TextColor(DIM), TextLayout::justify(Justify::Center), shadow()));
+                p.spawn((BuildLine::Status, Text::new(""), font(13.0), TextColor(DIM), TextLayout::justify(Justify::Center), shadow()));
             });
         });
     commands

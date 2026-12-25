@@ -378,7 +378,7 @@ fn rebuild(
                 condition(c, &body, &art, &inv);
             });
             // What you're carrying.
-            column(p, "CARRIED", px(436), 0.0, |_| {}, |c| {
+            column(p, "CARRIED", px(450), 0.0, |_| {}, |c| {
                 c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| container(c, "POCKETS", &inv.pockets, GridRef::Pockets));
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| crate::quick::row(c, &quick, &inv, &binds));
@@ -390,7 +390,7 @@ fn rebuild(
                             container(c, it.id.def().name, g, GridRef::Rig);
                         }
                     });
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(158), ..default() }).with_children(|c| {
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(146), ..default() }).with_children(|c| {
                         container(c, "PRISON POCKET", &inv.pouch, GridRef::Pouch);
                         c.spawn((Text::new("Whatever's in here is still yours if you're killed"), font(11.0), TextColor(MUTED)));
                     });
@@ -654,7 +654,7 @@ fn section(c: &mut ChildSpawnerCommands, title: &str) {
 /// Something you're carrying things in: its name, how full it is, a sort button and its cells.
 fn container(c: &mut ChildSpawnerCommands, name: &str, g: &Grid, r: GridRef) {
     let (used, all) = g.used();
-    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch | GridRef::Case => 0.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
+    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Case => 290.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
         t.spawn((Text::new(name.to_uppercase()), font(11.0), TextColor(TEXT.with_alpha(0.8))));
         t.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
             t.spawn((Text::new(format!("{used} / {all}")), font(11.0), TextColor(if used == all { Color::srgb(0.95, 0.55, 0.25) } else { MUTED })));

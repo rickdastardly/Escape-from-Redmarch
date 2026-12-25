@@ -4,6 +4,14 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### Next: tidier screens, demo build 31
+
+- The build menu is narrower, so it no longer covers your health, food and water.
+- What people say to you now shows above the build menu, not on top of it.
+- Tidier bags: the sort button keeps clear of your prison pocket, and the key case has room for its heading.
+
+---
+
 ### 25 Dec: a country to drive across, demo build 30
 
 **The map**

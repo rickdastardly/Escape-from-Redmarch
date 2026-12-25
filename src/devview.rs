@@ -16,6 +16,8 @@
 //! - `reach=<handle|open|pick|press|key|dip>/<0..1>` your left hand partway through using something
 //! - `reload=<0..1>` holds a reload at that point (`dry` for an empty gun, `fast` in a hurry), `clearjam=`,
 //!   `check=` and `chamber=` likewise
+//! - `carry=<Item+Item>` swaps your pack or your rig for that one, `open=<case>` opens one with a few
+//!   things in it, `bedload` fills the bed of the nearest pickup
 //! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
 //! - `pinned=<0..1>` as if rounds were passing close
 //! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
@@ -59,7 +61,7 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -119,6 +121,21 @@ fn train(file: Res<LookFile>, pieces: Query<(Entity, &crate::building::Structure
         workout.begin(e, want, (t.translation, p.yaw));
     }
     *mode = crate::UiMode::Workout;
+}
+
+/// `bedload`: something to sell in the back of the nearest pickup.
+fn bedload(file: Res<LookFile>, me: Query<&GlobalTransform, With<Player>>, mut beds: Query<(&GlobalTransform, &mut crate::items::LootBox), With<crate::drive::Bed>>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Ok(me) = me.single() else { return };
+    if !line.split_whitespace().any(|w| w == "bedload") {
+        return;
+    }
+    let Some((_, mut b)) = beds.iter_mut().min_by(|a, b| a.0.translation().distance(me.translation()).total_cmp(&b.0.translation().distance(me.translation()))) else { return };
+    if b.grid.items.is_empty() {
+        for id in [ItemId::Batteries, ItemId::Mr133, ItemId::CopperWire, ItemId::CannedStew, ItemId::Medkit, ItemId::GoldChain, ItemId::M4] {
+            b.grid.insert(Item::new(id, 1));
+        }
+    }
 }
 
 /// `fly=<m>`.
@@ -477,6 +494,23 @@ fn look(
     inv_ui.dirty = true;
     for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
         inv.stow(Item::new(id, (id.def().stack / 2).max(1)));
+    }
+    for id in val("carry").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
+        if id.def().cat == crate::items::Category::Rig { inv.rig = None } else { inv.backpack = None }
+        let _ = inv.equip_container(Item::new(id, 1));
+    }
+    inv.open = None;
+    if let Some(id) = val("open").and_then(item) {
+        let mut case = Item::new(id, 1);
+        if let Some(g) = case.inside.as_mut() {
+            for i in crate::icons::every_item().into_iter().filter(|i| crate::goods::takes(id, *i)).take(9) {
+                g.insert(Item::new(i, (i.def().stack / 2).max(1)));
+            }
+        }
+        let uid = case.uid;
+        if inv.add(case).is_none() {
+            inv.open = Some(uid);
+        }
     }
     if let Some(id) = val("wear").and_then(item) {
         let _ = inv.equip(crate::items::Slot::Head, Item::new(id, 1));

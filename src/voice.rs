@@ -68,6 +68,10 @@ pub struct Speaking {
 #[derive(Component)]
 struct Subtitle;
 
+/// The strip across the screen it's in the middle of.
+#[derive(Component)]
+struct SubtitleRow;
+
 pub struct VoicePlugin;
 
 impl Plugin for VoicePlugin {
@@ -78,7 +82,7 @@ impl Plugin for VoicePlugin {
 
 fn spawn_subtitle(mut commands: Commands) {
     commands
-        .spawn((Node { position_type: PositionType::Absolute, bottom: px(196), width: percent(100), justify_content: JustifyContent::Center, ..default() }, GlobalZIndex(40), Pickable::IGNORE))
+        .spawn((SubtitleRow, Node { position_type: PositionType::Absolute, bottom: px(196), width: percent(100), justify_content: JustifyContent::Center, ..default() }, GlobalZIndex(40), Pickable::IGNORE))
         .with_children(|p| {
             p.spawn((
                 Subtitle,
@@ -131,10 +135,17 @@ pub fn hush(commands: &mut Commands, speaking: &mut Speaking) {
     speaking.left = 0.0;
 }
 
-fn subtitle(speaking: Res<Speaking>, menu: Res<crate::menu::Menu>, mode: Res<crate::UiMode>, mut q: Query<(&mut Text, &mut Visibility, &mut BackgroundColor), With<Subtitle>>) {
+fn subtitle(speaking: Res<Speaking>, menu: Res<crate::menu::Menu>, mode: Res<crate::UiMode>, build: Res<crate::building::BuildState>, mut row: Query<&mut Node, With<SubtitleRow>>, mut q: Query<(&mut Text, &mut Visibility, &mut BackgroundColor), With<Subtitle>>) {
     // The intro draws its own subtitles inside the letterbox, and a task on offer has the words in
     // its window.
     let show = speaking.left > 0.0 && *mode != crate::UiMode::Talk && menu.screen != crate::menu::Screen::Intro;
+    // (Clear of the build menu while that's up.)
+    let up = px(if build.active { 292.0 } else { 196.0 });
+    for mut n in &mut row {
+        if n.bottom != up {
+            n.bottom = up;
+        }
+    }
     for (mut t, mut v, mut bg) in &mut q {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
         if show {
