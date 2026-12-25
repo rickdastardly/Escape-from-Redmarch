@@ -105,7 +105,6 @@ def painted(c, w=256, h=512):
 put(painted((197, 187, 160)), 1536, 0, 0.5)
 put(painted((116, 132, 108)), 1792, 0, 0.5)
 put(painted((92, 112, 124)), 1536, 512, 0.5)
-put(stained(Image.new("RGB", (256, 256), (212, 210, 200)), 8, 0.28), 1792, 512, 0.28)
 im = Image.new("RGB", (256, 256), (148, 150, 151))
 d = ImageDraw.Draw(im)
 for y in range(0, 256, 3):
@@ -350,16 +349,16 @@ d.ellipse([242, 242, 270, 270], fill=(24, 20, 18))
 put(small(im, 256, 256), 1792, 1536, 0.45)
 
 # --- odds and ends ----------------------------------------------------------------------------------
-im = Image.new("RGB", (256, 256), (26, 24, 22))
-put(stained(im, 14, 0.7), 0, 1792, 0.95)  # soot
-put(Image.new("RGB", (256, 256), (34, 34, 36)), 256, 1792, 0.45)  # black plastic
-put(stained(Image.new("RGB", (256, 256), (168, 128, 66)), 10, 0.4), 512, 1792, 0.36, 0.9)  # brass
+HALF = (128, 128)
+put(stained(Image.new("RGB", HALF, (26, 24, 22)), 14, 0.7), 0, 1792, 0.95)  # soot
+put(Image.new("RGB", HALF, (34, 34, 36)), 128, 1792, 0.45)  # black plastic
+put(stained(Image.new("RGB", HALF, (168, 128, 66)), 10, 0.4), 0, 1920, 0.36, 0.9)  # brass
 im = Image.new("RGB", (256, 256), (196, 176, 134))
 d = ImageDraw.Draw(im)
 for x in range(0, 256, 16):
     d.line([x, 0, x, 256], fill=(176, 154, 112), width=3)
-put(edged(stained(im.filter(ImageFilter.GaussianBlur(1)), 6, 0.3), 14, 0.35), 768, 1792, 0.9)  # a lampshade
-put(stained(Image.new("RGB", (256, 256), (124, 118, 108)), 16, 0.3), 1024, 1792, 0.85)  # stone
+put(edged(stained(im.filter(ImageFilter.GaussianBlur(1)), 6, 0.3), 14, 0.35).resize(HALF, Image.LANCZOS), 128, 1920, 0.9)  # a lampshade
+put(stained(Image.new("RGB", HALF, (124, 118, 108)), 16, 0.3), 256, 1792, 0.85)  # stone
 # Packets: tea, porridge, soap powder, biscuits (nobody's real ones).
 im, d = big_draw(256, 256, (0, 0, 0))
 for i, (c, e) in enumerate((((120, 40, 34), (206, 176, 102)), ((206, 186, 134), (60, 84, 60)), ((44, 84, 130), (214, 210, 196)), ((190, 128, 50), (92, 44, 32)))):
@@ -370,7 +369,7 @@ for i, (c, e) in enumerate((((120, 40, 34), (206, 176, 102)), ((206, 186, 134), 
         d.rectangle([x + 64 - wide / 2, 300 + j * 34, x + 64 + wide / 2, 316 + j * 34], fill=e)
     d.rectangle([x, 0, x + 128, 40], fill=e); d.rectangle([x, 470, x + 128, 512], fill=tuple(int(v * 0.7) for v in c))
 put(stained(small(im, 256, 256), 8, 0.3), 1280, 1792, 0.8)
-put(stained(Image.new("RGB", (256, 256), (206, 204, 196)), 5, 0.2), 1536, 1792, 0.22)  # china
+put(stained(Image.new("RGB", HALF, (206, 204, 196)), 5, 0.2), 384, 1792, 0.22)  # china
 # Yesterday's paper, whenever yesterday was.
 im, d = big_draw(256, 256, (188, 178, 152))
 d.rectangle([24, 20, 488, 74], fill=(44, 40, 36)); d.rectangle([24, 84, 488, 88], fill=(60, 54, 48))
@@ -379,6 +378,114 @@ for cx, top in ((24, 276), (184, 276), (344, 104)):
     for y in range(top, 490, 11):
         d.line([cx, y, cx + rng.randrange(112, 142), y], fill=(104, 98, 86), width=4)
 put(stained(small(im, 256, 256), 8, 0.4), 1792, 1792, 0.95)
+
+
+put(stained(Image.new("RGB", HALF, (212, 210, 200)), 8, 0.28), 256, 1920, 0.28)  # enamel
+
+# --- offices, schools and hospitals ------------------------------------------------------------------
+# A blackboard, the last lesson still on it.
+im, d = big_draw(512, 256, (38, 52, 46))
+smear = Image.new("L", im.size, 0)
+sd = ImageDraw.Draw(smear)
+for _ in range(16):
+    x, y = rng.randrange(-60, 900), rng.randrange(20, 480)
+    sd.line([x, y, x + rng.randrange(120, 340), y + rng.randrange(-60, 60)], fill=rng.randrange(14, 34), width=rng.randrange(30, 70))
+im.paste((150, 158, 150), (0, 0), smear.filter(ImageFilter.GaussianBlur(14)))
+d = ImageDraw.Draw(im)
+chalk = (206, 210, 200)
+
+
+def scrawl(x, y, wide, tall):
+    """A word, joined up, that nobody will ever read."""
+    pts = [(x + i * 5, y + math.sin(i * 1.9 + x) * tall * (0.5 + 0.5 * math.sin(i * 0.7 + y))) for i in range(int(wide / 5))]
+    d.line(pts, fill=chalk, width=4, joint="curve")
+
+
+x = 40
+for wide in (150, 90, 190):
+    scrawl(x, 52, wide, 17)
+    x += wide + 34
+d.line([40, 88, 500, 92], fill=chalk, width=4)
+for j in range(5):
+    x = 48
+    while x < 470:
+        wide = rng.randrange(36, 110)
+        scrawl(x, 136 + j * 56, wide, 11)
+        x += wide + 24
+for i, (a, b) in enumerate((((640, 400), (900, 400)), ((900, 400), (900, 190)), ((900, 190), (640, 400)))):  # a triangle
+    d.line([*a, *b], fill=chalk, width=5)
+d.rectangle([872, 372, 900, 400], outline=chalk, width=4)
+d.arc([590, 350, 690, 450], -40, 0, fill=(204, 176, 110), width=4)
+scrawl(740, 436, 60, 9); scrawl(926, 290, 50, 9); scrawl(700, 262, 60, 9)
+put(small(im, 512, 256), 512, 1792, 0.85)
+# An eye test, and how a person's put together.
+im, d = big_draw(128, 256, (206, 200, 180), 4)
+y = 60
+for j, size in enumerate((150, 104, 76, 54, 38, 26, 18)):
+    n = j + 1
+    for i in range(n):  # tumbling Es
+        x = 256 + (i - (n - 1) / 2) * size * 1.6
+        e = size / 2
+        k = (i * 3 + j) % 4
+        bars = [(-e, -e, -e * 0.6, e)] + [(-e, q * e - e * 0.2, e, q * e + e * 0.2) for q in (-0.8, 0, 0.8)]
+        for a, b, c, f in bars:
+            for _ in range(k):
+                a, b, c, f = -b, a, -f, c
+            d.rectangle([x + min(a, c), y + e + min(b, f), x + max(a, c), y + e + max(b, f)], fill=(28, 26, 26))
+    y += size + 44
+put(stained(small(im, 128, 256), 6, 0.3), 1024, 1792, 0.9)
+im, d = big_draw(128, 256, (210, 200, 174), 4)
+bone, flesh = (226, 218, 196), (176, 92, 78)
+d.rectangle([24, 24, 488, 84], fill=(70, 88, 96))
+d.ellipse([206, 120, 306, 250], fill=flesh); d.rectangle([236, 240, 276, 290], fill=flesh)
+d.polygon([(150, 290), (362, 290), (330, 560), (182, 560)], fill=flesh)
+for s in (-1, 1):
+    d.line([256 + s * 96, 305, 256 + s * 134, 450, 256 + s * 150, 600], fill=flesh, width=40, joint="curve")
+    d.line([256 + s * 40, 545, 256 + s * 50, 740, 256 + s * 46, 940], fill=flesh, width=58, joint="curve")
+    d.line([256 + s * 40, 565, 256 + s * 50, 740, 256 + s * 46, 930], fill=bone, width=13)
+    for j in range(6):
+        d.arc([256 - 66 if s < 0 else 256 - 8, 316 + j * 26, 256 + 8 if s < 0 else 256 + 66, 356 + j * 26], 180 if s < 0 else 270, 270 if s < 0 else 360, fill=bone, width=8)
+    for j in range(5):
+        yy = 190 + j * 150
+        d.line([256 + s * 60, yy, 256 + s * 172, yy - 20], fill=(60, 56, 52), width=3)
+        d.rectangle([256 + s * 206 - 32, yy - 28, 256 + s * 206 + 32, yy - 20], fill=(60, 56, 52)); d.rectangle([256 + s * 206 - 32, yy - 12, 256 + s * 206 + 16, yy - 4], fill=(60, 56, 52))
+d.line([256, 290, 256, 550], fill=bone, width=15)
+put(stained(small(im, 128, 256), 6, 0.3), 1152, 1792, 0.9)
+# A map of somewhere else.
+im, d = big_draw(256, 256, (124, 150, 158), 2)
+for g in range(0, 512, 64):
+    d.line([g, 0, g, 512], fill=(108, 134, 142), width=2); d.line([0, g, 512, g], fill=(108, 134, 142), width=2)
+for cx, cy, r, c in ((150, 170, 110, (188, 178, 128)), (330, 130, 86, (170, 156, 112)), (360, 330, 120, (150, 164, 112)), (170, 390, 66, (196, 160, 120))):
+    p = [rng.uniform(0, 6) for _ in range(3)]
+    pts = [(cx + math.cos(t) * r * (1 + 0.24 * math.sin(3 * t + p[0]) + 0.13 * math.sin(7 * t + p[1]) + 0.05 * math.sin(17 * t + p[2])), cy + math.sin(t) * r * 0.8 * (1 + 0.24 * math.sin(3 * t + p[0]) + 0.13 * math.sin(7 * t + p[1]))) for t in np.linspace(0, math.tau, 160)]
+    d.polygon(pts, fill=c); d.line(pts + pts[:1], fill=(92, 84, 66), width=3)
+    x, y = cx - r * 0.4, cy - r * 0.3
+    run = [(x, y)]
+    for _ in range(9):
+        x += r * 0.09; y += rng.uniform(-0.04, 0.13) * r
+        run.append((x, y))
+    d.line(run, fill=(92, 122, 138), width=4)
+    for _ in range(4):
+        x, y = cx + rng.uniform(-0.4, 0.4) * r, cy + rng.uniform(-0.3, 0.3) * r
+        d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(120, 40, 34)); d.rectangle([x + 9, y - 3, x + 34, y + 1], fill=(64, 56, 46))
+d.rectangle([4, 4, 507, 507], outline=(74, 62, 48), width=8)
+put(stained(small(im, 256, 256), 9, 0.35), 1536, 1792, 0.9)
+# A cork board with everything that was ever pinned to it.
+im = cloth(Image.new("RGB", (512, 512), (150, 108, 68)), "hessian", 0.35)
+for _ in range(17):
+    w, h = rng.randrange(70, 130), rng.randrange(80, 150)
+    c = rng.choice([(206, 200, 182), (206, 200, 182), (196, 184, 140), (150, 170, 176), (190, 140, 124)])
+    slip = Image.new("RGBA", (w, h), c + (255,))
+    e = ImageDraw.Draw(slip)
+    e.rectangle([10, 12, w - 24, 19], fill=(50, 46, 44))
+    for y in range(32, h - 10, 10):
+        e.line([10, y, w - rng.randrange(10, 34), y], fill=(112, 106, 98), width=3)
+    e.ellipse([w / 2 - 6, 1, w / 2 + 6, 13], fill=rng.choice([(150, 36, 30), (40, 70, 120), (180, 150, 50)]))
+    slip = slip.rotate(rng.uniform(-9, 9), expand=True, resample=Image.BICUBIC)
+    at = (rng.randrange(8, 500 - slip.width), rng.randrange(8, 500 - slip.height))
+    im.paste((58, 40, 26), (at[0] + 5, at[1] + 6), slip.getchannel("A").point(lambda v: v // 3))
+    im.paste(slip, at, slip)
+put(stained(small(im, 256, 256), 7, 0.25), 1792, 512, 0.95)
 
 
 # --- wallpaper ----------------------------------------------------------------------------------------

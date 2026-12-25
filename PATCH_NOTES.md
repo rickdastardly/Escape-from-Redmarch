@@ -10,7 +10,12 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **More to search.** Fridges, kitchen cupboards and dressers can all have something left in them.
 - Bigger flats have a bed you can sleep in.
 - Shops, cafes and chemists have proper counters to stand the till on. The flats in tower blocks have wallpaper, gathered curtains, quilts and pictures, and some have a kitchen too.
+- **Schools, hospitals, police stations and offices look like it.** Classrooms have the last lesson still on the blackboard, a globe and a map. Wards have lockers, drips, folding screens and an eye chart. Offices have lamps, typewriters, telephones and a board of notices, and the cells have a toilet and a bucket.
+- **The grand hotel is worth a visit.** Breakfast is laid in the dining room, and the suites have rugs, armchairs, pictures and books.
+- **Sheds are workshops.** There are benches with a vice and tools hung up behind them, and enamel lamps under the roof.
+- Doors inside big buildings are panelled, with brass handles, not plain black slabs.
 - **Camps look lived in.** There are logs to sit on round the fire, a pot hung over it and firewood cut for the night. By the huts there's a table to eat at and washing under the eaves, and the bunks have proper pillows and blankets.
+- **Attackers mean it.** Anyone sent to take a place off you works in from cover to cover, and now and then one charges while the others keep your head down.
 - The desk that stood across the back door of every house has gone to the front room, so you can always get out the back.
 - The build menu is narrower, so it no longer covers your health, food and water.
 - What people say to you now shows above the build menu, not on top of it.

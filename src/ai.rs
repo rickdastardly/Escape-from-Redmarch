@@ -1238,6 +1238,14 @@ fn act(
                 face = Some(to_player);
                 speed = 2.8;
                 let flat = to_player.with_y(0.0).normalize_or_zero();
+                // If they were sent to take the place, they won't trade shots across it all day: now and then
+                // one goes in while the others keep you busy.
+                let fit = s.hp > 55.0 && s.suppress < 0.5 && s.heal_t <= 0.0 && s.reload_t <= 0.0 && s.rush <= 0.0;
+                if s.raid && skill.team && fighting > 1 && fit && s.sees && s.engaged_t > 12.0 && (15.0..34.0).contains(&dist) && rng.random::<f32>() < 0.03 * dt {
+                    // (As far as is worth it: near enough to hurt you, and still with something to get behind.)
+                    s.rush = ((dist - 9.5) / 4.2).min(4.0);
+                    s.shout = Some("rush");
+                }
                 // Fight from cover: pick something to put between you and the player, run there,
                 // then lean out to shoot and get back behind it. Move on now and then.
                 s.cover_t -= dt;
@@ -1255,7 +1263,9 @@ fn act(
                     // With someone else keeping you busy, some of them come round the side.
                     let friends = fighting - 1;
                     s.flank = if skill.team && friends > 0 && dist > 14.0 && rng.random::<f32>() < 0.45 { if rng.random::<bool>() { 1.0 } else { -1.0 } } else { 0.0 };
-                    let around = pos + (Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * 7.0) * s.flank.abs();
+                    // Sent to take the place off you, they come on from cover to cover: most of them, most of the time.
+                    let on = if s.raid && friends > 0 && s.hp > 45.0 && rng.random::<f32>() < 0.65 { (dist - 9.0).clamp(0.0, 11.0) } else { 0.0 };
+                    let around = pos + Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * on.max(7.0 * s.flank.abs());
                     let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6);
                     s.cover = find_cover(around, 14.0, mark.eye, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, mark.eye, &colliders, &terrain, full));
                     s.cover_t = rng.random_range(6.0..12.0) + 3.0 * s.flank.abs();
@@ -2088,27 +2098,35 @@ mod tests {
     /// out, shoot, and keep clear of each other.
     #[test]
     fn a_fight() {
-        let mut c = Colliders::default();
-        let mut n = 0;
-        let mut put = |at: Vec3, half: Vec3, kind| {
-            n += 1;
-            c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
-        };
-        // Shops down both sides with alleys between them, two cars and a barrel in the road.
-        for z in [0.0, 14.0, 28.0, 42.0] {
-            for side in [-1.0, 1.0] {
-                put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
-                put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
-                put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+        let street = || {
+            let mut c = Colliders::default();
+            let mut n = 0;
+            let mut put = |at: Vec3, half: Vec3, kind| {
+                n += 1;
+                c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
+            };
+            // Shops down both sides with alleys between them, two cars and a barrel in the road.
+            for z in [0.0, 14.0, 28.0, 42.0] {
+                for side in [-1.0, 1.0] {
+                    put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
+                    put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+                    put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+                }
             }
-        }
-        put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
-        put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
-        put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
+            put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
+            put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
+            put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
+            c
+        };
         let four = [Vec3::new(-6.0, 0.0, 30.0), Vec3::new(-2.0, 0.0, 33.0), Vec3::new(3.0, 0.0, 31.0), Vec3::new(7.0, 0.0, 34.0)];
-        let end = fight(c, Terrain::flat(), Vec3::ZERO, &four, 60.0, 5, false);
-        assert!(end.hidden * 4 > end.frames && end.peeks > 12 && end.shots > 30, "{end:?}");
-        assert!(end.close * 20 < end.frames, "on top of each other: {end:?}");
+        // Four fights: how one of them goes has a lot of luck in it, and whether anybody charges.
+        let ends: Vec<_> = (4..8).map(|seed| fight(street(), Terrain::flat(), Vec3::ZERO, &four, 60.0, seed, false)).collect();
+        for end in &ends {
+            assert!(end.peeks > 12 && end.shots > 30, "{end:?}");
+            assert!(end.close * 20 < end.frames, "on top of each other: {end:?}");
+        }
+        let (hidden, frames) = ends.iter().fold((0, 0), |n, e| (n.0 + e.hidden, n.1 + e.frames));
+        assert!(hidden * 4 > frames, "out in the open: {ends:?}");
     }
 
     /// The same on Market Row as it really is, from a few places.

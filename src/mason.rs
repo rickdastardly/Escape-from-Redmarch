@@ -267,6 +267,16 @@ impl Recipe {
                 let mut leaf = Geo::default();
                 leaf.top = 99.0;
                 leaf.slab(Vec3::Y * size.y * 0.5, Quat::IDENTITY, size, 2.0);
+                if !t.metal {
+                    // Four panels.
+                    for (u, v, w, h) in [(-0.21, 0.72, 0.32, 0.42), (0.21, 0.72, 0.32, 0.42), (-0.21, 0.28, 0.32, 0.26), (0.21, 0.28, 0.32, 0.26)] {
+                        let (c, w, h) = (Vec3::new(u * size.x, v * size.y, 0.0), w * size.x, h * size.y);
+                        for s in [-1.0f32, 1.0] {
+                            leaf.slab(c + Vec3::Y * s * h * 0.5, Quat::IDENTITY, Vec3::new(w + 0.024, 0.024, size.z + 0.018), 2.0);
+                            leaf.slab(c + Vec3::X * s * w * 0.5, Quat::IDENTITY, Vec3::new(0.024, h, size.z + 0.018), 2.0);
+                        }
+                    }
+                }
                 e.with_child((Mesh3d(meshes.add(leaf.mesh())), MeshMaterial3d(mat)));
                 if let Some(Lock::Room(key)) = t.lock
                     && crate::goods::is_marked(key)

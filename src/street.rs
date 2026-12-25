@@ -2384,7 +2384,17 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
                 b.place("stash", at(Vec3::new(-s * (inner - 0.9), 0.0, 5.0)), yaw + 0.15, Some(("Scav stash", 5, 3, LootTable::Stash, 0.9)), loot_rng);
             }
             taken.push((Vec2::new(-s * inner - 1.0, 4.4), Vec2::new(-s * inner + 1.0, 5.6)));
-            // A rolling tool chest against the back wall.
+            // A workbench against the back wall, if that's clear.
+            let mid = s * 0.5;
+            let (lo, hi) = (Vec2::new(mid - 0.95, back - 0.75), Vec2::new(mid + 0.95, back));
+            if free(&taken, lo, hi) {
+                let mut j = Joiner::default();
+                j.put(Vec3::new(mid, 0.0, back + 0.03), PI).workbench(&mut StdRng::seed_from_u64(rng.random()));
+                deliver(b, j, Transform::from_translation(at(Vec3::ZERO)).with_rotation(Quat::from_rotation_y(yaw)));
+                b.block("workbench", at(Vec3::new(mid, 0.44, back - 0.3)), Vec3::new(0.9, 0.44, 0.33), yaw);
+                taken.push((lo, hi));
+            }
+            // A rolling tool chest too.
             let cx_ = -s * (inner - 1.4);
             let (lo, hi) = (Vec2::new(cx_ - 0.45, back - 0.6), Vec2::new(cx_ + 0.45, back));
             if free(&taken, lo, hi) {

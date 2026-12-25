@@ -696,6 +696,11 @@ fn shed(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, (w, d, h): (f32, f32
             b.slab(o.at(s * (w * 0.5 - t - 0.11), base + h * 0.5, z), Vec3::new(0.2, h, 0.2), o.yaw, timber.clone(), 2.4, true);
         }
         b.slab(o.at(0.0, base + h - 0.1, z), Vec3::new(w - 0.4, 0.22, 0.16), o.yaw, timber.clone(), 2.4, false);
+        if i > 0 && i < bays {
+            let mut j = crate::household::Joiner::default();
+            j.works_lamp(0.0, 0.35);
+            crate::household::deliver(b, j, Transform::from_translation(o.at(0.0, base + h - 0.2, z)).with_rotation(o.rot));
+        }
     }
     // Along the walls: shelving, drums, crates, a chest of tools; something bigger in the middle.
     let inner = w * 0.5 - 0.75;
@@ -731,6 +736,15 @@ fn shed(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, (w, d, h): (f32, f32
                     if rng.random_bool(0.6) {
                         b.lock(i, Lock::Crate);
                     }
+                }
+                _ if z < d - 3.2 => {
+                    let (dice, mid) = (&mut StdRng::seed_from_u64(rng.random()), z + 0.45);
+                    let mut j = crate::household::Joiner::default();
+                    j.workbench(dice);
+                    let wall = o.at(s * (w * 0.5 - t - 0.02), base, mid);
+                    crate::household::deliver(b, j, Transform::from_translation(wall).with_rotation(Quat::from_rotation_y(into)));
+                    b.block("workbench", o.at(s * (w * 0.5 - t - 0.35), base + 0.44, mid), Vec3::new(0.9, 0.44, 0.33), into);
+                    z += 1.0;
                 }
                 _ => {}
             }

@@ -20,7 +20,7 @@ pub const WOOD: Cut = Cut(0.0, 0.0, 512.0, 512.0, 1.1);
 pub const PINE: Cut = Cut(512.0, 0.0, 512.0, 512.0, 1.5);
 pub const TILE: Cut = Cut(1024.0, 0.0, 512.0, 512.0, 0.6);
 pub const PAINTS: [Cut; 3] = [Cut(1536.0, 0.0, 256.0, 512.0, 0.7), Cut(1792.0, 0.0, 256.0, 512.0, 0.7), Cut(1536.0, 512.0, 256.0, 512.0, 0.7)];
-const ENAMEL: Cut = Cut(1792.0, 512.0, 256.0, 256.0, 1.2);
+const ENAMEL: Cut = Cut(256.0, 1920.0, 128.0, 128.0, 1.2);
 const STEEL: Cut = Cut(1792.0, 768.0, 256.0, 256.0, 0.8);
 const RUGS: [Cut; 2] = [Cut(0.0, 512.0, 512.0, 768.0, 1.6), Cut(512.0, 512.0, 512.0, 768.0, 1.6)];
 pub const QUILTS: [Cut; 2] = [Cut(1024.0, 512.0, 512.0, 512.0, 1.6), Cut(1024.0, 1024.0, 512.0, 256.0, 1.6)];
@@ -31,13 +31,18 @@ const COOKER: Cut = Cut(1024.0, 1536.0, 256.0, 256.0, 0.58);
 const HOB: Cut = Cut(1280.0, 1536.0, 256.0, 256.0, 0.58);
 const SCREEN: Cut = Cut(1536.0, 1536.0, 256.0, 256.0, 0.5);
 const CLOCK: Cut = Cut(1792.0, 1536.0, 256.0, 256.0, 0.3);
-const SOOT: Cut = Cut(0.0, 1792.0, 256.0, 256.0, 1.0);
-const BLACK: Cut = Cut(256.0, 1792.0, 256.0, 256.0, 1.0);
-const BRASS: Cut = Cut(512.0, 1792.0, 256.0, 256.0, 1.0);
-const SHADE: Cut = Cut(768.0, 1792.0, 256.0, 256.0, 0.8);
-const STONE: Cut = Cut(1024.0, 1792.0, 256.0, 256.0, 1.0);
+const SOOT: Cut = Cut(0.0, 1792.0, 128.0, 128.0, 1.0);
+const BLACK: Cut = Cut(128.0, 1792.0, 128.0, 128.0, 1.0);
+const BRASS: Cut = Cut(0.0, 1920.0, 128.0, 128.0, 1.0);
+const SHADE: Cut = Cut(128.0, 1920.0, 128.0, 128.0, 0.8);
+const STONE: Cut = Cut(256.0, 1792.0, 128.0, 128.0, 1.0);
 const PACKETS: Cut = Cut(1280.0, 1792.0, 256.0, 256.0, 0.5);
-const CHINA: Cut = Cut(1536.0, 1792.0, 256.0, 256.0, 1.0);
+const CHINA: Cut = Cut(384.0, 1792.0, 128.0, 128.0, 1.0);
+const BOARD: Cut = Cut(512.0, 1792.0, 512.0, 256.0, 2.4);
+const EYES: Cut = Cut(1024.0, 1792.0, 128.0, 256.0, 0.5);
+const BODY: Cut = Cut(1152.0, 1792.0, 128.0, 256.0, 0.5);
+const MAP: Cut = Cut(1536.0, 1792.0, 256.0, 256.0, 1.2);
+const CORK: Cut = Cut(1792.0, 512.0, 256.0, 256.0, 1.2);
 const PAPER: Cut = Cut(1792.0, 1792.0, 256.0, 256.0, 0.4);
 
 fn picture(n: usize) -> Cut {
@@ -275,7 +280,7 @@ impl Joiner {
         }
     }
 
-    fn plates(&mut self, at: Vec3, n: usize) {
+    pub fn plates(&mut self, at: Vec3, n: usize) {
         for i in 0..n {
             self.round(at + Vec3::Y * 0.011 * i as f32, &[(0.0, 0.0), (0.06, 0.0), (0.12, 0.016), (0.12, 0.02), (0.065, 0.007), (0.0, 0.006)], 14, CHINA);
         }
@@ -537,14 +542,18 @@ impl Joiner {
         let (a, b) = (dice.random_range(0.0..TAU), dice.random_range(0.0..TAU));
         let hurry = dice.random_range(0.1..0.55f32);
         let side = if dice.random_bool(0.5) { 1.0 } else { -1.0 };
-        self.drape((W * 16.0) as usize, 15, quilt.all(), false, |u, v| {
-            let x = (u - 0.5) * (W + 0.5);
-            let over = (x.abs() - W * 0.5).max(0.0);
+        // Threads run right along the mattress's edges, or it would come through between them.
+        let (half, hem) = ((W * 8.0) as usize, W * 0.5 + 0.035);
+        let edge = (half - 2) as f32 / half as f32;
+        self.drape(half * 2, 15, quilt.all(), false, |u, v| {
+            let q = u * 2.0 - 1.0;
+            let over = (q.abs() - edge).max(0.0) / (1.0 - edge) * 0.2;
+            let x = q / edge * hem;
             let back = 0.62 + hurry * ((x * side / W + 0.5).clamp(0.0, 1.0)).powi(2);
             let z = back + v * (L - 0.02 - back);
             let puff = 0.045 * (1.0 - (x / (W * 0.5)).abs().min(1.0).powi(4)) * (v * 14.0).min(1.0).sqrt();
             let folds = 0.016 * (x * 9.0 + z * 4.0 + a).sin() + 0.012 * (z * 11.0 - x * 5.0 + b).sin();
-            Vec3::new(x.clamp(-W * 0.5 - 0.035, W * 0.5 + 0.035) + x.signum() * 0.02 * (z * 13.0 + a).sin() * (over * 6.0).min(1.0), top + 0.015 + puff + folds * (1.0 - over * 2.0) - over * 0.9, z)
+            Vec3::new(x.clamp(-hem, hem) + x.signum() * 0.02 * (z * 13.0 + a).sin() * (over * 6.0).min(1.0), top + 0.015 + (puff + folds).max(0.004) - over * 0.9, z)
         });
         for i in 0..pillows {
             let s = (i as f32 * 2.0 + 1.0) / pillows as f32 - 1.0;
@@ -584,7 +593,7 @@ impl Joiner {
         self.frame = was;
     }
 
-    fn clock(&mut self, y: f32) {
+    pub fn clock(&mut self, y: f32) {
         let was = self.frame;
         self.frame = was * Transform::from_xyz(0.0, y, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2));
         self.round(Vec3::ZERO, &[(0.15, 0.0), (0.155, 0.03), (0.14, 0.045), (0.138, 0.036)], 24, BRASS);
@@ -679,7 +688,7 @@ impl Joiner {
     }
 
     /// A lamp hanging from the ceiling at `y`.
-    fn pendant(&mut self, y: f32) {
+    pub fn pendant(&mut self, y: f32) {
         self.round(Vec3::Y * (y - 0.03), &[(0.0, 0.0), (0.05, 0.0), (0.05, 0.03)], 12, CHINA);
         self.rod(Vec3::Y * (y - 0.42), Vec3::Y * (y - 0.02), 0.004, BLACK);
         for s in [&[(0.19, 0.0), (0.1, 0.2)][..], &[(0.098, 0.2), (0.188, 0.0)][..]] {
@@ -744,11 +753,295 @@ impl Joiner {
     }
 
     /// A standard lamp.
-    fn lamp(&mut self) {
+    pub fn lamp(&mut self) {
         self.round(Vec3::ZERO, &[(0.0, 0.0), (0.15, 0.0), (0.14, 0.03), (0.03, 0.05), (0.018, 0.2), (0.026, 0.4), (0.016, 0.6), (0.016, 1.35), (0.0, 1.36)], 14, WOOD);
         for s in [&[(0.23, 0.0), (0.12, 0.28)][..], &[(0.118, 0.28), (0.228, 0.0)][..]] {
             self.round(Vec3::Y * 1.28, s, 20, SHADE);
         }
+    }
+
+    // --- offices, schools, hospitals and workshops ------------------------------------------------------
+
+    /// An inside door, `w` by `h`: hung at the origin, and +X along it. Four panels, a brass plate to
+    /// push it by and one to kick.
+    pub fn door(&mut self, (w, h): (f32, f32), of: Cut) {
+        self.bx([w * 0.5, h * 0.5, 0.0], [w, h, 0.04], of);
+        for (u, v, pw, ph) in [(0.29, 0.72, 0.32, 0.42), (0.71, 0.72, 0.32, 0.42), (0.29, 0.28, 0.32, 0.26), (0.71, 0.28, 0.32, 0.26)] {
+            let (x, y, pw, ph) = (w * u, h * v, w * pw, h * ph);
+            for s in [-1.0f32, 1.0] {
+                self.bx([x, y + s * ph * 0.5, 0.0], [pw + 0.024, 0.024, 0.058], of);
+                self.bx([x + s * pw * 0.5, y, 0.0], [0.024, ph, 0.058], of);
+            }
+        }
+        self.bx([w * 0.5, 0.11, 0.0], [w - 0.06, 0.18, 0.044], BRASS);
+        self.bx([w - 0.07, h * 0.485, 0.0], [0.06, 0.26, 0.046], BRASS);
+        for s in [-1.0f32, 1.0] {
+            self.rod(Vec3::new(w - 0.07, h * 0.485, 0.0), Vec3::new(w - 0.07, h * 0.485, s * 0.06), 0.009, BRASS);
+            self.rod(Vec3::new(w - 0.06, h * 0.485, s * 0.06), Vec3::new(w - 0.18, h * 0.485, s * 0.06), 0.01, BRASS);
+        }
+    }
+
+    /// Something printed on the wall, in a thin frame if it has one, `y` up to its middle.
+    fn hung(&mut self, y: f32, (w, h): (f32, f32), what: Cut, frame: Option<Cut>) {
+        self.face(Vec3::new(0.0, y, 0.012), Vec3::X * w * 0.5, Vec3::Y * h * 0.5, what.all(), false);
+        match frame {
+            Some(of) => {
+                for s in [-1.0f32, 1.0] {
+                    self.bx([s * (w * 0.5 + 0.015), y, 0.014], [0.03, h + 0.06, 0.028], of);
+                    self.bx([0.0, y + s * (h * 0.5 + 0.015), 0.014], [w, 0.03, 0.028], of);
+                }
+            }
+            // On a roller, top and bottom.
+            None => {
+                for s in [-1.0f32, 1.0] {
+                    self.rod(Vec3::new(-w * 0.5 - 0.03, y + s * h * 0.5, 0.016), Vec3::new(w * 0.5 + 0.03, y + s * h * 0.5, 0.016), 0.013, WOOD);
+                }
+            }
+        }
+    }
+
+    pub fn blackboard(&mut self, w: f32) {
+        self.hung(1.55, (w, 1.15), BOARD, Some(PINE));
+        self.bx([0.0, 0.94, 0.05], [w + 0.06, 0.02, 0.09], PINE);
+        for (i, x) in [-0.4f32, -0.31, 0.2].into_iter().enumerate() {
+            self.rod(Vec3::new(x * w, 0.956, 0.05), Vec3::new(x * w + 0.05 + 0.02 * i as f32, 0.956, 0.06), 0.006, CHINA);
+        }
+        self.bx([0.36 * w, 0.972, 0.05], [0.13, 0.04, 0.05], WOOD);
+    }
+
+    /// What's pinned up: a map, notices, an eye test, how a person's put together.
+    pub fn map(&mut self) {
+        self.hung(1.6, (1.15, 1.15), MAP, None);
+    }
+
+    pub fn notices(&mut self) {
+        self.hung(1.55, (1.2, 0.9), CORK, Some(PINE));
+    }
+
+    pub fn chart(&mut self, eyes: bool) {
+        self.hung(1.6, (0.46, 0.92), if eyes { EYES } else { BODY }, None);
+    }
+
+    /// What's on somebody's desk. They sit on the +Z side of it.
+    pub fn desk_top(&mut self, y: f32, dice: &mut StdRng) {
+        // A lamp on a bent arm.
+        let s = if dice.random_bool(0.5) { 1.0f32 } else { -1.0 };
+        let foot = Vec3::new(s * 0.56, y, -0.18);
+        let (knee, head) = (foot + Vec3::new(s * 0.05, 0.27, -0.03), foot + Vec3::new(-s * 0.1, 0.43, 0.08));
+        self.round(foot, &[(0.0, 0.0), (0.075, 0.0), (0.07, 0.018), (0.0, 0.025)], 14, BLACK);
+        self.rod(foot, knee, 0.007, BRASS);
+        self.rod(knee, head, 0.007, BRASS);
+        self.round(head - Vec3::Y * 0.075, &[(0.085, 0.0), (0.06, 0.05), (0.028, 0.085), (0.0, 0.09)], 14, PAINTS[1]);
+        self.round(head - Vec3::Y * 0.075, &[(0.0, 0.08), (0.026, 0.08), (0.058, 0.048), (0.083, 0.0)], 14, CHINA);
+        // Papers, some of them straight.
+        for i in 0..dice.random_range(2..5) {
+            let was = self.frame;
+            self.frame = was * Transform::from_xyz(-s * dice.random_range(0.25..0.5), y + 0.002 + i as f32 * 0.002, dice.random_range(-0.1..0.12)).with_rotation(Quat::from_rotation_y(dice.random_range(-0.6..0.6)));
+            self.face(Vec3::ZERO, Vec3::X * 0.105, Vec3::NEG_Z * 0.148, if i % 3 == 1 { PAPER.all() } else { CHINA.piece(0.2, 0.3, i) }, false);
+            self.frame = was;
+        }
+        if dice.random_bool(0.6) {
+            // A typewriter.
+            let was = self.frame;
+            self.frame = was * Transform::from_xyz(0.0, y, 0.0).with_rotation(Quat::from_rotation_y(dice.random_range(-0.15..0.15)));
+            self.bx([0.0, 0.035, 0.0], [0.33, 0.06, 0.3], PAINTS[2]);
+            self.bx([0.0, 0.09, -0.07], [0.31, 0.07, 0.14], PAINTS[2]);
+            self.rod(Vec3::new(-0.2, 0.135, -0.09), Vec3::new(0.2, 0.135, -0.09), 0.02, BLACK);
+            for row in 0..4 {
+                for k in 0..9 {
+                    self.bx([(k as f32 - 4.0) * 0.03 + row as f32 * 0.006 - 0.009, 0.07 + 0.009 * (3 - row) as f32, 0.032 + row as f32 * 0.029], [0.019, 0.012, 0.019], BLACK);
+                }
+            }
+            self.cut(Vec3::new(0.0, 0.2, -0.1), Vec3::new(0.2, 0.15, 0.002), Quat::from_rotation_x(-0.2), CHINA, None);
+            self.frame = was;
+        } else {
+            // A telephone.
+            let at = Vec3::new(-0.05, y, -0.1);
+            self.round(at, &[(0.0, 0.0), (0.105, 0.0), (0.095, 0.03), (0.06, 0.085), (0.0, 0.09)], 12, BLACK);
+            self.cut(at + Vec3::new(0.0, 0.062, 0.076), Vec3::new(0.075, 0.075, 0.006), Quat::from_rotation_x(-0.75), CHINA, None);
+            self.rod(at + Vec3::new(-0.1, 0.115, 0.0), at + Vec3::new(0.1, 0.115, 0.0), 0.014, BLACK);
+            for e in [-1.0f32, 1.0] {
+                self.round(at + Vec3::new(e * 0.1, 0.075, 0.0), &[(0.0, 0.0), (0.03, 0.0), (0.026, 0.03), (0.012, 0.05)], 10, BLACK);
+            }
+        }
+        if dice.random_bool(0.6) {
+            self.mug(Vec3::new(s * 0.36, y, 0.12), if dice.random_bool(0.5) { CHINA } else { PAINTS[1] });
+        }
+    }
+
+    /// A wire-sided bin, and what missed it.
+    pub fn bin(&mut self, dice: &mut StdRng) {
+        self.round(Vec3::ZERO, &[(0.0, 0.0), (0.11, 0.0), (0.145, 0.3), (0.137, 0.3), (0.104, 0.012), (0.0, 0.012)], 14, PAINTS[2]);
+        for _ in 0..4 {
+            let inside = dice.random_bool(0.5);
+            let (a, r) = (dice.random_range(0.0..TAU), if inside { 0.05 } else { dice.random_range(0.2..0.42) });
+            let at = Vec3::new(a.sin() * r, if inside { 0.24 } else { 0.0 }, a.cos() * r);
+            self.round(at, &[(0.0, 0.0), (0.03, 0.012), (0.036, 0.036), (0.022, 0.06), (0.0, 0.064)], 6, CHINA);
+        }
+    }
+
+    pub fn globe(&mut self, at: Vec3) {
+        self.round(at, &[(0.0, 0.0), (0.09, 0.0), (0.085, 0.015), (0.014, 0.025), (0.012, 0.075)], 14, WOOD);
+        let ball: Vec<_> = (0..=10).map(|i| (i as f32 / 10.0 * PI).sin_cos()).map(|(s, c)| (0.13 * s, 0.205 - 0.13 * c)).collect();
+        self.round(at, &ball, 18, MAP);
+        for i in 0..8 {
+            let p = |i: i32| at + Vec3::new((i as f32 / 8.0 * PI).sin() * 0.145, 0.205 - (i as f32 / 8.0 * PI).cos() * 0.145, 0.0);
+            self.rod(p(i), p(i + 1), 0.005, BRASS);
+        }
+    }
+
+    /// By a hospital bed: a steel locker with a jug on it, and sometimes a drip.
+    pub fn bedside(&mut self, dice: &mut StdRng) {
+        self.bx([0.0, 0.4, 0.2], [0.38, 0.62, 0.38], ENAMEL);
+        self.bx([0.0, 0.725, 0.2], [0.42, 0.025, 0.42], STEEL);
+        self.bx([0.0, 0.6, 0.393], [0.35, 0.16, 0.012], ENAMEL);
+        self.bx([0.0, 0.3, 0.393], [0.35, 0.38, 0.012], ENAMEL);
+        for y in [0.6, 0.42] {
+            self.rod(Vec3::new(-0.05, y, 0.415), Vec3::new(0.05, y, 0.415), 0.006, STEEL);
+        }
+        for (x, z) in [(-0.16, 0.05), (0.16, 0.05), (-0.16, 0.35), (0.16, 0.35)] {
+            self.rod(Vec3::new(x, 0.0, z), Vec3::new(x, 0.1, z), 0.014, STEEL);
+        }
+        match dice.random_range(0..3) {
+            0 => self.round(Vec3::new(-0.06, 0.738, 0.18), &[(0.0, 0.0), (0.05, 0.0), (0.06, 0.07), (0.045, 0.14), (0.052, 0.18), (0.047, 0.18), (0.04, 0.14), (0.0, 0.03)], 12, CHINA),
+            1 => self.mug(Vec3::new(0.05, 0.738, 0.22), CHINA),
+            _ => {}
+        }
+        if dice.random_bool(0.45) {
+            let x = 0.36;
+            for i in 0..4 {
+                let (s, c) = (i as f32 * FRAC_PI_2 + 0.4).sin_cos();
+                self.rod(Vec3::new(x, 0.09, 0.3), Vec3::new(x + s * 0.2, 0.03, 0.3 + c * 0.2), 0.01, STEEL);
+            }
+            self.rod(Vec3::new(x, 0.08, 0.3), Vec3::new(x, 1.85, 0.3), 0.011, STEEL);
+            self.rod(Vec3::new(x - 0.11, 1.85, 0.3), Vec3::new(x + 0.11, 1.85, 0.3), 0.007, STEEL);
+            self.round(Vec3::new(x + 0.1, 1.55, 0.3), &[(0.0, 0.0), (0.016, 0.01), (0.02, 0.04), (0.045, 0.07), (0.045, 0.24), (0.0, 0.26)], 10, CHINA);
+            self.rod(Vec3::new(x + 0.1, 1.56, 0.3), Vec3::new(x + 0.04, 1.0, 0.33), 0.003, CHINA);
+        }
+    }
+
+    /// A folding screen: three frames of cloth on feet.
+    pub fn screen(&mut self, dice: &mut StdRng) {
+        let mut from = Vec3::new(-0.85, 0.0, 0.0);
+        for i in 0..3 {
+            let a = if i % 2 == 0 { 1.0f32 } else { -1.0 } * dice.random_range(0.2..0.45f32);
+            let to = from + Vec3::new(a.cos(), 0.0, a.sin()) * 0.6;
+            for p in [from, to] {
+                self.rod(p + Vec3::Y * 0.02, p + Vec3::Y * 1.72, 0.012, STEEL);
+            }
+            for y in [0.25, 1.7] {
+                self.rod(from + Vec3::Y * y, to + Vec3::Y * y, 0.009, STEEL);
+            }
+            let n = (to - from).cross(Vec3::Y).normalize();
+            self.drape(12, 3, LINEN.all(), true, |u, v| from.lerp(to, 0.03 + u * 0.94) + Vec3::Y * (1.69 - v * 1.42) + n * 0.014 * (u * 5.0 * TAU).sin());
+            from = to;
+        }
+    }
+
+    /// A basin on the wall.
+    pub fn basin(&mut self) {
+        let was = self.frame;
+        self.frame = was * Transform::from_xyz(0.0, 0.66, 0.22);
+        self.round(Vec3::ZERO, &[(0.06, 0.0), (0.16, 0.06), (0.21, 0.17), (0.215, 0.19), (0.185, 0.19), (0.14, 0.08), (0.0, 0.05)], 18, CHINA);
+        self.frame = was;
+        self.bx([0.0, 0.79, 0.055], [0.43, 0.13, 0.11], CHINA);
+        self.rod(Vec3::new(0.0, 0.0, 0.2), Vec3::new(0.0, 0.68, 0.2), 0.045, CHINA);
+        for s in [-1.0f32, 1.0] {
+            self.rod(Vec3::new(s * 0.1, 0.85, 0.06), Vec3::new(s * 0.1, 0.91, 0.06), 0.012, STEEL);
+            self.rod(Vec3::new(s * 0.1, 0.905, 0.06), Vec3::new(s * 0.07, 0.89, 0.14), 0.009, STEEL);
+        }
+    }
+
+    pub fn toilet(&mut self) {
+        self.bx([0.0, 0.62, 0.09], [0.4, 0.32, 0.17], CHINA);
+        self.rod(Vec3::new(0.0, 0.3, 0.12), Vec3::new(0.0, 0.48, 0.1), 0.03, CHINA);
+        self.round(Vec3::new(0.0, 0.0, 0.4), &[(0.13, 0.0), (0.1, 0.12), (0.11, 0.22), (0.19, 0.37), (0.2, 0.4), (0.15, 0.4), (0.1, 0.28), (0.0, 0.22)], 18, CHINA);
+        self.bx([0.0, 0.35, 0.24], [0.2, 0.1, 0.16], CHINA);
+    }
+
+    pub fn bucket(&mut self) {
+        self.round(Vec3::ZERO, &[(0.0, 0.0), (0.1, 0.0), (0.14, 0.27), (0.147, 0.275), (0.133, 0.27), (0.095, 0.012), (0.0, 0.012)], 16, STEEL);
+        for (a, b) in [((-0.14, 0.26), (-0.09, 0.4)), ((-0.09, 0.4), (0.09, 0.4)), ((0.09, 0.4), (0.14, 0.26))] {
+            self.rod(Vec3::new(a.0, a.1, 0.0), Vec3::new(b.0, b.1, 0.0), 0.005, STEEL);
+        }
+    }
+
+    /// A workbench 1.8 m long, a vice on it, and its tools hung on a board behind.
+    pub fn workbench(&mut self, dice: &mut StdRng) {
+        const W: f32 = 1.8;
+        const Y: f32 = 0.88;
+        self.bx([0.0, Y - 0.035, 0.33], [W, 0.07, 0.64], PINE);
+        for s in [-1.0f32, 1.0] {
+            for z in [0.09, 0.56] {
+                self.bx([s * (W * 0.5 - 0.1), (Y - 0.07) * 0.5, z], [0.09, Y - 0.07, 0.09], WOOD);
+            }
+        }
+        self.bx([0.0, Y - 0.14, 0.6], [W - 0.1, 0.13, 0.03], WOOD);
+        self.bx([0.0, 0.22, 0.32], [W - 0.12, 0.03, 0.5], PINE);
+        // The board, with what's left on it.
+        self.bx([0.0, 1.42, 0.012], [W - 0.1, 0.86, 0.02], PAINTS[1]);
+        for i in 0..6 {
+            let x = -0.72 + 0.115 * i as f32;
+            let long = 0.13 + 0.025 * i as f32;
+            if dice.random_bool(0.75) {
+                // Spanners, small to big.
+                self.bx([x, 1.72 - long * 0.5, 0.032], [0.014 + 0.002 * i as f32, long, 0.007], STEEL);
+                for y in [1.72, 1.72 - long] {
+                    self.round(Vec3::new(x, y - 0.012, 0.032), &[(0.0, 0.0), (0.013 + 0.0022 * i as f32, 0.0), (0.013 + 0.0022 * i as f32, 0.024), (0.0, 0.024)], 6, STEEL);
+                }
+            }
+        }
+        if dice.random_bool(0.8) {
+            // A hammer.
+            self.rod(Vec3::new(0.12, 1.4, 0.04), Vec3::new(0.12, 1.7, 0.04), 0.013, PINE);
+            self.bx([0.12, 1.715, 0.04], [0.12, 0.032, 0.032], STEEL);
+        }
+        if dice.random_bool(0.8) {
+            // A saw.
+            self.cut(Vec3::new(0.5, 1.66, 0.028), Vec3::new(0.46, 0.1, 0.003), Quat::from_rotation_z(-0.06), STEEL, None);
+            self.bx([0.74, 1.645, 0.032], [0.11, 0.13, 0.022], WOOD);
+        }
+        for i in 0..4 {
+            // Screwdrivers in a row.
+            let x = 0.32 + 0.09 * i as f32;
+            if dice.random_bool(0.7) {
+                self.rod(Vec3::new(x, 1.36, 0.04), Vec3::new(x, 1.45, 0.04), 0.012, PAINTS[if i % 2 == 0 { 0 } else { 2 }]);
+                self.rod(Vec3::new(x, 1.22, 0.04), Vec3::new(x, 1.36, 0.04), 0.004, STEEL);
+            }
+        }
+        // The vice.
+        let x = -W * 0.5 + 0.34;
+        self.round(Vec3::new(x, Y, 0.46), &[(0.0, 0.0), (0.075, 0.0), (0.07, 0.03), (0.04, 0.05), (0.04, 0.08)], 12, PAINTS[2]);
+        self.bx([x, Y + 0.11, 0.42], [0.13, 0.1, 0.1], PAINTS[2]);
+        self.bx([x, Y + 0.11, 0.56], [0.13, 0.1, 0.05], PAINTS[2]);
+        self.bx([x, Y + 0.075, 0.5], [0.05, 0.04, 0.26], PAINTS[2]);
+        for z in [0.474, 0.533] {
+            self.bx([x, Y + 0.15, z], [0.13, 0.03, 0.01], STEEL);
+        }
+        self.rod(Vec3::new(x, Y + 0.075, 0.6), Vec3::new(x, Y + 0.075, 0.71), 0.011, STEEL);
+        self.rod(Vec3::new(x - 0.08, Y + 0.1, 0.7), Vec3::new(x + 0.08, Y + 0.05, 0.7), 0.006, STEEL);
+        // Tins, and what's underneath.
+        for _ in 0..dice.random_range(2..6) {
+            let (x, z, of) = (dice.random_range(-0.2..0.8), dice.random_range(0.1..0.26), [PAINTS[0], PAINTS[1], PAINTS[2], STEEL, BRASS][dice.random_range(0..5)]);
+            let (r, h) = (dice.random_range(0.035..0.06), dice.random_range(0.08..0.15));
+            self.round(Vec3::new(x, Y, z), &[(0.0, 0.0), (r, 0.0), (r, h), (r * 0.9, h), (r * 0.9, h - 0.006), (0.0, h - 0.006)], 12, of);
+        }
+        if dice.random_bool(0.7) {
+            let was = self.frame;
+            self.frame = was * Transform::from_xyz(0.45, 0.236, 0.32);
+            self.bucket();
+            self.frame = was;
+        }
+        self.bx([-0.35, 0.33, 0.3], [0.5, 0.19, 0.32], PINE);
+    }
+
+    /// An enamelled lamp on a flex, for a workshop.
+    pub fn works_lamp(&mut self, y: f32, drop: f32) {
+        self.rod(Vec3::Y * (y - drop), Vec3::Y * y, 0.005, BLACK);
+        let foot = Vec3::Y * (y - drop - 0.2);
+        self.round(foot, &[(0.21, 0.0), (0.2, 0.02), (0.07, 0.11), (0.045, 0.2), (0.0, 0.21)], 18, PAINTS[1]);
+        self.round(foot, &[(0.0, 0.1), (0.068, 0.1), (0.197, 0.016), (0.208, 0.0)], 18, CHINA);
+        self.round(foot + Vec3::Y * 0.01, &[(0.0, 0.0), (0.03, 0.025), (0.03, 0.05), (0.014, 0.09)], 10, CHINA);
     }
 
     /// A shop's counter, `l` long along x, its public side towards +Z.
@@ -966,7 +1259,7 @@ mod tests {
     #[test]
     fn made_the_right_way_out() {
         let dice = &mut StdRng::seed_from_u64(7);
-        let make: [(&str, usize, Box<dyn Fn(&mut Joiner, &mut StdRng)>); 13] = [
+        let make: [(&str, usize, Box<dyn Fn(&mut Joiner, &mut StdRng)>); 26] = [
             ("kitchen", 4200, Box::new(|j, d| j.kitchen(5, PAINTS[0], d))),
             ("fridge", 320, Box::new(|j, d| j.fridge(d))),
             ("table", 1300, Box::new(|j, d| j.table(1.2, WOOD, d))),
@@ -979,6 +1272,19 @@ mod tests {
             ("curtains", 3200, Box::new(|j, d| j.curtains((1.6, 0.9, 2.2), LINEN, true, d))),
             ("fireplace", 1000, Box::new(|j, d| j.fireplace(d))),
             ("telly", 500, Box::new(|j, _| j.telly())),
+            ("door", 700, Box::new(|j, _| j.door((0.92, 2.04), PAINTS[1]))),
+            ("blackboard", 220, Box::new(|j, _| j.blackboard(3.0))),
+            ("map", 100, Box::new(|j, _| j.map())),
+            ("notices", 80, Box::new(|j, _| j.notices())),
+            ("desk top", 1100, Box::new(|j, d| j.desk_top(0.8, d))),
+            ("bin", 420, Box::new(|j, d| j.bin(d))),
+            ("globe", 900, Box::new(|j, _| j.globe(Vec3::ZERO))),
+            ("bedside", 700, Box::new(|j, d| j.bedside(d))),
+            ("screen", 1000, Box::new(|j, d| j.screen(d))),
+            ("basin", 500, Box::new(|j, _| j.basin())),
+            ("toilet", 400, Box::new(|j, _| j.toilet())),
+            ("workbench", 2200, Box::new(|j, d| j.workbench(d))),
+            ("works lamp", 400, Box::new(|j, _| j.works_lamp(3.0, 0.5))),
             ("counter", 260, Box::new(|j, _| j.counter(3.0, WOOD, PINE))),
         ];
         for (name, most, f) in make {
