@@ -9,7 +9,7 @@
 
   "music": { "file": "trailer/war-theme.flac", "at": 5.333, "gain": 0.85, "under_voice": 0.45 },
 
-  "grade": { "contrast": 1.05, "colour": 1.06, "lift": { "night_street": 1.5, "night_line": 1.5 }, "punch": {} },
+  "grade": { "contrast": 1.14, "colour": 1.10, "lift": { "night_street": 1.5, "night_line": 1.5 }, "punch": {} },
 
   "skip": { "scavs_firing": [14, 42, 62] },
 

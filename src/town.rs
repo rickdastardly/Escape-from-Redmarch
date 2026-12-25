@@ -1225,7 +1225,14 @@ fn stand(
     // What there ought to be, and how close up.
     let want = |i: u16| {
         let s = &REGION.sites[i as usize];
-        let reach = if s.roofed() || matches!(s.build, Build::Lot { .. } | Build::Shell { .. }) { INDOORS } else { STREETS };
+        // (What a city's known for is seen from right across it, coloured glass and all.)
+        let reach = if matches!(s.build, Build::Cathedral | Build::Palace | Build::Keep) {
+            APART - 20.0
+        } else if s.roofed() || matches!(s.build, Build::Lot { .. } | Build::Shell { .. }) {
+            INDOORS
+        } else {
+            STREETS
+        };
         let d = near(s, p);
         let full = d < reach || d < reach + 14.0 && sites.get(&i).is_some_and(|s| s.level == Some(Level::Full));
         if full { Level::Full } else { Level::Shell }
@@ -1300,7 +1307,7 @@ fn stand(
         let Some(task) = &mut q.coming else { continue };
         let Some(parts) = block_on(poll_once(task)) else { continue };
         q.coming = None;
-        let made = parts.into_values().map(|(mat, geo)| commands.spawn((Name::new("Skyline"), Mesh3d(meshes.add(geo.mesh())), MeshMaterial3d(mat), Transform::default(), bevy::light::NotShadowCaster)).id()).collect();
+        let made = parts.into_values().map(|(mat, geo)| commands.spawn((Name::new("Skyline"), Mesh3d(meshes.add(geo.mesh())), MeshMaterial3d(mat), Transform::default())).id()).collect();
         q.things = Some(made);
     }
 
