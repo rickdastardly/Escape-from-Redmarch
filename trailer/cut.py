@@ -67,6 +67,9 @@ class Shot:
             s.name, s.cache = name, {}
             s.files = sorted(glob.glob(f'{FOOT}/{name}/f_*.png'))
             s.film = next((f for f in (f'{FOOT}/{name}.mp4', f'{FOOT}/{name}/{name}.mp4') if os.path.exists(f)), None)
+            # A shot filmed in part keeps its frames' numbers: what's before the first is that one again.
+            if s.files:
+                s.files = [s.files[0]] * (int(re.search(r'(\d+)\.png$', s.files[0])[1]) - 1) + s.files
             s.count = len(s.files)
             if not s.files and s.film:
                 out = subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets,width,height', '-of', 'csv=p=0', s.film], capture_output=True, text=True).stdout
