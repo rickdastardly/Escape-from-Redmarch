@@ -231,6 +231,12 @@ fn data_dir() -> Option<&'static std::path::Path> {
     static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
         let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        // (On a Mac nothing's kept inside the app: it's replaced whole by the next one.)
+        if let Some(home) = std::env::var_os("HOME").filter(|_| resources().is_some()) {
+            let dir = std::path::PathBuf::from(home).join("Library/Application Support/Escape from Redmarch");
+            std::fs::create_dir_all(&dir).ok()?;
+            return Some(dir);
+        }
         let probe = exe_dir.join("saves");
         let writable = std::fs::create_dir_all(&probe).is_ok() && {
             let test = probe.join(".write_test");
@@ -250,6 +256,13 @@ fn data_dir() -> Option<&'static std::path::Path> {
         Some(dir)
     })
     .as_deref()
+}
+
+/// On a Mac, the folder in the app that the assets are in.
+fn resources() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let inside = exe.parent().filter(|_| cfg!(target_os = "macos")).filter(|p| p.ends_with("Contents/MacOS"))?;
+    Some(inside.parent()?.join("Resources"))
 }
 
 /// `logs/` in the data folder: where the log and any crash report go, since release builds on
@@ -274,6 +287,10 @@ fn size() -> (u32, u32) {
 }
 
 fn main() {
+    if let Some(dir) = resources().filter(|_| std::env::var_os("BEVY_ASSET_ROOT").is_none()) {
+        // SAFETY: nothing else has started yet.
+        unsafe { std::env::set_var("BEVY_ASSET_ROOT", dir) };
+    }
     // A crash writes its message and where it happened to `logs/crash.txt`, so it can be sent in.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

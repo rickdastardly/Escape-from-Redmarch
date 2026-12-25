@@ -1382,6 +1382,74 @@ mod tests {
         std::fs::write(file, format!("{{\"lands\":{},\"lakes\":{},\"roads\":{},\"places\":{},\"houses\":{}}}\n", list(lands), list(lakes), list(roads), list(places), list(houses))).unwrap();
     }
 
+    /// The models of the cities on the website: `HOLDOUT_WEBMODEL=cities.json` writes out the ground
+    /// each of them stands on, everything that's built there and where the trees are.
+    #[test]
+    #[ignore]
+    fn web_model() {
+        const HALF: f32 = 340.0;
+        const STEP: f32 = 10.0;
+        let Ok(file) = std::env::var("HOLDOUT_WEBMODEL") else { return };
+        let r = &*REGION;
+        let t = crate::terrain::Terrain::generate(crate::terrain::SEED);
+        let list = |v: Vec<String>| format!("[{}]", v.join(","));
+        let n = (HALF * 2.0 / STEP) as i32;
+        let cities = r.places.iter().filter(|p| p.kind == PlaceKind::City).map(|p| {
+            let c = p.frame.at;
+            let at = |i: i32, j: i32| c + Vec2::new(i as f32 * STEP - HALF, j as f32 * STEP - HALF);
+            let ground = (0..=n).flat_map(|j| (0..=n).map(move |i| at(i, j))).map(|q| format!("{:.1}", t.height(q.x, q.y))).collect();
+            let water = (0..=n).flat_map(|j| (0..=n).map(move |i| at(i, j))).map(|q| t.water_at(q.x, q.y)).fold(f32::MIN, f32::max);
+            // What it is, its middle, its half sizes, degrees round, how high, and whether it's brick.
+            let built = r.sites.iter().filter(|s| (s.at - c).abs().max_element() < HALF - 6.0).filter_map(|s| {
+                let (kind, h, brick) = match &s.build {
+                    Build::House { floors, brick, .. } => ("house", *floors as f32 * 3.0, *brick),
+                    Build::Shell { floors, .. } => ("shell", *floors as f32 * 3.0, true),
+                    Build::Block { floors, .. } => ("block", *floors as f32 * 3.0, false),
+                    Build::Hall { floors, .. } => ("hall", *floors as f32 * 3.6, false),
+                    Build::Works { h, .. } => ("works", *h, true),
+                    Build::Shed { h, .. } => ("shed", *h, false),
+                    Build::Hut => ("shed", 2.6, false),
+                    Build::Church => ("church", 7.0, false),
+                    Build::Cathedral => ("cathedral", 16.0, false),
+                    Build::Palace => ("palace", 11.0, false),
+                    Build::Keep => ("keep", 18.0, false),
+                    Build::Rampart { h, .. } => ("rampart", *h, false),
+                    Build::Gatehouse => ("gatehouse", 9.0, false),
+                    Build::Containers { n } => ("containers", *n as f32 * 1.3, false),
+                    Build::Crane => ("crane", 24.0, false),
+                    Build::Quay { .. } => ("quay", 0.6, false),
+                    Build::Street { .. } => ("street", 0.0, false),
+                    Build::Junction { .. } | Build::Circus { .. } => ("street", 0.0, true),
+                    Build::Rails { .. } => ("rails", 0.0, false),
+                    Build::Tall(tall) => match tall {
+                        Tall::Chimney { h } => ("chimney", *h, true),
+                        Tall::Cooling { h } => ("cooling", *h, false),
+                        Tall::GasHolder { .. } => ("holder", 14.0, false),
+                        Tall::WaterTower => ("watertower", 20.0, false),
+                        Tall::Mast { h } => ("mast", *h, false),
+                        Tall::Lighthouse => ("lighthouse", 22.0, false),
+                        Tall::Turbine => ("mast", 30.0, false),
+                        Tall::ClockTower => ("clock", 26.0, false),
+                        Tall::RoundTower => ("tower", 12.0, false),
+                    },
+                    _ => return None,
+                };
+                let (half, near, far) = s.floor()?;
+                let m = s.spot(Vec2::new(0.0, (near + far) * 0.5)) - c;
+                Some(format!("[{kind:?},{:.1},{:.1},{:.1},{:.1},{:.0},{h:.1},{}]", m.x, m.y, half, (far - near) * 0.5, s.yaw.to_degrees().rem_euclid(360.0), brick as u8))
+            }).collect();
+            let trees = (0..5200).filter_map(|i| {
+                let chance = |k: u32| crate::carpentry::chance(i, k);
+                let q = (Vec2::new(chance(11), chance(29)) - 0.5) * (HALF * 2.0 - 8.0);
+                let w = c + q;
+                let near = q.length() / HALF;
+                (chance(47) < 0.10 + 0.9 * near * near && r.free(w, 5.0) && r.road_dist(w) > 7.0 && t.height(w.x, w.y) > t.water_at(w.x, w.y) + 0.5 && r.sites_near(w).all(|s| !s.covers(w, 4.0))).then(|| format!("{:.0},{:.0}", q.x, q.y))
+            }).collect();
+            format!("{{\"name\":{:?},\"water\":{water:.1},\"ground\":{},\"built\":{},\"trees\":{}}}", p.name, list(ground), list(built), list(trees))
+        }).collect();
+        std::fs::write(file, format!("{}\n", list(cities))).unwrap();
+    }
+
     /// Where to stand for a look at each place from its front, for HOLDOUT_LOOK.
     #[test]
     #[ignore]

@@ -1,0 +1,57 @@
+name: Mac
+
+# Builds the Mac version from a clean copy, plays it with nobody at the keys, and puts it in its app.
+
+on:
+  push:
+    branches: ["build-*"]
+    paths: ['src/**', 'Cargo.*', 'tools/mac/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+jobs:
+  game:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - run: cargo build --release --locked
+      - name: Put the app together
+        run: |
+          mkdir -p out from && ln -s "$PWD/assets" "$PWD/licenses" "$PWD/CREDITS.md" "$PWD/PATCH_NOTES.md" from/
+          rm from/assets && cp -cR assets from/assets
+          tools/mac/pack.sh target/release/holdout from out app
+      - name: Play it
+        run: |
+          game="out/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch"
+          HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=drops "$game" 2>&1 | tee drops.log | grep DROPS
+          grep -q "DROPS finished: 0 failed" drops.log
+          HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=beds "$game" 2>&1 | tail -5
+          HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=11,3 "$game" 2>&1 | tail -5
+          ls -la "$HOME/Library/Application Support/Escape from Redmarch" "$HOME/Library/Application Support/Escape from Redmarch/saves"
+      - name: Draw it
+        continue-on-error: true
+        run: |
+          game="out/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch"
+          HOLDOUT_SIZE=1280x720 "$game" > window.log 2>&1 & p=$!
+          sleep 75; screencapture -x menu.png || true
+          grep -a -i "AdapterInfo\|error\|panick" window.log | cut -c1-400 | head -20; tail -3 window.log | cut -c1-300
+          kill -0 $p && echo "still up"; kill $p || true
+          sips -Z 900 -s format jpeg -s formatOptions 45 menu.png --out menu.jpg && echo "PICTURE $(base64 < menu.jpg | tr -d '\n')"
