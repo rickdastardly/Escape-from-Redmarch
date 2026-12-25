@@ -24,7 +24,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 - **Clouds.** White heaps and high thin streaks drift over, turn gold and then red with the sun, and never look the same twice.
 - **Weather.** Some days are clear and some are grey, and everybody in a shared world has the same one. If you'd rather have it one way all the time, it's under Settings.
-- Brighter days, richer colour, and warm light in the shade beside a sunny wall.
+- Brighter days, richer colour, warm light beside a sunny wall, and shade that's no longer blue.
 - **Walls show their age.** Render has cracked and dropped off to leave the bricks bare, and concrete has the marks of its boards and the odd rusting bar.
 - **Shadows right across a town.** From a hill, the streets used to be lit as if nothing stood over them. The last shadow setting now reaches half a kilometre.
 - **Sandbags are sacking now,** woven, stained, sewn shut at the ends and slumped onto each other, in every camp and in the ones you build. Tents, blankets and bedding have a weave to them too.
@@ -33,6 +33,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Hands and feet**
 
+- **Loading a magazine is held out in front of you,** where you can watch each round go in, instead of right under your nose.
 - **Reloading comes up where you can see it,** on every rifle and pistol.
 - **You throw a grenade with your arm:** up with the pin out, back over your shoulder, and through.
 - **A pickaxe takes two hands,** and has a steel head on it.
