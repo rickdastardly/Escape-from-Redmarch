@@ -59,7 +59,7 @@ Near and far versions swap outright, never faded or dithered.
 - **Graphics memory:** `HOLDOUT_MEMREPORT=1`. The middle of Pinewick with 4K textures is 3.6 GB. Keep it under 5 GB: the target card has 8.
 - **A look:** `HOLDOUT_LOOK=<file>`, with `x,z,yaw,pitch,hour` in the file, puts the camera there. Change the line and it goes somewhere else.
 
-- **Trucks:** `HOLDOUT_MONKEY=drive,40` drives every truck for 40 seconds. `drops` tries dropping things and dying.
+- **Trucks:** `HOLDOUT_MONKEY=drive,40` drives every truck for 40 seconds. `drops` tries dropping things and dying. `beds` opens and shuts everything in the shelter and sleeps in four beds.
 - All of these want `HOLDOUT_SKIP_MENU=1` too, or they sit on the title menu.
 
 ## Rules that save time

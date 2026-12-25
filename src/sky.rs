@@ -92,6 +92,8 @@ const OVERCAST_HDRI: &str = "overcast_soil_puresky";
 /// The HDRI is in relative units: this makes it about 18,000 lux on open ground at noon, a real
 /// overcast day. (Its light on flat ground averages 1.49 units, and 1.49 * pi * 3,800 = 17,800.)
 const OVERCAST_NITS: f32 = 3800.0;
+/// How light the darkest corner is on the darkest night, before the picture's toned: 1 is white.
+const NIGHT_EYES: f32 = 0.17;
 /// Share of the sun that comes through the cloud: enough for soft, direction-giving shadows.
 const OVERCAST_SUN: f32 = 0.085;
 /// Indoor ambient on a cloudy day, as a share of a clear day's.
@@ -387,8 +389,12 @@ fn update_lighting(
     // without it. (Under cloud there's no such difference.)
     let sunny = if overcast { 0.0 } else { smooth(0.02, 0.35, h) };
     let level = 1500.0 * sunny;
-    if (bounced.brightness - level).abs() > 4.0 {
-        *bounced = GlobalAmbientLight { color: Color::linear_rgb(1.0, 0.76, 0.50), brightness: level, ..default() };
+    // And at night eyes get used to the dark: enough of a cold glow in every corner to find your way by,
+    // indoors too, however far open they are.
+    let dim = NIGHT_EYES * 1.2 * 2f32.powf(exposure_state.ev100) * (1.0 - day);
+    let (level, warm) = if level > dim { (level, true) } else { (dim, false) };
+    if (bounced.brightness - level).abs() > 0.02 * level {
+        *bounced = GlobalAmbientLight { color: if warm { Color::linear_rgb(1.0, 0.76, 0.50) } else { Color::linear_rgb(0.55, 0.74, 1.0) }, brightness: level, ..default() };
     }
 
     // Exposure follows the light level, but nights still read as dark.
@@ -404,13 +410,13 @@ fn update_lighting(
     // Under cloud: how bright the picture should be next to midday, so the light really goes at
     // dusk instead of the eye making it all up (which left evenings a flat bright grey).
     let target = if overcast {
-        let bright = 0.115 + 0.10 * last * (1.0 - smooth(-0.1, 0.02, h)) + 0.365 * smooth(-0.16, 0.02, h) + 0.52 * smooth(0.02, 0.3, h);
+        let bright = 0.29 + 0.10 * last * (1.0 - smooth(-0.1, 0.02, h)) + 0.24 * smooth(-0.16, 0.02, h) + 0.47 * smooth(0.02, 0.3, h);
         (12.0 + (glow / bright).log2()).clamp(2.3, 12.0)
     } else {
         if h <= -0.02 {
             // The first moonlight stands in for the last of the sun's, falling as the eye opens
             // up, so there's no black gap between them.
-            dl.illuminance = 1.1 * 2f32.powf(target);
+            dl.illuminance = 3.2 * 2f32.powf(target);
         }
         target
     };

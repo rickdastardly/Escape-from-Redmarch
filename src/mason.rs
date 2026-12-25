@@ -160,6 +160,10 @@ pub struct Stocked {
     pub nth: u16,
 }
 
+/// Somewhere of your own to keep things: what's in it stays there however long you're gone.
+#[derive(Component)]
+pub struct Kept;
+
 /// In a building that's always standing (Market Row's, and the middle villages'): what to fill it
 /// with again once you've been gone a while.
 #[derive(Component)]

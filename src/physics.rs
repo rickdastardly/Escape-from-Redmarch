@@ -39,6 +39,15 @@ pub struct Collider {
 }
 
 impl Collider {
+    /// A wall, a floor or a door, which you can't reach through. Furniture you can reach over.
+    fn shuts_off(&self) -> bool {
+        match (self.kind, self.shape) {
+            (ColKind::Masonry, _) => true,
+            (ColKind::Structure | ColKind::Rampart, Shape::Box { half, .. }) => half.x.min(half.z) < 0.18 && half.max_element() > 0.4 || half.x.min(half.z) > 1.2,
+            _ => false,
+        }
+    }
+
     fn bounds_xz(&self) -> (Vec2, Vec2) {
         match self.shape {
             Shape::Cyl { r, .. } => (self.pos.xz() - Vec2::splat(r), self.pos.xz() + Vec2::splat(r)),
@@ -298,6 +307,19 @@ impl Colliders {
         best
     }
 
+    /// How high something at `p` has to come up to be out from under a floor: `None` if it isn't in a
+    /// foundation, or in the crawl space beneath one.
+    pub fn out_from_under(&self, p: Vec3) -> Option<f32> {
+        let tops = self.near(p.xz(), 3.0).into_iter().filter_map(|c| {
+            let Shape::Box { half, yaw } = c.shape else { return None };
+            let local = Quat::from_rotation_y(-yaw) * (p - c.pos);
+            let (top, bottom) = (c.pos.y + half.y, c.pos.y - half.y);
+            let over = c.solid && half.x.min(half.z) > 0.6 && matches!(c.kind, ColKind::Masonry | ColKind::Structure | ColKind::Rampart) && local.x.abs() <= half.x && local.z.abs() <= half.z;
+            (over && top > p.y + 0.04 && (bottom < p.y + 0.05 || bottom < p.y + 0.9 && top < p.y + 1.6)).then_some(top)
+        });
+        tops.max_by(f32::total_cmp)
+    }
+
     /// Whether a body `height` tall fits standing at `pos`.
     pub fn room_at(&self, pos: Vec3, radius: f32, height: f32) -> bool {
         let mut p = pos;
@@ -350,6 +372,22 @@ impl Colliders {
             }
         }
         best
+    }
+
+    /// Whether you could put a hand on something at `to` from `from`, or there's a wall in between.
+    /// Its own body, `of`, isn't in the way, nor is whatever's within `near` of it.
+    pub fn within_reach(&self, from: Vec3, to: Vec3, near: f32, of: Entity) -> bool {
+        let way = to - from;
+        let far = way.length() - near;
+        if far <= 0.0 {
+            return true;
+        }
+        let mut clear = true;
+        self.crossings(from, from + way.normalize() * far, |c, _| {
+            clear = c.entity == of || !c.shuts_off();
+            clear
+        });
+        clear
     }
 
     /// Everything solid that the straight line from `a` to `b` goes through, with how thick it is
@@ -561,5 +599,37 @@ mod tests {
             hits += slow.is_finite() as u32;
         }
         assert!(hits > 1000, "{hits}");
+    }
+
+    #[test]
+    fn a_wall_is_in_the_way_and_a_table_is_not() {
+        let e = |n: u32| Entity::from_raw_u32(n).unwrap();
+        let mut c = Colliders::default();
+        let eye = Vec3::new(0.0, 1.6, 0.0);
+        let chest = Vec3::new(0.0, 0.4, 1.6);
+        c.add(Collider { entity: e(1), pos: Vec3::new(0.0, 0.3, 1.6), shape: Shape::Box { half: Vec3::new(0.52, 0.3, 0.32), yaw: 0.0 }, kind: ColKind::Structure, solid: true });
+        c.add(Collider { entity: e(2), pos: Vec3::new(0.0, 0.45, 0.8), shape: Shape::Box { half: Vec3::new(0.8, 0.45, 0.3), yaw: 0.0 }, kind: ColKind::Prop, solid: true });
+        assert!(c.within_reach(eye, chest, 0.2, e(1)));
+        // A wall of your own between you and it, however thin.
+        c.add(Collider { entity: e(3), pos: Vec3::new(0.0, 1.4, 1.1), shape: Shape::Box { half: Vec3::new(1.5, 1.4, 0.1), yaw: 0.0 }, kind: ColKind::Structure, solid: true });
+        assert!(!c.within_reach(eye, chest, 0.2, e(1)));
+        assert!(c.within_reach(eye.with_z(1.3), chest, 0.2, e(1)));
+    }
+
+    #[test]
+    fn what_is_under_a_floor_comes_up_through_it() {
+        let e = Entity::from_raw_u32(1).unwrap();
+        let slab = |y: f32, h: f32| Collider { entity: e, pos: Vec3::new(0.0, y, 0.0), shape: Shape::Box { half: Vec3::new(1.5, h, 1.5), yaw: 0.0 }, kind: ColKind::Structure, solid: true };
+        let mut c = Colliders::default();
+        // A foundation two metres deep, and the flat roof over it.
+        c.add(slab(1.0, 1.0));
+        c.add(slab(4.9, 0.1));
+        assert_eq!(c.out_from_under(Vec3::new(0.3, 0.2, 0.3)), Some(2.0));
+        assert_eq!(c.out_from_under(Vec3::new(0.3, 2.0, 0.3)), None, "on the floor already");
+        assert_eq!(c.out_from_under(Vec3::new(2.3, 0.2, 0.3)), None, "outside");
+        // Boards over a gap.
+        let mut c = Colliders::default();
+        c.add(slab(0.5, 0.05));
+        assert_eq!(c.out_from_under(Vec3::ZERO), Some(0.55));
     }
 }

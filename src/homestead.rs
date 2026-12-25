@@ -39,12 +39,23 @@ pub fn storage(piece: Piece) -> Option<(&'static str, u8, u8, Option<ItemId>)> {
     })
 }
 
+/// What it's called and how big it is once it's been built better.
+pub fn room(piece: Piece, make: Make) -> Option<(&'static str, u8, u8)> {
+    let (name, w, h, _) = storage(piece)?;
+    Some(match (piece, make) {
+        (Piece::Storage, Make::Stone) => ("Iron-bound box", 8, 7),
+        (Piece::Storage, Make::Steel) => ("Steel chest", 10, 9),
+        _ => (name, w, h),
+    })
+}
+
 /// An empty one, or one with what was saved in it.
-pub fn stored(piece: Piece, saved: Option<crate::items::Grid>) -> Option<LootBox> {
-    let (name, w, h, only) = storage(piece)?;
+pub fn stored(piece: Piece, make: Make, saved: Option<crate::items::Grid>) -> Option<LootBox> {
+    let only = storage(piece)?.3;
+    let (name, w, h) = room(piece, make)?;
     let mut b = LootBox::open(name, w, h, vec![]);
     if let Some(g) = saved {
-        b.grid = g;
+        b.grid = crate::items::Grid { w: g.w.max(w), h: g.h.max(h), ..g };
     }
     b.grid.only = only;
     Some(b)
@@ -743,7 +754,7 @@ mod tests {
             (Piece::Strongroom, ItemId::GoldBar, ItemId::Wood),
             (Piece::KeyBoard, ItemId::SafeKey, ItemId::GoldBar),
         ] {
-            let mut b = stored(piece, None).unwrap();
+            let mut b = stored(piece, Make::Wood, None).unwrap();
             assert!(b.grid.insert(Item::new(yes, 1)).is_none(), "{piece:?} won't take {yes:?}");
             assert!(b.grid.insert(Item::new(no, 1)).is_some(), "{piece:?} takes {no:?}");
         }

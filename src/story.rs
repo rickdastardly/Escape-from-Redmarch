@@ -554,7 +554,7 @@ fn practised(mut deeds: MessageReader<crate::deeds::Deed>, mut story: ResMut<Sto
 /// Take `n` of `id`: from the grids first, then equipped slots, then worn gear (whose contents are
 /// left at the player's feet).
 pub fn take(inv: &mut Inventory, id: ItemId, n: u32, spill: &mut Vec<Item>) {
-    let mut left = n - inv.take(id, n);
+    let mut left = n - inv.take_emptied(id, n, spill);
     for s in inv.slots.iter_mut() {
         if left == 0 {
             break;

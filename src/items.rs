@@ -1097,6 +1097,18 @@ impl Grid {
         self.items.iter_mut().find_map(|p| if p.item.uid == uid { p.item.inside.as_deref_mut() } else { p.item.inside.as_mut()?.case_mut(uid) })
     }
 
+    fn find_mut(&mut self, uid: u32) -> Option<&mut Item> {
+        self.items.iter_mut().find_map(|p| if p.item.uid == uid { Some(&mut p.item) } else { p.item.inside.as_mut()?.find_mut(uid) })
+    }
+
+    /// Take out the one numbered `uid`, however deep it is.
+    fn pull(&mut self, uid: u32) -> Option<Item> {
+        if let Some(i) = self.items.iter().position(|p| p.item.uid == uid) {
+            return Some(self.items.remove(i).item);
+        }
+        self.items.iter_mut().find_map(|p| p.item.inside.as_mut()?.pull(uid))
+    }
+
     /// Remove up to `n` of an item, returning how many were taken.
     pub fn take(&mut self, id: ItemId, mut n: u32) -> u32 {
         let mut taken = 0;
@@ -1524,12 +1536,30 @@ impl Inventory {
         n - left
     }
 
+    /// The same for handing over a vest, a pack or a case: an empty one if there is one, or what
+    /// was in it goes to `spill`.
+    pub fn take_emptied(&mut self, id: ItemId, n: u32, spill: &mut Vec<Item>) -> u32 {
+        if crate::goods::inside(id).is_none() {
+            return self.take(id, n);
+        }
+        let mut all: Vec<(usize, u32)> = self.grids().flat_map(|g| g.all()).filter(|i| i.id == id).map(|i| (i.inside.as_ref().map_or(0, |g| g.items.len()), i.uid)).collect();
+        all.sort();
+        all.truncate(n as usize);
+        for (_, uid) in &all {
+            if let Some(it) = self.grids_mut().find_map(|g| g.pull(*uid)) {
+                spill.extend(it.inside.into_iter().flat_map(|g| g.items).map(|p| p.item));
+            }
+        }
+        self.dirty = true;
+        all.len() as u32
+    }
+
     pub fn has_all(&self, needs: &[(ItemId, u16)]) -> bool {
         needs.iter().all(|(id, n)| self.count(*id) >= *n as u32)
     }
 
     pub fn find(&self, uid: u32) -> Option<&Item> {
-        self.slots.iter().flatten().find(|i| i.uid == uid).or_else(|| self.grids().flat_map(|g| g.items.iter()).map(|p| &p.item).find(|i| i.uid == uid))
+        self.slots.iter().flatten().find(|i| i.uid == uid).or_else(|| self.grids().flat_map(|g| g.all()).find(|i| i.uid == uid))
     }
 
     pub fn find_mut(&mut self, uid: u32) -> Option<&mut Item> {
@@ -1544,7 +1574,7 @@ impl Inventory {
             }
             grids.push(g);
         }
-        grids.into_iter().flat_map(|g| g.items.iter_mut()).map(|p| &mut p.item).find(|i| i.uid == uid)
+        grids.into_iter().find_map(|g| g.find_mut(uid))
     }
 
     /// Everything carried that has seen better days, worn things first, with what mending takes.
@@ -1556,10 +1586,12 @@ impl Inventory {
     /// One fewer of the item `uid` in the grids, gone when it was the last.
     pub fn use_up(&mut self, uid: u32) {
         for g in self.grids_mut() {
-            if let Some(p) = g.items.iter_mut().find(|p| p.item.uid == uid) {
-                p.item.count = p.item.count.saturating_sub(1);
+            let Some(it) = g.find_mut(uid) else { continue };
+            it.count = it.count.saturating_sub(1);
+            if it.count == 0 {
+                g.pull(uid);
             }
-            g.items.retain(|p| p.item.count > 0);
+            break;
         }
         self.dirty = true;
     }
@@ -1621,23 +1653,51 @@ impl Inventory {
         self.hands.and_then(|u| self.find(u))
     }
 
-    /// Swap in a new backpack or rig, moving the old contents across. Returns the old container item.
-    pub fn equip_container(&mut self, item: Item) -> Result<Option<Item>, Item> {
+    /// Take off your vest or your backpack, with everything still in it.
+    pub fn take_off(&mut self, worn: Category) -> Option<Item> {
+        let (it, grid) = if worn == Category::Rig { self.rig.take() } else { self.backpack.take() }?;
+        // Whatever of its contents was in your hands goes with it.
+        if self.hands.is_some_and(|u| self.find(u).is_none()) {
+            self.hands = None;
+        }
+        self.dirty = true;
+        Some(filled(it, grid))
+    }
+
+    /// Put a vest or a pack back on, if you've nothing on in its place.
+    pub fn back_on(&mut self, item: Item) -> Option<Item> {
+        let free = match item.id.def().cat {
+            Category::Rig => self.rig.is_none(),
+            Category::Backpack => self.backpack.is_none(),
+            _ => false,
+        };
+        if free { self.equip_container(item).err() } else { Some(item) }
+    }
+
+    /// Swap in a new backpack or rig. What was in the old one moves across if the new one's empty
+    /// and has room for it all; if not, each keeps what's in it. Returns the old one.
+    pub fn equip_container(&mut self, mut item: Item) -> Result<Option<Item>, Item> {
         let Some((w, h)) = item.id.grid() else { return Err(item) };
         let is_rig = item.id.def().cat == Category::Rig;
         let slot = if is_rig { &mut self.rig } else { &mut self.backpack };
-        let mut grid = Grid::new(w, h);
-        if let Some((_, old)) = slot.as_ref() {
-            for p in &old.items {
-                if grid.insert(p.item.clone()).is_some() {
-                    return Err(item);
-                }
+        let mut grid = Grid { items: item.inside.take().map(|g| g.items).unwrap_or_default(), ..Grid::new(w, h) };
+        if let Some((_, old)) = slot.as_mut().filter(|_| grid.items.is_empty()) {
+            let mut all = grid.clone();
+            if old.items.iter().all(|p| all.insert(p.item.clone()).is_none()) {
+                grid = all;
+                old.items.clear();
             }
         }
-        let old = slot.replace((item, grid)).map(|(it, _)| it);
+        let old = slot.replace((item, grid)).map(|(it, g)| filled(it, g));
         self.dirty = true;
         Ok(old)
     }
+}
+
+/// A vest or a pack that's come off, with what's in it.
+fn filled(mut it: Item, grid: Grid) -> Item {
+    it.inside = Some(Box::new(Grid { only: Some(it.id), ..grid }));
+    it
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2296,5 +2356,36 @@ mod tests {
         assert_eq!(old.unwrap().id, ItemId::SlingBag);
         assert_eq!(inv.count(ItemId::Ammo9), before);
         assert_eq!(inv.backpack.as_ref().unwrap().1.w, 5);
+    }
+
+    #[test]
+    fn a_vest_keeps_what_is_in_it_on_and_off() {
+        let mut inv = Inventory::starter();
+        let mut vest = Item::new(ItemId::ChestRig, 1);
+        assert!(vest.inside.as_mut().unwrap().insert(Item::new(ItemId::Bandage, 2)).is_none());
+        assert!(vest.inside.as_mut().unwrap().insert(Item::new(ItemId::ChestRig, 1)).is_some(), "no vest in a vest");
+        let was = inv.count(ItemId::Bandage);
+        // On, off, into a storage box and through a save.
+        let old = inv.equip_container(vest).unwrap();
+        assert_eq!(inv.count(ItemId::Bandage), was + 2);
+        let kg = inv.weight();
+        let off = inv.take_off(Category::Rig).unwrap();
+        assert_eq!(inv.count(ItemId::Bandage), was);
+        assert!((inv.weight() + off.weight() - kg).abs() < 1e-3);
+        let mut chest = Grid::new(6, 5);
+        let uid = off.uid;
+        assert!(chest.insert(off).is_none());
+        let mut chest: Grid = ron::from_str(&ron::to_string(&chest).unwrap()).unwrap();
+        assert!(chest.case_mut(uid).unwrap().insert(Item::new(ItemId::Water, 1)).is_none());
+        assert_eq!((chest.count(ItemId::Bandage), chest.count(ItemId::Water)), (2, 1));
+        // Swapping full ones, each keeps its own.
+        let mut other = Item::new(ItemId::PlateCarrier, 1);
+        other.inside.as_mut().unwrap().insert(Item::new(ItemId::Cloth, 1));
+        assert!(inv.equip_container(chest.items.remove(0).item).is_ok());
+        let back = inv.equip_container(other).unwrap().unwrap();
+        assert_eq!(back.inside.as_ref().unwrap().count(ItemId::Water), 1);
+        assert_eq!(inv.count(ItemId::Bandage), was);
+        assert!(inv.back_on(back).is_some(), "there's one on already");
+        drop(old);
     }
 }

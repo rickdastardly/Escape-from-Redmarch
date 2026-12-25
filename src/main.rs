@@ -285,9 +285,10 @@ fn main() {
     }));
     // Saves, settings and screenshots use paths relative to the working folder. When the game's
     // own folder is read-only (a Store install), work from the per-user data folder instead.
+    // (However it was started: from a pinned icon the working folder can be anywhere.)
     // Assets still load from beside the exe: Bevy finds them from the exe's path, not this.
     if let (Some(dir), Ok(exe)) = (data_dir(), std::env::current_exe())
-        && exe.parent() != Some(dir)
+        && (exe.parent() != Some(dir) || cfg!(not(debug_assertions)))
     {
         let _ = std::env::set_current_dir(dir);
     }
@@ -295,6 +296,8 @@ fn main() {
     app.add_plugins(monkey::quiet(
             DefaultPlugins
                 .set(WindowPlugin {
+                    // (It's saved first: see save.rs.)
+                    close_when_requested: false,
                     primary_window: Some(Window {
                         title: "Escape from Redmarch".into(),
                         resolution: size().into(),

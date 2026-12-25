@@ -1111,7 +1111,7 @@ impl Shelves<'_, '_> {
     pub fn save(&self, day: f32) -> Vec<(Stocked, Rummaged)> {
         let mut all = self.looted.0.clone();
         all.extend(self.standing.iter().map(|(s, b, l, t)| (*s, note(b, l, t))));
-        all.into_iter().filter(|(_, r)| day - r.day < RESTOCK).collect()
+        all.into_iter().filter(|(s, r)| s.site == crate::shelter::SITE || day - r.day < RESTOCK).collect()
     }
 
     pub fn load(&mut self, all: Vec<(Stocked, Rummaged)>) {
@@ -1122,7 +1122,7 @@ impl Shelves<'_, '_> {
 
 /// Put back what the save says was in the cupboards that are always standing, and in any others
 /// that have just gone up.
-fn put_back(mut commands: Commands, looted: Res<Looted>, town: Res<Town>, mut boxes: Query<(Entity, &Stocked, &mut LootBox, Option<&mut Locked>), With<Refills>>) {
+fn put_back(mut commands: Commands, looted: Res<Looted>, town: Res<Town>, mut boxes: Query<(Entity, &Stocked, &mut LootBox, Option<&mut Locked>), Or<(With<Refills>, With<crate::mason::Kept>)>>) {
     if !town.again {
         return;
     }

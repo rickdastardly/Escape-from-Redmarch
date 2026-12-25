@@ -30,7 +30,12 @@ fn asked() -> Option<(u64, f32)> {
 fn dry() -> Option<(String, String)> {
     let v = std::env::var("HOLDOUT_MONKEY").ok()?;
     let (a, only) = v.split_once(',').unwrap_or((&v, ""));
-    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo").then(|| (a.to_string(), only.to_string()))
+    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo" | "beds").then(|| (a.to_string(), only.to_string()))
+}
+
+/// Whether it's one of the set rounds, which do their own saving.
+pub fn by_rote() -> bool {
+    dry().is_some()
 }
 
 /// Whether the game is playing itself, with nothing drawn.
@@ -63,6 +68,7 @@ impl Plugin for MonkeyPlugin {
             Some((how, only)) if how == "tasks" => crate::dry_run::plugin(app, only),
             Some((how, secs)) if how == "drive" => crate::dry_run::drive(app, secs.parse().unwrap_or(40.0)),
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
+            Some((how, _)) if how == "beds" => crate::dry_run::beds(app),
             Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),
             Some((_, at)) => {
                 let (x, z) = at.split_once('/').expect("walk,<x>/<z>");

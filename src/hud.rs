@@ -478,12 +478,12 @@ fn build_panel(
             BuildLine::Over => match st.over {
                 None => (String::new(), DIM),
                 Some(o) => {
-                    let what = if o.piece.makes().len() > 1 { format!("Your {} {}", o.make.name(), o.piece.name().to_lowercase()) } else { format!("Your {}", o.piece.name().to_lowercase()) };
+                    let what = if o.piece.makes().len() > 1 { format!("Your {} {}", o.piece.made(o.make), o.piece.name().to_lowercase()) } else { format!("Your {}", o.piece.name().to_lowercase()) };
                     let state = if o.left < 0.995 { format!("{what}, {:.0}% sound", (o.left * 100.0).max(1.0)) } else { what };
                     match o.work() {
                         None => (state, Color::srgb(0.93, 0.92, 0.88)),
                         Some((next, cost)) => {
-                            let verb = next.map_or("mend it".to_string(), |m| format!("rebuild it in {}", m.name()));
+                            let verb = next.map_or("mend it".to_string(), |m| format!("rebuild it in {}{}", o.piece.made(m), crate::homestead::room(o.piece, m).map_or(String::new(), |(_, w, h)| format!(", {w}x{h}"))));
                             (format!("{state}     {}  {verb}     {}", key(A::Upgrade), have(&cost)), if inv.has_all(&cost) { ok_col } else { short_col })
                         }
                     }

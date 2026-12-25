@@ -195,13 +195,15 @@ pub fn takes(case: ItemId, it: ItemId) -> bool {
         MedCase => cat == Category::Medical,
         WeaponCase => matches!(cat, Category::Weapon | Category::Part | Category::Magazine),
         StrongBox => matches!(cat, Category::Valuable | Category::Electronics | Category::Key) || it == KeyCase,
+        // Off your back they still hold things, but no pack goes in a pack, nor anything worn in a vest.
+        _ if case.grid().is_some() => cat != Category::Backpack && (cat != Category::Rig || case.def().cat == Category::Backpack),
         _ => false,
     }
 }
 
-/// An empty case comes with room in it.
+/// An empty case comes with room in it, and so does a vest or a pack that nobody's wearing.
 pub fn inside(id: ItemId) -> Option<Box<Grid>> {
-    holds(id).map(|(w, h)| Box::new(Grid { only: Some(id), ..Grid::new(w, h) }))
+    holds(id).or(id.grid()).map(|(w, h)| Box::new(Grid { only: Some(id), ..Grid::new(w, h) }))
 }
 
 // --- where it all turns up ----------------------------------------------------------------------

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 const SAVE_DIR: &str = "saves";
 pub const SAVE_FILE: &str = "saves/holdout.ron";
 const VERSION: u32 = 1;
-const AUTOSAVE_SECS: f32 = 180.0;
+const AUTOSAVE_SECS: f32 = 90.0;
 
 #[derive(Serialize, Deserialize)]
 struct SaveFile {
@@ -192,7 +192,7 @@ impl StructureSave {
     pub fn raise(self, commands: &mut Commands, ba: &BuildAssets, wa: &WorldAssets, colliders: &mut Colliders, grid: &mut BaseGrid) -> Entity {
         let s = self;
         let plan = Plan { piece: s.piece, pos: Vec3::from_array(s.pos), yaw: s.yaw, depth: s.depth, slot: s.slot };
-        let loot = s.storage.and_then(|g| crate::homestead::stored(s.piece, Some(g)));
+        let loot = s.storage.and_then(|g| crate::homestead::stored(s.piece, s.make, Some(g)));
         let e = spawn_made(commands, ba, wa, colliders, grid, plan, s.make, true, loot);
         commands.entity(e).insert(Structure { piece: s.piece, make: s.make, hp: s.hp, fill: s.fill, on: s.on, slot: s.slot, player_built: true, plan });
         e
@@ -223,9 +223,46 @@ pub struct Summary {
     pub tasks_done: usize,
 }
 
+fn read(path: &str) -> Result<SaveFile, String> {
+    std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| ron::from_str::<SaveFile>(&t).map_err(|e| e.to_string()))
+}
+
+/// The save, or the one before it if there's something wrong with it.
+fn latest(path: &str) -> Result<SaveFile, String> {
+    read(path).or_else(|e| {
+        if std::path::Path::new(path).exists() {
+            warn!("{path} can't be read ({e}), trying the one before it");
+        }
+        read(&format!("{path}.bak")).map_err(|_| e)
+    })
+}
+
+/// Write one down, and only put it in place once it's known to read back. The one that was there
+/// stays as a spare; one that can't be read is put aside, not written over.
+fn write(path: &str, file: &SaveFile) -> Result<(), String> {
+    use std::io::Write;
+    let text = ron::ser::to_string_pretty(file, ron::ser::PrettyConfig::default()).map_err(|e| e.to_string())?;
+    if let Err(e) = ron::from_str::<SaveFile>(&text) {
+        _ = std::fs::write(format!("{path}.odd"), &text);
+        return Err(format!("it wouldn't load again: {e}"));
+    }
+    if let Some(dir) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = format!("{path}.tmp");
+    let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    f.write_all(text.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| e.to_string())?;
+    drop(f);
+    if std::path::Path::new(path).exists() {
+        let aside = if read(path).is_ok() { "bak" } else { "broken" };
+        _ = std::fs::rename(path, format!("{path}.{aside}"));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 /// Look at the saved game without loading it.
 pub fn peek() -> Option<Summary> {
-    let f: SaveFile = ron::from_str(&std::fs::read_to_string(SAVE_FILE).ok()?).ok()?;
+    let f = latest(SAVE_FILE).ok()?;
     let mins = (f.time_of_day.rem_euclid(1.0) * 24.0 * 60.0) as u32;
     let hp = f.player.body.as_ref().map_or(f.player.health / 100.0, |b| b.overall() / 100.0);
     Some(Summary {
@@ -259,6 +296,8 @@ pub struct Kept {
     parts: Option<(Vec<u8>, Vec<u8>)>,
     /// It's been loaded, so what's here is newer than anything that comes after.
     pub begun: bool,
+    /// A game's under way, so there's something to save when you go.
+    pub playing: bool,
     /// Saves on their way up.
     pub sent: u8,
     /// You're off, once they've got there: seconds since you said so.
@@ -269,6 +308,16 @@ impl Kept {
     /// Whether you're in a shared world and have yet to hear how it stands.
     pub fn waiting(&self) -> bool {
         self.world.is_some() && !self.begun && self.parts.is_none()
+    }
+
+    /// Save, if there's a game under way, and then out.
+    pub fn go(&mut self, req: &mut MessageWriter<SaveRequest>) {
+        if self.leaving.is_none() {
+            if self.playing {
+                req.write(SaveRequest::Save { auto: true });
+            }
+            self.leaving = Some(0.0);
+        }
     }
 
     pub fn shared(&self) -> bool {
@@ -339,7 +388,14 @@ pub struct SavePlugin;
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Kept { world: crate::line::Call::asked().map(|c| c.world), ..default() });
-        app.add_message::<SaveRequest>().add_systems(Update, (keys_and_autosave, save_game, load_game, leave).chain());
+        app.add_message::<SaveRequest>().add_systems(Update, (close, keys_and_autosave, save_game, load_game, leave).chain());
+    }
+}
+
+/// Whichever way you go, the game's saved first.
+fn close(mut asked: MessageReader<bevy::window::WindowCloseRequested>, mut kept: ResMut<Kept>, mut req: MessageWriter<SaveRequest>) {
+    if asked.read().next().is_some() {
+        kept.go(&mut req);
     }
 }
 
@@ -359,7 +415,7 @@ fn keys_and_autosave(
     time: Res<Time>,
     mode: Res<UiMode>,
     showcase: Option<Res<crate::showcase::Showcase>>,
-    kept: Res<Kept>,
+    mut kept: ResMut<Kept>,
     mut timer: Local<f32>,
     mut started: Local<bool>,
     mut req: MessageWriter<SaveRequest>,
@@ -386,10 +442,15 @@ fn keys_and_autosave(
     }
     // Autosave only while alive and playing, never mid-death.
     if *mode == UiMode::Play {
+        if !kept.playing {
+            kept.playing = true;
+        }
         *timer += time.delta_secs();
-        if *timer >= if kept.shared() { AUTOSAVE_SECS / 3.0 } else { AUTOSAVE_SECS } {
+        if *timer >= if kept.shared() { 60.0 } else { AUTOSAVE_SECS } {
             *timer = 0.0;
-            req.write(SaveRequest::Save { auto: true });
+            if !crate::monkey::by_rote() {
+                req.write(SaveRequest::Save { auto: true });
+            }
         }
     }
 }
@@ -453,18 +514,10 @@ fn save_game(
         kept.sent += 1;
     }
     let path = kept.path();
-    let result = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
-        .map_err(|e| e.to_string())
-        .and_then(|text| {
-            std::fs::create_dir_all(SAVE_DIR).map_err(|e| e.to_string())?;
-            // Write to a temp file first so a crash mid-save can't corrupt the last good save.
-            let tmp = format!("{path}.tmp");
-            std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-            std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
-        });
-    match result {
+    let began = std::time::Instant::now();
+    match write(&path, &file) {
         Ok(()) => {
-            info!("Saved {} built pieces to {path}", file.structures.len());
+            info!("Saved {} built pieces to {path} in {:.1} ms", file.structures.len(), began.elapsed().as_secs_f32() * 1e3);
             notify.write(Notify(if auto { "Autosaved".into() } else { "Game saved".into() }));
         }
         Err(e) => {
@@ -495,7 +548,7 @@ fn load_game(
     }
     let (Some(ba), Some(wa)) = (ba, wa) else { return };
     let path = kept.path();
-    let read = || std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| ron::from_str::<SaveFile>(&t).map_err(|e| e.to_string()));
+    let read = || latest(&path);
     let found = if kept.shared() {
         kept.begun = true;
         let Ok((p, tr)) = player.single() else { return };
@@ -650,6 +703,27 @@ fn load_game(
 mod tests {
     use super::*;
     use crate::{building::CELL, items::{Item, ItemId}};
+
+    /// One that's been cut short doesn't cost you your game: the one before it loads, and it's kept.
+    #[test]
+    fn a_spoilt_save_falls_back_to_the_last() {
+        let dir = std::env::temp_dir().join(format!("redmarch-saves-{}", std::process::id()));
+        let path = dir.join("holdout.ron").to_string_lossy().into_owned();
+        let text = r#"(version: 1, day: 4, time_of_day: 0.5, player: (pos: (1.0, 2.0, 3.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
+            spawn: (0.0, 5.0, 4.0), inventory: (pockets: (w: 4, h: 1, items: []), rig: None, backpack: None, hands: None), structures: [], tasks: [], tracked: None)"#;
+        let mut f: SaveFile = ron::from_str(text).unwrap();
+        write(&path, &f).unwrap();
+        f.day = 5;
+        write(&path, &f).unwrap();
+        assert_eq!(latest(&path).unwrap().day, 5);
+        std::fs::write(&path, "(version: 1, day: 6, time_").unwrap();
+        assert_eq!(latest(&path).unwrap().day, 4);
+        f.day = 7;
+        write(&path, &f).unwrap();
+        assert_eq!(latest(&path).unwrap().day, 7);
+        assert!(std::path::Path::new(&format!("{path}.broken")).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A save as demo build 18.1 wrote it: no wounds, wear, gun parts or skills.
     #[test]

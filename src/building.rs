@@ -246,9 +246,14 @@ impl Piece {
     pub fn makes(self) -> &'static [Make] {
         match self {
             Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole | Piece::Fence => &[Make::Wood, Make::Stone, Make::Steel],
+            Piece::Storage => &[Make::Wood, Make::Stone, Make::Steel],
             Piece::Door | Piece::Gate => &[Make::Wood, Make::Steel],
             _ => &[Make::Wood],
         }
+    }
+    /// What this make of it is made of, in words.
+    pub fn made(self, make: Make) -> &'static str {
+        if self == Piece::Storage && make == Make::Stone { "iron-bound timber" } else { make.name() }
     }
     /// The next make up from `now`, and what rebuilding it costs.
     pub fn upgrade(self, now: Make) -> Option<(Make, &'static [(ItemId, u16)])> {
@@ -259,6 +264,8 @@ impl Piece {
             match (self, next) {
                 (Piece::Door, _) => &[(MetalParts, 5)],
                 (Piece::Gate, _) => &[(MetalParts, 9)],
+                (Piece::Storage, Make::Stone) => &[(Wood, 10), (MetalParts, 6)],
+                (Piece::Storage, _) => &[(MetalParts, 16)],
                 (_, Make::Stone) => &[(Stone, 25)],
                 _ => &[(MetalParts, 6)],
             },
@@ -279,6 +286,7 @@ impl Piece {
     pub fn mend(self, make: Make, left: f32) -> (ItemId, u16) {
         let (id, n) = match make {
             Make::Wood => self.cost()[0],
+            Make::Stone if self == Piece::Storage => (ItemId::MetalParts, 6),
             Make::Stone => (ItemId::Stone, 25),
             Make::Steel => (ItemId::MetalParts, 6),
         };
@@ -482,6 +490,8 @@ impl Plugin for BuildingPlugin {
             .add_message::<StructureDamage>()
             .add_systems(Startup, (setup_assets, spawn_cabin).chain().in_set(crate::StartupSet::Late))
             .add_systems(Update, (build_input, plan_placement, update_ghost, place, rework).chain().run_if(crate::in_play))
+            .add_message::<Better>()
+            .add_systems(Update, bigger)
             .add_systems(Update, (rain, stakes).run_if(crate::in_play))
             .add_systems(Update, (hide_ghost_outside_play, doors, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle));
     }
@@ -705,7 +715,7 @@ pub fn spawn_made(
         });
         match piece {
             _ if crate::homestead::storage(piece).is_some() => {
-                if let Some(b) = loot.or_else(|| crate::homestead::stored(piece, None)) {
+                if let Some(b) = loot.or_else(|| crate::homestead::stored(piece, make, None)) {
                     let label = format!("Open {}", b.name.to_lowercase());
                     ec.insert((b, Interactable { kind: Interact::Loot, label, radius: 0.8 }));
                 }
@@ -749,7 +759,7 @@ pub fn spawn_made(
     let kind = if piece.solid(make) { ColKind::Rampart } else { ColKind::Structure };
     let floor = match (piece, make) {
         (Piece::Sandbags, _) => crate::ground::Ground::Dirt,
-        (Piece::Foundation, _) | (_, Make::Wood) => crate::ground::Ground::Wood,
+        (Piece::Foundation, _) | (_, Make::Wood) | (Piece::Storage, Make::Stone) => crate::ground::Ground::Wood,
         (_, Make::Stone) => crate::ground::Ground::Concrete,
         (_, Make::Steel) => crate::ground::Ground::Metal,
     };
@@ -1143,7 +1153,7 @@ fn rework(
     mut inv: ResMut<Inventory>,
     mut colliders: ResMut<Colliders>,
     mut grid: ResMut<BaseGrid>,
-    mut structures: Query<(&mut Structure, Option<&DoorHinge>)>,
+    mut structures: Query<(&mut Structure, Option<&DoorHinge>, Option<&mut LootBox>)>,
     player: Query<&crate::player::Player>,
     (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>),
 ) {
@@ -1164,7 +1174,7 @@ fn rework(
         sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
         return;
     }
-    let Ok((mut s, hinge)) = structures.get_mut(over.entity) else { return };
+    let Ok((mut s, hinge, loot)) = structures.get_mut(over.entity) else { return };
     for (id, n) in &cost {
         inv.take(*id, *n as u32);
     }
@@ -1172,13 +1182,15 @@ fn rework(
     let (piece, plan, make) = (s.piece, s.plan, s.make);
     if let Some(next) = next {
         destroy(&mut commands, &mut colliders, &mut grid, over.entity, &s);
-        let e = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, next, true, None);
+        // What was in it goes in the new one.
+        let loot = loot.and_then(|mut l| crate::homestead::stored(piece, next, Some(std::mem::replace(&mut l.grid, crate::items::Grid::new(1, 1)))));
+        let e = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, next, true, loot);
         // A door that stood open still does.
         if hinge.is_some_and(|h| h.open) {
             colliders.set_solid(e, false);
             commands.entity(e).insert(DoorHinge { open: true, angle: 1.6, base_yaw: plan.yaw });
         }
-        notify.write(Notify(format!("{} rebuilt in {}", piece.name(), next.name())));
+        notify.write(Notify(format!("{} rebuilt in {}", piece.name(), piece.made(next))));
     } else {
         s.hp = piece.hp(make);
         notify.write(Notify(format!("{} mended", piece.name())));
@@ -1187,8 +1199,45 @@ fn rework(
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(plan.pos) });
 }
 
+/// Asked for from the box itself, while it's open (inventory_ui.rs): the next make up.
+#[derive(Message, Clone, Copy)]
+pub struct Better(pub Entity);
+
+#[allow(clippy::too_many_arguments)]
+fn bigger(
+    mut asked: MessageReader<Better>,
+    mut commands: Commands,
+    (a, world): (Res<BuildAssets>, Res<WorldAssets>),
+    (mut inv, mut looting): (ResMut<Inventory>, ResMut<crate::Looting>),
+    (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
+    mut boxes: Query<(&Structure, &mut LootBox)>,
+    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>),
+) {
+    let Some(Better(e)) = asked.read().last().copied() else { return };
+    let Ok((s, mut l)) = boxes.get_mut(e) else { return };
+    let Some((next, cost)) = s.piece.upgrade(s.make).filter(|_| s.player_built) else { return };
+    if let Some(short) = missing(&inv, cost) {
+        notify.write(Notify(format!("You need {short}")));
+        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
+        return;
+    }
+    for (id, n) in cost {
+        inv.take(*id, *n as u32);
+    }
+    let (piece, plan) = (s.piece, s.plan);
+    let loot = crate::homestead::stored(piece, next, Some(std::mem::replace(&mut l.grid, crate::items::Grid::new(1, 1))));
+    destroy(&mut commands, &mut colliders, &mut grid, e, s);
+    let new = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, next, true, loot);
+    if looting.0 == Some(e) {
+        looting.0 = Some(new);
+    }
+    inv.dirty = true;
+    notify.write(Notify(format!("{} rebuilt in {}", piece.name(), piece.made(next))));
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(plan.pos) });
+}
+
 /// What you're short of, in words, or `None` if you have it all.
-fn missing(inv: &Inventory, cost: &[(ItemId, u16)]) -> Option<String> {
+pub fn missing(inv: &Inventory, cost: &[(ItemId, u16)]) -> Option<String> {
     let v: Vec<String> = cost.iter().filter(|(id, n)| inv.count(*id) < *n as u32).map(|(id, n)| format!("{} more {}", *n as u32 - inv.count(*id), id.def().name.to_lowercase())).collect();
     (!v.is_empty()).then(|| v.join(" and "))
 }
@@ -1645,7 +1694,15 @@ mod tests {
         assert_eq!((stone, steel), (Make::Stone, Make::Steel));
         assert!(Piece::Wall.upgrade(steel).is_none());
         assert_eq!(Piece::Door.upgrade(Make::Wood).unwrap().0, Make::Steel);
-        assert!(Piece::Storage.upgrade(Make::Wood).is_none());
+        assert!(Piece::Workbench.upgrade(Make::Wood).is_none());
+        // A storage box gets bigger each time, and nothing falls out of it.
+        let mut last = crate::homestead::stored(Piece::Storage, Make::Wood, None).unwrap();
+        assert!(last.grid.insert(crate::items::Item::new(ItemId::Rifle, 1)).is_none());
+        for make in [Make::Stone, Make::Steel] {
+            let cells = last.grid.used();
+            last = crate::homestead::stored(Piece::Storage, make, Some(last.grid)).unwrap();
+            assert!(last.grid.used().1 as f32 > cells.1 as f32 * 1.5 && last.grid.used().0 == cells.0);
+        }
         // Each make is stronger, and what it's worth grows with what went in.
         assert!(Piece::Wall.hp(Make::Wood) < Piece::Wall.hp(stone) && Piece::Wall.hp(stone) < Piece::Wall.hp(steel));
         assert_eq!(Piece::Wall.worth(steel).len(), 3);

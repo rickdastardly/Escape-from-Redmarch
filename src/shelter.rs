@@ -5,6 +5,7 @@
 use crate::{
     Interact, Interactable,
     items::{Item, ItemId, LootBox},
+    mason::{Kept, Stocked},
     models as m,
     physics::{ColKind, Collider, Colliders, Shape},
     terrain::Terrain,
@@ -17,6 +18,9 @@ pub const DOOR: Vec2 = Vec2::new(0.0, -2.2);
 
 /// Where you wake: sitting on the edge of the bunk, facing the open door.
 pub const WAKE: Vec2 = Vec2::new(-0.35, DOOR.y - 2.55);
+
+/// What its containers go by in a save. (Nothing in `town` has this number.)
+pub const SITE: u64 = crate::town::ALWAYS - 1;
 
 /// Inside measurements: the walls' thickness, the width and depth over all.
 const WALL: f32 = 0.35;
@@ -119,6 +123,11 @@ fn build(mut commands: Commands, terrain: Res<Terrain>, mut meshes: ResMut<Asset
     furnish(&mut commands, room, h - floor_y, &mut meshes, &mut mats, &mut images, &mut colliders);
 }
 
+/// A container in here: it's saved with what's in it, and never filled again.
+fn kept(nth: u16) -> (Stocked, Kept) {
+    (Stocked { site: SITE, nth }, Kept)
+}
+
 /// The room itself; `o` is the floor just inside the middle of the doorway, the back wall at -Z.
 fn furnish(commands: &mut Commands, o: Vec3, head: f32, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, colliders: &mut Colliders) {
     let (x0, x1, z1) = (-W * 0.5 + WALL, W * 0.5 - WALL, -D + WALL);
@@ -153,7 +162,8 @@ fn furnish(commands: &mut Commands, o: Vec3, head: f32, meshes: &mut Assets<Mesh
     let solid = |colliders: &mut Colliders, e: Entity, c: Vec3, size: Vec3, yaw: f32| {
         colliders.add(Collider { entity: e, pos: o + c, shape: Shape::Box { half: size * 0.5, yaw }, kind: ColKind::Prop, solid: true });
     };
-    let bed = commands.spawn((Name::new("Bunk"), Transform::from_translation(o + Vec3::new(bx, 0.85, bz)))).id();
+    let sleep = Interactable { kind: Interact::Bunk, label: "Sleep here".into(), radius: 0.9 };
+    let bed = commands.spawn((Name::new("Bunk"), Transform::from_translation(o + Vec3::new(bx, 0.6, bz)), sleep)).id();
     solid(colliders, bed, Vec3::new(bx, 0.28, bz), Vec3::new(bw, 0.56, bl), 0.0);
 
     let mut prop = |src: &m::ModelSrc, all: &dyn Fn(&str) -> bool, height: Option<f32>, tint: Color| {
@@ -174,6 +184,7 @@ fn furnish(commands: &mut Commands, o: Vec3, head: f32, meshes: &mut Assets<Mesh
             Transform::from_translation(o + at),
             LootBox::open("Shelves", 5, 4, supplies),
             Interactable { kind: Interact::Loot, label: "Look through the shelves".into(), radius: 0.9 },
+            kept(0),
         ))
         .id();
     solid(colliders, e, at + Vec3::Y * size.y * 0.5, size, 0.0);
@@ -183,7 +194,7 @@ fn furnish(commands: &mut Commands, o: Vec3, head: f32, meshes: &mut Assets<Mesh
         if block {
             solid(colliders, e, c + Vec3::Y * size.y * 0.5, size, yaw);
         }
-        size
+        (e, size)
     };
     for (node, dx, y, dz, turn) in [("long_life_food_beans", -0.30, 1.004, 0.02, 0.4), ("long_life_food_beans", -0.21, 1.004, -0.05, 2.1), ("long_life_food_tomatoes", 0.26, 1.004, 0.0, 1.0), ("long_life_food_sardines", 0.02, 1.004, 0.06, 0.2)] {
         stand(&m::TINNED_FOOD, &|n| n == node, None, at + Vec3::new(dx, y, dz), turn, false);
@@ -193,14 +204,23 @@ fn furnish(commands: &mut Commands, o: Vec3, head: f32, meshes: &mut Assets<Mesh
     stand(&m::JERRYCAN, &any, None, at + Vec3::new(0.24, 0.554, 0.0), FRAC_PI_2, false);
     // The desk on the right-hand wall: a toolbox, and the lantern.
     let desk = Vec3::new(x1 - 0.42, 0.0, -1.55);
-    let size = stand(&m::DESK, &any, None, desk, -FRAC_PI_2, true);
+    let (drawers, size) = stand(&m::DESK, &any, None, desk, -FRAC_PI_2, true);
     let top = size.y;
-    stand(&m::TOOLBOX, &any, None, desk + Vec3::new(0.05, top, -0.42), 0.3 - FRAC_PI_2, false);
+    let (toolbox, _) = stand(&m::TOOLBOX, &any, None, desk + Vec3::new(0.05, top, -0.42), 0.3 - FRAC_PI_2, false);
     stand(&m::RUSTY_CAN, &any, None, desk + Vec3::new(-0.12, top, 0.05), 0.8, false);
-    stand(&m::STASH_CRATE, &any, None, Vec3::new(x0 + 0.46, 0.0, z1 + 2.62), FRAC_PI_2, true);
-    stand(&m::SUITCASE, &|n| n.starts_with("vintage_suitcase_01"), None, Vec3::new(-0.32, 0.0, z1 + 0.32), 0.25 + PI, false);
+    let (chest, _) = stand(&m::STASH_CRATE, &any, None, Vec3::new(x0 + 0.46, 0.0, z1 + 2.62), FRAC_PI_2, true);
+    let (case, _) = stand(&m::SUITCASE, &|n| n.starts_with("vintage_suitcase_01"), None, Vec3::new(-0.32, 0.0, z1 + 0.32), 0.25 + PI, false);
     // Strip lights, dead without the generator.
     stand(&m::TUBE_LIGHT, &|n| n.ends_with("_d"), None, Vec3::new(0.0, head - 0.10, -1.2), 0.0, false);
+    // All of it opens, and keeps what you leave in it.
+    for (nth, e, name, (w, h), radius, items) in [
+        (1, chest, "Crate", (8, 6), 0.75, vec![Item::new(ItemId::Ammo9, 24), Item::new(ItemId::Cloth, 3)]),
+        (2, case, "Suitcase", (4, 3), 0.42, vec![Item::new(ItemId::Cloth, 2), Item::new(ItemId::Cash, 60)]),
+        (3, toolbox, "Toolbox", (3, 2), 0.32, vec![Item::new(ItemId::MetalParts, 2)]),
+        (4, drawers, "Desk", (4, 2), 0.7, vec![Item::new(ItemId::Bandage, 1)]),
+    ] {
+        commands.entity(e).insert((LootBox::open(name, w, h, items), Interactable { kind: Interact::Loot, label: format!("Open {}", name.to_lowercase()), radius }, kept(nth)));
+    }
     lantern(commands, o + desk + Vec3::new(0.02, top, 0.42), meshes, mats);
     // The room's own ambient light: a dim, warm grey, not the open sky's.
     let cube = crate::street::indoor_cubemap(images);

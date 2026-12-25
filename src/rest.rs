@@ -17,9 +17,11 @@ use bevy::prelude::*;
 const HOURS_A_SECOND: f32 = 1.1;
 /// Going under and coming round, seconds.
 const FADE: f32 = 1.3;
-/// Anyone alive this close keeps you up, or gets you up.
+/// Anyone after you this close keeps you up, or gets you up.
 const TOO_CLOSE: f32 = 45.0;
 const WAKES_YOU: f32 = 26.0;
+/// An enemy who has no idea you're there counts as this much further off: 20 m, and 11.
+const UNAWARE: f32 = 2.25;
 /// When a night's sleep ends.
 const MORNING: f32 = 6.5;
 
@@ -69,7 +71,7 @@ fn restless(body: &Body, v: &Vitals, nearest: f32) -> Option<&'static str> {
     if body.bleeding() != Bleed::None {
         Some("You're bleeding. See to that first.")
     } else if nearest < TOO_CLOSE {
-        Some("Someone's out there, too close to sleep.")
+        Some("There's an enemy too close to sleep")
     } else if v.hydration < 12.0 {
         Some("You're too thirsty to sleep")
     } else if v.energy < 10.0 {
@@ -102,8 +104,20 @@ fn labels(clock: Res<DayClock>, spawn: Res<SpawnPoint>, mut q: Query<(&GlobalTra
     }
 }
 
-fn nearest_scav(scavs: &Query<(&Transform, &crate::ai::Scav), Without<Player>>, me: Vec3) -> f32 {
-    scavs.iter().filter(|(_, s)| !s.dead && s.side != crate::factions::Side::Yours).map(|(t, _)| t.translation.distance(me)).fold(f32::MAX, f32::min)
+/// How much of a worry somebody is: their distance, or more than that for the ones who don't know
+/// you're here. The ones who don't mind you are none at all.
+fn worry(s: &crate::ai::Scav, minds: bool, far: f32) -> f32 {
+    if s.dead || !minds {
+        f32::MAX
+    } else if s.raid || matches!(s.mode, crate::ai::Mode::Engage | crate::ai::Mode::Search) {
+        far
+    } else {
+        far * UNAWARE
+    }
+}
+
+fn nearest_scav(scavs: &Query<(&Transform, &crate::ai::Scav), Without<Player>>, ties: &crate::factions::Ties, me: Vec3) -> f32 {
+    scavs.iter().map(|(t, s)| worry(s, s.riled > 0.0 || ties.hostile(s.side), t.translation.distance(me))).fold(f32::MAX, f32::min)
 }
 
 /// Lying down: E on your own bag.
@@ -113,7 +127,7 @@ pub fn lie_down(
     focus: Res<Focus>,
     clock: Res<DayClock>,
     spawn: Res<SpawnPoint>,
-    dir: Res<crate::ai::Director>,
+    (dir, ties): (Res<crate::ai::Director>, Res<crate::factions::Ties>),
     (body, v): (Res<Body>, Res<Vitals>),
     at: Query<(&GlobalTransform, Option<&crate::building::Structure>)>,
     me: Query<&Transform, With<Player>>,
@@ -131,7 +145,7 @@ pub fn lie_down(
     if !bunk && !is_yours(&spawn, bag.translation()) {
         return;
     }
-    if let Some(why) = restless(&body, &v, nearest_scav(&scavs, me.translation)) {
+    if let Some(why) = restless(&body, &v, nearest_scav(&scavs, &ties, me.translation)) {
         notify.write(Notify(why.into()));
         return;
     }
@@ -143,7 +157,7 @@ fn asleep(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     binds: Res<Binds>,
-    (dir, friends): (Res<crate::ai::Director>, Res<crate::coop::Friends>),
+    (dir, friends, ties): (Res<crate::ai::Director>, Res<crate::coop::Friends>, Res<crate::factions::Ties>),
     me: Query<&Transform, With<Player>>,
     scavs: Query<(&Transform, &crate::ai::Scav), Without<Player>>,
     mut mode: ResMut<UiMode>,
@@ -200,7 +214,7 @@ fn asleep(
     } else if dir.raided_day != sleep.raid {
         // (The raid says so itself.)
         Some("")
-    } else if nearest_scav(&scavs, me) < WAKES_YOU {
+    } else if nearest_scav(&scavs, &ties, me) < WAKES_YOU {
         Some("Footsteps outside. You're wide awake.")
     } else if sleep.left <= 1e-3 && sleep.dark >= 1.0 {
         save.write(SaveRequest::Save { auto: true });
@@ -306,6 +320,20 @@ mod tests {
         v.hydration = 80.0;
         body.part_mut(Part::LeftLeg).bleed = Bleed::Light;
         assert!(restless(&body, &v, 200.0).is_some());
+    }
+
+    #[test]
+    fn only_enemies_keep_you_up_and_most_of_all_the_ones_after_you() {
+        use crate::ai::{Mode, Scav};
+        let mut s = Scav::new(Vec3::ZERO, crate::items::ItemId::Rifle, false);
+        s.mode = Mode::Patrol;
+        assert_eq!(worry(&s, false, 3.0), f32::MAX, "a neighbour");
+        assert!(worry(&s, true, 25.0) > TOO_CLOSE, "over the road, none the wiser");
+        assert!(worry(&s, true, 15.0) < TOO_CLOSE, "next door");
+        s.mode = Mode::Search;
+        assert!(worry(&s, true, 40.0) < TOO_CLOSE, "looking for you");
+        s.dead = true;
+        assert_eq!(worry(&s, true, 3.0), f32::MAX);
     }
 
     #[test]

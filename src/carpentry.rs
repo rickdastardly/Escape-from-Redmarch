@@ -639,7 +639,45 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
                 w.of(Stuff::Stone).block(Vec3::new(a.cos() * 0.5 - 0.1, 0.0, a.sin() * 0.5 - 0.1), Vec3::new(a.cos() * 0.5 + 0.1, 0.16, a.sin() * 0.5 + 0.1), 1.9, false, 1.0);
             }
         }
+        Piece::Storage if make == Make::Steel => {
+            // Plate, folded and welded: pressed ribs down the sides, a lid with a lip, two catches.
+            w.of(Stuff::Steel).block(Vec3::new(-0.5, 0.045, -0.29), Vec3::new(0.5, 0.5, 0.29), 0.8, false, 0.86);
+            w.of(Stuff::Steel).block(Vec3::new(-0.52, 0.505, -0.31), Vec3::new(0.52, 0.6, 0.31), 0.8, true, 1.0);
+            for s in [-1.0f32, 1.0] {
+                for x in [-0.36, -0.12, 0.12, 0.36] {
+                    let z = [s * 0.285, s * 0.305];
+                    w.of(Stuff::Steel).block(Vec3::new(x - 0.045, 0.1, z[0].min(z[1])), Vec3::new(x + 0.045, 0.44, z[0].max(z[1])), 0.8, true, 1.0);
+                }
+                // Skids, corner irons, and a handle at each end.
+                w.bar(Vec3::new(s * 0.36 - 0.05, 0.0, -0.3), Vec3::new(s * 0.36 + 0.05, 0.046, 0.3));
+                for z in [-1.0f32, 1.0] {
+                    w.bar(Vec3::new(s * 0.49 - 0.02, 0.045, z * 0.28 - 0.02), Vec3::new(s * 0.49 + 0.02, 0.5, z * 0.28 + 0.02));
+                }
+                let x = s * 0.535;
+                w.of(Stuff::Iron).pole(Vec3::new(x, 0.34, -0.1), Vec3::new(x, 0.34, 0.1), 0.011, 0.011);
+                for z in [-0.1, 0.1] {
+                    w.of(Stuff::Iron).pole(Vec3::new(s * 0.495, 0.36, z), Vec3::new(x, 0.34, z), 0.011, 0.011);
+                }
+                w.bar(Vec3::new(s * 0.24 - 0.03, 0.41, 0.3), Vec3::new(s * 0.24 + 0.03, 0.56, 0.325));
+            }
+        }
         Piece::Storage => {
+            if make == Make::Stone {
+                // Iron up every corner and round top and bottom, and a third strap with a lock on it.
+                for s in [-1.0f32, 1.0] {
+                    for z in [-1.0f32, 1.0] {
+                        w.bar(Vec3::new(s * 0.49 - 0.032, 0.01, z * 0.292 - 0.03), Vec3::new(s * 0.49 + 0.032, 0.552, z * 0.292 + 0.03));
+                    }
+                    for y in [0.03, 0.49] {
+                        let z = s * 0.312;
+                        w.bar(Vec3::new(-0.5, y, z - 0.01), Vec3::new(0.5, y + 0.045, z + 0.01));
+                        w.bar(Vec3::new(s * 0.518 - 0.006, y, -0.3), Vec3::new(s * 0.518 + 0.006, y + 0.045, 0.3));
+                    }
+                    w.bar(Vec3::new(s * 0.525 - 0.012, 0.545, -0.322), Vec3::new(s * 0.525 + 0.012, 0.598, 0.322));
+                }
+                w.bar(Vec3::new(-0.035, 0.588, -0.325), Vec3::new(0.035, 0.597, 0.33));
+                w.bar(Vec3::new(-0.05, 0.36, 0.322), Vec3::new(0.05, 0.47, 0.35));
+            }
             for s in [-1.0, 1.0] {
                 w.boarding([-0.5, 0.5, 0.02, 0.54], s * 0.28, 0.03, false);
                 for x in [-0.44, 0.44] {

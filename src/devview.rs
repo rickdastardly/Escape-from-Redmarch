@@ -61,7 +61,7 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -121,6 +121,45 @@ fn train(file: Res<LookFile>, pieces: Query<(Entity, &crate::building::Structure
         workout.begin(e, want, (t.translation, p.yaw));
     }
     *mode = crate::UiMode::Workout;
+}
+
+/// `box=<0 to 2>`: a storage box of each make in a row in front of you, and with `inv` that one
+/// open, a full vest in it. `vest` opens the vest too.
+#[allow(clippy::too_many_arguments)]
+fn boxes(
+    file: Res<LookFile>,
+    mut commands: Commands,
+    (ba, wa): (Option<Res<crate::building::BuildAssets>>, Option<Res<crate::world::WorldAssets>>),
+    (mut colliders, mut grid, terrain): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, Option<Res<Terrain>>),
+    me: Query<(&Player, &Transform)>,
+    (mut looting, mut inv): (ResMut<crate::Looting>, ResMut<Inventory>),
+    mut made: Local<Vec<(Entity, u32)>>,
+) {
+    use crate::building::{Make, Piece, Slot};
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let Some(n) = line.split_whitespace().find_map(|w| w.strip_prefix("box=")).and_then(|n| n.parse::<usize>().ok()) else { return };
+    let (Ok((p, t)), Some(ba), Some(wa), Some(terrain)) = (me.single(), ba, wa, terrain) else { return };
+    if made.is_empty() {
+        for (k, make) in [Make::Wood, Make::Stone, Make::Steel].into_iter().enumerate() {
+            let at = t.translation + Quat::from_rotation_y(p.yaw) * Vec3::new(k as f32 * 1.3 - 1.3, 0.0, -2.0);
+            let mut vest = Item::new(ItemId::ChestRig, 1);
+            for id in [ItemId::Bandage, ItemId::Mag545x30, ItemId::Water] {
+                vest.inside.as_mut().unwrap().insert(Item::new(id, 1));
+            }
+            made.push((Entity::PLACEHOLDER, vest.uid));
+            let mut g = crate::items::Grid::new(6, 5);
+            for it in [vest, Item::new(ItemId::Wood, 30), Item::new(ItemId::MetalParts, 12), Item::new(ItemId::Ammo545, 60), Item::new(ItemId::Medkit, 1)] {
+                g.insert(it);
+            }
+            let s = crate::save::StructureSave { piece: Piece::Storage, pos: at.with_y(terrain.height(at.x, at.z)).to_array(), yaw: p.yaw, depth: 0.0, slot: Slot::Free, hp: Piece::Storage.hp(make), make, fill: 0.0, on: false, storage: Some(g) };
+            made[k].0 = s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
+        }
+    }
+    let on = line.split_whitespace().any(|w| w == "inv");
+    looting.0 = on.then(|| made[n.min(2)].0);
+    if on && line.split_whitespace().any(|w| w == "vest") && inv.open.is_none() {
+        (inv.open, inv.dirty) = (Some(made[n.min(2)].1), true);
+    }
 }
 
 /// `bedload`: something to sell in the back of the nearest pickup.

@@ -26,6 +26,10 @@ pub struct Dropped;
 #[derive(Component)]
 pub struct Yours;
 
+/// Out of a save: it knows how high it lay, and the floor it lay on may not be there yet.
+#[derive(Component)]
+struct Lain;
+
 /// A backpack put down with everything still in it: the pack itself.
 #[derive(Component)]
 pub struct Pack(Item);
@@ -79,7 +83,7 @@ pub struct DropsPlugin;
 impl Plugin for DropsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID)])));
-        app.add_systems(Update, (put_down, pick_up, settle, show, name, clear_empty).chain());
+        app.add_systems(Update, (put_down, pick_up, settle, surface, show, name, clear_empty).chain());
     }
 }
 
@@ -205,11 +209,12 @@ fn pick_up(
 }
 
 /// New ones land a step in front of you, not under your boots, and lie on whatever's there.
-fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>), (Added<Dropped>, Without<Shown>)>) {
-    for (mut t, yours) in &mut new {
+fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>, Has<Lain>), (Added<Dropped>, Without<Shown>)>) {
+    for (mut t, yours, lain) in &mut new {
         let mut p = t.translation;
         if let Ok((me, pl)) = player.single()
             && !yours
+            && !lain
             && me.translation.xz().distance(p.xz()) < 0.4
         {
             let ahead = Quat::from_rotation_y(pl.yaw) * Vec3::NEG_Z;
@@ -229,9 +234,34 @@ fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Tran
         }
         let ground = terrain.height(p.x, p.z);
         let floor = colliders.floor_under(p + Vec3::Y * 0.5, 0.15, 0.6).filter(|f| *f > ground);
-        p.y = floor.unwrap_or(ground);
-        let lie = if floor.is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
+        let kept = (lain && p.y > ground).then_some(p.y);
+        p.y = floor.or(kept).unwrap_or(ground);
+        let lie = if floor.or(kept).is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
         *t = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+    }
+}
+
+/// Nothing stays lost under a floor or in the ground: once there's a floor over it, it's on top.
+fn surface(time: Res<Time>, mut wait: Local<f32>, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<&Transform, (With<Player>, Without<Dropped>)>, mut bags: Query<&mut Transform, With<Dropped>>) {
+    *wait -= time.delta_secs();
+    let Ok(me) = player.single() else { return };
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.7;
+    for mut t in &mut bags {
+        let p = t.translation;
+        if p.xz().distance(me.translation.xz()) > 60.0 {
+            continue;
+        }
+        let ground = terrain.height(p.x, p.z);
+        let up = colliders.out_from_under(p.with_y(p.y.max(ground)));
+        if let Some(y) = up.or((p.y < ground - 0.05).then_some(ground)) {
+            t.translation.y = y;
+            if up.is_some() {
+                t.rotation = Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0);
+            }
+        }
     }
 }
 
@@ -381,7 +411,7 @@ impl BagSave {
     /// Put it back where it was.
     pub fn lay(self, commands: &mut Commands) -> Entity {
         let name = if self.yours { GEAR } else if self.pack.is_some() { PACK } else { LOOSE };
-        let mut e = commands.spawn(bag(name, self.at, self.grid));
+        let mut e = commands.spawn((bag(name, self.at, self.grid), Lain));
         if self.yours {
             e.insert(Yours);
         }

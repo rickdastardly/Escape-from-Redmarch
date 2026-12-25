@@ -13,7 +13,7 @@ use crate::{
     player::Player,
     settings::{Action, Binds, DisplayMode, KEYS, PRESETS, RESOLUTIONS, Settings, key_name},
 };
-use bevy::{app::AppExit, prelude::*, text::LetterSpacing};
+use bevy::{prelude::*, text::LetterSpacing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
@@ -260,7 +260,6 @@ pub(crate) const TIPS: [&str; 55] = [
     "Keys turn up in tills, desks and dead men's pockets. They never wear out.",
 ];
 
-use crate::save::SAVE_FILE;
 const INK: Color = Color::srgb(0.86, 0.84, 0.76);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.55);
 const ACCENT: Color = Color::srgb(0.78, 0.62, 0.3);
@@ -294,12 +293,16 @@ impl Plugin for MenuPlugin {
 }
 
 /// Esc in play opens the pause menu; Esc in a menu goes back.
-fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>) {
+///
+/// The Esc that closes something else (your bags, a crate, the map, a trader) has been used up on
+/// that, so what you were in the frame before counts, not only what you're in now.
+fn pause_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut mode: ResMut<UiMode>, mut was: Local<Option<UiMode>>) {
+    let before = was.replace(*mode).unwrap_or(*mode);
     if !keys.just_pressed(KeyCode::Escape) || menu.rebinding.is_some() {
         return;
     }
     match menu.screen {
-        Screen::None if *mode == UiMode::Play => {
+        Screen::None if *mode == UiMode::Play && before == UiMode::Play => {
             menu.go(Screen::Paused);
             *mode = UiMode::Menu;
         }
@@ -346,7 +349,6 @@ fn buttons(
     mut mode: ResMut<UiMode>,
     mut settings: ResMut<Settings>,
     mut binds: ResMut<Binds>,
-    mut exit: MessageWriter<AppExit>,
     (mut save, mut kept): (MessageWriter<crate::save::SaveRequest>, ResMut<crate::save::Kept>),
     mut sfx: MessageWriter<crate::audio::Sfx>,
     mut said: MessageWriter<crate::voice::Say>,
@@ -361,7 +363,7 @@ fn buttons(
                 menu.load_save = true;
                 menu.go(Screen::Loading);
             }
-            Btn::NewGame if std::path::Path::new(SAVE_FILE).exists() => {
+            Btn::NewGame if crate::save::peek().is_some() => {
                 menu.side = Side::Overwrite;
                 menu.dirty = true;
             }
@@ -377,13 +379,7 @@ fn buttons(
                 menu.back_to = menu.screen;
                 menu.go(Screen::Settings);
             }
-            Btn::Quit if kept.shared() && kept.begun => {
-                save.write(crate::save::SaveRequest::Save { auto: true });
-                kept.leaving.get_or_insert(0.0);
-            }
-            Btn::Quit => {
-                exit.write(AppExit::Success);
-            }
+            Btn::Quit => kept.go(&mut save),
             Btn::Resume => {
                 menu.go(Screen::None);
                 *mode = UiMode::Play;
@@ -851,7 +847,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     p.spawn((Text::new("REDMARCH"), fonts::title(104.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::top(px(-14)), ..default() }));
                     p.spawn((Text::new("2063. Thirty-two years after the war."), fonts::regular(17.0), TextColor(DIM), Node { margin: UiRect::new(px(4), px(0), px(-6), px(40)), ..default() }));
                     if let Some(l) = &last {
-                        big_button(p, "CONTINUE", Btn::Continue);
+                        big_button(p, "RESUME", Btn::Continue);
                         let place = place_name(l.at);
                         p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
@@ -883,7 +879,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     (Side::Overwrite, Some(l)) => {
                         root.spawn(card(440.0)).with_children(|c| {
                             c.spawn((Text::new("START AGAIN?"), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(INK)));
-                            c.spawn((Text::new(format!("There's one save slot. Your game on day {} is lost the next time this one saves, three minutes in.", l.day)), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
+                            c.spawn((Text::new(format!("There's one save slot. Your game on day {} is lost as soon as this one saves.", l.day)), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
                             c.spawn(Node { column_gap: px(10), margin: UiRect::top(px(8)), ..default() }).with_children(|r| {
                                 button(r, "Start a new game", Btn::StartAfresh, 210.0, 17.0);
                                 button(r, "Keep my game", Btn::Side(Side::Home), 170.0, 17.0);
@@ -931,7 +927,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                         big_button(p, "RESUME", Btn::Resume);
                         big_button(p, "SAVE GAME", Btn::SaveGame);
                         big_button(p, "SETTINGS", Btn::Settings);
-                        big_button(p, "QUIT TO DESKTOP", Btn::Quit);
+                        big_button(p, "SAVE AND QUIT", Btn::Quit);
                     });
                     // Every key, so nobody has to go looking.
                     root.spawn((Node { width: px(560), flex_wrap: FlexWrap::Wrap, column_gap: px(24), row_gap: px(6), padding: UiRect::all(px(22)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.72)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)))).with_children(|g| {
@@ -1033,6 +1029,41 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     });
                 });
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One Esc shuts the crate, and it takes another to open the menu, whichever system goes first.
+    #[test]
+    fn esc_does_one_thing_at_a_time() {
+        fn shut(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<UiMode>) {
+            if *mode == UiMode::Inventory && keys.just_pressed(KeyCode::Escape) {
+                *mode = UiMode::Play;
+            }
+        }
+        for first in [true, false] {
+            let mut app = App::new();
+            app.insert_resource(Menu::playing()).insert_resource(UiMode::Inventory).init_resource::<ButtonInput<KeyCode>>();
+            if first {
+                app.add_systems(Update, (shut, pause_key).chain());
+            } else {
+                app.add_systems(Update, (pause_key, shut).chain());
+            }
+            let press = |app: &mut App, down: bool| {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.clear();
+                if down { keys.press(KeyCode::Escape) } else { keys.release(KeyCode::Escape) }
+                app.update();
+                *app.world().resource::<UiMode>()
+            };
+            press(&mut app, false);
+            assert_eq!(press(&mut app, true), UiMode::Play);
+            assert_eq!(press(&mut app, false), UiMode::Play);
+            assert_eq!(press(&mut app, true), UiMode::Menu);
         }
     }
 }

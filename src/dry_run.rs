@@ -8,6 +8,8 @@
 //! the next one, backing off whatever it gets stuck on; then it saves at the wheel and loads.
 //! `HOLDOUT_MONKEY=drops` puts the pack down and on again, drops a rifle and takes it back, dies,
 //! gets up, saves, loads and fetches everything, and adds up whether any of it went missing.
+//! `HOLDOUT_MONKEY=beds` opens everything there is to open in the shelter, closing each with Escape,
+//! sleeps in its bunk till morning, and then in a bed in a house, a hospital and a hotel.
 //! No window and nothing drawn, like the monkey (monkey.rs), whose rules it runs by.
 
 use crate::{
@@ -722,6 +724,8 @@ struct Belongings {
     kg: f32,
     lay: Vec3,
     failed: u32,
+    /// Somebody to go through the pockets of.
+    body: Option<Entity>,
 }
 
 pub fn belongings(app: &mut App) {
@@ -736,13 +740,15 @@ fn handle(
     mut player: Query<(&mut Player, &mut Transform), Without<crate::drops::Dropped>>,
     (binds, mode, focus): (Res<Binds>, Res<UiMode>, Res<Focus>),
     (mut inv, mut body, terrain): (ResMut<Inventory>, ResMut<crate::health::Body>, Option<Res<Terrain>>),
-    mut bags: Query<(&Transform, &mut LootBox, &Interactable), With<crate::drops::Dropped>>,
+    mut bags: Query<(&mut Transform, &mut LootBox, &Interactable), With<crate::drops::Dropped>>,
+    (mut scavs, faces, mut rng): (Query<(&mut crate::ai::Scav, Option<&mut LootBox>), (Without<crate::drops::Dropped>, Without<Player>)>, Option<Res<crate::ai::ScavAssets>>, ResMut<crate::WorldRng>),
     (mut commands, mut exit): (Commands, MessageWriter<AppExit>),
+    (ba, wa, mut colliders, mut slots): (Option<Res<crate::building::BuildAssets>>, Option<Res<crate::world::WorldAssets>>, ResMut<Colliders>, ResMut<crate::building::BaseGrid>),
 ) {
     let (Ok(w), Ok((mut p, mut tr)), Some(terrain)) = (window.single(), player.single_mut(), terrain) else { return };
     let b = &mut *b;
     // Once you're let out of the loading screen.
-    if b.step == 0 && *mode != UiMode::Play {
+    if b.step == 0 && *mode != UiMode::Play || b.step == 5 && *mode == UiMode::Menu {
         return;
     }
     let was = b.t;
@@ -848,6 +854,85 @@ fn handle(
                 next = true;
             }
         }
+        // In a house of your own: killed again on its floor, saved, loaded, and it's all within reach.
+        5 => {
+            let cell = crate::building::CELL;
+            let (i, j) = (12, 8);
+            let mid = Vec3::new((i as f32 + 0.5) * cell, 0.0, (j as f32 + 0.5) * cell);
+            if at(0.2) {
+                let (Some(ba), Some(wa)) = (&ba, &wa) else { return };
+                use crate::building::{Make, Piece, Slot};
+                let top = (0..9).map(|k| terrain.height(mid.x + (k % 3 - 1) as f32 * cell * 0.5, mid.z + (k / 3 - 1) as f32 * cell * 0.5)).fold(f32::MIN, f32::max) + 0.9;
+                for (piece, slot, pos) in [(Piece::Foundation, Slot::Cell(i, j), mid.with_y(top)), (Piece::Floor, Slot::Roof(i, j), mid.with_y(top + crate::building::WALL_H)), (Piece::Wall, Slot::Edge(i, j, 0), Vec3::new(mid.x, top, j as f32 * cell))] {
+                    let s = crate::save::StructureSave { piece, pos: pos.to_array(), yaw: 0.0, depth: 2.0, slot, hp: 500.0, make: Make::Wood, fill: 0.0, on: false, storage: None };
+                    s.raise(&mut commands, ba, wa, &mut colliders, &mut slots);
+                }
+                tr.translation = mid.with_y(top + 0.05);
+                p.vel = Vec3::ZERO;
+                *inv = crate::level::kit(24);
+            }
+            if at(1.2) {
+                b.lay = tr.translation;
+                check(tr.translation.y > terrain.height(mid.x, mid.z) + 0.5, format!("standing in your house, {:.2} up", tr.translation.y - terrain.height(mid.x, mid.z)));
+                body.part_mut(crate::health::Part::Chest).hp = 0.0;
+            }
+            space = (3.0..3.1).contains(&b.t);
+            if at(2.8) {
+                check(*mode == UiMode::Dead, format!("killed there, at {:.1} ({:?}, chest {:.0})", tr.translation, *mode, body.part(crate::health::Part::Chest).hp));
+            }
+            if at(5.0) {
+                check(near.is_some_and(|n| n.distance(b.lay) < 0.4), format!("your gear is on the floor: {:.2} from where you fell ({:?})", near.map_or(-1.0, |n| n.distance(b.lay)), bags.iter().map(|x| x.0.translation).collect::<Vec<_>>()));
+            }
+            if (6.0..6.1).contains(&b.t) {
+                want.push(Action::QuickSave);
+            }
+            if (8.0..8.1).contains(&b.t) {
+                want.push(Action::QuickLoad);
+            }
+            if at(16.0) {
+                check(near.is_some_and(|n| n.distance(b.lay) < 0.4), format!("and after loading: {:.2} from there", near.map_or(-1.0, |n| n.distance(b.lay))));
+                tr.translation = b.lay + Vec3::new(0.0, 0.05, 1.1);
+                // As it was in saves from before demo build 31: down in the foundations.
+                for mut x in &mut bags {
+                    x.0.translation.y = terrain.height(b.lay.x, b.lay.z);
+                }
+            }
+            if at(18.0) {
+                check(focus.target.as_ref().is_some_and(|f| f.2.starts_with("Get your gear")), format!("within reach: {:?}", focus.target.as_ref().map(|f| &f.2)));
+                next = true;
+            }
+        }
+        // Shot, and everything taken off them.
+        6 => {
+            if at(0.2) {
+                let Some(faces) = &faces else { return };
+                let at = tr.translation + Vec3::new(4.0, 0.0, 0.0);
+                b.body = Some(crate::ai::spawn_scav(&mut commands, faces, &terrain, at, at, false, &mut rng.0));
+            }
+            if at(1.0)
+                && let Some(mut s) = b.body.and_then(|e| scavs.get_mut(e).ok())
+            {
+                s.0.hp = 0.0;
+            }
+            if at(6.0) {
+                let on = b.body.and_then(|e| scavs.get_mut(e).ok()).and_then(|s| s.1);
+                check(on.as_ref().is_some_and(|b| !b.grid.items.is_empty()), format!("a body with {} things on it", on.as_ref().map_or(0, |b| b.grid.items.len())));
+                if let Some(mut on) = on {
+                    on.grid.items.truncate(1);
+                }
+            }
+            if at(10.0) {
+                let on = b.body.and_then(|e| scavs.get_mut(e).ok()).and_then(|s| s.1);
+                check(on.is_some(), "still there with one thing left on it".into());
+                if let Some(mut on) = on {
+                    on.grid.items.clear();
+                }
+            }
+            if at(14.0) {
+                check(b.body.is_some_and(|e| scavs.get(e).is_err()), "gone once it's empty".into());
+                next = true;
+            }
+        }
         _ => {
             info!("DROPS finished: {} failed", b.failed);
             exit.write(AppExit::Success);
@@ -866,4 +951,191 @@ fn handle(
     if *mode == UiMode::Dead {
         send.set(Held::Key(KeyCode::Space), space, w);
     }
+}
+
+/// What to get up to at the nearest of them to a place.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Try {
+    Sleep,
+    /// The container with this name.
+    Open(&'static str),
+}
+
+const TRIES: [(Vec2, Try); 8] = [
+    (Vec2::new(0.0, -5.0), Try::Open("Crate")),
+    (Vec2::new(0.0, -5.0), Try::Open("Suitcase")),
+    (Vec2::new(0.0, -5.0), Try::Open("Toolbox")),
+    (Vec2::new(0.0, -5.0), Try::Open("Desk")),
+    (Vec2::new(0.0, -5.0), Try::Sleep),
+    (Vec2::new(-25.5, 87.7), Try::Sleep),
+    (Vec2::new(-7051.8, -6603.8), Try::Sleep),
+    (Vec2::new(-6881.1, -6671.5), Try::Sleep),
+];
+
+/// The one with somebody living there who'd have to go first.
+const OCCUPIED: usize = 5;
+
+/// Beds and boxes (`HOLDOUT_MONKEY=beds`).
+#[derive(Resource, Default)]
+struct Beds {
+    n: usize,
+    /// 0 on the way there, 1 finding a side to stand at, 2 doing it.
+    stage: u8,
+    side: u32,
+    t: f32,
+    what: Option<Entity>,
+    held: Vec<KeyCode>,
+    said: Vec<&'static str>,
+    /// The last thing the game told you.
+    heard: String,
+    failed: u32,
+}
+
+pub fn beds(app: &mut App) {
+    app.init_resource::<Beds>().add_systems(First, turn_in.after(bevy::ecs::message::MessageUpdateSystems));
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn turn_in(
+    mut b: ResMut<Beds>,
+    mut send: Send,
+    window: Query<Entity, With<PrimaryWindow>>,
+    mut player: Query<(&mut Player, &mut Transform)>,
+    (binds, mode, focus): (Res<Binds>, Res<UiMode>, Res<Focus>),
+    (mut body, mut vitals, mut clock): (ResMut<crate::health::Body>, ResMut<Vitals>, ResMut<crate::sky::DayClock>),
+    (terrain, place): (Option<Res<Terrain>>, crate::menu::Place),
+    things: Query<(Entity, &Interactable, &GlobalTransform, Option<&LootBox>)>,
+    mut told: MessageReader<crate::Notify>,
+    mut scavs: Query<(&mut crate::ai::Scav, &Transform), Without<Player>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let (Ok(w), Ok((mut p, mut tr)), Some(terrain)) = (window.single(), player.single_mut(), terrain) else { return };
+    let b = &mut *b;
+    if let Some(n) = told.read().last() {
+        b.heard = n.0.clone();
+    }
+    if b.n == 0 && b.stage == 0 && *mode != UiMode::Play {
+        return;
+    }
+    let Some(&(spot, what)) = TRIES.get(b.n) else {
+        info!("BEDS finished: {} failed", b.failed);
+        exit.write(AppExit::Success);
+        return;
+    };
+    let was = b.t;
+    b.t += STEP;
+    let now = b.t;
+    let at = |s: f32| was < s && now >= s;
+    let during = |s: f32| (s..s + 0.12).contains(&now);
+    let mut want: Vec<KeyCode> = Vec::new();
+    let mut done: Option<Result<String, String>> = None;
+    (*body, *vitals) = default();
+    match b.stage {
+        0 => {
+            if at(STEP * 0.5) {
+                tr.translation = Vec3::new(spot.x, terrain.height(spot.x, spot.y) + 0.5, spot.y);
+                p.vel = Vec3::ZERO;
+                clock.t = 22.0 / 24.0;
+            }
+            let near = things.iter().filter(|t| match what {
+                Try::Sleep => t.1.kind == Interact::Bunk,
+                Try::Open(name) => t.3.is_some_and(|l| l.name == name),
+            });
+            let near = near.map(|t| (t.0, t.2.translation().xz().distance(spot))).filter(|t| t.1 < 60.0).min_by(|a, c| a.1.total_cmp(&c.1));
+            if now > 3.0 && place.ready(spot) && let Some((e, _)) = near {
+                (b.what, b.stage, b.side, b.t) = (Some(e), 1, 0, 0.0);
+            } else if now > 90.0 {
+                done = Some(Err("nothing like it there".into()));
+            }
+        }
+        1 => {
+            let Some(t) = b.what.and_then(|e| things.get(e).ok()) else {
+                (b.stage, b.t) = (0, 0.0);
+                return;
+            };
+            let to = t.2.translation();
+            if at(STEP * 0.5) {
+                let by = to.xz() + Vec2::from_angle(b.side as f32 * 0.7) * if b.side > 8 { 1.5 } else { 1.1 };
+                tr.translation = Vec3::new(by.x, (to.y - 0.3).max(terrain.height(by.x, by.y)) + 0.05, by.y);
+                p.vel = Vec3::ZERO;
+            }
+            let d = to - (tr.translation + Vec3::Y * crate::player::STAND_EYE);
+            (p.yaw, p.pitch) = ((-d.x).atan2(-d.z), d.y.atan2(d.xz().length()));
+            if now > 0.7 {
+                if focus.target.as_ref().is_some_and(|f| Some(f.0) == b.what) {
+                    (b.stage, b.t) = (2, 0.0);
+                    b.said.clear();
+                } else if b.side > 17 {
+                    done = Some(Err(format!("can't get at it from any side, at {to:.1}")));
+                } else {
+                    (b.side, b.t) = (b.side + 1, 0.0);
+                }
+            }
+        }
+        _ => {
+            // Whoever lives here is seen to first, as you'd have to.
+            if what == Try::Sleep && b.n == OCCUPIED {
+                for (mut s, _) in scavs.iter_mut().filter(|(s, t)| !s.dead && t.translation.distance(tr.translation) < 60.0) {
+                    s.dead = true;
+                }
+            }
+            let esc = KeyCode::Escape;
+            if during(0.1) {
+                want.push(binds.key(Action::Interact));
+            }
+            let mut check = |ok: bool, what: &'static str| {
+                if !ok {
+                    b.said.push(what);
+                }
+            };
+            if let Try::Open(_) = what {
+                if at(2.5) {
+                    check(*mode == UiMode::Inventory, "doesn't open");
+                }
+                // Escape shuts the box; again, and it's the menu; again, and you're playing.
+                if during(3.0) || during(4.5) || during(6.0) {
+                    want.push(esc);
+                }
+                if at(4.2) {
+                    check(*mode == UiMode::Play, "Escape doesn't just shut it");
+                }
+                if at(5.7) {
+                    check(*mode == UiMode::Menu, "a second Escape doesn't bring up the menu");
+                }
+                if at(7.5) {
+                    check(*mode == UiMode::Play, "a third Escape doesn't go back to the game");
+                    let n = b.what.and_then(|e| things.get(e).ok()).and_then(|t| t.3).map_or(0, |l| l.grid.items.len());
+                    done = Some(if b.said.is_empty() { Ok(format!("opened, {n} things in it, and shut with Escape")) } else { Err(b.said.join(", ")) });
+                }
+            } else {
+                if at(1.5) && *mode != UiMode::Asleep {
+                    done = Some(Err(format!("won't let you sleep ({:?})", b.heard)));
+                }
+                if now > 1.6 && *mode == UiMode::Play {
+                    let h = clock.t * 24.0;
+                    done = Some(if (5.0..8.0).contains(&h) { Ok(format!("slept from 22:00 to {h:.1} in {now:.0} s")) } else { Err(format!("woke at {h:.1}")) });
+                } else if now > 60.0 {
+                    done = Some(Err("never woke up".into()));
+                }
+            }
+        }
+    }
+    if let Some(end) = done {
+        match end {
+            Ok(s) => info!("BEDS ok     {what:?} at {spot:.0}: {s}"),
+            Err(s) => {
+                b.failed += 1;
+                info!("BEDS FAILED {what:?} at {spot:.0}: {s}");
+            }
+        }
+        (b.n, b.stage, b.t) = (b.n + 1, 0, 0.0);
+        want.clear();
+    }
+    for k in b.held.iter().filter(|k| !want.contains(k)) {
+        send.set(Held::Key(*k), false, w);
+    }
+    for k in want.iter().filter(|k| !b.held.contains(k)) {
+        send.set(Held::Key(*k), true, w);
+    }
+    b.held = want;
 }

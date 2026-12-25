@@ -983,7 +983,10 @@ fn focus(
         // (Standing right up against something big, you're inside its reach already.)
         let inside = (c.distance(o) < it.radius && d.dot(c - o) > 0.0).then_some(0.0);
         if let Some(t) = inside.or_else(|| crate::physics::ray_sphere(o, d, c, it.radius)) {
-            if t < reach && best.as_ref().is_none_or(|b| t < b.0) {
+            // Not through a wall: some part of it has to be in the same room as you are.
+            let near = if it.kind == Interact::Door { 0.5 } else { 0.2 };
+            let seen = || [c, gt.translation() + Vec3::Y * 0.1, c + Vec3::Y * it.radius * 0.5].into_iter().any(|p| colliders.within_reach(o, p, near, e));
+            if t < reach && best.as_ref().is_none_or(|b| t < b.0) && seen() {
                 best = Some((t, e, it.kind, it.label.clone()));
             }
         }

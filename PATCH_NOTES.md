@@ -14,6 +14,19 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - Washing on the lines behind the houses hangs like washing: folded sheets, shirts and trousers on pegs.
 - The desk that stood across the back door of nearly every house has gone to the front room, so you can always get out the back.
 
+**Sleep, storage and the dark**
+
+- **The shelter you start in works.** Sleep in the bunk, and open the crate, suitcase, toolbox and desk. Whatever you leave in them stays there, so you have somewhere to keep things from the first day.
+- **Friendly people no longer stop you sleeping.** Only an enemy does, and one who has no idea you're there has to be a good deal closer.
+- **Nights aren't pitch black.** Your eyes get used to the dark and the moon counts for more, under cloud too. You'll still want a torch.
+- **Vests and backpacks keep what's in them.** Take one off with everything still inside, put it in a storage box, and open it right there with a right-click. A vest that's packed for the road is ready to put on.
+- **Storage boxes can be upgraded, twice.** The timber box becomes an iron-bound one and then a steel chest with more than three times the room. There's a button in the open box, and whatever's inside stays inside.
+- **Your game is kept.** It saves when you quit or close the window, and every minute and a half as you play. It checks each save and keeps the one before, in case of a power cut. The menu says Resume when there's a game to go back to.
+- **What you drop when you die can't be lost under a floor.** If it already was, load your game and stand near it: it'll be lying on top.
+- **No more taking things through walls.** You have to be able to reach it.
+- **Bodies go once you've taken everything.** One with something still on it stays.
+- Escape shuts the bag or crate you have open. Press it again for the menu.
+
 **Everywhere else indoors**
 
 - **Schools, hospitals, police stations and offices look like it.** Classrooms have the last lesson still on the blackboard, a globe and a map. Wards have lockers, drips, folding screens and an eye chart. Offices have lamps, typewriters, telephones and a board of notices, and the cells have a toilet and a bucket.

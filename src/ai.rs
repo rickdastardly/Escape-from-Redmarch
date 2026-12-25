@@ -598,7 +598,7 @@ impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::nav::Nav>().insert_resource(Director { respawn_t: 120.0, raided_day: 0, omen: None, gang: (false, 1) })
             .add_systems(Startup, setup_assets.in_set(crate::StartupSet::Late))
-            .add_systems(Update, (hear_shots, think, act, animate, director).chain())
+            .add_systems(Update, (hear_shots, think, act, animate, director, cleared).chain())
             .add_systems(Update, (hook_rigs, grow_limbs, attach_guns, dress, undress));
     }
 }
@@ -1834,6 +1834,29 @@ fn animate(
 
 /// Bodies kept on the map before the furthest are cleared away.
 const MAX_BODIES: usize = 6;
+
+/// Once you've had everything off somebody they're gone: down into the ground, and away.
+fn cleared(mut commands: Commands, time: Res<Time>, looting: Res<crate::Looting>, mut bodies: Query<(Entity, &Scav, Ref<LootBox>, &mut Transform)>, mut going: Local<Vec<(Entity, f32)>>) {
+    for (e, s, b, _) in &bodies {
+        // (Somebody who never had anything on them hasn't been looted.)
+        let looted = s.dead && b.grid.items.is_empty() && b.last_changed() != b.added();
+        if looted && looting.0 != Some(e) && going.iter().all(|g| g.0 != e) {
+            going.push((e, 0.0));
+            commands.entity(e).remove::<Interactable>();
+        }
+    }
+    going.retain_mut(|(e, t)| {
+        let Ok((_, _, _, mut tr)) = bodies.get_mut(*e) else { return false };
+        *t += time.delta_secs();
+        if *t > 1.0 {
+            tr.translation.y -= time.delta_secs() * 0.45;
+        }
+        if *t > 2.2 {
+            commands.entity(*e).despawn();
+        }
+        *t <= 2.2
+    });
+}
 
 #[allow(clippy::too_many_arguments)]
 fn director(
