@@ -448,7 +448,7 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
             let i = KEEP.iter().position(|k| *k == s.keep_fps).unwrap_or(5) as i32;
             s.keep_fps = KEEP[wrap(i + d, KEEP.len() as i32) as usize];
         }
-        Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 3) as u8,
+        Row::Shadows => s.shadows = wrap(s.shadows as i32 + d, 4) as u8,
         Row::Post => s.post_high = !s.post_high,
         Row::Textures => s.textures = wrap(s.textures as i32 + d, 3) as u8,
         Row::Sky => {
@@ -488,7 +488,7 @@ fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
         }
         Row::Vsync => ("VSync", on(s.vsync)),
         Row::KeepUp => ("Keep the frame rate above", if s.keep_fps == 0 { "Off".into() } else { s.keep_fps.to_string() }),
-        Row::Shadows => ("Shadow quality", ["Low", "Medium", "High"][s.shadows.min(2) as usize].to_string()),
+        Row::Shadows => ("Shadow quality", ["Low", "Medium", "High", "High, half a kilometre"][s.shadows.min(3) as usize].to_string()),
         Row::Post => ("Anti-aliasing", if s.post_high { "TAA (smooth)".into() } else { "FXAA (sharper)".into() }),
         Row::Textures => ("Town textures (next start)", ["1K", "2K", "4K"][s.textures.min(2) as usize].to_string()),
         Row::Sky => ("Sky", if s.weather { "Changes".into() } else if s.overcast { "Overcast".into() } else { "Clear".into() }),
@@ -521,7 +521,7 @@ fn row_hint(row: Row) -> &'static str {
         Row::Resolution => "Only when the game is in a window",
         Row::Vsync => "Stops tearing; off gives lower mouse lag",
         Row::KeepUp => "Eases off fog, shadows and sharpness by itself when it has to",
-        Row::Shadows => "A big cost on older cards",
+        Row::Shadows => "A big cost on older cards. The last one reaches right across a town",
         Row::Post => "TAA is smooth, FXAA is cheaper",
         Row::Textures => "4K wants 6 GB of video memory",
         Row::Sky => "Whether every day is clear, every day is overcast, or it changes from one day to the next",

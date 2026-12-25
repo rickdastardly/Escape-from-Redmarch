@@ -33,7 +33,7 @@ pub struct Rung {
 }
 
 pub const LADDER: [Rung; 8] = [
-    Rung { fog: 56, shadow_map: 4096, shadow_far: 150.0, occlusion: 4, mirror: 192, scale: 1.0 },
+    Rung { fog: 56, shadow_map: 4096, shadow_far: 500.0, occlusion: 4, mirror: 192, scale: 1.0 },
     Rung { fog: 40, shadow_map: 4096, shadow_far: 130.0, occlusion: 3, mirror: 128, scale: 1.0 },
     Rung { fog: 32, shadow_map: 2048, shadow_far: 110.0, occlusion: 3, mirror: 96, scale: 1.0 },
     Rung { fog: 32, shadow_map: 2048, shadow_far: 90.0, occlusion: 3, mirror: 96, scale: 0.88 },

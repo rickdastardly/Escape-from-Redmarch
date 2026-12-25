@@ -552,7 +552,8 @@ fn apply(
             w.present_mode = if s.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
         }
     }
-    let (size, far): (usize, f32) = [(1024, 60.0), (2048, 100.0), (4096, 150.0)][s.shadows.min(2) as usize];
+    // (The last is for looking out over a whole town from a hill.)
+    let (size, far): (usize, f32) = [(1024, 60.0), (2048, 100.0), (4096, 150.0), (4096, 500.0)][s.shadows.min(3) as usize];
     let rung = rate.rung();
     let (size, far) = (size.min(rung.shadow_map), far.min(rung.shadow_far));
     // (Filming on a slow machine can ask for a smaller one, and for shadows that end nearer.)

@@ -14,7 +14,7 @@ use crate::{
     Interact, Interactable, Looting, UiMode,
     ai::{Mode, Scav},
     building::{self, BaseGrid, BuildAssets, BuildState},
-    items::{Inventory, ItemId},
+    items::{Inventory, Item, ItemId},
     physics::Colliders,
     player::{Player, PlayerCamera, STAND_EYE, Vitals},
     sky::{DayClock, ExposureState},
@@ -649,6 +649,16 @@ fn direct(
             p.yaw = yaw;
             p.pitch = pitch;
             st.base_yaw = p.yaw;
+            // (One that isn't in the kit takes the place of whatever's on your shoulder.)
+            if let Some(g) = gun.filter(|g| inv.first_of(*g).is_none()) {
+                inv.slots[crate::items::Slot::Primary.idx()] = Some(Item::loaded(g, g.magazine().map_or(0, |m| m.0)));
+                if matches!(g, ItemId::M4 | ItemId::L85) && inv.add(Item::loaded(ItemId::M4Mag, 30)).is_some() {
+                    if let Some(bag) = inv.grid_mut(crate::items::GridRef::Backpack) {
+                        bag.items.clear();
+                    }
+                    inv.add(Item::loaded(ItemId::M4Mag, 30));
+                }
+            }
             inv.hands = gun.and_then(|g| inv.first_of(g));
             if let Some(it) = inv.hands.and_then(|u| inv.find_mut(u)) {
                 it.mods = plan.parts.clone();

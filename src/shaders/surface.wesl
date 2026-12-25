@@ -183,9 +183,9 @@ fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32)
     let hold = 0.655;
     let gone = letting_go(p, high, hold);
     let soft = max(fwidth(gone), 0.002);
-    // The undercoat shows as a grey step round the edge.
-    let step_ = smoothstep(-0.020 - soft, -0.020 + soft, gone);
-    f.colour = mix(f.colour, vec3<f32>(0.27, 0.25, 0.22) * (0.7 + 0.6 * tone), step_);
+    // The undercoat shows as a sandy step round the edge.
+    let step_ = smoothstep(-0.014 - soft, -0.014 + soft, gone);
+    f.colour = mix(f.colour, mix(colour, vec3<f32>(0.40, 0.35, 0.28), 0.55) * (0.72 + 0.4 * tone), step_);
     let bare = smoothstep(-soft, soft, gone);
     if (bare > 0.0) {
         let row = floor(p.y / 0.075);
@@ -198,7 +198,7 @@ fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32)
         let fired = mix(vec3<f32>(0.190, 0.066, 0.038), vec3<f32>(0.300, 0.128, 0.072), mix(hash2(brick), 0.5, far)) * (0.72 + 0.56 * lumps(p * 31.0));
         var under = mix(fired, vec3<f32>(0.24, 0.215, 0.18) * 0.8, joint);
         // What's left of the render stands proud of it: a shadow under the top edge.
-        under *= mix(0.42, 1.0, smoothstep(0.0, 0.030, letting_go(p - vec2<f32>(0.006, 0.022), high, hold)));
+        under *= mix(0.62, 1.0, smoothstep(0.0, 0.022, letting_go(p - vec2<f32>(0.005, 0.016), high, hold)));
         f.colour = mix(f.colour, under, bare);
         f.rough = mix(f.rough, 0.92, bare);
         f.bumps = 1.0 - bare;
