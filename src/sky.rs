@@ -185,7 +185,7 @@ fn grading(punch: f32, cold: f32) -> ColorGrading {
     let all = ColorGradingSection { saturation: 0.97, gamma: 1.0 / power, gain, ..default() };
     // Shade under a clear sky is lit by nothing but blue, and black steel and tarmac went navy in it.
     // The eye allows for that, so take some of it out. (Moonlight stays blue.)
-    let shade = ColorGradingSection { saturation: 0.97 - 0.17 * punch.min(1.0), ..all };
+    let shade = ColorGradingSection { saturation: 0.97 - 0.32 * punch.min(1.0), ..all };
     ColorGrading { global: ColorGradingGlobal { post_saturation: 1.03, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
 }
 
