@@ -179,8 +179,8 @@ fn drift(
     // White by day, gold and then red as the sun goes, and only just there at night. (Unlit things
     // are in the picture's own units, whatever the exposure.)
     let (day, low) = (ease(-0.10, 0.10, h), 1.0 - ease(0.02, 0.42, h));
-    let sun = Vec3::new(1.0, 0.97, 0.93).lerp(Vec3::new(1.0, 0.72, 0.50), low);
-    let c = Vec3::new(0.010, 0.013, 0.022).lerp(sun * (0.92 - 0.14 * low), day);
+    let sun = Vec3::new(1.0, 0.97, 0.93).lerp(Vec3::new(1.0, 0.78, 0.58), low);
+    let c = Vec3::new(0.010, 0.013, 0.022).lerp(sun * (1.35 + 0.15 * low), day);
     let show = if weather.overcast { Visibility::Hidden } else { Visibility::Visible };
     for (l, mut t, mut seen, mat) in &mut layers {
         seen.set_if_neq(show);
