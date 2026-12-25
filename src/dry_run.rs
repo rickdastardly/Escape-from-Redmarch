@@ -24,6 +24,7 @@ use crate::{
     terrain::Terrain,
 };
 use bevy::{platform::collections::HashSet, prelude::*, window::PrimaryWindow};
+use std::f32::consts::TAU;
 use rand::{SeedableRng, rngs::StdRng};
 
 type Goal = (usize, usize);
@@ -501,6 +502,43 @@ pub fn drive(app: &mut App, secs: f32) {
     app.insert_resource(Drive { secs, way: 1.0, ..default() }).add_systems(First, motor.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
+/// Whether something as long, as wide and as slow to turn as a pickup can get 60 m from here, going
+/// forwards and backwards as it likes; and how far it got.
+fn way_out(colliders: &Colliders, terrain: &Terrain, at: Vec2, yaw: f32) -> (f32, bool) {
+    const STRIDE: f32 = 0.8;
+    const CIRCLE: f32 = 7.0;
+    let fits = |at: Vec2, yaw: f32| {
+        [-1.68, 0.0, 1.68].iter().all(|z| {
+            let c = at - crate::drive::ahead(yaw) * *z;
+            colliders.room_at(Vec3::new(c.x, terrain.height(c.x, c.y), c.y), 0.95, 1.7)
+        })
+    };
+    let slot = |at: Vec2, yaw: f32| ((at.x * 2.0).round() as i32, (at.y * 2.0).round() as i32, (yaw.rem_euclid(TAU) / TAU * 36.0).round() as i32 % 36);
+    let mut seen = HashSet::new();
+    let mut open = std::collections::BinaryHeap::new();
+    let mut poses = vec![(at, yaw)];
+    seen.insert(slot(at, yaw));
+    open.push((0u32, 0usize));
+    let mut best = 0.0f32;
+    // The farthest out first.
+    while let Some((_, n)) = open.pop() {
+        let (p, y) = poses[n];
+        best = best.max(p.distance(at));
+        if best > 60.0 {
+            return (best, true);
+        }
+        for (way, turn) in [(1.0, 0.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 0.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            let y2 = y + turn * STRIDE / CIRCLE;
+            let p2 = p + crate::drive::ahead((y + y2) / 2.0) * way * STRIDE;
+            if seen.insert(slot(p2, y2)) && fits(p2, y2) {
+                poses.push((p2, y2));
+                open.push(((p2.distance(at) * 100.0) as u32, poses.len() - 1));
+            }
+        }
+    }
+    (best, false)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn motor(
     mut d: ResMut<Drive>,
@@ -510,7 +548,7 @@ fn motor(
     (binds, mode, driving, focus): (Res<Binds>, Res<UiMode>, Res<crate::drive::Driving>, Res<Focus>),
     (mut body, mut vitals): (ResMut<crate::health::Body>, ResMut<Vitals>),
     mut trucks: ParamSet<(Query<(Entity, &crate::drive::Truck, &Children)>, Query<&mut crate::drive::Truck>)>,
-    (things, place): (Query<&Interactable>, crate::menu::Place),
+    (things, place, colliders, terrain): (Query<&Interactable>, crate::menu::Place, Res<Colliders>, Res<Terrain>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let (Ok(w), Ok((mut p, mut tr))) = (window.single(), player.single_mut()) else { return };
@@ -555,6 +593,13 @@ fn motor(
         if hits(4.2) && let Ok(mut t) = trucks.p1().get_mut(e) {
             (t.fuel, t.hp) = (60.0, 100.0);
         }
+        if hits(4.6) {
+            let (far, open) = way_out(&colliders, &terrain, m.at, m.yaw);
+            info!("DRIVE pickup {} has a way out: {open} ({far:.0} m)", d.n);
+            if !open {
+                d.failed.push(format!("pickup {} is boxed in at {:.0}, {far:.0} m at most", d.n, m.at));
+            }
+        }
         // Towards the next one, as the crow flies.
         let to = all[(d.n + 1) % all.len()].2.at - m.at;
         let off = crate::drive::ahead(m.yaw).perp_dot(to.normalize_or_zero());
@@ -594,7 +639,8 @@ fn motor(
             if driving.truck.is_some() {
                 d.failed.push(format!("couldn't get out of pickup {}", d.n));
             }
-            if d.far < 60.0 {
+            // (It steers straight at whatever's in the way, so this is only for one that hardly moves.)
+            if d.secs >= 10.0 && d.far < 25.0 {
                 d.failed.push(format!("pickup {} only went {:.0} m", d.n, d.far));
             }
             (d.n, d.t, d.top, d.far, d.jams, d.back, d.stuck) = (d.n + 1, 0.0, 0.0, 0.0, 0, 0.0, 0.0);
