@@ -332,7 +332,7 @@ struct Plan {
     /// The pickup goes along the road by itself.
     #[serde(default)]
     drive: Option<Outing>,
-    /// Stand at arm's length from the nearest tree, rock or ore, facing it from where `at` is.
+    /// Stand at arm's length from the tree, rock or ore nearest `camp`, the sun behind you.
     #[serde(default)]
     node: Option<crate::world::NodeKind>,
     /// Camera shots: the tree or rock nearest `camp` takes a blow on each of these saved frames.
@@ -579,7 +579,9 @@ fn direct(
             if let (Some((_, n, t, _)), Ok((mut p, mut ptr))) = (plan.node.and_then(|kind| nodes.iter().filter(|n| n.1.kind == kind).min_by(|a, b| a.2.translation.xz().distance(plan.camp).total_cmp(&b.2.translation.xz().distance(plan.camp)))), player.single_mut()) {
                 let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
                 let to = t.translation.xz();
-                let from = to + (plan.camp - to).normalize_or(Vec2::Y) * off;
+                // With the sun over your shoulder, so what's being worked on is in the light.
+                let sun = crate::sky::sun_at(plan.time).xz();
+                let from = to + sun.normalize_or(Vec2::Y) * off;
                 ptr.translation = Vec3::new(from.x, terrain.height(from.x, from.y) + 0.05, from.y);
                 let low = if n.kind == crate::world::NodeKind::Tree { 1.5 } else { 0.5 * t.scale.y };
                 (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);

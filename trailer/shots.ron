@@ -297,10 +297,10 @@
     // An axe into a tree until it goes.
     (
         name: "fp_felling",
-        time: 0.40,
+        time: 0.42, clear: Some(0.5),
         warm: 24, frames: 170,
-        view: Fp(at: (-6222.0, -560.0), look: (-6230.0, -566.0, 1.5), gun: Some(Hatchet)),
-        camp: (-6222.0, -560.0),
+        view: Fp(at: (124.0, 104.0), look: (124.0, 112.0, 1.5), gun: Some(Hatchet)),
+        camp: (124.0, 104.0),
         node: Some(Tree),
         // (The fifth blow's the last. Then stand back.)
         fire: [(1, 68)],
@@ -308,10 +308,10 @@
     // A pickaxe into a rock until there's nothing left of it.
     (
         name: "fp_breaking",
-        time: 0.40, clear: Some(0.6),
+        time: 0.42, clear: Some(0.5),
         warm: 24, frames: 150,
-        view: Fp(at: (-6222.0, -560.0), look: (-6230.0, -566.0, 0.5), gun: Some(Pickaxe)),
-        camp: (-6222.0, -560.0),
+        view: Fp(at: (124.0, 104.0), look: (124.0, 112.0, 0.5), gun: Some(Pickaxe)),
+        camp: (124.0, 104.0),
         node: Some(Rock),
         fire: [(1, 150)],
     ),
@@ -443,7 +443,7 @@
             (at: (-6879.4, -6077.0, 0.95), look: (-6872.0, -6045.0, 1.3), lens: Some(38.0)),
         ]),
         camp: (-6876.0, -6060.0),
-        drive: Some((from: (-6865.0, -6004.0), to: (-6900.0, -6420.0), speed: 16.0, which: 24)),
+        drive: Some((from: (-6864.0, -5989.0), to: (-6900.0, -6420.0), speed: 16.0, which: 24)),
     ),
     // Your own banner, up on Beacon Hill.
     (

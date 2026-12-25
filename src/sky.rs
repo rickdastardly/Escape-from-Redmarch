@@ -50,6 +50,13 @@ impl DayClock {
     }
 }
 
+/// Which way the sun is at a time of day, 0 to 1 from midnight to midnight.
+pub fn sun_at(t: f32) -> Vec3 {
+    let theta = (t - 0.25) * TAU;
+    let tilt = 35f32.to_radians();
+    Vec3::new(theta.cos(), theta.sin() * tilt.cos(), -theta.sin() * tilt.sin() - 0.25).normalize()
+}
+
 #[derive(Component)]
 pub struct Celestial;
 
@@ -340,9 +347,7 @@ fn update_lighting(
     mut haze_box: Query<&mut FogVolume>,
     mut bounced: ResMut<GlobalAmbientLight>,
 ) {
-    let theta = (clock.t - 0.25) * TAU;
-    let tilt = 35f32.to_radians();
-    let sun_dir = Vec3::new(theta.cos(), theta.sin() * tilt.cos(), -theta.sin() * tilt.sin() - 0.25).normalize();
+    let sun_dir = sun_at(clock.t);
     let h = sun_dir.y;
     let moon_dir = Vec3::new(-sun_dir.x, -sun_dir.y, sun_dir.z * 0.5 + 0.35).normalize();
     let day = smooth(-0.06, 0.06, h);
