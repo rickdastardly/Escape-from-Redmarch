@@ -27,7 +27,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - Brighter days, richer colour, and warm light in the shade beside a sunny wall.
 - **Walls show their age.** Render has cracked and dropped off to leave the bricks bare, and concrete has the marks of its boards and the odd rusting bar.
 - **Shadows right across a town.** From a hill, the streets used to be lit as if nothing stood over them. The last shadow setting now reaches half a kilometre.
-- **Sandbags are sacking now,** woven, stained, sewn shut at the ends and slumped onto each other, in every camp and in the ones you build.
+- **Sandbags are sacking now,** woven, stained, sewn shut at the ends and slumped onto each other, in every camp and in the ones you build. Tents, blankets and bedding have a weave to them too.
 - **Boulders are sharp up close,** with proper stone grain where they used to go soft beside you.
 - **Stained glass from across the city.** The cathedral lights up its windows long before you reach it, and the truck's sun visors are trimmed and folded up out of your view.
 

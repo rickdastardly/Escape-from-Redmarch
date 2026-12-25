@@ -562,7 +562,8 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         (Stuff::Stone, material(&STONE_WALL, &mut images, 0.72)),
         (Stuff::Steel, steel),
         (Stuff::Iron, StandardMaterial { base_color: Color::srgb(0.16, 0.155, 0.15), metallic: 0.6, perceptual_roughness: 0.62, ..default() }),
-        (Stuff::Cloth, StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.96, reflectance: 0.25, ..default() }),
+        // The sacking's weave with its brown taken out, so the vertices say what colour it is.
+        (Stuff::Cloth, StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(4.57, 6.49, 12.3)), uv_transform: bevy::math::Affine2::from_scale(Vec2::splat(1.7)), reflectance: 0.25, ..material(&crate::textures::HESSIAN, &mut images, 1.0) }),
         (Stuff::Sack, material(&crate::textures::HESSIAN, &mut images, 1.15)),
         (Stuff::Water, StandardMaterial { base_color: Color::srgb(0.03, 0.045, 0.045), perceptual_roughness: 0.12, reflectance: 0.5, ..default() }),
         (Stuff::Genset, crate::models::material(&crate::models::GENERATOR.tex, &mut images, Color::WHITE)),
