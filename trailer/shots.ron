@@ -354,42 +354,42 @@
     ),
     // Stills for the website: the cities that the trailer leaves out.
     (
-        name: "web_pinewick", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_pinewick", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (680.0, 580.0, 38.0), look: (800.0, 700.0, 5.0)), (at: (680.0, 580.0, 38.0), look: (800.0, 700.0, 5.0))]),
         camp: (800.0, 700.0),
     ),
     (
-        name: "web_pinewick_2", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_pinewick_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (650.0, 720.0, 28.0), look: (800.0, 700.0, 5.0)), (at: (650.0, 720.0, 28.0), look: (800.0, 700.0, 5.0))]),
         camp: (800.0, 700.0),
     ),
     (
-        name: "web_cinderbrook", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_cinderbrook", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (-7070.0, -20.0, 38.0), look: (-6950.0, 100.0, 5.0)), (at: (-7070.0, -20.0, 38.0), look: (-6950.0, 100.0, 5.0))]),
         camp: (-6950.0, 100.0),
     ),
     (
-        name: "web_cinderbrook_2", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_cinderbrook_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (-7100.0, 120.0, 28.0), look: (-6950.0, 100.0, 5.0)), (at: (-7100.0, 120.0, 28.0), look: (-6950.0, 100.0, 5.0))]),
         camp: (-6950.0, 100.0),
     ),
     (
-        name: "web_sallowmere", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_sallowmere", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (-6970.0, 6630.0, 38.0), look: (-6850.0, 6750.0, 5.0)), (at: (-6970.0, 6630.0, 38.0), look: (-6850.0, 6750.0, 5.0))]),
         camp: (-6850.0, 6750.0),
     ),
     (
-        name: "web_sallowmere_2", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_sallowmere_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (-7000.0, 6770.0, 28.0), look: (-6850.0, 6750.0, 5.0)), (at: (-7000.0, 6770.0, 28.0), look: (-6850.0, 6750.0, 5.0))]),
         camp: (-6850.0, 6750.0),
     ),
     (
-        name: "web_varnholt", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_varnholt", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (-20.0, 6830.0, 38.0), look: (100.0, 6950.0, 5.0)), (at: (-20.0, 6830.0, 38.0), look: (100.0, 6950.0, 5.0))]),
         camp: (100.0, 6950.0),
     ),
     (
-        name: "web_varnholt_2", time: 0.718, clear: Some(0.2), warm: 14, frames: 2,
+        name: "web_varnholt_2", time: 0.66, clear: Some(0.4), warm: 14, frames: 2,
         view: Rail([(at: (-50.0, 6970.0, 28.0), look: (100.0, 6950.0, 5.0)), (at: (-50.0, 6970.0, 28.0), look: (100.0, 6950.0, 5.0))]),
         camp: (100.0, 6950.0),
     ),
