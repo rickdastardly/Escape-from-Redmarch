@@ -32,8 +32,8 @@
         camp: (100.0, 6990.0),
     ),
     (
-        name: "pic_market", time: 0.42, clear: Some(0.5), warm: 14, frames: 2,
-        view: Rail([(at: (-452.0, -299.0, 2.40), look: (-436.0, -283.0, 1.60), lens: Some(58.0)), (at: (-452.0, -299.0, 2.40), look: (-436.0, -283.0, 1.60), lens: Some(58.0))]),
+        name: "pic_market", time: 0.765, clear: Some(0.5), warm: 14, frames: 2,
+        view: Rail([(at: (-444.2, -300.5, 1.85), look: (-438.2, -284.0, 1.75), lens: Some(56.0)), (at: (-444.2, -300.5, 1.85), look: (-438.2, -284.0, 1.75), lens: Some(56.0))]),
         camp: (-436.0, -283.0),
     ),
     (
