@@ -468,7 +468,14 @@ fn lift_finishes(server: Res<AssetServer>, mut mats: ResMut<Assets<StandardMater
     waiting.retain(|(h, k)| {
         let Some(mut m) = mats.get_mut(h) else { return true };
         let c = m.base_color.to_linear();
-        m.base_color = Color::linear_rgb(c.red * k, c.green * k, c.blue * k);
+        // The late Russian ones are painted black, not polished: they'd be the colour of the sky.
+        let painted = *k > 1.7;
+        let k = if painted { *k * 0.72 } else { *k };
+        m.base_color = if painted { Color::linear_rgb(c.red * k, c.green * k * 0.97, c.blue * k * 0.92) } else { Color::linear_rgb(c.red * k, c.green * k, c.blue * k) };
+        if painted {
+            m.metallic *= 0.5;
+            m.perceptual_roughness *= 1.35;
+        }
         false
     });
 }

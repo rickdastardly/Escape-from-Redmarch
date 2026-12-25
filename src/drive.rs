@@ -136,7 +136,7 @@ impl Ride {
         let rate = (to - last) / dt;
         self.off.v -= rate - self.rate;
         (self.rate, self.last) = (rate, Some(to));
-        self.off.step(push, hz, 0.42, dt);
+        self.off.step(push, hz, 0.62, dt);
         if self.off.x.abs() > most {
             self.off = Spring { x: self.off.x.clamp(-most, most), v: self.off.v * 0.3 };
         }
@@ -510,6 +510,12 @@ fn berth(near: Vec2) -> (Vec2, f32) {
     (best.1, best.2)
 }
 
+/// One of them's left within `room` of here, to begin with.
+pub fn stands_near(p: Vec2, room: f32) -> bool {
+    static ALL: std::sync::LazyLock<Vec<Vec2>> = std::sync::LazyLock::new(|| LEFT.iter().map(|l| berth(Vec2::new(l.0, l.1)).0).collect());
+    ALL.iter().any(|q| q.distance(p) < room)
+}
+
 pub struct DrivePlugin;
 
 impl Plugin for DrivePlugin {
@@ -608,7 +614,9 @@ fn steering(by: f32) -> Quat {
 fn under(m: &Motion, terrain: &Terrain, colliders: Option<&Colliders>) -> [f32; 4] {
     WHEELS.map(|(side, z)| {
         let p = m.wheel(side, z);
-        let earth = terrain.height(p.x, p.y);
+        // A tyre bridges what's shorter than it is, and only sinks part of the way in.
+        let on = |by: f32| { let q = p + ahead(m.yaw) * by; terrain.height(q.x, q.y) };
+        let earth = (on(-0.17) + on(0.0) * 2.0 + on(0.17)) * 0.25;
         let step = colliders.and_then(|c| c.floor_under(Vec3::new(p.x, earth.max(m.y), p.y), 0.05, 0.42));
         earth.max(step.unwrap_or(f32::MIN))
     })
@@ -664,7 +672,33 @@ impl Chauffeur {
                 (0..n as usize).map(move |i| w[0].lerp(w[1], i as f32 / n) + over)
             })
             .collect();
+        let way = Self::round_the_holes(way, &Terrain::generate(crate::terrain::SEED));
         Self { n, way, speed }
+    }
+
+    /// The same way, but easing over to miss whatever's in the road.
+    fn round_the_holes(way: Vec<Vec2>, terrain: &Terrain) -> Vec<Vec2> {
+        let to = |i: usize| (way[(i + 1).min(way.len() - 1)] - way[i.saturating_sub(1)]).normalize_or(Vec2::Y);
+        let lane = (0..way.len()).map(|i| {
+            let (p, on) = (way[i], to(i));
+            let mut over = 0.0f32;
+            for j in i.saturating_sub(16)..(i + 17).min(way.len()) {
+                for h in terrain.holes.near(way[j]).filter(|h| h.at.distance(way[j]) < 0.8 + h.r * 1.3 + TRACK && h.at.distance(way[j]) < 4.0) {
+                    let (x, z) = (on.perp_dot(h.at - p), on.dot(h.at - p));
+                    let need = TRACK + 0.25 + h.r * 1.25 - x.abs();
+                    if need > 0.0 {
+                        // Towards the middle of the road, unless that's where the hole is.
+                        let by = -x.signum() * need * (1.0 - crate::terrain::smoothstep(3.0, 16.0, z.abs()));
+                        if by.abs() > over.abs() {
+                            over = by;
+                        }
+                    }
+                }
+            }
+            p + on.perp() * over.clamp(-3.0, 1.0)
+        });
+        let eased: Vec<Vec2> = lane.collect();
+        (0..eased.len()).map(|i| { let all = &eased[i.saturating_sub(4)..(i + 5).min(eased.len())]; all.iter().sum::<Vec2>() / all.len() as f32 }).collect()
     }
 
     /// Puts it on the road at the start, already moving.
@@ -1606,6 +1640,44 @@ mod tests {
             let t = m.place();
             assert!(t.is_finite() && (m.sits.x - m.y).abs() < 0.17 && m.sits.y.abs() < 0.5 && m.sits.z.abs() < 0.5, "{m:?}");
             assert!((t.rotation * Vec3::Y).y > 0.8);
+        }
+    }
+
+    /// How hard it throws you about along every road, at a good pace: the worst places first.
+    #[test]
+    fn the_roads_are_smooth() {
+        let terrain = Terrain::generate(crate::terrain::SEED);
+        let mut all = Vec::new();
+        for road in REGION.roads.iter().filter(|r| r.way == crate::region::Way::Tarmac) {
+            let long: Vec<f32> = road.points.windows(2).scan(0.0, |l, s| { *l += s[0].distance(s[1]); Some(*l) }).collect();
+            let end = *long.last().unwrap();
+            let at = |d: f32| {
+                let k = long.partition_point(|l| *l < d).min(long.len() - 1);
+                let from = if k == 0 { 0.0 } else { long[k - 1] };
+                (road.points[k].lerp(road.points[k + 1], ((d - from) / (long[k] - from)).clamp(0.0, 1.0)), road.points[k + 1] - road.points[k])
+            };
+            let (v, dt) = (15.0, 1.0 / 60.0);
+            let mut m = Motion::default();
+            let mut was = Vec::new();
+            for i in 0..(end / v / dt) as usize {
+                let (p, to) = at(i as f32 * v * dt);
+                let to = to.normalize();
+                (m.at, m.yaw) = (p + right((-to.x).atan2(-to.y)) * 1.6, (-to.x).atan2(-to.y));
+                m.sit(under(&m, &terrain, None), Vec2::ZERO, dt);
+                was.push(m.sits);
+                if i > 60 {
+                    let n = was.len();
+                    let push = ((was[n - 1] - was[n - 7]) - (was[n - 7] - was[n - 13])) / (dt * 6.0).powi(2);
+                    all.push((push.x.abs(), push.y.abs(), (m.sits - Vec3::new(m.y, 0.0, 0.0)).z.abs(), p, road.name));
+                }
+            }
+        }
+        let n = all.len();
+        let rms = |f: &dyn Fn(&(f32, f32, f32, Vec2, &str)) -> f32| (all.iter().map(|a| f(a) * f(a)).sum::<f32>() / n as f32).sqrt();
+        println!("SMOOTH heave {:.3} m/s2, pitch {:.3} rad/s2, lean {:.4} rad", rms(&|a| a.0), rms(&|a| a.1), rms(&|a| a.2));
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for q in [0, n / 1000, n / 100, n / 20, n / 4] {
+            println!("SMOOTH {q}: {:.2} m/s2 pitch {:.2} at {:.0} on {}", all[q].0, all[q].1, all[q].3, all[q].4);
         }
     }
 

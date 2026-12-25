@@ -121,6 +121,9 @@ pub fn soil(x: f32, z: f32, terrain: &Terrain) -> Ground {
             _ => {}
         }
     }
+    if terrain.holes.at(p).is_some() {
+        return Ground::Dirt;
+    }
     let road = REGION.road(p);
     if let Some((r, d)) = road {
         match r.way {

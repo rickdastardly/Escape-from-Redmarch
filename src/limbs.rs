@@ -298,6 +298,8 @@ pub struct Motion {
     was: Option<(Vec3, f32)>,
     vel: Vec3,
     walk: f32,
+    /// How far they're going sideways instead of forwards or back, 0 to 1.
+    side: f32,
     low: Spring<f32>,
     kneel: f32,
     /// The gun: angles (left, up, rolled left) and metres.
@@ -330,6 +332,7 @@ impl Default for Motion {
             was: None,
             vel: Vec3::ZERO,
             walk: 0.0,
+            side: 0.0,
             low: default(),
             kneel: 0.0,
             lag: default(),
@@ -379,7 +382,8 @@ impl Motion {
         let [stand, walk, kneel] = HOMES[i];
         let k = self.kneel * (1.0 - self.walk);
         let mix = |a: f32, b: f32, c: f32| (a + (b - a) * self.walk) * (1.0 - k) + c * k;
-        let wide = 1.0 + 0.3 * self.low.x.clamp(0.0, 1.0) * self.walk;
+        // (And wider still going sideways, so that one foot never crosses over the other.)
+        let wide = 1.0 + (0.3 * self.low.x.clamp(0.0, 1.0) + 1.0 * self.side) * self.walk;
         let xz = Vec2::new(mix(stand.0.x, walk.0.x, kneel.0.x) * wide, mix(stand.0.y, walk.0.y, kneel.0.y));
         let (s, c) = hips.sin_cos();
         (Vec2::new(xz.x * c + xz.y * s, xz.y * c - xz.x * s), mix(stand.1, walk.1, kneel.1) + hips)
@@ -389,7 +393,10 @@ impl Motion {
     fn tread(&mut self, c: &Cue, hips: f32, ground: &dyn Fn(Vec3) -> f32) -> Option<(usize, f32)> {
         let turn = Quat::from_rotation_y(c.yaw);
         let speed = self.vel.length();
-        let rate = c.beat.map_or((0.90 + 0.42 * speed) * (1.0 + 0.12 * self.low.x), |b| b.1.max(0.2));
+        // Sideways it's a shuffle: short, quick steps.
+        let aside = (turn.inverse() * self.vel).x.abs() / speed.max(0.3);
+        self.side += (ramp(aside, 0.45, 0.95) - self.side) * (c.dt * 9.0).min(1.0);
+        let rate = c.beat.map_or((0.90 + 0.42 * speed) * (1.0 + 0.12 * self.low.x) * (1.0 + 0.65 * self.side), |b| b.1.max(0.2));
         // Longer strides than a leg can keep hold of are running: both feet off the ground in between.
         self.duty = if c.beat.is_some() { (OVER * rate / speed.max(0.1)).clamp(0.28, DUTY) } else { DUTY };
         let duty = self.duty;
@@ -1152,7 +1159,7 @@ mod tests {
                 }
                 assert!(m.feet.iter().any(|f| f.swing.is_none()), "both feet off the ground");
             });
-            assert!(steps.iter().all(|s| (3..=8).contains(s)) && (steps[0] - steps[1]).abs() <= 1, "{go}: {steps:?}");
+            assert!(steps.iter().all(|s| (3..=10).contains(s)) && (steps[0] - steps[1]).abs() <= 1, "{go}: {steps:?}");
         }
     }
 

@@ -228,6 +228,21 @@ fn rut(across: f32) -> f32 {
     return exp(-r * r);
 }
 
+/// 1 on the lines between the cells of a crazed surface, one cell or so per unit.
+fn cracks(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    var near = 9.0;
+    var next = 9.0;
+    for (var k = 0; k < 9; k++) {
+        let c = i + vec2<f32>(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+        let q = c + vec2<f32>(hash2(c), hash2(c + vec2<f32>(37.0, 17.0)));
+        let d = distance(p, q);
+        next = min(next, max(d, near));
+        near = min(near, d);
+    }
+    return 1.0 - smoothstep(0.03, 0.11, next - near);
+}
+
 /// Inside a box of half size `b` round the origin (negative inside).
 fn box_edge(p: vec2<f32>, b: vec2<f32>) -> f32 {
     let q = abs(p) - b;
@@ -311,6 +326,28 @@ fn street_at(u: f32, v: f32, kind: f32, px: f32) -> Street {
     let worn = 0.30 + 0.16 * exp(-band * band);
     t.paint = paint * smoothstep(worn, worn + 0.16, thin) * old * (1.0 - t.tar);
     return t;
+}
+
+/// A pothole or a crater (holes.rs).
+struct Hole {
+    // 0 none, 1 a pothole, 2 a crater.
+    kind: f32,
+    seed: f32,
+    // How far out: 1 at the edge. And which way, in turns.
+    out: f32,
+    turn: f32,
+}
+
+fn hole_in(uv: vec2<f32>) -> Hole {
+    var h: Hole;
+    let tens = floor(uv / 16.0 + 0.5);
+    h.kind = tens.x;
+    h.seed = tens.y;
+    let o = uv - tens * 16.0;
+    let a = atan2(o.y, o.x);
+    h.turn = a / 6.2831853;
+    h.out = length(o) / (1.0 + 0.13 * sin(2.0 * a + h.seed * 1.7) + 0.10 * sin(3.0 * a + h.seed * 2.9) + 0.05 * sin(7.0 * a + h.seed));
+    return h;
 }
 
 @fragment
@@ -416,6 +453,46 @@ fn fragment(
         tilt *= 1.0 - tar;
     }
 
+    // --- potholes and craters ---
+    var pit = 0.0;
+    var spray = 0.0;
+    var broken = 0.0;
+    var standing = 0.0;
+    var gaps = 0.0;
+@if(VERTEX_UVS_B) {
+    let hole = hole_in(in.uv_b);
+    if (hole.kind > 0.5) {
+        let grit = (lumps(p * 9.0 + vec2<f32>(3.0, 7.0)) - 0.5) * 0.16 + (lumps(p * 27.0) - 0.5) * 0.08;
+        let d = hole.out + grit;
+        if (hole.kind < 1.5) {
+            pit = 1.0 - smoothstep(0.93, 1.0, d);
+            // The tarmac round it is crazed and coming away in pieces.
+            broken = (1.0 - smoothstep(1.02, 1.75, d + (lumps(p * 3.0) - 0.5) * 0.6)) * (1.0 - pit);
+            // Rain stands in about half of them.
+            standing = step(0.5, fract(hole.seed * 0.37)) * (1.0 - smoothstep(0.52, 0.66, hole.out + grit * 0.7));
+        } else {
+            pit = 1.0 - smoothstep(1.08, 1.2, d);
+            broken = (1.0 - smoothstep(1.2, 1.7, d + (lumps(p * 2.0) - 0.5) * 0.5)) * (1.0 - pit);
+            // Earth thrown out of it in streaks.
+            let flung = lumps(vec2<f32>(hole.turn * 22.0, hole.seed * 3.0)) * 0.6 + lumps(p * 2.7) * 0.4;
+            spray = (1.0 - smoothstep(0.35, 0.75, (hole.out - 1.1) / 1.5 + (0.5 - flung) * 1.2)) * (1.0 - smoothstep(2.1, 2.55, hole.out)) * (1.0 - pit);
+            standing = step(0.6, fract(hole.seed * 0.29)) * (1.0 - smoothstep(0.34, 0.42, hole.out + grit * 0.5));
+        }
+        // The cracks themselves, between the pieces.
+        let warp = p + (vec2<f32>(lumps(p * 4.0), lumps(p * 4.0 + vec2<f32>(9.0, 31.0))) - 0.5) * 0.22;
+        gaps = cracks(warp * 5.5) * broken;
+        let loose = max(pit, spray * 0.9);
+        for (var i = 0; i < COUNT; i++) {
+            w[i] *= 1.0 - loose;
+        }
+        let stones = smoothstep(0.35, 0.65, lumps(p * 2.2 + vec2<f32>(hole.seed, 3.0)));
+        w[STONES] += loose * mix(0.35, 0.9, stones);
+        w[select(DIRT, MUD, hole.kind < 1.5 || hole.out < 0.75)] += loose * mix(0.9, 0.4, stones);
+        tar *= 1.0 - loose;
+        bed *= 1.0 - loose;
+    }
+}
+
     // --- read the layers that show here ---
     let v = pbr_input.V;
     let near = 1.0 - smoothstep(7.0, 14.0, away);
@@ -511,6 +588,11 @@ fn fragment(
     albedo *= mix(1.0, 0.55, damp);
     albedo = mix(albedo, vec3<f32>(0.035, 0.028, 0.02), water * 0.75);
 
+    // Dug earth is dark and damp, darkest at the bottom.
+    albedo *= 1.0 - 0.42 * pit - 0.16 * spray;
+    albedo = mix(albedo, vec3<f32>(0.035, 0.028, 0.02), standing * 0.8);
+    water = max(water * (1.0 - pit), standing);
+
     // Matte unless wet: rough enough that the sky never glints off the detail as sparkle.
     var rough = clamp(mixed.surface.y, 0.82, 1.0);
     rough = mix(mix(rough, 0.5, damp), 0.06, water);
@@ -552,11 +634,15 @@ fn fragment(
             smooth_ = max(s.patched * 0.5, max(s.tar, s.paint * 0.6));
         }
         // Rain lies in the dips.
-        let low = lumps(p * 0.24 + vec2<f32>(5.0, 90.0)) * 0.62 + lumps(p * 0.9 + vec2<f32>(3.0, 14.0)) * 0.38 + silt * 0.05;
+        // (Bent out of line, or the noise's own squares would show as straight shores.)
+        let bent = p + (vec2<f32>(lumps(p * 0.55 + vec2<f32>(21.0, 4.0)), lumps(p * 0.55 + vec2<f32>(6.0, 47.0))) - 0.5) * 2.6;
+        let across_it = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
+        let low = lumps(bent * 0.24 + vec2<f32>(5.0, 90.0)) * 0.60 + lumps(across_it * 0.9 + vec2<f32>(3.0, 14.0)) * 0.33 + lumps(p * 3.7) * 0.07 + silt * 0.05;
         let moist = smoothstep(0.42, 0.66, low);
-        let pond = smoothstep(0.70, 0.73, low) * smoothstep(0.975, 0.995, ng.y);
+        let pond = smoothstep(0.70, 0.73, low) * smoothstep(0.975, 0.995, ng.y) * (1.0 - step(0.01, broken));
         colour *= mix(1.0, 0.62, moist);
         colour = mix(colour, vec3<f32>(0.030, 0.029, 0.027), pond * 0.75);
+        colour *= (1.0 - 0.75 * gaps) * (1.0 - 0.22 * broken);
         let s = textureSampleGrad(tar_surface, ground_sampler, p * m, dx * m, dy * m).rg;
         let n2 = textureSampleGrad(tar_normal, ground_sampler, p * m, dx * m, dy * m).rg * 2.0 - 1.0;
         albedo = mix(albedo, colour, tar);

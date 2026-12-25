@@ -517,13 +517,22 @@ fn tilt(w: &Works, shells: bool) -> (Vec3, Vec3) {
     if shells {
         (Vec3::new(-0.06, 0.12, -0.06), Vec3::new(0.40, 0.0, -0.80))
     } else if w.pistol() {
-        (Vec3::new(-0.06, 0.06, -0.05), Vec3::new(0.40, -0.05, -0.70))
+        (Vec3::new(-0.055, 0.035, 0.085), Vec3::new(0.50, -0.12, -0.78))
     } else if w.side.is_some() {
         // Rolled towards the hand that's coming, so the magazine hangs down to it.
         (Vec3::new(0.02, 0.055, -0.05), Vec3::new(0.14, -0.10, 0.30))
     } else {
-        (Vec3::new(-0.05, 0.11, -0.06), Vec3::new(0.38, 0.0, -0.60))
+        // (A magazine behind the trigger is tucked under your arm: the muzzle goes across as well.)
+        let tip = if w.hold.z > 0.0 { Vec3::new(0.42, 0.25, -0.62) } else { Vec3::new(0.38, 0.0, -0.60) };
+        (held_up(w.hold, tip, Vec3::new(-0.02, -0.11, -0.44)), tip)
     }
+}
+
+/// How far a long gun turned by `tip` has to be moved for a spot on it, next to its grip, to come up
+/// to `to` in front of your eyes: so that what your hands are at is always in sight.
+fn held_up(spot: Vec3, tip: Vec3, to: Vec3) -> Vec3 {
+    let hip = crate::weapons::hip_pose(HandKind::Rifle);
+    to - hip.translation - hip.rotation * Quat::from_euler(EulerRot::XYZ, tip.x, tip.y, tip.z) * (spot + RIFLE_GRIP)
 }
 
 /// And to get at the bolt: rolled the other way, if its handle is on the right.
@@ -533,7 +542,8 @@ fn to_bolt(w: &Works) -> (Vec3, Vec3) {
     } else if w.by == By::Left {
         (Vec3::new(-0.03, 0.09, -0.05), Vec3::new(0.26, -0.18, -0.42))
     } else {
-        (Vec3::new(-0.10, 0.06, -0.055), Vec3::new(0.22, -0.16, 0.42))
+        let tip = Vec3::new(0.22, -0.16, 0.42);
+        if w.hold.z > 0.0 { (held_up(w.bolt, tip, Vec3::new(0.02, -0.20, -0.52)), tip) } else { (Vec3::new(-0.10, 0.06, -0.055), tip) }
     }
 }
 

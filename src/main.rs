@@ -50,6 +50,7 @@ mod arsenal;
 mod guns;
 mod health;
 mod hearing;
+mod holes;
 mod homes;
 mod homestead;
 mod hud;
