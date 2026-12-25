@@ -65,7 +65,7 @@
         campfire: Some((17.6, 20.6)),
     ),
     (
-        name: "pic_banner", time: 0.36, clear: Some(0.6), warm: 14, frames: 2,
+        name: "pic_banner", time: 0.36, clear: Some(0.6), warm: 14, frames: 2, own: true,
         view: Rail([(at: (-6224.0, -541.5, 1.10), look: (-6230.0, -552.0, 3.60), lens: Some(52.0)), (at: (-6224.0, -541.5, 1.10), look: (-6230.0, -552.0, 3.60), lens: Some(52.0))]),
         camp: (-6230.0, -552.0),
         own: true,
