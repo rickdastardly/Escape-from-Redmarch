@@ -56,13 +56,13 @@
         camp: (-95.0, 70.0),
     ),
     (
-        name: "pic_night", time: 0.752, clear: Some(0.6), warm: 48, frames: 14,
-        view: Rail([(at: (18.8, 14.7, 1.5), look: (20.4, 20.4, 1.5), lens: Some(46.0)), (at: (18.8, 14.7, 1.5), look: (20.4, 20.4, 1.5), lens: Some(46.0))]),
+        name: "pic_night", time: 0.752, clear: Some(0.6), warm: 60, frames: 16,
+        view: Rail([(at: (13.4, 15.1, 1.7), look: (21.0, 20.9, 1.35), lens: Some(50.0)), (at: (13.4, 15.1, 1.7), look: (21.0, 20.9, 1.35), lens: Some(50.0))]),
         camp: (20.0, 20.0),
         from: Some(((800.0, 700.0), 0.32)),
         decoy: Some((-14.0, 20.0)),
         foes: [(at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)), (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)), (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u))],
-        campfire: Some((22.4, 21.6)),
+        campfire: Some((17.6, 20.6)),
     ),
     (
         name: "pic_banner", time: 0.36, clear: Some(0.6), warm: 14, frames: 2,
