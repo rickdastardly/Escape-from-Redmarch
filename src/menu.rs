@@ -58,7 +58,7 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "30";
+pub const BUILD: &str = "31";
 const NEWS: [(&str, &str); 8] = [
     ("Sixteen kilometres of it", "Twelve territories and eight cities, with villages all the way between them."),
     ("Markets", "Twenty-four, with prices that move. Fill a truck and sell straight out of the back."),

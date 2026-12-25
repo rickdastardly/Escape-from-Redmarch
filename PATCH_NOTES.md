@@ -4,24 +4,35 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
-### Next: homes people lived in, demo build 31
+### 25 Dec: homes people lived in, demo build 31
+
+**Homes**
 
 - **Every house and flat is a home now.** There's paper on the walls of the front room, a fireplace with books either side, curtains, radiators, a rug and a lamp. Behind it there's a kitchen: a sink, a cooker, tiles, cupboards (some still open), a table laid for tea and a chair knocked over in the rush.
 - **More to search.** Fridges, kitchen cupboards and dressers can all have something left in them.
-- Bigger flats have a bed you can sleep in.
-- Shops, cafes and chemists have proper counters to stand the till on. The flats in tower blocks have wallpaper, gathered curtains, quilts and pictures, and some have a kitchen too.
+- The flats in tower blocks have wallpaper, gathered curtains, quilts and pictures. Some have a kitchen too, and bigger ones have a bed you can sleep in.
+- Washing on the lines behind the houses hangs like washing: folded sheets, shirts and trousers on pegs.
+- The desk that stood across the back door of nearly every house has gone to the front room, so you can always get out the back.
+
+**Everywhere else indoors**
+
 - **Schools, hospitals, police stations and offices look like it.** Classrooms have the last lesson still on the blackboard, a globe and a map. Wards have lockers, drips, folding screens and an eye chart. Offices have lamps, typewriters, telephones and a board of notices, and the cells have a toilet and a bucket.
 - **The grand hotel is worth a visit.** Breakfast is laid in the dining room, and the suites have rugs, armchairs, pictures and books.
 - **Sheds are workshops.** There are benches with a vice and tools hung up behind them, and enamel lamps under the roof.
+- Shops, cafes and chemists have proper counters to stand the till on.
 - Doors inside big buildings are panelled, with brass handles, not plain black slabs.
+
+**Camps and fights**
+
 - **Camps look lived in.** There are logs to sit on round the fire, a pot hung over it and firewood cut for the night. By the huts there's a table to eat at and washing under the eaves, and the bunks have proper pillows and blankets.
 - **Attackers mean it.** Anyone sent to take a place off you works in from cover to cover, and now and then one charges while the others keep your head down.
-- The desk that stood across the back door of every house has gone to the front room, so you can always get out the back.
+
+**Smaller things**
+
 - The build menu is narrower, so it no longer covers your health, food and water.
 - What people say to you now shows above the build menu, not on top of it.
 - Tidier bags: the sort button keeps clear of your prison pocket, and the key case has room for its heading.
 - Fixed a task you could get stuck on: the places to leave stone and wood in Windle could end up one on top of the other. Things to do never crowd each other now.
-- Washing on the lines behind the houses hangs like washing: folded sheets, shirts and trousers on pegs.
 - The armour carrier sits snug against your back, and the medkit's picture fills its slot.
 
 ---
