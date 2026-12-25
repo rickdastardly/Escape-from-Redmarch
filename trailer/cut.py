@@ -18,7 +18,7 @@ bar 5, beat 2, both from 0). Moving the music moves everything pinned to it.
 """
 import glob, json, math, os, re, subprocess, sys
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(HERE)
@@ -103,9 +103,14 @@ class Shot:
             im = ImageEnhance.Contrast(im).enhance(g.get('contrast', 1.0) * g.get('punch', {}).get(self.name, 1.0))   # "punch": more contrast for one hazy shot
             im = ImageEnhance.Color(im).enhance(g.get('colour', 1.0))
             # "shade": how much of the colour to take out of the darkest parts, which go blue under a clear sky.
-            if g.get('shade'):
+            # Then whatever's still bluest of all in the dark goes grey, so that black steel and tarmac stay black.
+            if g.get('shade') and self.name not in g.get('moonlit', []):
                 grey = im.convert('L')
-                im = Image.composite(im.convert('L').convert('RGB'), im, grey.point([int(255 * g['shade'] * max(0.0, 1 - v / 110)) for v in range(256)]))
+                im = Image.composite(grey.convert('RGB'), im, grey.point([int(255 * g['shade'] * max(0.0, 1 - v / 110)) for v in range(256)]))
+                r, green, b = im.split()
+                blue = ImageChops.subtract(b, ImageChops.lighter(r, green)).point([min(255, v * 40) for v in range(256)])
+                dark = grey.point([int(230 * max(0.0, min(1.0, (150 - v) / 50))) for v in range(256)])
+                im = Image.composite(grey.convert('RGB'), im, ImageChops.multiply(blue, dark))
             lift = g.get('lift', {}).get(self.name)
             self.cache[i] = ImageEnhance.Brightness(im).enhance(lift) if lift else im
         return self.cache[i]
