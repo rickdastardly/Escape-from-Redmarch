@@ -102,6 +102,10 @@ class Shot:
             g = T.get('grade', {})
             im = ImageEnhance.Contrast(im).enhance(g.get('contrast', 1.0) * g.get('punch', {}).get(self.name, 1.0))   # "punch": more contrast for one hazy shot
             im = ImageEnhance.Color(im).enhance(g.get('colour', 1.0))
+            # "shade": how much of the colour to take out of the darkest parts, which go blue under a clear sky.
+            if g.get('shade'):
+                grey = im.convert('L')
+                im = Image.composite(im.convert('L').convert('RGB'), im, grey.point([int(255 * g['shade'] * max(0.0, 1 - v / 110)) for v in range(256)]))
             lift = g.get('lift', {}).get(self.name)
             self.cache[i] = ImageEnhance.Brightness(im).enhance(lift) if lift else im
         return self.cache[i]
