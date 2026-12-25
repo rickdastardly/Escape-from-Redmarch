@@ -100,6 +100,10 @@ class Shot:
                 raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{(i + 0.25) / SRC:.4f}', '-i', self.film, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
                 im = Image.frombytes('RGB', (self.w, self.h), raw)
             g = T.get('grade', {})
+            # "haze": the darkest a hazy view gets, taken back down to black.
+            a = g.get('haze', {}).get(self.name, 0)
+            if a:
+                im = im.point([max(0, min(255, int((v - a) * 250 / (250 - a)))) for v in range(256)] * 3)
             im = ImageEnhance.Contrast(im).enhance(g.get('contrast', 1.0) * g.get('punch', {}).get(self.name, 1.0))   # "punch": more contrast for one hazy shot
             im = ImageEnhance.Color(im).enhance(g.get('colour', 1.0))
             # "shade": how much of the colour to take out of the darkest parts, which go blue under a clear sky.
@@ -365,7 +369,7 @@ def film(out):
     enc = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', 'sound.wav', '-c:v', 'libx264', '-preset', 'veryfast' if QUICK else 'slow', '-crf', '24' if QUICK else '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', out], stdin=subprocess.PIPE)
     n = int(END * FPS)
     # Five seconds at a time, shared between the processors.
-    with multiprocessing.Pool() as pool:
+    with multiprocessing.Pool(int(os.environ.get('JOBS', 0)) or None) as pool:
         for a in range(0, n, FPS * 5):
             for im in pool.imap(drawn, range(a, min(n, a + FPS * 5)), 5):
                 enc.stdin.write(im)
