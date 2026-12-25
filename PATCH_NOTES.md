@@ -26,6 +26,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Weather.** Some days are clear and some are grey, and everybody in a shared world has the same one. If you'd rather have it one way all the time, it's under Settings.
 - Brighter days, richer colour, and warm light in the shade beside a sunny wall.
 - **Walls show their age.** Render has cracked and dropped off to leave the bricks bare, and concrete has the marks of its boards and the odd rusting bar.
+- **Shadows right across a town.** From a hill, the streets used to be lit as if nothing stood over them. The last shadow setting now reaches half a kilometre.
 
 **Hands and feet**
 
@@ -34,6 +35,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **A pickaxe takes two hands,** and has a steel head on it.
 - Anybody stepping sideways shuffles properly, without crossing their legs.
 - The AK-74M and its family are matt black, as they should be.
+- The L85's hand guard has its proper rounded shape, with slots and grip lines.
 
 **Cities**
 

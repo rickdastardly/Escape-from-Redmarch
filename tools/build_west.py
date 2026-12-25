@@ -471,11 +471,20 @@ def l85():
     pad = slab("pad", "rubber", [(0.3240, bore + 0.0160), (0.3400, bore + 0.0120), (0.3400, bore - 0.0820), (0.3240, bore - 0.0880)], -0.0188, 0.0188, 0.0040, 3)
     ridges = [box("r", "rubber", (-0.0170, bore - 0.0780 + k * 0.0090, 0.3385), (0.0170, bore - 0.0738 + k * 0.0090, 0.3412), 0.0008) for k in range(10)]
     cheek = loft("cheek", gr, [section(z, 0.0200, 0.0245, -0.0120) for z in (0.2380, 0.1720)], bevel=0.0026, seg=3)
-    # The hand guard: three sides of green plastic with slots, and the gas parts over the barrel.
-    hg = slab("hand", gr, [(-0.1000, bore + 0.0200), (-0.1000, bore - 0.0390), (-0.1100, bore - 0.0440), (-0.2700, bore - 0.0400), (-0.2820, bore - 0.0320), (-0.2860, bore - 0.0150), (-0.2860, bore + 0.0170), (-0.2800, bore + 0.0225), (-0.1040, bore + 0.0240)], -0.0226, 0.0226, 0.0075, 4)
-    slots = [box("s", "hole", *(sorted_box((s * 0.0190, y - 0.0042, -0.1360 - k * 0.0300), (s * 0.03, y + 0.0042, -0.1540 - k * 0.0300)))) for s in (-1, 1) for y in (bore + 0.0080, bore - 0.0120) for k in range(5)]
+    # The hand guard: green plastic, round-shouldered, narrower at the front, with slots to let the heat out.
+    def grips(z, w, top, low, k=0.62):
+        return [(w * math.copysign(abs(math.cos(a)) ** k, math.cos(a)), bore + (top if math.sin(a) > 0 else low) * math.copysign(abs(math.sin(a)) ** k, math.sin(a)), z) for a in [2 * math.pi * i / 40 for i in range(40)]]
+    hg = loft("hand", gr, [grips(*q) for q in (
+        (-0.0990, 0.0205, 0.0215, 0.0375), (-0.1010, 0.0228, 0.0242, 0.0405), (-0.1080, 0.0236, 0.0250, 0.0420), (-0.1190, 0.0236, 0.0250, 0.0420),
+        (-0.1220, 0.0222, 0.0236, 0.0405), (-0.2560, 0.0212, 0.0226, 0.0370), (-0.2590, 0.0224, 0.0238, 0.0380), (-0.2740, 0.0220, 0.0234, 0.0370), (-0.2830, 0.0205, 0.0215, 0.0330), (-0.2860, 0.0180, 0.0190, 0.0290))], bevel=0.0009, limit=22)
+    # (Long slots with round ends, in two rows a side, and a row of little ones along the top.)
+    def slot(x0, x1, y, z, long, r):
+        return slab("s", "hole", [(z + sx * (long / 2 - r) + r * math.cos(a), y + r * math.sin(a)) for sx, start in ((1, -0.5), (-1, 0.5)) for a in [math.pi * (start + i / 6) for i in range(7)]], x0, x1)
+    slots = [slot(*sorted((s * 0.0165, s * 0.03)), y, -0.1400 - k * 0.0245, 0.0170, 0.0034) for s in (-1, 1) for y in (bore + 0.0095, bore - 0.0080) for k in range(5)]
     hg = cut(hg, *slots)
-    ribs = [box("rb", gr, (-0.0150, bore - 0.0452 + 0.0040 * k / 11, -0.1220 - k * 0.0130 - 0.0036), (0.0150, bore - 0.0400, -0.1220 - k * 0.0130), 0.0008) for k in range(11)]
+    # A finer grip between the slots and underneath: raised lines along the sides.
+    lines = [rod("ln", gr, [(s * 0.0214, bore + y, -0.1290), (s * 0.0205, bore + y, -0.2500)], 0.0009, 8) for s in (-1, 1) for y in (0.0008, -0.0165, -0.0200, -0.0235)]
+    ribs = [box("rb", gr, (-0.0130, bore - 0.0418 + 0.0034 * k / 9, -0.1290 - k * 0.0130 - 0.0036), (0.0130, bore - 0.0370 + 0.0034 * k / 9, -0.1290 - k * 0.0130), 0.0008) for k in range(10)]
     ba = round_z("barrel", st, [(-0.2000, 0.0098), (-0.4000, 0.0094)], B, 32, bevel=0.0004)
     gasb = slab("gas", st, [(-0.3080, bore - 0.0120), (-0.2860, bore - 0.0120), (-0.2860, bore + 0.0260), (-0.3080, bore + 0.0230)], -0.0095, 0.0095, 0.0018)
     plug = round_z("plug", st, [(-0.3200, 0.0056), (-0.3040, 0.0062)], (0, bore + 0.0165), 18, bevel=0.0006)
@@ -494,7 +503,7 @@ def l85():
     post = box("post", st, (-0.0009, bore + 0.0540, -0.2980), (0.0009, sy, -0.2962), 0.0002)
     sling = rod("sling", st, bend([(-0.0190, bore - 0.0500, 0.2960), (-0.0225, bore - 0.0560, 0.2960), (-0.0225, bore - 0.0760, 0.2960), (-0.0190, bore - 0.0800, 0.2960)], 5), 0.0014, 8)
     part("body", up, *seams, low, *catch, grip, guard, *safe, *sel, *pins, foot, carry, *ears, bridge, eye, sling)
-    part("barrel", ba, gasb, plug, hid, mast, *fears, ffoot, post, hg, *ribs)
+    part("barrel", ba, gasb, plug, hid, mast, *fears, ffoot, post, hg, *lines, *ribs)
     part("stock", butt, pad, *ridges, cheek)
     part("trigger", trig)
     part("Shutter_l85", bolt)
