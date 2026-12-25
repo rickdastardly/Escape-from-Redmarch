@@ -40,6 +40,11 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Camps look lived in.** There are logs to sit on round the fire, a pot hung over it and firewood cut for the night. By the huts there's a table to eat at and washing under the eaves, and the bunks have proper pillows and blankets.
 - **Attackers mean it.** Anyone sent to take a place off you works in from cover to cover, and now and then one charges while the others keep your head down.
 
+**Getting it**
+
+- **The launcher updates the game by itself.** It looks when you open it, every so often after that, and when you've finished playing. You can always play first, and there's a switch if you'd rather press Update yourself.
+- **On a Mac and on Linux too.** The Mac has a disk image to drag the game off, for Apple silicon. Linux has an installer that puts it in your menu.
+
 **Smaller things**
 
 - The build menu is narrower, so it no longer covers your health, food and water.

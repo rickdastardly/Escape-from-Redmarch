@@ -317,14 +317,23 @@ impl Job {
 
 /// The newest build there is to download, if GitHub will say.
 pub fn newest() -> Option<String> {
-    newest_at(&THE_GAME.url())
+    let at = sent_to(&THE_GAME.url())?;
+    // (A release can be up for a while before its files are.)
+    asking().head(&at).call().ok().filter(|a| a.status().is_success() || a.status().is_redirection())?;
+    build_in(&at)
+}
+
+fn newest_at(url: &str) -> Option<String> {
+    build_in(&sent_to(url)?)
+}
+
+fn asking() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12))).user_agent("game-setup/1.0").max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into()
 }
 
 /// The front door sends you on to `.../download/demo-build-29/...`, which says which it is.
-fn newest_at(url: &str) -> Option<String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12))).user_agent("game-setup/1.0").max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into();
-    let answer = agent.head(url).call().ok()?;
-    build_in(answer.headers().get("location")?.to_str().ok()?)
+fn sent_to(url: &str) -> Option<String> {
+    Some(asking().head(url).call().ok()?.headers().get("location")?.to_str().ok()?.to_string())
 }
 
 fn build_in(address: &str) -> Option<String> {

@@ -87,6 +87,9 @@ struct Launcher {
     /// What to say about how the game ended, if it didn't end well.
     ended: Option<&'static str>,
     job: Option<Arc<Job>>,
+    /// Whether it fetches a new build by itself, and the last one it did that for.
+    by_itself: bool,
+    tried: Option<String>,
     /// A newer launcher has been put in this one's place.
     fresh: Arc<AtomicBool>,
     /// Which build's notes are open.
@@ -162,6 +165,8 @@ impl Launcher {
             game: None,
             ended: None,
             job: None,
+            by_itself: !by_hand().exists(),
+            tried: None,
             fresh: Default::default(),
             build: 0,
             name: String::new(),
@@ -202,6 +207,28 @@ impl Launcher {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
             Err(_) => self.ended = Some("The game wouldn't start. Press Update to put its files back in place."),
+        }
+    }
+
+    fn working(&self) -> bool {
+        self.job.as_ref().is_some_and(|j| !matches!(j.now(), Stage::Done | Stage::Failed(_) | Stage::Stopped))
+    }
+
+    /// The build that's out, when it isn't the one that's here. (A copy that doesn't say which it is,
+    /// unpacked by hand say, is left to its owner.)
+    fn newer(&self) -> Option<String> {
+        let newest = look(&self.known).newest.clone()?;
+        THE_GAME.build_here(&self.dir).filter(|h| *h != newest).map(|_| newest)
+    }
+
+    /// Fetch what's new without being asked, once for each build. Whoever stopped it meant it.
+    fn keep_up(&mut self, ctx: &egui::Context) {
+        if !self.by_itself || self.game.is_some() || self.working() || look(&self.known).newest == self.tried {
+            return;
+        }
+        if let Some(n) = self.newer() {
+            self.tried = Some(n);
+            self.update_game(ctx);
         }
     }
 
@@ -304,6 +331,11 @@ fn kept() -> PathBuf {
     pc::mine().join("pass")
 }
 
+/// There's a file here when they'd rather press Update themselves.
+fn by_hand() -> PathBuf {
+    pc::mine().join("update-by-hand")
+}
+
 /// The pass has been called in, or has run out.
 fn out(k: &mut Known) {
     _ = std::fs::remove_file(kept());
@@ -315,9 +347,16 @@ fn out(k: &mut Known) {
 fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
     let (k, c) = (known.clone(), ctx.clone());
     std::thread::spawn(move || {
-        let n = work::newest();
-        look(&k).newest = n;
-        c.request_repaint();
+        loop {
+            // (One it couldn't ask about is no reason to forget what it knew.)
+            let n = work::newest();
+            let known = n.is_some();
+            if known {
+                look(&k).newest = n;
+                c.request_repaint();
+            }
+            std::thread::sleep(Duration::from_secs(60 * if known { 20 } else { 3 }));
+        }
     });
     std::thread::spawn(move || {
         let mut round = 0u32;
@@ -458,6 +497,8 @@ impl eframe::App for Launcher {
                     let bad = !matches!(done, Ok(Some(s)) if s.success());
                     self.ended = bad.then_some(if since.elapsed().as_secs() < 20 { "The game closed as soon as it started." } else { "The game stopped by itself. Your last autosave is safe." });
                     self.game = None;
+                    // (Now's the time for one that came out while they played, or that they put off.)
+                    self.tried = None;
                     look(&self.known).playing = false;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -470,7 +511,8 @@ impl eframe::App for Launcher {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
-        if self.job.as_ref().is_some_and(|j| !matches!(j.now(), Stage::Done | Stage::Failed(_) | Stage::Stopped)) {
+        self.keep_up(ctx);
+        if self.working() {
             ctx.request_repaint_after(Duration::from_millis(60));
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BACK)).show(ctx, |ui| self.draw(ui));
@@ -1061,8 +1103,7 @@ impl Launcher {
             (k.newest.clone(), k.site.clone().flatten())
         };
         let (there, here) = (THE_GAME.here(&self.dir), THE_GAME.build_here(&self.dir));
-        // (A copy that doesn't say which it is, unpacked by hand say, is left to its owner.)
-        let old = there && here.is_some() && newest.is_some() && here != newest;
+        let old = there && self.newer().is_some();
         let big = Rect::from_min_size(pos2(SIZE.x - EDGE - 250.0, FOOT + 20.0), vec2(250.0, 60.0));
         let mid = FOOT + 50.0;
         let words = |a: &str, b: &str, c: Color32| {
@@ -1087,7 +1128,18 @@ impl Launcher {
             let bar = Rect::from_min_max(pos2(EDGE, FOOT + 50.0), pos2(big.min.x - 40.0, FOOT + 60.0));
             p.rect_filled(bar, CornerRadius::ZERO, Color32::from_rgb(44, 42, 37));
             p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, bar.height())), CornerRadius::ZERO, GOLD);
-            if button(ui, big, "Stop", false, *n != Stage::Placing) {
+            // An evening's play doesn't have to wait for a download: it carries on from there afterwards.
+            if there && matches!(n, Stage::Fetching { .. }) {
+                let small = |x: f32| Rect::from_min_size(big.min + vec2(x, 0.0), vec2(119.0, 60.0));
+                if button(ui, small(0.0), "Play first", true, true) {
+                    self.job.iter().for_each(|j| j.stop.store(true, Ordering::Relaxed));
+                    self.play(&ctx, None);
+                    return;
+                }
+                if button(ui, small(131.0), "Stop", false, true) {
+                    self.job.iter().for_each(|j| j.stop.store(true, Ordering::Relaxed));
+                }
+            } else if button(ui, big, "Stop", false, *n != Stage::Placing) {
                 self.job.iter().for_each(|j| j.stop.store(true, Ordering::Relaxed));
             }
             return;
@@ -1117,6 +1169,14 @@ impl Launcher {
             _ if old => words(&format!("Demo build {} is out", newest.as_deref().unwrap_or_default()), &format!("You have build {}. Your saves and settings stay as they are.", here.as_deref().unwrap_or_default()), PALE),
             _ if there => words(&build, if newest.is_some() && here == newest { "You have the newest." } else { "Ready to play." }, PALE),
             _ => words("The game isn't in this folder yet", "It's about 2 GB to download.", PALE),
+        }
+        // (Bad news needs the room.)
+        if there && self.ended.is_none() && !matches!(now, Some(Stage::Failed(_))) {
+            let at = pos2(big.min.x - if old { 158.0 } else { 40.0 }, mid);
+            if link(ui, at, Align2::RIGHT_CENTER, if self.by_itself { "Updates by itself: on" } else { "Updates by itself: off" }, semi(15.0)) {
+                self.by_itself = !self.by_itself;
+                _ = if self.by_itself { std::fs::remove_file(by_hand()) } else { std::fs::create_dir_all(pc::mine()).and_then(|()| std::fs::write(by_hand(), "")) };
+            }
         }
         if there && old {
             if button(ui, Rect::from_min_size(big.min - vec2(134.0, -8.0), vec2(118.0, 44.0)), "Play", false, true) {
