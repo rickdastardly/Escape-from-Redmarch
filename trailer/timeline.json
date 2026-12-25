@@ -24,7 +24,7 @@
 
     { "at": "4:0",   "shot": "day_drive" },
     { "at": "4:2",   "shot": "day_pass",       "from": 12, "zoom": [1.18, 1.32], "centre": [0.36, 0.42] },
-    { "at": "5:0",   "shot": "fp_felling",     "from": 90, "zoom": [1.1, 1.12], "centre": [0.3, 0.5] },
+    { "at": "5:0",   "shot": "fp_felling",     "from": 66, "speed": 1.4, "zoom": [1.1, 1.12], "centre": [0.3, 0.5] },
     { "at": "6:0",   "shot": "your_banner",    "zoom": [1.0, 1.03] },
     { "at": "7:0",   "shot": "fp_breaking",    "from": 34 },
 
