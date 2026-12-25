@@ -97,7 +97,7 @@ pub fn sandbag(size: Vec3, seed: u32, rings: u32, sides: u32) -> (Vec<Vec3>, Vec
         let pucker = 0.05 * (end - 0.55).max(0.0) * (a * 9.0 + c(3) * 6.0).sin();
         let y = sq(s, 0.8) * fat * if s < 0.0 { 0.9 } else { 1.0 };
         let droop = -0.35 * (end - 0.8).max(0.0);
-        Vec3::new(u * half.x * (1.0 - 0.05 * k * k * (1.0 - fat)), (y * lump + 0.05 * s + pucker * s.signum() + droop) * half.y, sq(k, 0.72) * deep * lump * half.z)
+        Vec3::new(u * half.x * (1.0 - 0.05 * k * k * end.powi(4)), (y * lump + 0.05 * s + pucker * s + droop) * half.y, sq(k, 0.72) * deep * lump * half.z)
     };
     let round = 2.0 * (size.y + size.z) * 0.86;
     let (u0, v0) = (c(4), c(5));
@@ -107,11 +107,9 @@ pub fn sandbag(size: Vec3, seed: u32, rings: u32, sides: u32) -> (Vec<Vec3>, Vec
         let u = sq((i as f32 / rings as f32 * 2.0 - 1.0).clamp(-1.0, 1.0), 0.7);
         for j in 0..=sides {
             let a = j as f32 / sides as f32 * TAU;
-            let (p, e) = (at(u, a), 0.02);
-            let long = at((u + e).min(1.0), a) - at((u - e).max(-1.0), a);
-            let about = at(u, a + 0.12) - at(u, a - 0.12);
+            let p = at(u, a);
             pos.push(p);
-            nrm.push(long.cross(about).normalize_or(Vec3::Y));
+            nrm.push(Vec3::ZERO);
             uv.push([u0 + p.x / 0.5, v0 - j as f32 / sides as f32 * round / 0.5]);
         }
     }
@@ -119,9 +117,20 @@ pub fn sandbag(size: Vec3, seed: u32, rings: u32, sides: u32) -> (Vec<Vec3>, Vec
         for j in 0..sides {
             let a = i * (sides + 1) + j;
             let b = a + sides + 1;
-            idx.extend([a, b, a + 1, a + 1, b, b + 1]);
+            for t in [[a, b, a + 1], [a + 1, b, b + 1]] {
+                let [p, q, r] = t.map(|k| pos[k as usize]);
+                let n = (q - p).cross(r - p);
+                t.iter().for_each(|k| nrm[*k as usize] += n);
+                idx.extend(t);
+            }
         }
     }
+    // The cloth goes all the way round: its two edges are one.
+    for i in 0..=rings {
+        let (a, b) = ((i * (sides + 1)) as usize, (i * (sides + 1) + sides) as usize);
+        (nrm[a], nrm[b]) = (nrm[a] + nrm[b], nrm[a] + nrm[b]);
+    }
+    nrm.iter_mut().for_each(|n: &mut Vec3| *n = n.normalize_or(Vec3::Y));
     (pos, nrm, uv, idx)
 }
 
