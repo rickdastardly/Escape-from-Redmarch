@@ -121,6 +121,7 @@ mod trailer;
 mod trees;
 mod village;
 mod voice;
+mod washing;
 mod weapons;
 mod world;
 

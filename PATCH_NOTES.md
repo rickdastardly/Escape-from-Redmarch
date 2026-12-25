@@ -10,6 +10,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - What people say to you now shows above the build menu, not on top of it.
 - Tidier bags: the sort button keeps clear of your prison pocket, and the key case has room for its heading.
 - Fixed a task you could get stuck on: the places to leave stone and wood in Windle could end up one on top of the other. Things to do never crowd each other now.
+- Washing on the lines behind the houses hangs like washing: folded sheets, shirts and trousers on pegs.
 - The armour carrier sits snug against your back, and the medkit's picture fills its slot.
 
 ---

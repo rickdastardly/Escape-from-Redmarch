@@ -239,17 +239,24 @@ fn back_yard(b: &mut Builder, o: &Spot, w: f32, kind: Kind, nth: usize, rng: &mu
         }
         for dz in [-0.26, 0.26] {
             b.wire(o.at(x0, 2.0, z + dz), o.at(x1, 2.0, z + dz), 0.10);
-            let mut x = x0 + rng.random_range(0.3..0.9);
-            while x < x1 - 0.8 {
-                let (cw, ch) = (rng.random_range(0.45..1.1f32).min(x1 - x - 0.2), rng.random_range(0.55..1.15f32));
-                if rng.random_bool(0.55) {
-                    let cloth = b.kit.curtains[rng.random_range(0..b.kit.curtains.len())].clone();
-                    let sway = rng.random_range(-0.07..0.07f32);
-                    let along = ((x + cw * 0.5 - x0) / (x1 - x0)).clamp(0.0, 1.0);
-                    let hang = 1.985 - 0.10 * 4.0 * along * (1.0 - along);
-                    b.board(Transform::from_translation(o.at(x + cw * 0.5, hang - ch * 0.5, z + dz + sway * ch * 0.5)).with_rotation(o.rot * Quat::from_rotation_x(-sway)), Vec3::new(cw, ch, 0.012), cloth, 1.0);
+            // (The line sags a tenth of a metre in the middle.)
+            let sag = |x: f32| {
+                let t = ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+                0.10 * 4.0 * t * (1.0 - t)
+            };
+            let mut x = x0 + rng.random_range(0.15..0.7);
+            loop {
+                let what = crate::washing::Wash::any(rng);
+                let wide = what.width();
+                if x + wide > x1 - 0.12 {
+                    break;
                 }
-                x += cw + rng.random_range(0.08..0.5);
+                if rng.random_bool(0.72) {
+                    let mid = x + wide * 0.5;
+                    let linen = b.kit.linen[rng.random_range(0..b.kit.linen.len())].clone();
+                    crate::washing::peg(b, what, o.at(mid, 2.0 - sag(mid), z + dz), o.rot, |by| sag(mid + by) - sag(mid), linen, rng);
+                }
+                x += wide + rng.random_range(0.06..0.35);
             }
         }
     } else if room > 2.6 {
