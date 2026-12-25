@@ -386,8 +386,10 @@ def fit():
         m.disc((sd * .776, .965, -.70), x, Y, .072, "speaker", light=.95)
         m.tube([(sd * .815, .935, -.44), (sd * .775, .935, -.44)], .014, "chrome", 12); m.tube([(sd * .775, .935, -.44), (sd * .770, .905, -.385)], .007, "chrome", 8); m.ball((sd * .757, .905, -.385), .013, "black", a=10, b=7)
     # Sun visors, and what's tucked behind one of them.
-    for x in (-.47, .47): T = rot("x", 1.10); m.box((x, 1.832, -.755), (.215, .068, .010), "leather", T, light=.8)
-    T = rot("x", 1.10); m.quad(np.array((-.40, 1.832, -.755)) + T @ (Z * -.0125), T @ (-X * .045), T @ (Y * .031), "photo", light=.95)
+    for x in (-.47, .47):
+        T = rot("x", 1.32); m.box((x, 1.842, -.755), (.205, .064, .008), "leather", T, {"+z": "trim", "-z": "trim"}, light=.8)
+        m.tube([(x - .19, 1.846, -.822), (x + .19, 1.846, -.822)], .005, "black", 8)
+    T = rot("x", 1.32); m.quad(np.array((-.40, 1.842, -.755)) + T @ (Z * -.0125), T @ (-X * .045), T @ (Y * .031), "photo", light=.95)
     m.box((.70, 1.300, -.9665), (.058, .012, .001), "black", rot("x", -.10), {"+z": "art"}, light=1)
     m.write("cab_fit")
 

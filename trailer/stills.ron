@@ -17,9 +17,9 @@
         camp: (0.00, -6880.0),
     ),
     (
-        name: "pic_queenswell", time: 0.705, clear: Some(0.4), warm: 14, frames: 2,
-        view: Rail([(at: (-6900.0, -6416.0, 34.0), look: (-6900.0, -6590.0, 16.0), lens: Some(50.0)), (at: (-6900.0, -6416.0, 34.0), look: (-6900.0, -6590.0, 16.0), lens: Some(50.0))]),
-        camp: (-6900.0, -6520.0),
+        name: "pic_queenswell", time: 0.7, clear: Some(0.4), warm: 14, frames: 2,
+        view: Rail([(at: (-6946.0, -6732.0, 34.0), look: (-6884.0, -6622.0, 9.00), lens: Some(50.0)), (at: (-6946.0, -6732.0, 34.0), look: (-6884.0, -6622.0, 9.00), lens: Some(50.0))]),
+        camp: (-6890.0, -6640.0),
     ),
     (
         name: "pic_aldous", time: 0.35, clear: Some(0.4), warm: 14, frames: 2,

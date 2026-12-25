@@ -390,12 +390,12 @@
         camp: (100.0, 6950.0),
     ),
     (
-        name: "queenswell_over", time: 0.715, clear: Some(0.2), warm: 24, frames: 80,
+        name: "queenswell_over", time: 0.70, clear: Some(0.4), warm: 24, frames: 80,
         view: Rail([
-            (at: (-6900.0, -6416.0, 34.0), look: (-6900.0, -6590.0, 16.0)),
-            (at: (-6896.0, -6436.0, 29.0), look: (-6896.0, -6610.0, 14.0)),
+            (at: (-6954.0, -6742.0, 38.0), look: (-6886.0, -6625.0, 9.0)),
+            (at: (-6938.0, -6724.0, 32.0), look: (-6882.0, -6618.0, 9.0)),
         ]),
-        camp: (-6900.0, -6520.0),
+        camp: (-6890.0, -6640.0),
     ),
     (
         name: "orrin_over", time: 0.40, clear: Some(0.4), warm: 24, frames: 80,
