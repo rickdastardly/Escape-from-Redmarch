@@ -105,7 +105,21 @@ fn canvas_mesh(seed: f32, ground: &impl Fn(f32, f32) -> f32) -> Mesh {
         let k = 0.34 + 0.06 * wobble(x * 2.0, z * 2.0);
         (Vec3::new(x, ground(x, z) + 0.025, z), [k, k * 0.96, k * 0.85, 1.0])
     });
-    mb.build_smooth(0.0)
+    lay_weave(mb.build_smooth(0.0))
+}
+
+/// Lays the weave along the cloth, in metres: down the slopes, and flat across the ends and floor.
+fn lay_weave(mut m: Mesh) -> Mesh {
+    use bevy::mesh::VertexAttributeValues::Float32x3;
+    let (Some(Float32x3(pos)), Some(Float32x3(nrm))) = (m.attribute(Mesh::ATTRIBUTE_POSITION), m.attribute(Mesh::ATTRIBUTE_NORMAL)) else { return m };
+    let uv: Vec<[f32; 2]> = pos
+        .iter()
+        .zip(nrm)
+        .map(|(&[x, y, z], n)| if n[2].abs() > 0.7 { [x, -y] } else if n[1].abs() > 0.93 { [x, z] } else { [z, x.hypot(RIDGE - y)] })
+        .collect();
+    m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    let _ = m.generate_tangents();
+    m
 }
 
 /// Upright poles, the ridge pole and the pegs, in one mesh of rough timber.
@@ -180,7 +194,7 @@ pub fn spawn_tent(commands: &mut Commands, assets: &WorldAssets, meshes: &mut As
             let bed = crate::shelter::cushion(Vec3::new(0.31, 0.045, 0.92));
             p.spawn((Mesh3d(meshes.add(bed)), MeshMaterial3d(assets.bedroll_mat.clone()), Transform::from_xyz(-0.62, ground(-0.62, 0.3) + 0.07, 0.35)));
             let pillow = crate::shelter::cushion(Vec3::new(0.23, 0.065, 0.14));
-            p.spawn((Mesh3d(meshes.add(pillow)), MeshMaterial3d(assets.cloth_mat.clone()), Transform::from_xyz(-0.62, ground(-0.62, 1.1) + 0.17, 1.12)));
+            p.spawn((Mesh3d(meshes.add(pillow)), MeshMaterial3d(assets.bedroll_mat.clone()), Transform::from_xyz(-0.62, ground(-0.62, 1.1) + 0.17, 1.12)));
         })
         .id()
 }
