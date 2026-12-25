@@ -322,10 +322,12 @@
         name: "night_street", time: 0.752, clear: Some(0.6), warm: 60, frames: 100,
         from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (10.0, 15.4, 1.9), look: (22.0, 21.4, 1.2), lens: Some(46.0)),
-            (at: (11.0, 15.6, 1.8), look: (22.0, 21.0, 1.2), lens: Some(46.0)),
+            (at: (13.6, 15.2, 1.75), look: (21.0, 20.9, 1.2), lens: Some(44.0)),
+            (at: (14.4, 15.3, 1.65), look: (21.2, 20.7, 1.2), lens: Some(44.0)),
         ]),
         camp: (20.0, 20.0),
+        // Firing down the street, so that you see the guns side on.
+        decoy: Some((-14.0, 20.0)),
         foes: [
             (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
             (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
@@ -337,10 +339,12 @@
         name: "night_line", time: 0.752, clear: Some(0.6), warm: 48, frames: 80,
         from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (16.0, 14.8, 1.4), look: (20.6, 19.8, 1.25), lens: Some(40.0)),
-            (at: (15.5, 14.9, 1.35), look: (20.6, 19.7, 1.25), lens: Some(40.0)),
+            (at: (18.8, 14.9, 1.5), look: (20.4, 20.4, 1.25), lens: Some(40.0)),
+            (at: (18.2, 14.9, 1.45), look: (20.2, 20.4, 1.25), lens: Some(40.0)),
         ]),
         camp: (20.0, 20.0),
+        // Firing down the street, so that you see the guns side on.
+        decoy: Some((-14.0, 20.0)),
         foes: [
             (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
             (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
