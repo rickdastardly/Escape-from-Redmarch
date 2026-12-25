@@ -4,7 +4,7 @@
 
 A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, take on tasks from the survivors, choose which of seven factions to cross, and build something of your own: a base, a following, and the ground to keep them on.
 
-**Status:** early development, demo build 30. The whole of Redmarch is there: twelve territories, sixteen kilometres across, with eight cities five to ten minutes' drive apart.
+**Status:** early development, demo build 31. The whole of Redmarch is there: twelve territories, sixteen kilometres across, with eight cities five to ten minutes' drive apart.
 
 ![A fight in the street](media/trailer_still.jpg)
 
@@ -29,6 +29,20 @@ If you'd rather do it by hand, [the complete game is also there as one zip](../.
 Neither exe is code-signed yet, so Windows SmartScreen may warn you. Choose **More info**, then **Run anyway**.
 
 You need Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan. 8 GB of graphics memory is plenty for everything at its best. With less, the game loads smaller textures by itself. It also watches its own frame rate and turns down what costs most, and you can choose a quality preset in Esc > Settings.
+
+## Mac and Linux
+
+**Mac** (Apple silicon, macOS 12 or newer): [download the disk image](../../releases/latest/download/EscapeFromRedmarch-Mac.dmg), open it and drag the game onto Applications. It isn't signed by Apple yet, so the first time your Mac will refuse to open it: go to **System Settings > Privacy & Security** and choose **Open Anyway**. The first start can take a minute or two before anything shows.
+
+**Linux** (64-bit, Ubuntu 22.04 or anything as new, with Vulkan drivers): [download the installer](../../releases/latest/download/EscapeFromRedmarch-Linux.tar.gz), then:
+
+```sh
+tar xzf EscapeFromRedmarch-Linux.tar.gz
+cd EscapeFromRedmarch-Linux
+./install.sh
+```
+
+It fetches the rest of the game and puts it in your menu.
 
 ## Features so far
 
