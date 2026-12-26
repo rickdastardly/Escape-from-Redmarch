@@ -346,8 +346,8 @@ fn next(camp: &Camp, there: &Standing, terrain: &Terrain, colliders: &Colliders,
         // Then better: your own walls to stone, the fence, and steel for the gates and doors.
         .or_else(|| {
             let rank = |s: &Structure| match (s.piece, s.make) {
-                (Piece::Gate | Piece::Door, Make::Wood) => Some(0),
-                (Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole, Make::Wood) => Some(1),
+                (Piece::Gate | Piece::Door, Make::Wood | Make::Bound) => Some(0),
+                (Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole, Make::Wood | Make::Bound) => Some(1),
                 (Piece::Fence, Make::Wood) => Some(2),
                 (Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole, Make::Stone) => Some(3),
                 _ => None,

@@ -22,7 +22,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 #[derive(Component)]
 pub struct Dropped;
 
-/// The bag with what you had when you were last killed.
+/// A bag with what you had on you when you were killed.
 #[derive(Component)]
 pub struct Yours;
 
@@ -129,12 +129,9 @@ fn empty_out(inv: &mut Inventory) -> Vec<Item> {
     all
 }
 
-/// You were killed at `at`: what you had stays there, and only the pouch comes with you. There's
-/// one such bag at a time, so what was in the last one is gone.
-pub fn fall(commands: &mut Commands, inv: &mut Inventory, at: Vec3, last: impl Iterator<Item = Entity>) {
-    for e in last {
-        commands.entity(e).despawn();
-    }
+/// You were killed at `at`: what you had stays there until you come back for it, however many
+/// times that takes, and only the pouch comes with you. Each bag is on your map (minimap.rs).
+pub fn fall(commands: &mut Commands, inv: &mut Inventory, at: Vec3) {
     let all = empty_out(inv);
     if !all.is_empty() {
         commands.spawn((bag(GEAR, at, hold_all(all)), Yours));
@@ -534,14 +531,17 @@ mod tests {
         let mut c = w.commands();
         drop_at(&mut c, Vec3::X, vec![Item::loaded(ItemId::Slr, 3)]);
         let mut inv = crate::level::kit(24);
-        fall(&mut c, &mut inv, Vec3::Z, std::iter::empty());
+        fall(&mut c, &mut inv, Vec3::Z);
+        // Killed again on the way back for it: the first bag's still there, and so is the second.
+        fall(&mut c, &mut crate::level::kit(3), Vec3::NEG_Z * 40.0);
         let mut pack = Grid::new(5, 5);
         pack.insert(Item::new(ItemId::Wood, 9));
         c.spawn((bag(PACK, Vec3::Y, pack), Pack(Item::new(ItemId::HikingPack, 1))));
         w.flush();
         let text = w.run_system_once(|b: Bags| ron::to_string(&b.save()).unwrap()).unwrap();
         let count = |t: &str| ron::from_str::<Vec<BagSave>>(t).unwrap().iter().map(|b| (b.items().count(), b.yours, b.pack.is_some())).collect::<Vec<_>>();
-        assert_eq!(count(&text).len(), 3);
+        assert_eq!(count(&text).len(), 4);
+        assert_eq!(count(&text).iter().filter(|b| b.1).count(), 2, "a bag for each time you were killed");
         // Loading puts back what was saved, in place of what's there.
         let saved: Vec<BagSave> = ron::from_str(&text).unwrap();
         w.run_system_once(move |b: Bags, mut c: Commands| b.load(saved.clone(), &mut c)).unwrap();

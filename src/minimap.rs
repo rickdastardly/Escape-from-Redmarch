@@ -32,6 +32,8 @@ const INK: Color = Color::srgb(0.93, 0.91, 0.83);
 const GOLD: Color = Color::srgb(0.96, 0.78, 0.36);
 const RED: Color = Color::srgb(0.93, 0.24, 0.18);
 const AMBER: Color = Color::srgb(0.98, 0.66, 0.16);
+/// The colour of a skull.
+const BONE: Color = Color::srgb(0.96, 0.92, 0.82);
 const BLUE: Color = Color::srgb(0.42, 0.74, 1.0);
 const ORANGE: Color = Color::srgb(1.0, 0.55, 0.20);
 const GREEN: Color = Color::srgb(0.62, 0.86, 0.42);
@@ -186,6 +188,8 @@ pub enum Icon {
     Dot,
     Truck,
     Stall,
+    /// Where you were killed, with your gear still there.
+    Grave,
 }
 
 /// Something worth showing.
@@ -497,7 +501,7 @@ fn gather(
     flags: Res<Flags>,
     base: Res<BaseInfo>,
     (ties, drops, errands, trucks, driving): (Res<crate::factions::Ties>, Res<crate::airdrop::Drops>, Res<crate::errands::Errands>, Query<&crate::drive::Truck>, Res<crate::drive::Driving>),
-    friends: Res<crate::coop::Friends>,
+    (friends, fell): (Res<crate::coop::Friends>, Query<&Transform, With<crate::drops::Yours>>),
     (story, inv, clock): (Res<Story>, Res<crate::items::Inventory>, Res<crate::sky::DayClock>),
     mut wait: Local<u32>,
     mut spots: Local<Vec<Vec3>>,
@@ -524,6 +528,9 @@ fn gather(
     marks.spots.clone_from(&spots);
     for s in spots.iter() {
         marks.all.push(still(Icon::Task, s.xy(), GOLD, 19.0, true, ""));
+    }
+    for t in &fell {
+        marks.all.push(still(Icon::Grave, t.translation.xz(), BONE, 22.0, true, "Your gear"));
     }
     for f in &flags.0 {
         marks.all.push(still(Icon::Flag, *f, GREEN, 18.0, true, ""));
@@ -703,6 +710,10 @@ fn pins(
                     full.push(r);
                     say.push((to + Vec2::new(size * 0.62, -8.0), m.name.into(), m.tint.mix(&INK, 0.35), 13.0));
                 }
+            } else if !pane.big && m.icon == Icon::Grave {
+                // How far there is to go, whatever else is about.
+                let at = to - if whole { Vec2::new(0.0, -size * 0.6 - 2.0) } else { to.normalize_or_zero() * 19.0 } + Vec2::new(-15.0, if whole { 0.0 } else { -7.0 });
+                say.push((at, format!("{:.0} m", m.at.xz().distance(me.xz())), m.tint, 12.0));
             } else if !pane.big && matches!(m.icon, Icon::Task | Icon::Flag | Icon::Drop) {
                 // How far the nearest of those is.
                 let d = m.at.xz().distance(me.xz());

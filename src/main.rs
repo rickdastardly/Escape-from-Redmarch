@@ -49,6 +49,7 @@ mod gun_hud;
 mod gunfeel;
 mod arsenal;
 mod guns;
+mod haven;
 mod health;
 mod hearing;
 mod holes;

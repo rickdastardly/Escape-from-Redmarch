@@ -1384,7 +1384,7 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx, mut locks, mut chopped): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>),
+    (mut notify, mut sfx, mut locks, mut chopped, mut hewn): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>, MessageWriter<crate::building::Hewn>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
@@ -1439,6 +1439,8 @@ fn melee(
                     if let Some(rh) = colliders.raycast(o, d, reach) {
                         if let Some(e) = rh.entity {
                             let mut heard = 0.0;
+                            // Something you've built and thought better of (building.rs).
+                            hewn.write(crate::building::Hewn(e));
                             if let Ok(mut l) = locks.get_mut(e) {
                                 heard = crate::locks::CLATTER;
                                 if let Some(say) = crate::locks::strike(&mut l, tool) {

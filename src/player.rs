@@ -932,7 +932,7 @@ fn respawn(
     spawn: Res<SpawnPoint>,
     level: Res<crate::level::Level>,
     mut q: Query<(&mut Player, &mut Transform)>,
-    (mut commands, yours, mut notify): (Commands, Query<Entity, With<crate::drops::Yours>>, MessageWriter<Notify>),
+    (mut commands, mut notify): (Commands, MessageWriter<Notify>),
 ) {
     if *mode != UiMode::Dead || !keys.just_pressed(KeyCode::Space) {
         return;
@@ -942,10 +942,10 @@ fn respawn(
     // A name people know gets you a better kit (level.rs).
     let mut kit = crate::level::kit(level.level());
     if let Ok((mut p, mut tr)) = q.single_mut() {
-        crate::drops::fall(&mut commands, &mut inv, tr.translation, yours.iter());
+        crate::drops::fall(&mut commands, &mut inv, tr.translation);
         std::mem::swap(&mut kit.pouch, &mut inv.pouch);
         *inv = kit;
-        notify.write(Notify("Your gear is where you fell. Get to it before you're killed again, or it's gone.".into()));
+        notify.write(Notify("Your gear is where you fell, marked with a skull on your map. It stays there till you fetch it.".into()));
         tr.translation = spawn.0 + Vec3::Y * 0.2;
         *p = Player { yaw: p.yaw, pace: p.pace, knack: p.knack, ..default() };
     }

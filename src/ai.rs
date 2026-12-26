@@ -75,6 +75,9 @@ pub struct Scav {
     pub riled: f32,
     /// Who they're after, if it isn't you.
     pub foe: Option<Entity>,
+    /// The hits of yours they know about, and how long they'll go on answering the last of them
+    /// from outside the haven (haven.rs).
+    stung: (u32, f32),
     /// Goes where you go.
     pub follows: bool,
     /// Parts on their gun (guns.rs).
@@ -260,6 +263,7 @@ impl Scav {
             role: Role::Scav,
             side: Side::Loose,
             riled: 0.0,
+            stung: (0, 0.0),
             foe: None,
             follows: false,
             mods: Vec::new(),
@@ -970,7 +974,7 @@ fn think(
     spawn: Res<crate::player::SpawnPoint>,
     hands: Res<crate::weapons::Hands>,
     clouds: Query<(&Transform, &crate::grenade::Cloud)>,
-    (settings, ties): (Res<crate::settings::Settings>, Option<Res<Ties>>),
+    (settings, ties, haven): (Res<crate::settings::Settings>, Option<Res<Ties>>, Option<Res<crate::haven::Haven>>),
     mut was_busy: Local<bool>,
 ) {
     let dt = time.delta_secs();
@@ -987,6 +991,8 @@ fn think(
     // spawn clearing unless they're raiding or already fighting you.
     let in_safe_zone = ptr.translation.with_y(0.0).distance(spawn.0.with_y(0.0)) < SAFE_RADIUS;
     let grace = time.elapsed_secs() < GRACE_SECS;
+    // And in the country round the shelter nobody comes for you at all, raiding or not.
+    let in_haven = haven.is_some_and(|h| h.holds(ptr.translation.xz(), 0.0));
     let alive = *mode != crate::UiMode::Dead;
     let eye_p = ptr.translation + Vec3::Y * (player.eye() - 0.1) + player.lean_offset(ptr.rotation) * 0.8;
     for (e, tr, mut s) in &mut scavs {
@@ -995,6 +1001,16 @@ fn think(
         }
         s.think -= dt;
         s.riled = (s.riled - dt).max(0.0);
+        s.stung.1 = (s.stung.1 - dt).max(0.0);
+        if s.struck.0 != s.stung.0 {
+            s.stung = (s.struck.0, crate::haven::STUNG);
+        }
+        // Shoot at them from in there and they'll shoot back, but that's all.
+        let sheltered = in_haven && s.stung.1 <= 0.0;
+        if sheltered && s.foe.is_none() && s.side != Side::Yours && matches!(s.mode, Mode::Engage | Mode::Search) {
+            (s.sees, s.awareness, s.last_seen, s.cover, s.aiming, s.crouch) = (false, 0.0, None, None, false, false);
+            (s.mode, s.goal, s.rush, s.sweep) = (Mode::Patrol, s.home, 0.0, 0);
+        }
         let minds = s.side != Side::Yours && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)));
         let mut foe = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f)));
         if s.foe.is_some() && foe.is_none() {
@@ -1014,7 +1030,7 @@ fn think(
             // Low and still is hard to see; running is easy.
             range *= (1.0 - player.crouch * 0.35) * (1.0 - player.prone * 0.4) * if player.sprinting { 1.2 } else { 1.0 };
             let in_cone = angle < 1.25 || dist < 7.0 || s.mode == Mode::Engage;
-            let protected = !minds || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
+            let protected = !minds || sheltered || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
             let you = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
             // Then anybody else they've a quarrel with, the nearest first.
             let reach = if clock.is_night() { 34.0 } else { 75.0 };
@@ -1038,7 +1054,7 @@ fn think(
         let dist = tr.translation.distance(mark);
         s.suppress = (s.suppress - dt * if s.role == Role::Sexton { 1.2 } else { 0.55 }).max(0.0);
         // Footsteps: they turn and come looking once they've heard enough.
-        let quiet = !minds || !yours || (grace || in_safe_zone) && !s.raid;
+        let quiet = !minds || !yours || sheltered || (grace || in_safe_zone) && !s.raid;
         if alive && !quiet && !s.sees && dist < player.noise && s.mode != Mode::Engage {
             s.awareness = (s.awareness + dt * (0.35 + 0.9 * (1.0 - dist / player.noise))).min(0.95);
             if s.awareness > 0.6 {
@@ -1100,6 +1116,7 @@ fn act(
     mut rng: ResMut<WorldRng>,
     (mut structure_damage, mut shots, mut throws): (MessageWriter<StructureDamage>, MessageWriter<Gunshot>, MessageWriter<crate::grenade::Throw>),
     (live, mut calm, settings, mut nav): (Query<(&Transform, &crate::grenade::Live), (Without<Scav>, Without<Player>)>, Local<f32>, Res<crate::settings::Settings>, ResMut<crate::nav::Nav>),
+    (haven, ties): (Option<Res<crate::haven::Haven>>, Option<Res<Ties>>),
 ) {
     nav.refresh(&colliders);
     let skill = Skill::at(settings.scavs);
@@ -1221,7 +1238,7 @@ fn act(
                     s.mode = Mode::Idle;
                     s.idle_t = 4.0;
                     if s.raid {
-                        s.home = base.center.unwrap_or(s.home);
+                        s.home = base.raid.map_or(s.home, |b| b.0);
                     }
                 } else {
                     (want, going) = (d.normalize(), Some(target));
@@ -1514,12 +1531,32 @@ fn act(
         if !terrain.in_play_area(next.x, next.z) || terrain.height(next.x, next.z) < terrain.water_at(next.x, next.z) - 0.6 {
             next = pos;
         }
+        // The country round the shelter is out of bounds to anybody who means you harm (haven.rs).
+        let mut turned_back = false;
+        if let Some(h) = haven.as_ref().filter(|_| !crate::trailer::active() && s.side != Side::Yours && !s.follows && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)))) {
+            if h.holds(pos.xz(), 0.0) || h.bars(pos.xz(), next.xz()) {
+                turned_back = h.bars(pos.xz(), next.xz());
+                if turned_back {
+                    next = pos;
+                }
+                if h.holds(s.home.xz(), 4.0) {
+                    s.home = h.outside(if s.home.xz().distance(h.0) > 1.0 { s.home.xz() } else { pos.xz() }).extend(0.0).xzy();
+                }
+                // Off home, unless there's somebody shooting at them.
+                if s.stung.1 <= 0.0 && s.foe.is_none() || h.holds(s.goal.xz(), 0.0) && s.mode == Mode::Patrol {
+                    (s.sees, s.awareness, s.last_seen, s.cover, s.aiming, s.crouch) = (false, 0.0, None, None, false, false);
+                    (s.mode, s.goal, s.rush, s.sweep) = (Mode::Patrol, s.home, 0.0, 0);
+                }
+            }
+        }
         next.y = terrain.height(next.x, next.z);
         if let Some(top) = colliders.floor_under(next, 0.3, 0.5) {
             next.y = next.y.max(top);
         }
         let moved = (next - pos).with_y(0.0).length();
-        if want.length() > 0.1 && moved < step.length() * 0.3 {
+        if turned_back {
+            s.stuck = 0.0;
+        } else if want.length() > 0.1 && moved < step.length() * 0.3 {
             s.stuck += dt;
             if s.stuck > 0.8 {
                 // Raiders break through what blocks them; others walk around.
@@ -1913,10 +1950,11 @@ fn director(
         spawn_gang(&mut commands, &assets, &terrain, rng);
         dir.gang = (true, u32::MAX);
     }
-    // A raid on your base once per night, from the second night on.
-    if let Some(center) = base.center {
+    // A raid on your base once per night, from the second night on: never on the country round the
+    // shelter, so it's only once you've settled somewhere else that there's anything to raid.
+    if let Some((center, pieces)) = base.raid {
         let hour = clock.hhmm().0;
-        let due = clock.day >= 1 && dir.raided_day != clock.day && base.pieces >= 4;
+        let due = clock.day >= 1 && dir.raided_day != clock.day && pieces >= 4;
         // It's settled by the evening, and a radio with power hears them settle it. A generator
         // they can hear running brings one more.
         if due && hour >= 20 && dir.omen.is_none_or(|o| o.0 != clock.day) {
@@ -1992,6 +2030,55 @@ mod tests {
         for _ in 0..(secs / 0.05) as usize {
             app.update();
         }
+    }
+
+    /// A raid that's right on the edge of the country round the shelter, all of them told where you
+    /// are: not one of them sets foot in it, or shoots, and by the end they're off home. Nor do the
+    /// ones who were in it already stay.
+    #[test]
+    fn nobody_comes_for_you_at_the_start() {
+        use crate::haven::{Haven, REACH};
+        let you = Vec3::new(20.0, 0.0, 0.0);
+        let at = |d: f32, a: f32| Vec3::new(a.cos() * d, 0.0, a.sin() * d);
+        let (mut app, all) = field(vec![(at(REACH + 6.0, 0.0), 1.57), (at(REACH + 14.0, 0.2), 1.57), (at(REACH + 9.0, -0.2), 1.57), (at(30.0, 1.0), 1.57)]);
+        app.insert_resource(Haven(Vec2::ZERO))
+            .insert_resource(FxAssets::default())
+            .insert_resource(ExposureState::default())
+            .insert_resource(BaseInfo::default())
+            .init_resource::<crate::nav::Nav>()
+            .insert_resource(WorldRng(<StdRng as rand::SeedableRng>::seed_from_u64(9)))
+            .add_message::<StructureDamage>()
+            .add_message::<Gunshot>()
+            .add_message::<crate::grenade::Throw>()
+            .add_systems(Update, act.after(think));
+        app.world_mut().query_filtered::<&mut Transform, With<Player>>().single_mut(app.world_mut()).unwrap().translation = you;
+        app.world_mut().spawn((PlayerCamera, GlobalTransform::from_translation(you + Vec3::Y * 1.6)));
+        for e in &all {
+            let mut s = app.world_mut().get_mut::<Scav>(*e).unwrap();
+            // (Sent for your base, as raiders are, and in the middle of a fight.)
+            (s.mode, s.last_seen, s.home) = (Mode::Engage, Some(you), Vec3::ZERO);
+        }
+        let mut shots = 0;
+        for _ in 0..(75.0 / 0.05) as usize {
+            app.update();
+            shots += app.world_mut().resource_mut::<Messages<Gunshot>>().drain().count();
+            for e in &all[..3] {
+                let p = app.world().get::<Transform>(*e).unwrap().translation;
+                assert!(p.xz().length() >= REACH - 0.01, "one of them is in at {p}");
+            }
+        }
+        assert_eq!(shots, 0);
+        let p = app.world().get::<Transform>(all[3]).unwrap().translation;
+        assert!(p.xz().length() > REACH, "still in there, at {p}");
+        // Shoot one of them from in here, though, and he'll answer.
+        let e = all[0];
+        app.world_mut().get_mut::<Transform>(e).unwrap().translation = at(REACH + 3.0, 0.0);
+        let mut s = app.world_mut().get_mut::<Scav>(e).unwrap();
+        (s.struck.0, s.awareness, s.last_seen, s.mode) = (1, 1.0, Some(you), Mode::Engage);
+        app.world_mut().query_filtered::<&mut Transform, With<Player>>().single_mut(app.world_mut()).unwrap().translation = at(REACH - 30.0, 0.0);
+        run(&mut app, 6.0);
+        assert!(app.world().get::<Scav>(e).unwrap().mode == Mode::Engage);
+        assert!(app.world().get::<Transform>(e).unwrap().translation.xz().length() >= REACH - 0.01);
     }
 
     /// One of them sees you and shouts; another with his back to you comes to look.

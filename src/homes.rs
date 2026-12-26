@@ -57,7 +57,7 @@ pub struct HomesPlugin;
 
 impl Plugin for HomesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Homes>().add_systems(Startup, settle.in_set(crate::StartupSet::Late)).add_systems(Update, (rouse, walk_off).run_if(resource_exists::<ScavAssets>)).add_observer(drop_gun);
+        app.init_resource::<Homes>().init_resource::<crate::haven::Haven>().add_systems(Startup, settle.in_set(crate::StartupSet::Late)).add_systems(Update, (rouse, walk_off).run_if(resource_exists::<ScavAssets>)).add_observer(drop_gun);
     }
 }
 
@@ -176,6 +176,7 @@ fn rouse(
     mut rng: ResMut<WorldRng>,
     mode: Res<crate::UiMode>,
     (place, story, ties, friends): (crate::menu::Place, Res<crate::story::Story>, Res<Ties>, Res<crate::coop::Friends>),
+    haven: Res<crate::haven::Haven>,
     players: Query<&Transform, With<Player>>,
     scavs: Query<(Entity, &Scav, &Transform)>,
 ) {
@@ -220,7 +221,7 @@ fn rouse(
 
     // Nearest first.
     let from = if fresh { 0.0 } else { FROM };
-    let mut near: Vec<(f32, usize)> = homes.all.iter().enumerate().filter(|(i, h)| h.here.is_empty() && day >= h.back && !homes.theirs.contains(&(*i as u16)) && (h.at.distance(p) > TO || !ties.keeps_out(h.at))).map(|(i, h)| (h.at.distance(p), i)).filter(|(d, _)| (from..TO).contains(d)).collect();
+    let mut near: Vec<(f32, usize)> = homes.all.iter().enumerate().filter(|(i, h)| h.here.is_empty() && !haven.holds(h.at, 6.0) && day >= h.back && !homes.theirs.contains(&(*i as u16)) && (h.at.distance(p) > TO || !ties.keeps_out(h.at))).map(|(i, h)| (h.at.distance(p), i)).filter(|(d, _)| (from..TO).contains(d)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     // One a time, or it shows as a hitch.
     for (_, i) in near.into_iter().take(if fresh { 5 } else { 1 }) {
@@ -253,9 +254,10 @@ fn rouse(
     if homes.walkers <= 0.0 && friends.first_about(p) && alive + 2 <= MOST && !crate::market::holds(p, 140.0) {
         homes.walkers = rng.random_range(80.0..200.0);
         let at = p + Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * rng.random_range(130.0..160.0);
-        if let Some(at) = room(at, 12.0, p, &terrain, &colliders, rng) {
-            // They'll wander about somewhere on your side of where they came from.
-            let to = room(at.xz().lerp(p, 0.55), 20.0, p, &terrain, &colliders, rng).unwrap_or(at);
+        if let Some(at) = room(at, 12.0, p, &terrain, &colliders, rng).filter(|at| !haven.holds(at.xz(), 15.0)) {
+            // They'll wander about somewhere on your side of where they came from, but not round
+            // the shelter.
+            let to = room(at.xz().lerp(p, 0.55), 20.0, p, &terrain, &colliders, rng).filter(|to| !haven.holds(to.xz(), 25.0)).unwrap_or(at);
             let own = crate::factions::of_home(at.xz(), rng.random::<f32>() < 0.55);
             for _ in 0..rng.random_range(1..=2) {
                 let e = spawn_for(&mut commands, &assets, &terrain, at, to, false, Role::Scav, own, None, None, rng);
@@ -266,7 +268,7 @@ fn rouse(
             if !foes.is_empty() && alive + 4 <= MOST && rng.random::<f32>() < 0.4 {
                 let foe = foes[rng.random_range(0..foes.len())];
                 let across = Vec2::from_angle(rng.random_range(-0.5..0.5)).rotate(at.xz() - p);
-                if let Some(from) = room(p + across * 0.6 + across.perp() * 0.35, 12.0, p, &terrain, &colliders, rng) {
+                if let Some(from) = room(p + across * 0.6 + across.perp() * 0.35, 12.0, p, &terrain, &colliders, rng).filter(|f| !haven.holds(f.xz(), 15.0)) {
                     for _ in 0..rng.random_range(1..=2) {
                         let e = spawn_for(&mut commands, &assets, &terrain, from, to, false, Role::Scav, foe, None, None, rng);
                         commands.entity(e).insert(Walker);
