@@ -15,11 +15,12 @@
 //!   would be smaller than a pixel. Stock Bevy always reads the full-size map, so distant walls
 //!   shimmer and pay full price.
 //!
-//! One more is about distance, not noise:
+//! Two more aren't about noise:
 //!
 //! * **Where things are drawn**: worked out from the eye, not from the middle of the map. Eight
 //!   kilometres out, stock Bevy rounds every corner to the nearest half a millimetre, and the edges
 //!   of the gun in your hands crawl (see `steady`).
+//! * **Broken tangents**: left alone, so one bad corner of a model can't black out the screen.
 //!
 //! Each patch replaces exact pieces of the shader source. A Bevy upgrade that changes those lines
 //! leaves the effect switched off with an error in the log rather than letting the noise back in
@@ -36,7 +37,13 @@ struct Patch {
     edits: &'static [(&'static str, &'static str)],
 }
 
-const PATCHES: [Patch; 8] = [
+const PATCHES: [Patch; 9] = [
+    Patch {
+        // A tangent of no length makes a pixel that isn't a number, and that spreads until the whole
+        // screen is black. Bevy only lets it off if its hand is 0 too, which it never is.
+        file: "bevy_pbr/render/mesh_functions.wesl",
+        edits: &[("if any(vertex_tangent != vec4<f32>(0.0)) {", "if dot(vertex_tangent.xyz, vertex_tangent.xyz) > 0.000001 {")],
+    },
     Patch {
         file: "bevy_pbr/ssao/ssao.wesl",
         edits: &[(

@@ -305,6 +305,30 @@ fn build(src: &ModelSrc, list: &[(gltf::Mesh, Mat4)], detail: Detail) -> Mesh {
 mod tests {
     use super::*;
 
+    /// One corner with no tangent can black out the whole screen. (`tools/mend_tangents.py` puts them right.)
+    #[test]
+    fn every_corner_has_a_whole_tangent() {
+        let mut files = vec![std::path::PathBuf::from("assets")];
+        let mut seen = 0;
+        while let Some(f) = files.pop() {
+            if f.is_dir() {
+                files.extend(std::fs::read_dir(&f).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            if f.extension().is_none_or(|e| e != "glb") {
+                continue;
+            }
+            let g = gltf::Gltf::from_slice_without_validation(&std::fs::read(&f).unwrap()).unwrap();
+            for p in g.meshes().flat_map(|m| m.primitives()) {
+                let r = p.reader(|_| g.blob.as_deref());
+                let bad = r.read_tangents().into_iter().flatten().filter(|t| (Vec3::new(t[0], t[1], t[2]).length() - 1.0).abs() > 0.1 || !t.iter().all(|x| x.is_finite())).count();
+                assert_eq!(bad, 0, "{}: corners with no tangent", f.display());
+                seen += 1;
+            }
+        }
+        assert!(seen > 100);
+    }
+
     /// Finds the triangles worth keeping of every scanned model: `Detail::Close` stays within a few
     /// millimetres of the scan, `Detail::Far` within a few centimetres.
     /// `cargo test lighten_the_models -- --ignored`

@@ -13,6 +13,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gear_kit import PLAIN, Flat, Sewing, Skull, Torso, dye, mirror, over_shoulder
 from gear_cloth import PRINTS
+import mend_tangents
 
 OLIVE, GREEN, TAN, COYOTE, BLACK, GREY, BROWN, CANVAS, NAVY, SAND = (dye(c) for c in ("57593f", "464f35", "9a8562", "7d6646", "2b2c2d", "5d6060", "5c4330", "84795a", "2f3845", "b09c74"))
 PLASTIC, STEEL, MAG, RED, AMBER = dye("232425"), dye("6c6f72"), dye("2d2e30"), dye("7c2a22"), dye("7a4a25")
@@ -1158,7 +1159,7 @@ def tangents(v, n, uv, t):
     size = np.linalg.norm(S, axis=1, keepdims=True)
     S = np.where(size > 1e-9, S / np.maximum(size, 1e-9), np.cross(n, [0.0, 0.0, 1.0]))
     hand = np.where((np.cross(n, S) * W).sum(1) < 0, -1.0, 1.0)
-    return np.c_[S, hand]
+    return mend_tangents.mended(np.c_[S, hand], n)[0]
 
 
 if __name__ == "__main__":
