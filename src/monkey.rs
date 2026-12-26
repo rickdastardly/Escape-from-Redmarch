@@ -252,6 +252,20 @@ fn act(
         let id = *crate::icons::every_item().choose(rng).unwrap();
         inv.add(Item::new(id, rng.random_range(1..=id.def().stack.max(1))));
     }
+    // Get dressed again, out of anything there is to wear, whatever's on already.
+    if rng.random_bool(1.0 / 400.0) {
+        let it = Item::new(crate::gear::WEAR.choose(rng).unwrap().id, 1);
+        if rng.random_bool(0.3) {
+            (inv.rig, inv.dirty) = (None, true);
+        }
+        if rng.random_bool(0.3) {
+            (inv.backpack, inv.dirty) = (None, true);
+        }
+        if let Some(s) = crate::items::Slot::ALL.choose(rng).filter(|_| rng.random_bool(0.5)) {
+            inv.unequip(*s);
+        }
+        let _ = if it.id.grid().is_some() { inv.equip_container(it).is_ok() } else { inv.add(it).is_none() };
+    }
     if rng.random_bool(1.0 / 3000.0) {
         clock.t = rng.random_range(0.0..1.0);
     }

@@ -825,7 +825,7 @@ fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f
 fn card<'a>(l: &'a mut ChildSpawnerCommands, inv: &Inventory, id: ItemId, name: String, note: &str, needs: &[(ItemId, u16)], ok: bool, mark: impl Bundle) -> EntityCommands<'a> {
     let mut e = l.spawn((
         mark,
-        Node { width: px(222), flex_grow: 1.0, max_width: px(330), min_height: px(62), column_gap: px(10), align_items: AlignItems::Center, padding: UiRect::all(px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+        Node { width: px(210), flex_grow: 1.0, max_width: px(330), min_height: px(62), column_gap: px(10), align_items: AlignItems::Center, padding: UiRect::all(px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
         BackgroundColor(if ok { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.025) }),
         BorderColor::all(if ok { ACCENT.with_alpha(0.8) } else { Color::srgba(1.0, 1.0, 1.0, 0.07) }),
     ));
