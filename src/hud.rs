@@ -588,6 +588,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (k(A::Pistol), "Pistol"),
             (format!("{} to {}", k(A::Quick1), k(A::Quick5)), "Whatever you put there"),
             (s("Point, 4 to 8"), "Put it there, in your bags"),
+            (s("Hold 4 to 8"), "Choose what to treat with it"),
             (two(A::Hatchet, A::Pickaxe), "Hatchet, pickaxe"),
             (k(A::Holster), "Empty hands"),
             (k(A::DropPack), "Drop your backpack"),

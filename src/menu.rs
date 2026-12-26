@@ -202,7 +202,7 @@ fn bound_for(player: Query<&Transform, With<crate::player::Player>>, mut lines: 
     }
 }
 
-pub(crate) const TIPS: [&str; 55] = [
+pub(crate) const TIPS: [&str; 56] = [
     "N slips your pack off your shoulders. You're quicker without it, and it waits where you left it.",
     "The old pickups on the roads still run. A jerrycan is a third of a tank, and an engine is heard a long way off.",
     "Put what's too heavy to carry in the back of a pickup. It stays there, wherever you leave it.",
@@ -219,6 +219,7 @@ pub(crate) const TIPS: [&str; 55] = [
     "Orange smoke means a supply drop. Everything in it is new, and you won't be the only one running for it.",
     "A sleeping bag takes you to the morning. You mend in your sleep, but it costs you food and water.",
     "Point at medicine, food or drink in your bags and press a number from 4 to 8. That key uses it from then on.",
+    "Hold the number your medicine's on and turn the wheel to choose which wound to treat.",
     "A steel helmet turns pistol rounds and buckshot. Don't ask it to stop a rifle.",
     "Look at what a scav is wearing before you shoot. Plates cover the chest, not the legs.",
     "Scavs hold Market Row, south of the shelter. Follow the dirt track.",

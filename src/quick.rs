@@ -6,7 +6,7 @@
 use crate::{
     Notify, UiMode,
     fonts,
-    health::{Body, Medic, best_part},
+    health::Medic,
     items::{Category, Inventory, ItemId, Slot},
     settings::{Action, Binds, key_name},
 };
@@ -68,7 +68,6 @@ fn press(
     mode: Res<UiMode>,
     build: Res<crate::building::BuildState>,
     mut inv: ResMut<Inventory>,
-    body: Res<Body>,
     ui: Res<crate::inventory_ui::InvUi>,
     mut quick: ResMut<Quick>,
     mut medic: ResMut<Medic>,
@@ -111,10 +110,11 @@ fn press(
             };
             if id.def().cat == Category::Food {
                 medic.request = Some((uid, None));
-            } else if let Some(part) = best_part(id, &body) {
-                medic.request = Some((uid, part));
+            } else if medic.job.take_if(|j| j.id == id).is_some() {
+                notify.write(Notify("Stopped".into()));
             } else {
-                notify.write(Notify(format!("Nothing to use the {name} on right now")));
+                // A tap sees to the worst of it, and held it's yours to choose (health.rs).
+                medic.pick = Some(crate::health::Pick { held: 0.0, line: 0, with: Some(id), key: KEYS[k] });
             }
         }
         _ => {}

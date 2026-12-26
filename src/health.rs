@@ -508,8 +508,20 @@ pub struct Medic {
     pub job: Option<Job>,
     /// Set by the inventory: start this item (by uid) on this part when the inventory closes.
     pub request: Option<(u32, Option<Part>)>,
-    /// The key's down: how long for, and which line of the list you're on.
-    pub pick: Option<(f32, usize)>,
+    /// A key for it is down.
+    pub pick: Option<Pick>,
+}
+
+/// Choosing what to treat, while the key's held.
+#[derive(Clone, Copy, Debug)]
+pub struct Pick {
+    /// Seconds it's been down.
+    pub held: f32,
+    /// Which line of the list you're on.
+    pub line: usize,
+    /// With this and nothing else: it's the number you've put it on.
+    pub with: Option<ItemId>,
+    pub key: crate::settings::Action,
 }
 
 /// Held longer than this, it's to choose.
@@ -517,8 +529,8 @@ const HOLD: f32 = 0.22;
 
 impl Medic {
     /// Which line, while the list's up.
-    pub fn choosing(&self) -> Option<usize> {
-        self.pick.filter(|p| p.0 >= HOLD).map(|p| p.1)
+    pub fn choosing(&self) -> Option<Pick> {
+        self.pick.filter(|p| p.held >= HOLD)
     }
 }
 
@@ -530,6 +542,20 @@ pub fn choices(body: &Body, inv: &Inventory) -> Vec<(ItemId, Option<Part>)> {
     let whole = [(ItemId::SalineDrip, body.blood < 97.0), (ItemId::Painkillers, body.pain > 5.0 && body.relief < 30.0), (ItemId::Adrenaline, body.rush <= 0.0)];
     out.extend(whole.into_iter().filter(|(id, useful)| *useful && inv.count(*id) > 0).map(|(id, _)| (id, None)));
     out
+}
+
+/// The same with one kind of thing: everywhere it would do some good.
+pub fn choices_with(with: Option<ItemId>, body: &Body, inv: &Inventory) -> Vec<(ItemId, Option<Part>)> {
+    let Some(id) = with else { return choices(body, inv) };
+    match best_part(id, body) {
+        None => Vec::new(),
+        Some(None) => vec![(id, None)],
+        Some(_) => {
+            let mut parts: Vec<Part> = Part::ALL.into_iter().filter(|p| helps(id, body, *p)).collect();
+            parts.sort_by(|a, b| urgency(body, *b).total_cmp(&urgency(body, *a)));
+            parts.into_iter().map(|p| (id, Some(p))).collect()
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -660,24 +686,25 @@ pub(crate) fn medic(
             notify.write(Notify("Stopped".into()));
             return;
         }
-        medic.pick = Some((0.0, 0));
+        medic.pick = Some(Pick { held: 0.0, line: 0, with: None, key: Action::Treat });
     }
-    if let Some((held, line)) = medic.pick {
-        let all = choices(&body, &inv);
+    if let Some(Pick { held, line, with, key }) = medic.pick {
+        let all = choices_with(with, &body, &inv);
+        let wrong = |body: &Body| with.map_or_else(|| complaint(body).to_string(), |id| format!("Nothing to use the {} on right now", id.def().name.to_lowercase()));
         let line = line.min(all.len().saturating_sub(1));
-        if binds.pressed(&keys, Action::Treat) {
+        if binds.pressed(&keys, key) {
             let step = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { all.len().max(1) - 1 } else { 0 };
-            medic.pick = Some((held + time.delta_secs(), (line + step) % all.len().max(1)));
+            medic.pick = Some(Pick { held: held + time.delta_secs(), line: (line + step) % all.len().max(1), with, key });
             if held < HOLD && held + time.delta_secs() >= HOLD && all.is_empty() {
-                notify.write(Notify(complaint(&body).into()));
+                notify.write(Notify(wrong(&body)));
             }
         } else {
             medic.pick = None;
             // A tap sees to the worst of it.
-            match if held >= HOLD { all.get(line).copied() } else { triage(&body, &inv) } {
+            match if held >= HOLD { all.get(line).copied() } else if with.is_some() { all.first().copied() } else { triage(&body, &inv) } {
                 Some((id, p)) => start = inv.first_of(id).map(|uid| (id, uid, p)),
                 None if held < HOLD => {
-                    notify.write(Notify(complaint(&body).into()));
+                    notify.write(Notify(wrong(&body)));
                 }
                 None => {}
             }
@@ -929,6 +956,9 @@ mod tests {
         let all = choices(&b, &inv);
         assert_eq!(all[0], (ItemId::Tourniquet, Some(Part::RightLeg)));
         assert!(all.contains(&(ItemId::Medkit, Some(Part::LeftArm))));
+        // Held on its own number, it's only what that would do good to.
+        assert_eq!(choices_with(Some(ItemId::Tourniquet), &b, &inv), [(ItemId::Tourniquet, Some(Part::RightLeg))]);
+        assert!(choices_with(Some(ItemId::Splint), &b, &inv).is_empty());
         let p = Part::LeftLeg;
         b.part_mut(p).hp = 0.0;
         treat(ItemId::SurgicalKit, &mut b, Some(p), 1);

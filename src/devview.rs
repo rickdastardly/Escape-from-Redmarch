@@ -36,7 +36,7 @@
 //! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
 //! - `who=<Sit|Warm|Work|Cook|Guard>` puts the nearest person at the nearest place to do that, and you
 //!   in front of them, `round=<radians>` further round
-//! - `press=<KeyF>` holds a key down
+//! - `press=<KeyF>` holds a key down (`Digit4` with a medkit on it)
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
@@ -259,10 +259,10 @@ fn truck(
 }
 
 /// `press=`.
-fn press(file: Res<LookFile>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
+fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: ResMut<Inventory>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
-    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX].into_iter().find(|k| format!("{k:?}") == w));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::Digit4].into_iter().find(|k| format!("{k:?}") == w));
     // (Once whatever else the line asks for is done.)
     if line != was.0 {
         *was = (line, 0);
@@ -274,6 +274,13 @@ fn press(file: Res<LookFile>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: 
             keys.release(k);
         }
         if let Some(k) = want {
+            if k == KeyCode::Digit4 {
+                let id = crate::items::ItemId::Medkit;
+                quick.0[0] = Some(id);
+                if inv.count(id) == 0 {
+                    let _ = inv.add(Item::new(id, 1));
+                }
+            }
             keys.press(k);
         }
         *down = want;

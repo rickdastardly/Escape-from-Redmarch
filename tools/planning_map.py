@@ -62,4 +62,5 @@ y, x = np.mgrid[0:H, 0:W]
 for i in (1, 2, 3): a *= (1 - 0.20 * np.exp(-((x - W * i / 4) / 2.0) ** 2) + 0.05 * np.exp(-((x - W * i / 4 - 5) / 4.0) ** 2))[..., None]
 a *= (1 - 0.22 * np.exp(-((y - H / 2) / 2.0) ** 2))[..., None]
 a *= (1 - 0.25 * np.clip(1 - np.minimum(np.minimum(x, W - x), np.minimum(y, H - y)) / 26.0, 0, 1) ** 2)[..., None]
-Image.fromarray(a.clip(0, 255).astype('uint8')).save('assets/textures/weather/map.png')
+# (Square, as the game wants its sheets; the table squeezes it back.)
+Image.fromarray(a.clip(0, 255).astype('uint8')).resize((1024, 1024), Image.LANCZOS).save('assets/textures/weather/map.png')

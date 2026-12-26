@@ -752,8 +752,9 @@ pub struct Idler;
 
 /// Most of the townspeople's models have no moves of their own, so nothing in them is set up to be
 /// moved, and left alone they'd stand with their arms out. Everybody shares a skeleton: this ties
-/// its bones to a player by the same names the clips know them by.
-fn string_up(mut commands: Commands, hips: Query<(Entity, &Name), (Added<Name>, Without<AnimationPlayer>)>, parents: Query<&ChildOf>, idlers: Query<(), With<Idler>>, kids: Query<&Children>, names: Query<&Name>) {
+/// its bones to a player by the same names the clips know them by. (The ones you can win over wear
+/// these too, and nobody's seen until they're moving: ai.rs.)
+fn string_up(mut commands: Commands, hips: Query<(Entity, &Name), (Added<Name>, Without<AnimationPlayer>)>, parents: Query<&ChildOf>, idlers: Query<(), Or<(With<Idler>, With<crate::ai::Scav>)>>, kids: Query<&Children>, names: Query<&Name>) {
     for (top, name) in hips.iter().filter(|(_, n)| n.as_str() == "Bip01") {
         if !parents.iter_ancestors(top).any(|e| idlers.contains(e)) {
             continue;

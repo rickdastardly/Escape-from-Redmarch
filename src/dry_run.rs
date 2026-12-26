@@ -784,6 +784,8 @@ fn handle(
     };
     // Eyes on the nearest thing lying there.
     let near = bags.iter().min_by(|a, c| a.0.translation.distance(tr.translation).total_cmp(&c.0.translation.distance(tr.translation))).map(|x| x.0.translation);
+    // And the nearest to where you fell this time: what you dropped before is still where it was.
+    let laid = bags.iter().map(|x| x.0.translation).min_by(|a, c| a.distance(b.lay).total_cmp(&c.distance(b.lay)));
     if let Some(n) = near {
         let to = n + Vec3::Y * 0.3 - (tr.translation + Vec3::Y * p.eye());
         (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), to.y.atan2(to.xz().length()));
@@ -900,7 +902,7 @@ fn handle(
                 check(*mode == UiMode::Dead, format!("killed there, at {:.1} ({:?}, chest {:.0})", tr.translation, *mode, body.part(crate::health::Part::Chest).hp));
             }
             if at(5.0) {
-                check(near.is_some_and(|n| n.distance(b.lay) < 0.4), format!("your gear is on the floor: {:.2} from where you fell ({:?})", near.map_or(-1.0, |n| n.distance(b.lay)), bags.iter().map(|x| x.0.translation).collect::<Vec<_>>()));
+                check(laid.is_some_and(|n| n.distance(b.lay) < 0.4), format!("your gear is on the floor: {:.2} from where you fell ({:?})", laid.map_or(-1.0, |n| n.distance(b.lay)), bags.iter().map(|x| x.0.translation).collect::<Vec<_>>()));
             }
             if (6.0..6.1).contains(&b.t) {
                 want.push(Action::QuickSave);
@@ -909,7 +911,7 @@ fn handle(
                 want.push(Action::QuickLoad);
             }
             if at(16.0) {
-                check(near.is_some_and(|n| n.distance(b.lay) < 0.4), format!("and after loading: {:.2} from there", near.map_or(-1.0, |n| n.distance(b.lay))));
+                check(laid.is_some_and(|n| n.distance(b.lay) < 0.4), format!("and after loading: {:.2} from there", laid.map_or(-1.0, |n| n.distance(b.lay))));
                 tr.translation = b.lay + Vec3::new(0.0, 0.05, 1.1);
                 // As it was in saves from before demo build 31: down in the foundations.
                 for mut x in &mut bags {

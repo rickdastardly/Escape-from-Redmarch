@@ -165,7 +165,7 @@ fn setup(mut commands: Commands, art: Res<BodyArt>) {
                 .with_child((WorkBar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.90, 0.78, 0.42))));
         });
     // What could be seen to, while you hold the key down.
-    commands.spawn((Choices, Node { position_type: PositionType::Absolute, right: px(60), top: percent(26), width: px(330), flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }, Visibility::Hidden, Pickable::IGNORE, GlobalZIndex(4)));
+    commands.spawn((Choices, Node { position_type: PositionType::Absolute, right: px(20), bottom: px(124), width: px(330), flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }, Visibility::Hidden, Pickable::IGNORE, GlobalZIndex(4)));
     // Blood loss: the edges of your sight go dark, then the rest.
     commands.spawn((
         Faint,
@@ -314,7 +314,7 @@ struct Choices;
 /// The list while the healing key's held: what's hurt, how badly, and what you'd use.
 fn choosing(mut commands: Commands, medic: Res<Medic>, body: Res<Body>, inv: Res<crate::items::Inventory>, art: Res<BodyArt>, mut panel: Query<(Entity, &mut Visibility), With<Choices>>, mut last: Local<Option<(usize, Vec<(crate::items::ItemId, Option<Part>)>)>>) {
     let Ok((e, mut vis)) = panel.single_mut() else { return };
-    let now = medic.choosing().map(|i| (i, crate::health::choices(&body, &inv))).filter(|n| !n.1.is_empty());
+    let now = medic.choosing().map(|p| (p.line, crate::health::choices_with(p.with, &body, &inv))).filter(|n| !n.1.is_empty());
     if *last == now {
         return;
     }

@@ -2445,6 +2445,17 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
 mod tests {
     use super::*;
 
+    /// A sheet has to be square, and a power of two across, for its smaller copies to be made.
+    #[test]
+    fn every_sheet_is_square() {
+        for dir in ["assets/textures/weather", "assets/textures/home"] {
+            for f in std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "png") && !p.ends_with("base.png")) {
+                let (w, h) = image::image_dimensions(&f).unwrap();
+                assert!(w == h && w.is_power_of_two(), "{} is {w} by {h}", f.display());
+            }
+        }
+    }
+
     #[test]
     fn windows_one_above_another_are_all_holes() {
         let ops = [(0.0, 1.0, 1.0, 2.0), (0.0, 1.0, 4.0, 5.0), (0.0, 1.0, 7.0, 8.0), (3.0, 1.2, 0.0, 2.2)];
