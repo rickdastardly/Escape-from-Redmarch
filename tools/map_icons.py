@@ -139,7 +139,18 @@ def stall(d):
     box(d, 0.6, -0.1, 0.74, 0.9)
 
 
-ICONS = [you, scav, boss, home, person, task, drop, flag, camp, shot, up, down, shelter, ring, dot, truck, stall]
+def grave(d):
+    """Where you were killed: a skull."""
+    disc(d, 0, -0.24, 0.76)
+    box(d, -0.44, 0.2, 0.44, 0.92)
+    for x in (-0.33, 0.33):
+        disc(d, x, -0.12, 0.24, 0)
+    poly(d, [(0, 0.12), (0.13, 0.38), (-0.13, 0.38)], 0)
+    for x in (-0.17, 0.17):
+        box(d, x - 0.045, 0.56, x + 0.045, 0.95, 0)
+
+
+ICONS = [you, scav, boss, home, person, task, drop, flag, camp, shot, up, down, shelter, ring, dot, truck, stall, grave]
 
 
 def cell(f):

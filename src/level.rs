@@ -97,10 +97,10 @@ pub fn ahead(level: u32) -> Option<(u32, &'static str)> {
 pub fn trusted_with(id: ItemId) -> u32 {
     use ItemId::*;
     match id {
-        FieldRucksack | ArmorCarrier | AssaultHelmet | SurgicalKit => 20,
-        Vss | M4 | L85 | No4 | No4Mag | Ammo303 | M4Mag | Ammo556 | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | VssMag20 | Adrenaline => 13,
-        Slr | Ak74m | Saiga12 | SaigaMag | PlateCarrier | CompositeHelmet | RaidPack | Suppressor762 | Suppressor545 | SuppressorPistol | Mag762x45 | Mag545x45 | SlrMag30 | RailHandguard | Ammo9x39 | VssMag10 | FragGrenade => 8,
-        Rifle | Aks74u | Mp5 | Mp5Mag | Sterling | SterlingMag | M1911 | M1911Mag | Ammo45 | Vityaz | VityazMag | Stechkin | StechkinMag | Mr133 | TacticalVest | AssaultPack | DuffelBag | SteelHelmet | RedDot | Foregrip | FoldingStock | LaserSight | WeaponLight | MuzzleBrake | RailCover | BlackFurniture | Ammo762x51 | SlrMag20 | Ammo12gSlug | SalineDrip | ShellTube => 4,
+        FieldRucksack | ArmorCarrier | AssaultHelmet | SurgicalKit | AssaultCarrier | SiegeArmour | BunkerHelmet | FramePack => 20,
+        RaiderCarrier | SlickPlates | HighCutHelmet | RaidHeadset | MountainPack | AssaultRig | Vss | M4 | L85 | No4 | No4Mag | Ammo303 | M4Mag | Ammo556 | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | LongScope | VssMag20 | Adrenaline => 13,
+        MilitiaCarrier | PoliceVest | AirborneHelmet | PatrolHeadset | ScoutRaid | RollTop | PatrolPack | MedicPack | MarksmanRig | BreacherRig | BallisticGoggles | Slr | Ak74m | Saiga12 | SaigaMag | PlateCarrier | CompositeHelmet | RaidPack | Suppressor762 | Suppressor545 | SuppressorPistol | Mag762x45 | Mag545x45 | SlrMag30 | RailHandguard | Ammo9x39 | VssMag10 | FragGrenade => 8,
+        SoftVest | FlakVest | RiotHelmet | ReconRig | ScoutVest | BeltKit | MicroRig | TacSling | TrapperPack | GasMask | FaceGuard | ShootingGlasses | CrewHeadset | Boonie | Rifle | Aks74u | Mp5 | Mp5Mag | Sterling | SterlingMag | M1911 | M1911Mag | Ammo45 | Vityaz | VityazMag | Stechkin | StechkinMag | Mr133 | TacticalVest | AssaultPack | DuffelBag | SteelHelmet | RedDot | HoloSight | Brake556 | Bipod | Foregrip | FoldingStock | LaserSight | WeaponLight | MuzzleBrake | RailCover | BlackFurniture | Ammo762x51 | SlrMag20 | Ammo12gSlug | SalineDrip | ShellTube => 4,
         _ => 1,
     }
 }

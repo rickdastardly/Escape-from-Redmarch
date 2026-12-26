@@ -6,7 +6,7 @@ use crate::{
     building::{BaseInfo, StructureDamage},
     factions::{Side, Ties},
     health::Part,
-    items::{Item, ItemId, LootBox, LootTable, roll_loot},
+    items::{Category, Item, ItemId, LootBox, LootTable, Rarity, roll_loot},
     limbs::{Cue, Hold, Limbs},
     physics::{ColKind, Colliders},
     player::{Player, PlayerCamera},
@@ -14,7 +14,7 @@ use crate::{
     terrain::Terrain,
     weapons::{FxAssets, Gunshot, HandKind, gun, spawn_flash_light, spawn_muzzle_flash},
 };
-use bevy::prelude::*;
+use bevy::{camera::visibility::VisibilityRange, prelude::*};
 use rand::{Rng, rngs::StdRng};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,12 +69,17 @@ pub struct Scav {
     pub helmet: Option<(ItemId, f32)>,
     /// A backpack, with what they've picked up in it.
     pub pack: Option<ItemId>,
+    /// And a rig over their armour, a hat, a mask, glasses, a headset: nothing that stops much.
+    pub also: Vec<ItemId>,
     pub role: Role,
     /// Whose people they are, and seconds they'll go on holding what you did against you.
     pub side: Side,
     pub riled: f32,
     /// Who they're after, if it isn't you.
     pub foe: Option<Entity>,
+    /// The hits of yours they know about, and how long they'll go on answering the last of them
+    /// from outside the haven (haven.rs).
+    stung: (u32, f32),
     /// Goes where you go.
     pub follows: bool,
     /// Parts on their gun (guns.rs).
@@ -132,6 +137,12 @@ pub struct Scav {
     pub hand: Vec3,
     /// The middle of the head as drawn, from the feet.
     pub skull: Vec3,
+    /// Where they're going to pass the time, or are passing it (campworks.rs), and whether they've
+    /// got there.
+    pub post: Option<crate::campworks::Post>,
+    pub posted: bool,
+    /// The floor of the watchtower they're up, which they stay on.
+    pub perch: Option<Vec3>,
     /// Somebody in a friend's game, not ours to move (coop.rs).
     pub afar: Option<Afar>,
     /// What's landed on somebody of a friend's, to be passed on.
@@ -172,6 +183,8 @@ pub struct Pose {
     /// Seconds of a reload still to go, and how long it takes altogether.
     pub reload: [f32; 2],
     pub shots: u32,
+    /// Sat down, or busy with something.
+    pub rest: Option<crate::campworks::Act>,
 }
 
 impl Pose {
@@ -222,6 +235,11 @@ impl Role {
 const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
 
 impl Scav {
+    /// Everything they've got on that shows.
+    pub fn wearing(&self) -> Vec<ItemId> {
+        self.vest.map(|v| v.0).into_iter().chain(self.helmet.map(|h| h.0)).chain(self.pack).chain(self.also.iter().copied()).collect()
+    }
+
     pub(crate) fn new(home: Vec3, weapon: ItemId, raid: bool) -> Self {
         Self {
             hp: 100.0,
@@ -257,9 +275,11 @@ impl Scav {
             vest: None,
             helmet: None,
             pack: None,
+            also: Vec::new(),
             role: Role::Scav,
             side: Side::Loose,
             riled: 0.0,
+            stung: (0, 0.0),
             foe: None,
             follows: false,
             mods: Vec::new(),
@@ -293,6 +313,9 @@ impl Scav {
             look: Vec2::ZERO,
             muzzle: None,
             skull: Vec3::Y * 1.66,
+            post: None,
+            posted: false,
+            perch: None,
             afar: None,
             wounds: Vec::new(),
             by_friend: None,
@@ -313,6 +336,8 @@ impl Scav {
             Hold::Reload
         } else if self.aiming || self.raised {
             Hold::Aim
+        } else if let Some(act) = self.at_rest() {
+            Hold::Rest(act)
         } else if self.weapon.is_long_gun() || matches!(self.mode, Mode::Engage | Mode::Search) {
             Hold::Carry
         } else {
@@ -325,7 +350,7 @@ impl Scav {
             dt,
             pos,
             yaw: self.yaw,
-            step: self.aiming,
+            step: self.aiming || matches!(hold, Hold::Rest(_)),
             crouch: self.crouch,
             hold,
             gun,
@@ -488,7 +513,7 @@ pub struct ScavAssets {
     others: Vec<(ItemId, Handle<WorldAsset>)>,
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
-    pub worn: Handle<Gltf>,
+    pub worn: [Handle<Gltf>; 2],
     server: AssetServer,
 }
 
@@ -605,8 +630,8 @@ impl Plugin for AiPlugin {
 
 impl ScavAssets {
     /// The vests, packs and helmets they wear.
-    pub fn worn(&self) -> &Handle<Gltf> {
-        &self.worn
+    pub fn worn<'a>(&self, all: &'a Assets<Gltf>) -> Option<[&'a Gltf; 2]> {
+        Some([all.get(&self.worn[0])?, all.get(&self.worn[1])?])
     }
 
     /// A soldier, with the helmet and the vest as part of the model.
@@ -672,7 +697,7 @@ fn setup_assets(
         rifle,
         others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
-        worn: server.load(WORN),
+        worn: WORN.map(|f| server.load(f)),
         server: server.clone(),
     });
 }
@@ -776,15 +801,55 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
         s.frags = (rng.random::<f32>() < if raid { 0.6 } else { 0.35 }) as u8;
     }
     (s.role, s.side) = (role, side);
+    if !kitted {
+        attire(&mut s, raid || shown.is_some(), CAPS.contains(&which), rng);
+    }
     if role == Role::Sexton {
         // The best of what comes through the Row, and all of it can be yours.
         s.hp = 150.0;
-        s.vest = Some((ItemId::ArmorCarrier, 1.0));
-        s.helmet = Some((ItemId::AssaultHelmet, 0.95));
+        s.vest = Some((ItemId::AssaultCarrier, 1.0));
+        s.helmet = Some((ItemId::BunkerHelmet, 0.95));
+        s.also = vec![ItemId::RaidHeadset];
         s.mods = vec![ItemId::Suppressor545, ItemId::Mag545x45];
         (s.frags, s.pack) = (2, None);
     }
     embody(commands, a, s, Vec3::new(at.x, y, at.z), kitted)
+}
+
+/// The rest of what they've got on, each dressed out of whatever came their way: better things on
+/// those who came for a fight.
+fn attire(s: &mut Scav, raid: bool, cap: bool, rng: &mut impl Rng) {
+    use crate::gear::{any, issue};
+    let mut chance = |p: f32| rng.random::<f32>() < p;
+    let (new_vest, new_hat, hat, rig, pack) = (chance(0.6), chance(0.6), !cap && chance(0.5), chance(if raid { 0.85 } else { 0.55 }), chance(0.75));
+    let (mask, glasses, ears) = (chance(if raid { 0.6 } else { 0.35 }), chance(0.14), chance(if raid { 0.25 } else { 0.08 }));
+    if s.vest.is_some() && new_vest {
+        // (Nobody walks about in siege armour.)
+        if let Some(id) = any(rng, |w| w.id.armour().is_some() && w.id != ItemId::SiegeArmour) {
+            s.vest = s.vest.map(|(_, c)| (id, c));
+        }
+    }
+    if s.helmet.is_some() && new_hat {
+        if let Some(id) = any(rng, |w| w.id.helmet().is_some() && w.id.def().cat == Category::Helmet && w.id != ItemId::BunkerHelmet) {
+            s.helmet = s.helmet.map(|(_, c)| (id, c));
+        }
+    } else if s.helmet.is_none() && hat {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Helmet && w.id.helmet().is_none()));
+    }
+    if s.vest.is_none_or(|v| v.0.def().cat == Category::Armour) && rig {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Rig && w.id.armour().is_none() && (raid || !issue(w.id) || w.rarity() != Rarity::Rare)));
+    }
+    if s.pack.is_some() && pack {
+        s.pack = any(rng, |w| w.id.def().cat == Category::Backpack && w.id != ItemId::FramePack);
+    }
+    let covered = if mask { any(rng, |w| w.id.def().cat == Category::Mask) } else { None };
+    s.also.extend(covered);
+    if glasses && covered != Some(ItemId::GasMask) {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Glasses));
+    }
+    if ears {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Headset));
+    }
 }
 
 /// Somebody with their mind made up already: a body, a gun in its hands and, unless it's part of
@@ -867,11 +932,12 @@ fn attach_guns(mut commands: Commands, bands: Option<Res<crate::factions::Bands>
     }
 }
 
-const WORN: &str = "characters/worn.glb";
+const WORN: [&str; 2] = ["characters/worn.glb", "characters/gear.glb"];
 
 /// What a vest, a helmet or a pack is made of, in the space of the bone it rides on.
-pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
-    let Some(m) = crate::icons::worn_layer(id).and_then(|n| g.named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
+pub fn worn_parts(id: ItemId, files: [&Gltf; 2], meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
+    let which = crate::gear::find(id).is_some() as usize;
+    let Some(m) = crate::icons::model(id).and_then(|n| files[which].named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
     // Three bags have the same pictures on your back as on the ground (tools/more_gear.py).
     let ground: &[u8] = match id {
         ItemId::DuffelBag => &[0],
@@ -882,7 +948,7 @@ pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, s
     let part = |(i, p): (usize, &bevy::gltf::GltfPrimitive)| {
         let mat = match ground.get(i) {
             Some(n) => format!("{}#Material{n}/std", crate::drops::BAGS),
-            None => format!("{WORN}#{}/std", p.material.as_ref()?.path()?.label()?),
+            None => format!("{}#{}/std", WORN[which], p.material.as_ref()?.path()?.label()?),
         };
         Some((p.mesh.clone(), server.load(mat)))
     };
@@ -891,16 +957,21 @@ pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, s
 
 /// Put a scav's vest, helmet and pack on them, once both the skeleton and the gear are in.
 fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>, had: Query<(Entity, &Worn)>) {
-    let Some(g) = gltfs.get(&a.worn) else { return };
+    let Some(g) = a.worn(&gltfs) else { return };
     for (e, s, h) in &scavs {
         let (Some(chest), Some(head)) = (h.chest, h.head) else { continue };
         // (A friend's changed what they've got on.)
         for (old, _) in had.iter().filter(|w| w.1.scav == e) {
             commands.entity(old).despawn();
         }
-        for (bone, id) in [(chest, s.vest.map(|v| v.0)), (head, s.helmet.map(|h| h.0)), (chest, s.pack)].into_iter().filter_map(|(b, id)| Some((b, id?))) {
+        for id in s.wearing() {
+            let bone = if crate::gear::on_head(id) { head } else { chest };
             for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
-                commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
+                let mut w = commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
+                if matches!(id.def().cat, Category::Mask | Category::Glasses | Category::Headset) {
+                    // Too small to make out from far off.
+                    w.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: 90.0..90.0, use_aabb: false });
+                }
             }
         }
         commands.entity(e).remove::<Undressed>();
@@ -970,7 +1041,7 @@ fn think(
     spawn: Res<crate::player::SpawnPoint>,
     hands: Res<crate::weapons::Hands>,
     clouds: Query<(&Transform, &crate::grenade::Cloud)>,
-    (settings, ties): (Res<crate::settings::Settings>, Option<Res<Ties>>),
+    (settings, ties, haven): (Res<crate::settings::Settings>, Option<Res<Ties>>, Option<Res<crate::haven::Haven>>),
     mut was_busy: Local<bool>,
 ) {
     let dt = time.delta_secs();
@@ -987,6 +1058,8 @@ fn think(
     // spawn clearing unless they're raiding or already fighting you.
     let in_safe_zone = ptr.translation.with_y(0.0).distance(spawn.0.with_y(0.0)) < SAFE_RADIUS;
     let grace = time.elapsed_secs() < GRACE_SECS;
+    // And in the country round the shelter nobody comes for you at all, raiding or not.
+    let in_haven = haven.as_ref().is_some_and(|h| h.holds(ptr.translation.xz(), 0.0));
     let alive = *mode != crate::UiMode::Dead;
     let eye_p = ptr.translation + Vec3::Y * (player.eye() - 0.1) + player.lean_offset(ptr.rotation) * 0.8;
     for (e, tr, mut s) in &mut scavs {
@@ -995,10 +1068,27 @@ fn think(
         }
         s.think -= dt;
         s.riled = (s.riled - dt).max(0.0);
+        s.stung.1 = (s.stung.1 - dt).max(0.0);
+        if s.struck.0 != s.stung.0 {
+            s.stung = (s.struck.0, crate::haven::STUNG);
+        }
+        // Shoot at them from in there and they'll shoot back, but that's all.
+        let sheltered = in_haven && s.stung.1 <= 0.0;
+        if sheltered && s.foe.is_none() && s.side != Side::Yours && matches!(s.mode, Mode::Engage | Mode::Search) {
+            (s.sees, s.awareness, s.last_seen, s.cover, s.aiming, s.crouch) = (false, 0.0, None, None, false, false);
+            (s.mode, s.goal, s.rush, s.sweep) = (Mode::Patrol, s.home, 0.0, 0);
+        }
         let minds = s.side != Side::Yours && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)));
         let mut foe = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f)));
+        // Nor does anybody start a fight across the edge of it, those who live there included.
+        let peace = |at: Vec3| haven.as_ref().is_some_and(|h| h.holds(at.xz(), 0.0));
+        let calm = s.stung.1 <= 0.0 && !s.follows;
+        let here = calm && peace(tr.translation);
+        if calm && foe.is_some_and(|m| here || peace(m.at)) {
+            foe = None;
+        }
         if s.foe.is_some() && foe.is_none() {
-            // Down, or gone.
+            // Down, or gone, or better left alone.
             (s.foe, s.sees, s.awareness, s.last_seen, s.cover) = (None, false, 0.0, None, None);
             (s.mode, s.idle_t, s.rush, s.sweep) = (Mode::Idle, 1.5, 0.0, 0);
         }
@@ -1014,13 +1104,14 @@ fn think(
             // Low and still is hard to see; running is easy.
             range *= (1.0 - player.crouch * 0.35) * (1.0 - player.prone * 0.4) * if player.sprinting { 1.2 } else { 1.0 };
             let in_cone = angle < 1.25 || dist < 7.0 || s.mode == Mode::Engage;
-            let protected = !minds || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
+            let protected = !minds || sheltered || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
             let you = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
             // Then anybody else they've a quarrel with, the nearest first.
             let reach = if clock.is_night() { 34.0 } else { 75.0 };
             let mut near: Vec<(f32, &Mark)> = folk
                 .iter()
                 .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
+                .filter(|m| !(here || calm && peace(m.at)))
                 .map(|m| (m.at.distance(tr.translation), m))
                 .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
                 // (Whoever's with you doesn't start it.)
@@ -1038,7 +1129,7 @@ fn think(
         let dist = tr.translation.distance(mark);
         s.suppress = (s.suppress - dt * if s.role == Role::Sexton { 1.2 } else { 0.55 }).max(0.0);
         // Footsteps: they turn and come looking once they've heard enough.
-        let quiet = !minds || !yours || (grace || in_safe_zone) && !s.raid;
+        let quiet = !minds || !yours || sheltered || (grace || in_safe_zone) && !s.raid;
         if alive && !quiet && !s.sees && dist < player.noise && s.mode != Mode::Engage {
             s.awareness = (s.awareness + dt * (0.35 + 0.9 * (1.0 - dist / player.noise))).min(0.95);
             if s.awareness > 0.6 {
@@ -1047,7 +1138,7 @@ fn think(
             }
         }
         if s.sees {
-            let gain = (2.2 - dist / 45.0).max(0.4) * skill.eyes;
+            let gain = (2.2 - dist / 45.0).max(0.4) * skill.eyes * if yours { player.knack.seen } else { 1.0 };
             s.awareness = (s.awareness + gain * dt).min(1.0);
             if s.awareness >= 1.0 {
                 if s.mode != Mode::Engage {
@@ -1100,6 +1191,7 @@ fn act(
     mut rng: ResMut<WorldRng>,
     (mut structure_damage, mut shots, mut throws): (MessageWriter<StructureDamage>, MessageWriter<Gunshot>, MessageWriter<crate::grenade::Throw>),
     (live, mut calm, settings, mut nav): (Query<(&Transform, &crate::grenade::Live), (Without<Scav>, Without<Player>)>, Local<f32>, Res<crate::settings::Settings>, ResMut<crate::nav::Nav>),
+    (haven, ties): (Option<Res<crate::haven::Haven>>, Option<Res<Ties>>),
 ) {
     nav.refresh(&colliders);
     let skill = Skill::at(settings.scavs);
@@ -1115,6 +1207,8 @@ fn act(
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
     let taken: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(e, _, s)| s.cover.map(|c| (e, c.at))).chain(others.iter().copied()).collect();
+    // The seats and jobs that are taken.
+    let mut busy: Vec<Vec2> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(_, _, s)| s.post.map(|p| p.at)).collect();
     let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
     let you = Mark { who: None, side: Side::Yours, at: ptr.translation, eye: pcam, vel: player.vel, moving: player.moving, crouch: player.crouch, prone: player.prone, lean: player.lean, roused: false };
     for (e, mut tr, mut s) in &mut scavs {
@@ -1173,17 +1267,46 @@ fn act(
         if s.follows {
             speed = late;
         }
+        // Whatever they were at, this comes first.
+        if s.post.is_some() && (!matches!(s.mode, Mode::Idle | Mode::Patrol) || s.follows || s.stung.1 > 0.0) {
+            (s.post, s.posted) = (None, false);
+        }
         match s.mode {
+            Mode::Idle if s.posted && s.idle_t > dt => {
+                (s.aiming, s.crouch) = (false, false);
+                s.idle_t -= dt;
+                if let Some(p) = s.post {
+                    let off = Vec3::new(p.at.x - pos.x, 0.0, p.at.y - pos.z);
+                    (want, speed) = (off.clamp_length_max(0.3) / 0.3, 0.5);
+                    if off.length() < 0.04 {
+                        want = Vec3::ZERO;
+                    }
+                    face = Some(Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z);
+                }
+            }
+            Mode::Idle if s.posted => {
+                // Up again, and a moment to do it in.
+                (s.post, s.posted, s.idle_t) = (None, false, 0.9);
+            }
             Mode::Idle => {
                 (s.aiming, s.crouch) = (false, false);
                 s.idle_t -= dt;
                 if s.idle_t <= 0.0 {
                     let a = rng.random_range(0.0..6.28f32);
-                    let (near, r) = if ward.is_some() || s.follows { (1.8, 4.5) } else if s.raid { (3.0, 8.0) } else { (3.0, 22.0) };
+                    let (near, r) = if ward.is_some() || s.follows { (1.8, 4.5) } else if s.raid || s.side == Side::Yours { (3.0, 8.0) } else { (3.0, 22.0) };
                     s.goal = s.home + Vec3::new(a.cos(), 0.0, a.sin()) * rng.random_range(near..r);
                     if s.role == Role::Sexton {
                         // Up and down the middle of the road.
                         s.goal = ROW + Vec3::new(rng.random_range(-34.0..34.0), 0.0, rng.random_range(-2.5..2.5));
+                    } else if ward.is_none() && !s.follows && !s.raid && rng.random::<f32>() < 0.72 {
+                        // More often than not there's something to do, or somewhere to sit.
+                        let home = s.home.xz();
+                        let free: Vec<_> = crate::region::REGION.sites_near(home).filter(|p| p.at.distance(home) < 26.0).flat_map(crate::campworks::posts).filter(|p| busy.iter().all(|t| t.distance(p.at) > 0.8)).collect();
+                        if !free.is_empty() {
+                            let p = free[rng.random_range(0..free.len())];
+                            busy.push(p.at);
+                            (s.post, s.goal) = (Some(p), Vec3::new(p.at.x, pos.y, p.at.y));
+                        }
                     }
                     s.mode = Mode::Patrol;
                 }
@@ -1191,9 +1314,15 @@ fn act(
             Mode::Patrol => {
                 (s.aiming, s.crouch) = (false, false);
                 let d = (s.goal - pos).with_y(0.0);
-                if d.length() < 1.0 {
+                if d.length() < if s.post.is_some() { 0.45 } else { 1.0 } {
                     s.mode = Mode::Idle;
                     s.idle_t = rng.random_range(2.0..7.0);
+                    if let Some(p) = s.post {
+                        (s.posted, s.idle_t) = (true, if p.act == crate::campworks::Act::Guard { rng.random_range(12.0..35.0) } else { rng.random_range(25.0..80.0) });
+                    }
+                } else if s.post.is_some() && s.stuck > 0.7 {
+                    // Can't get at it.
+                    (s.post, s.mode, s.idle_t) = (None, Mode::Idle, 1.0);
                 } else {
                     (want, going) = (d.normalize(), Some(s.goal));
                 }
@@ -1221,7 +1350,7 @@ fn act(
                     s.mode = Mode::Idle;
                     s.idle_t = 4.0;
                     if s.raid {
-                        s.home = base.center.unwrap_or(s.home);
+                        s.home = base.raid.map_or(s.home, |b| b.0);
                     }
                 } else {
                     (want, going) = (d.normalize(), Some(target));
@@ -1507,6 +1636,10 @@ fn act(
                 want = (want + push).clamp_length_max(1.0);
             }
         }
+        // Up a tower, that's where they stay: they've the best of it from there.
+        if s.perch.is_some() {
+            (want, s.cover) = (Vec3::ZERO, None);
+        }
         // Move.
         let step = want * speed * (1.0 - s.lame) * (1.0 - 0.8 * s.flinch) * dt;
         let mut next = pos + step;
@@ -1514,12 +1647,35 @@ fn act(
         if !terrain.in_play_area(next.x, next.z) || terrain.height(next.x, next.z) < terrain.water_at(next.x, next.z) - 0.6 {
             next = pos;
         }
+        // The country round the shelter is out of bounds to anybody who means you harm (haven.rs).
+        let mut turned_back = false;
+        if let Some(h) = haven.as_ref().filter(|_| !crate::trailer::active() && s.side != Side::Yours && !s.follows && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)))) {
+            if h.holds(pos.xz(), 0.0) || h.bars(pos.xz(), next.xz()) {
+                turned_back = h.bars(pos.xz(), next.xz());
+                if turned_back {
+                    next = pos;
+                }
+                if h.holds(s.home.xz(), 4.0) {
+                    s.home = h.outside(if s.home.xz().distance(h.0) > 1.0 { s.home.xz() } else { pos.xz() }).extend(0.0).xzy();
+                }
+                // Off home, unless there's somebody shooting at them.
+                if s.stung.1 <= 0.0 && s.foe.is_none() || h.holds(s.goal.xz(), 0.0) && s.mode == Mode::Patrol {
+                    (s.sees, s.awareness, s.last_seen, s.cover, s.aiming, s.crouch) = (false, 0.0, None, None, false, false);
+                    (s.mode, s.goal, s.rush, s.sweep) = (Mode::Patrol, s.home, 0.0, 0);
+                }
+            }
+        }
         next.y = terrain.height(next.x, next.z);
         if let Some(top) = colliders.floor_under(next, 0.3, 0.5) {
             next.y = next.y.max(top);
         }
+        if let Some(p) = s.perch {
+            next = p;
+        }
         let moved = (next - pos).with_y(0.0).length();
-        if want.length() > 0.1 && moved < step.length() * 0.3 {
+        if turned_back {
+            s.stuck = 0.0;
+        } else if want.length() > 0.1 && moved < step.length() * 0.3 {
             s.stuck += dt;
             if s.stuck > 0.8 {
                 // Raiders break through what blocks them; others walk around.
@@ -1585,14 +1741,24 @@ fn barrel(s: &Scav, pos: Vec3, colliders: &Colliders) -> Vec3 {
 }
 
 impl Scav {
+    /// What they're passing the time with, if they're at it: sat down, or their hands full.
+    pub fn at_rest(&self) -> Option<crate::campworks::Act> {
+        use crate::campworks::Act;
+        let calm = self.posted && !self.aiming && !self.crouch && matches!(self.mode, Mode::Idle);
+        // (A gun won't go over a shoulder with a pack on it.)
+        self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (*a == Act::Sit || self.pack.is_none()))
+    }
+
     pub fn pose(&self, at: Vec3) -> Pose {
-        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots }
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, rest: self.at_rest() }
     }
 
     pub fn stand(&mut self, p: &Pose) {
         (self.yaw, self.pitch, self.look, self.speed) = (p.yaw, p.pitch, Vec2::from_array(p.look), p.speed);
         (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
         [self.reload_t, self.reload_all] = p.reload;
+        self.posted = p.rest.is_some();
+        self.post = p.rest.map(|act| crate::campworks::Post { at: Vec2::ZERO, yaw: p.yaw, act });
     }
 
     /// In and out from behind cover `c`, once they're at it.
@@ -1738,6 +1904,13 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
     for (id, c) in [s.vest, s.helmet].into_iter().flatten() {
         let mut v = Item::new(id, 1);
         v.condition = c;
+        items.push(v);
+    }
+    for id in &s.also {
+        let mut v = Item::new(*id, 1);
+        if v.id.is_armour() {
+            v.condition = rng.random_range(0.4..0.9);
+        }
         items.push(v);
     }
     if let Some(id) = s.pack {
@@ -1913,10 +2086,11 @@ fn director(
         spawn_gang(&mut commands, &assets, &terrain, rng);
         dir.gang = (true, u32::MAX);
     }
-    // A raid on your base once per night, from the second night on.
-    if let Some(center) = base.center {
+    // A raid on your base once per night, from the second night on: never on the country round the
+    // shelter, so it's only once you've settled somewhere else that there's anything to raid.
+    if let Some((center, pieces)) = base.raid {
         let hour = clock.hhmm().0;
-        let due = clock.day >= 1 && dir.raided_day != clock.day && base.pieces >= 4;
+        let due = clock.day >= 1 && dir.raided_day != clock.day && pieces >= 4;
         // It's settled by the evening, and a radio with power hears them settle it. A generator
         // they can hear running brings one more.
         if due && hour >= 20 && dir.omen.is_none_or(|o| o.0 != clock.day) {
@@ -1953,13 +2127,13 @@ mod tests {
     /// Everything a scav can be dressed in has a model to show.
     #[test]
     fn worn_gear_has_models() {
-        let d = std::fs::read(format!("assets/{WORN}")).unwrap();
+        let d = std::fs::read(format!("assets/{}", WORN[0])).unwrap();
         let n = u32::from_le_bytes(d[12..16].try_into().unwrap()) as usize;
         let json = String::from_utf8_lossy(&d[20..20 + n]).into_owned();
         use ItemId::*;
         for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, ChestRig, HikingPack, AssaultPack, RaidPack, FieldRucksack, DuffelBag] {
             let name = crate::icons::worn_layer(id).unwrap();
-            assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {WORN}");
+            assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {}", WORN[0]);
         }
     }
 
@@ -1992,6 +2166,55 @@ mod tests {
         for _ in 0..(secs / 0.05) as usize {
             app.update();
         }
+    }
+
+    /// A raid that's right on the edge of the country round the shelter, all of them told where you
+    /// are: not one of them sets foot in it, or shoots, and by the end they're off home. Nor do the
+    /// ones who were in it already stay.
+    #[test]
+    fn nobody_comes_for_you_at_the_start() {
+        use crate::haven::{Haven, REACH};
+        let you = Vec3::new(20.0, 0.0, 0.0);
+        let at = |d: f32, a: f32| Vec3::new(a.cos() * d, 0.0, a.sin() * d);
+        let (mut app, all) = field(vec![(at(REACH + 6.0, 0.0), 1.57), (at(REACH + 14.0, 0.2), 1.57), (at(REACH + 9.0, -0.2), 1.57), (at(30.0, 1.0), 1.57)]);
+        app.insert_resource(Haven(Vec2::ZERO))
+            .insert_resource(FxAssets::default())
+            .insert_resource(ExposureState::default())
+            .insert_resource(BaseInfo::default())
+            .init_resource::<crate::nav::Nav>()
+            .insert_resource(WorldRng(<StdRng as rand::SeedableRng>::seed_from_u64(9)))
+            .add_message::<StructureDamage>()
+            .add_message::<Gunshot>()
+            .add_message::<crate::grenade::Throw>()
+            .add_systems(Update, act.after(think));
+        app.world_mut().query_filtered::<&mut Transform, With<Player>>().single_mut(app.world_mut()).unwrap().translation = you;
+        app.world_mut().spawn((PlayerCamera, GlobalTransform::from_translation(you + Vec3::Y * 1.6)));
+        for e in &all {
+            let mut s = app.world_mut().get_mut::<Scav>(*e).unwrap();
+            // (Sent for your base, as raiders are, and in the middle of a fight.)
+            (s.mode, s.last_seen, s.home) = (Mode::Engage, Some(you), Vec3::ZERO);
+        }
+        let mut shots = 0;
+        for _ in 0..(75.0 / 0.05) as usize {
+            app.update();
+            shots += app.world_mut().resource_mut::<Messages<Gunshot>>().drain().count();
+            for e in &all[..3] {
+                let p = app.world().get::<Transform>(*e).unwrap().translation;
+                assert!(p.xz().length() >= REACH - 0.01, "one of them is in at {p}");
+            }
+        }
+        assert_eq!(shots, 0);
+        let p = app.world().get::<Transform>(all[3]).unwrap().translation;
+        assert!(p.xz().length() > REACH, "still in there, at {p}");
+        // Shoot one of them from in here, though, and he'll answer.
+        let e = all[0];
+        app.world_mut().get_mut::<Transform>(e).unwrap().translation = at(REACH + 3.0, 0.0);
+        let mut s = app.world_mut().get_mut::<Scav>(e).unwrap();
+        (s.struck.0, s.awareness, s.last_seen, s.mode) = (1, 1.0, Some(you), Mode::Engage);
+        app.world_mut().query_filtered::<&mut Transform, With<Player>>().single_mut(app.world_mut()).unwrap().translation = at(REACH - 30.0, 0.0);
+        run(&mut app, 6.0);
+        assert!(app.world().get::<Scav>(e).unwrap().mode == Mode::Engage);
+        assert!(app.world().get::<Transform>(e).unwrap().translation.xz().length() >= REACH - 0.01);
     }
 
     /// One of them sees you and shouts; another with his back to you comes to look.
@@ -2039,6 +2262,24 @@ mod tests {
         app.world_mut().get_mut::<Scav>(all[1]).unwrap().dead = true;
         run(&mut app, 2.0);
         assert!(foe(&app, 0).is_none() && app.world().get::<Scav>(all[0]).unwrap().mode != Mode::Engage);
+    }
+
+    /// Those who live by the shelter and the camp across the way leave each other alone, though
+    /// they'd go for each other anywhere else.
+    #[test]
+    fn no_fights_on_the_doorstep() {
+        use crate::haven::{Haven, REACH};
+        for (home, fights) in [(Vec2::new(4000.0, 4000.0), true), (Vec2::ZERO, false)] {
+            let edge = Vec3::new(REACH, 0.0, 0.0);
+            let (mut app, all) = field(vec![(edge - Vec3::X * 20.0, -std::f32::consts::FRAC_PI_2), (edge + Vec3::X * 20.0, std::f32::consts::FRAC_PI_2)]);
+            app.init_resource::<Ties>().insert_resource(Haven(home));
+            app.world_mut().get_mut::<Scav>(all[0]).unwrap().side = Side::Yours;
+            app.world_mut().get_mut::<Scav>(all[1]).unwrap().side = Side::Loose;
+            run(&mut app, 6.0);
+            for e in &all {
+                assert_eq!(app.world().get::<Scav>(*e).unwrap().foe.is_some(), fights, "round {home}");
+            }
+        }
     }
 
     /// What came of a fight.

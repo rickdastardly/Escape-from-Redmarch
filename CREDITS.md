@@ -77,7 +77,7 @@ Models (1k glTF in `assets/models/`): `CashRegister_01` (tills; its glass part i
 
 ## Item pictures (`assets/icons/`, overnight run 2)
 
-Rendered with `tools/render_icons.py` (Blender 4.0, Eevee) from Poly Haven models (CC0): `stone_01`, `rock_09` (iron ore, recoloured), `hatchet`, `picke_dirty_01`, `medical_tape` (bandage), `medical_box`, `long_life_food` (stew), `plastic_bottle_gallon` (water), `life_jacket` (chest rig, recoloured), `digital_wrist_watch`, `circuit_board`, `binder_notebook` (intel folder). The rifle and pistol use the game's own gun models. Logs, fibre, cloth, metal parts, ammunition, crackers, packs, banknotes, gold chain and batteries are modelled in the script.
+Rendered with `tools/render_icons.py` (Blender 4.0, Eevee) from Poly Haven models (CC0): `stone_01`, `rock_09` (iron ore, recoloured), `hatchet`, `medical_tape` (bandage), `medical_box`, `long_life_food` (stew), `plastic_bottle_gallon` (water), `life_jacket` (chest rig, recoloured), `digital_wrist_watch`, `circuit_board`, `binder_notebook` (intel folder). The rifle and pistol use the game's own gun models. Logs, fibre, cloth, metal parts, ammunition, crackers, packs, banknotes, gold chain and batteries are modelled in the script.
 
 ## Street dressing (overnight run 4)
 
@@ -105,7 +105,7 @@ The rain-streak and ground-dirt stains in `assets/textures/weather/` are generat
 
 ## Tools, pistol, packs and rigs (20 Dec, afternoon)
 
-Poly Haven models (CC0): `hatchet` (Hatchet, by James Ray Cock and Ulan Cabanilla), `picke_dirty_01` (Picke Dirty 01, by Dennis Halbeck) and `service_pistol` (Service Pistol, by Mateusz Sadek). These are the hatchet, pickaxe and pistol you hold.
+Poly Haven models (CC0): `hatchet` (Hatchet, by James Ray Cock and Ulan Cabanilla) and `service_pistol` (Service Pistol, by Mateusz Sadek). These are the hatchet and pistol you hold. The pickaxe is ours, made by `tools/make_pickaxe.py`.
 
 Sketchfab models, licensed [CC Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) unless marked. They are used for the item pictures and the gear on the character; the files are kept in `Game Project/incoming/sketchfab/`.
 
@@ -135,11 +135,13 @@ The other downloads (more guns, pistols, tools) are listed with their licences i
 
 ## Voices (`assets/voices/`)
 
-All spoken lines (intro narration, Mara, Corwin, Kestrel on the radio, scav callouts) are synthesised offline with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through `kokoro-onnx` (MIT), by `tools/make_voices.py`. Voice presets: bm_george (narrator), bf_emma (Mara), am_michael (Corwin), af_heart (Kestrel), am_fenrir, am_onyx and bm_daniel (scavs). No noise or crackle is added; the radio voice is only band-limited.
+All spoken lines (narration, everyone you meet, the radio, what fighters shout) are synthesised offline by `tools/make_voices.py`. [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through `kokoro-onnx` (MIT) sets what each of the cast sounds like, every one a blend of its presets. [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) by Kyutai (model CC-BY-4.0, code MIT) through `sherpa-onnx` (Apache 2.0) performs the lines, and Moonshine (MIT) checks every word is there. No real person's voice was copied. No noise or crackle is added; the radio voice is only band-limited.
 
 ## Type (`assets/fonts/`)
 
 Barlow and Barlow Condensed by Jeremy Tribby, [SIL Open Font Licence 1.1](https://openfontlicense.org) (licence text in `assets/fonts/OFL.txt`).
+
+The launcher and the website use Sofia Sans and Sofia Sans Extra Condensed by Lettersoup, [SIL Open Font Licence 1.1](https://openfontlicense.org) (licence text in `licenses/SofiaSans-OFL.txt`). The launcher's pictures are all renders of the game itself.
 
 ## Survivors (`assets/characters/`)
 

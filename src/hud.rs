@@ -471,7 +471,7 @@ fn build_panel(
     };
     for (line, mut t, mut c) in &mut lines {
         let (text, colour) = match line {
-            BuildLine::Keys => (format!("Wheel  choose     {}  turn     LMB  place     {}  demolish     {}  mend / rebuild     {}  exit", key(A::BuildRotate), key(A::Demolish), key(A::Upgrade), key(A::BuildMode)), DIM),
+            BuildLine::Keys => (format!("Wheel  choose     {}  turn     LMB  place     {}  take down     {}  mend / upgrade     {}  exit", key(A::BuildRotate), key(A::Demolish), key(A::Upgrade), key(A::BuildMode)), DIM),
             BuildLine::Cost => (format!("{}     {}", piece.name().to_uppercase(), have(piece.cost())), if short.is_empty() { Color::srgb(0.93, 0.92, 0.88) } else { short_col }),
             BuildLine::About => (piece.about().to_string(), DIM),
             BuildLine::Status => (msg.clone(), col),
@@ -480,11 +480,15 @@ fn build_panel(
                 Some(o) => {
                     let what = if o.piece.makes().len() > 1 { format!("Your {} {}", o.piece.made(o.make), o.piece.name().to_lowercase()) } else { format!("Your {}", o.piece.name().to_lowercase()) };
                     let state = if o.left < 0.995 { format!("{what}, {:.0}% sound", (o.left * 100.0).max(1.0)) } else { what };
+                    let down = match o.brings {
+                        0 => format!("{}  take it down, everything back", key(A::Demolish)),
+                        n => format!("{}  take it down and the {n} on it, everything back", key(A::Demolish)),
+                    };
                     match o.work() {
-                        None => (state, Color::srgb(0.93, 0.92, 0.88)),
+                        None => (format!("{state}     {down}"), Color::srgb(0.93, 0.92, 0.88)),
                         Some((next, cost)) => {
-                            let verb = next.map_or("mend it".to_string(), |m| format!("rebuild it in {}{}", o.piece.made(m), crate::homestead::room(o.piece, m).map_or(String::new(), |(_, w, h)| format!(", {w}x{h}"))));
-                            (format!("{state}     {}  {verb}     {}", key(A::Upgrade), have(&cost)), if inv.has_all(&cost) { ok_col } else { short_col })
+                            let verb = next.map_or("mend it".to_string(), |m| format!("upgrade it to {}{}{}", o.piece.made(m), if o.piece.makes().len() > 1 && o.piece != crate::building::Piece::Storage { format!(" ({:.0}x as hard to break)", (o.piece.hp(m) / m.gives()) / (o.piece.hp(o.make) / o.make.gives())) } else { String::new() }, crate::homestead::room(o.piece, m).map_or(String::new(), |(_, w, h)| format!(", {w}x{h}"))));
+                            (format!("{state}     {}  {verb}: {}\n{down}", key(A::Upgrade), have(&cost)), if inv.has_all(&cost) { ok_col } else { short_col })
                         }
                     }
                 }
@@ -584,6 +588,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (k(A::Pistol), "Pistol"),
             (format!("{} to {}", k(A::Quick1), k(A::Quick5)), "Whatever you put there"),
             (s("Point, 4 to 8"), "Put it there, in your bags"),
+            (s("Hold 4 to 8"), "Choose what to treat with it"),
             (two(A::Hatchet, A::Pickaxe), "Hatchet, pickaxe"),
             (k(A::Holster), "Empty hands"),
             (k(A::DropPack), "Drop your backpack"),

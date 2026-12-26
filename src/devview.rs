@@ -9,7 +9,7 @@
 //! - `prone`, `crouch`, `lean=<-1..1>`, `wounds` (hurt in several places), `dead`, `glance=<radians>`
 //!   (head turned, gun not)
 //! - `give=<Item+Item>` puts things in your bags, `calm` keeps scavs away
-//! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>`,
+//! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>` (`page=1` swaps, `2` services),
 //!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
 //!   `skills` the journal's Skills tab with some practice put in
 //! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
@@ -34,6 +34,9 @@
 //!   whichever pole is) nearest, `factions` opens that page, `friends=<n>` has that many with you,
 //!   and `clash=<side>/<side>` stands three of each across from one another
 //! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
+//! - `who=<Sit|Warm|Work|Cook|Guard>` puts the nearest person at the nearest place to do that, and you
+//!   in front of them, `round=<radians>` further round
+//! - `press=<KeyF>` holds a key down (`Digit4` with a medkit on it)
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
@@ -61,7 +64,7 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -255,20 +258,80 @@ fn truck(
     }
 }
 
+/// `press=`.
+fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: ResMut<Inventory>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::Digit4].into_iter().find(|k| format!("{k:?}") == w));
+    // (Once whatever else the line asks for is done.)
+    if line != was.0 {
+        *was = (line, 0);
+    }
+    was.1 += 1;
+    let want = want.filter(|_| was.1 > 8);
+    if *down != want {
+        if let Some(k) = down.take() {
+            keys.release(k);
+        }
+        if let Some(k) = want {
+            if k == KeyCode::Digit4 {
+                let id = crate::items::ItemId::Medkit;
+                quick.0[0] = Some(id);
+                if inv.count(id) == 0 {
+                    let _ = inv.add(Item::new(id, 1));
+                }
+            }
+            keys.press(k);
+        }
+        *down = want;
+    }
+}
+
+/// `who=`: somebody passing the time, from close by.
+fn who(file: Res<LookFile>, terrain: Option<Res<Terrain>>, mut scavs: Query<(Entity, &mut crate::ai::Scav, &mut Transform), Without<Player>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, Option<Entity>)>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    if line != was.0 {
+        *was = (line.clone(), None);
+    }
+    let val = |w: &str| line.split_whitespace().find_map(|x| x.strip_prefix(w));
+    let (Some(act), Ok((mut p, mut me)), Some(terrain)) = (val("who="), player.single_mut(), terrain) else { return };
+    let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    let &[x, z, ..] = v.as_slice() else { return };
+    let from = Vec2::new(x, z);
+    for (_, mut s, _) in &mut scavs {
+        (s.awareness, s.last_seen) = (0.0, None);
+    }
+    if was.1.is_none_or(|e| !scavs.contains(e)) {
+        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))) else { return };
+        let Some((e, mut s, mut t)) = scavs.iter_mut().filter(|(_, s, _)| !s.dead && s.afar.is_none() && s.perch.is_none()).min_by(|a, b| a.2.translation.xz().distance(from).total_cmp(&b.2.translation.xz().distance(from))) else { return };
+        info!("devview: {act} at {} by somebody {:.0} m off", post.at, t.translation.xz().distance(from));
+        t.translation = Vec3::new(post.at.x, terrain.height(post.at.x, post.at.y), post.at.y);
+        (s.goal, s.home, s.mode, s.idle_t) = (t.translation, t.translation, crate::ai::Mode::Idle, 600.0);
+        (s.post, s.posted) = (Some(post), true);
+        was.1 = Some(e);
+    }
+    let Some((_, s, t)) = was.1.and_then(|e| scavs.get(e).ok()) else { return };
+    let round = s.yaw + 0.5 + val("round=").and_then(|r| r.parse().ok()).unwrap_or(0.0);
+    let at = t.translation.xz() + crate::drive::ahead(round) * 2.3;
+    me.translation = Vec3::new(at.x, terrain.height(at.x, at.y).max(t.translation.y - 0.3) + 0.05, at.y);
+    (p.yaw, p.pitch) = (round + std::f32::consts::PI, -0.28);
+}
+
 /// `bynode=` and `chop`.
-fn chop(file: Res<LookFile>, nodes: Query<(&crate::world::ResourceNode, &Transform), Without<Player>>, terrain: Option<Res<Terrain>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, u32)>) {
+fn chop(file: Res<LookFile>, nodes: Query<(&crate::world::ResourceNode, &Transform), Without<Player>>, terrain: Option<Res<Terrain>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, u32)>, mut there: Local<bool>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
     let has = |w: &str| line.split_whitespace().any(|x| x == w);
     if line != was.0 {
-        *was = (line.clone(), 0);
+        (*was, *there) = ((line.clone(), 0), false);
     }
     was.1 += 1;
     let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
-    if let (3, Some(kind), &[x, z, yaw, ..]) = (was.1, line.split_whitespace().find_map(|w| w.strip_prefix("bynode=")), v.as_slice()) {
+    if let (false, Some(kind), &[x, z, yaw, ..]) = (*there || was.1 % 10 != 3, line.split_whitespace().find_map(|w| w.strip_prefix("bynode=")), v.as_slice()) {
         let from = Vec2::new(x, z);
         if let Some((n, t)) = nodes.iter().filter(|(n, _)| format!("{:?}", n.kind) == kind).min_by(|a, b| a.1.translation.xz().distance(from).total_cmp(&b.1.translation.xz().distance(from))) {
             let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+            *there = true;
             let at = t.translation.xz() - crate::drive::ahead(yaw) * off;
             tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
             (p.yaw, p.pitch) = (yaw, if n.kind == crate::world::NodeKind::Tree { p.pitch } else { -0.5 });
@@ -375,7 +438,7 @@ fn look(
     clock.t = hour / 24.0;
     let has = |w: &str| words.contains(&w);
     let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
-    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
+    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("health") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
         for (e, v) in hidden.drain(..) {
             if let Ok((_, mut u)) = ui.get_mut(e) {
                 *u = v;
@@ -426,7 +489,7 @@ fn look(
         (hands.raise, hands.away) = (v, None);
     }
     if let Some(v) = val("swing").and_then(|v| v.parse::<f32>().ok()) {
-        (hands.swing, hands.bite) = (Some((v, true)), has("bite"));
+        (hands.swing, hands.bite) = (Some(((v - vtime.delta_secs()).max(0.0), true)), has("bite"));
     }
     if let Some(v) = val("inspect").and_then(|v| v.parse::<f32>().ok()) {
         hands.inspect = Some(v);
@@ -474,6 +537,9 @@ fn look(
     }
     if let (Some(slot), Some(it), true) = (val("bench"), inv.hand_item(), bench.open) {
         bench.choose(it.id, &slot.replace('_', " "));
+        if let Some(z) = val("closer").and_then(|z| z.parse().ok()) {
+            bench.close_in(z);
+        }
     }
     if *last == line {
         if stop.is_some() && !vtime.is_paused() {
@@ -493,7 +559,8 @@ fn look(
         let far = val("parade").and_then(|v| v.parse::<f32>().ok()).unwrap_or(5.5);
         // The Sexton and the guards first, if they're about (`HOLDOUT_GANG`). The two soldiers with
         // their kit built in come last: there's least to see on them.
-        let mut who: Vec<_> = scavs.iter_mut().filter(|(s, _)| !s.dead).collect();
+        let mut who: Vec<_> = scavs.iter_mut().filter(|(s, _)| !s.dead && s.afar.is_none()).collect();
+        who.sort_by(|a, b| a.1.translation.distance(Vec3::new(x, a.1.translation.y, z)).total_cmp(&b.1.translation.distance(Vec3::new(x, b.1.translation.y, z))));
         who.sort_by_key(|(s, _)| match s.role {
             crate::ai::Role::Guard(_) => 0,
             crate::ai::Role::Sexton => 1,
@@ -519,6 +586,7 @@ fn look(
     if let Some(who) = val("trade") {
         // A number: anybody, the people on the stalls included.
         deal.with(who.parse().unwrap_or((who == "corwin") as usize));
+        deal.turn_to(val("page").and_then(|p| p.parse().ok()).unwrap_or(0));
     }
     p.want_prone = has("prone");
     p.prone = has("prone") as u8 as f32;
@@ -529,7 +597,8 @@ fn look(
     if val("inspect").is_none() {
         hands.inspect = None;
     }
-    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if val("train").is_some() { crate::UiMode::Workout } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
+    inv_ui.bypass_change_detection().health = has("health");
+    *mode = if has("inv") || has("health") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if val("train").is_some() { crate::UiMode::Workout } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
     inv_ui.dirty = true;
     for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
         inv.stow(Item::new(id, (id.def().stack / 2).max(1)));
@@ -551,8 +620,10 @@ fn look(
             inv.open = Some(uid);
         }
     }
-    if let Some(id) = val("wear").and_then(item) {
-        let _ = inv.equip(crate::items::Slot::Head, Item::new(id, 1));
+    for id in val("wear").into_iter().flat_map(|w| w.split('+')).filter_map(item) {
+        if let Some(s) = crate::items::Slot::ALL.into_iter().find(|s| s.accepts(id)) {
+            let _ = inv.equip(s, Item::new(id, 1));
+        }
     }
     (settings.weather, settings.overcast) = (false, !has("clear"));
     settings.ambient_occlusion = !has("nossao");

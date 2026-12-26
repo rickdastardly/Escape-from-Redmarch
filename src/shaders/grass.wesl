@@ -144,7 +144,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let drift = lumps(p * 0.23 + vec2<f32>(17.0, 5.0));
     let broad = lumps(p * 0.043 + vec2<f32>(3.0, 9.0));
     let scruff = lumps(p * 0.37 + vec2<f32>(29.0, 13.0)) * 0.6 + lumps(p * 1.3 + vec2<f32>(2.0, 19.0)) * 0.4;
-    var colour = vec3<f32>(0.0680, 0.0790, 0.0270) * (0.78 + 0.26 * broad + 0.18 * drift);
+    var colour = vec3<f32>(0.0670, 0.0695, 0.0320) * (0.78 + 0.26 * broad + 0.18 * drift);
     colour *= mix(vec3<f32>(1.0), vec3<f32>(1.24, 1.05, 0.74), smoothstep(0.32, 0.72, broad * 0.6 + scruff * 0.4));
 
     // Some blades are straw, some fresh, and all are darkest at the foot: close to, that is.

@@ -157,8 +157,8 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
         Transform::from_scale(FOG_BOX),
     ));
     // (The planet's own ground shows between the last of the land and the horizon, so it has the
-    // colour of far-off fields rather than of plaster.)
-    commands.spawn((Name::new("Atmosphere"), Atmosphere { ground_albedo: Vec3::new(0.14, 0.15, 0.115), ..Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256))) }));
+    // colour of far-off woods with a lot of air in front of them.)
+    commands.spawn((Name::new("Atmosphere"), Atmosphere { ground_albedo: Vec3::new(0.145, 0.172, 0.200), ..Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256))) }));
     commands.spawn((
         Name::new("Sun"),
         Celestial,
@@ -170,7 +170,7 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
     ));
 }
 
-/// The colour grade: natural colours (AgX mutes them by itself), with extra contrast (`punch`, 0 to 1) on cloudy days
+/// The colour grade: muted, like somewhere it's rained on for thirty years, with extra contrast (`punch`, 0 to 1) on cloudy days
 /// and hardly any at night, so that dark places stay readable. The contrast is a power curve around
 /// a mid tone. Bevy's own `contrast` takes the same amount of light off every pixel, which turned
 /// everything below 4% grey, such as a shaded plinth, pure black.
@@ -182,13 +182,13 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
 /// reaches a neutral 0, because switching the white balance on and off rebuilds the shader.
 fn grading(punch: f32, cold: f32) -> ColorGrading {
     const MID: f32 = 0.3;
-    let power = 1.0 + 0.34 * punch;
+    let power = 1.0 + 0.40 * punch;
     let gain = MID.powf(1.0 / power - 1.0);
-    let all = ColorGradingSection { saturation: 0.97, gamma: 1.0 / power, gain, ..default() };
+    let all = ColorGradingSection { saturation: 0.97 - 0.17 * punch.min(1.0), gamma: 1.0 / power, gain, ..default() };
     // Shade under a clear sky is lit by nothing but blue, and black steel and tarmac went navy in it.
     // The eye allows for that, so take some of it out. (Moonlight stays blue.)
     let shade = ColorGradingSection { saturation: 0.97 - 0.5 * punch.min(1.0), ..all };
-    ColorGrading { global: ColorGradingGlobal { post_saturation: 1.03, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
+    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.98, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
 }
 
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
@@ -424,7 +424,7 @@ fn update_lighting(
     exposure_state.ev100 += (target - exposure_state.ev100) * adapt;
     if let Ok((mut exp, mut grade, fog, volumetric, sky)) = cam.single_mut() {
         // Sunlight is contrasty enough by itself.
-        *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.78 * day, 0.0) };
+        *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.90 * day, 0.0) };
         exp.ev100 = exposure_state.ev100 - settings.brightness;
         if let Some((mut picture, mut env)) = sky {
             picture.brightness = OVERCAST_NITS * glow;

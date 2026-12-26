@@ -16,7 +16,7 @@ use crate::{
     factions::Side,
     health::Part,
     homes::Homes,
-    items::{Inventory, Item, ItemId, LootBox, Slot},
+    items::{Category, Inventory, Item, ItemId, LootBox},
     line::{Call, Heard, Line, Room, Say},
     player::{Damage, Player, PlayerCamera},
     sky::{DayClock, ExposureState},
@@ -107,8 +107,8 @@ pub struct Me {
     /// The truck they're in, and whether somebody else is driving it.
     seat: Option<(u16, bool)>,
     asleep: bool,
-    /// On their head, over their chest and on their back.
-    worn: [Option<ItemId>; 3],
+    /// Everything they've got on.
+    worn: Vec<ItemId>,
     /// The light on their gun's on.
     light: bool,
 }
@@ -123,6 +123,7 @@ pub struct Soul {
     vest: Option<(ItemId, f32)>,
     helmet: Option<(ItemId, f32)>,
     pack: Option<ItemId>,
+    also: Vec<ItemId>,
     side: Side,
     role: u8,
     raid: bool,
@@ -471,7 +472,7 @@ pub fn hear(
                         }
                         let kitted = !matches!(s.looks, Looks::Body(n) if n > 1);
                         let mut b = Scav::new(at, if s.gun.magazine().is_some() { s.gun } else { ItemId::Pistol }, s.raid);
-                        (b.looks, b.mods, b.vest, b.helmet, b.pack) = (s.looks, s.mods, s.vest, s.helmet, s.pack);
+                        (b.looks, b.mods, b.vest, b.helmet, b.pack, b.also) = (s.looks, s.mods, s.vest, s.helmet, s.pack, s.also);
                         // (Only our own people come from files, and only from the one folder.)
                         if matches!(&b.looks, Looks::Face(f) if !f.starts_with("characters/") || f.contains("..")) {
                             b.looks = Looks::Body(0);
@@ -620,13 +621,24 @@ pub fn hear(
     }
 }
 
-fn worn(s: &Scav) -> [Option<ItemId>; 3] {
-    [s.helmet.map(|h| h.0), s.vest.map(|v| v.0), s.pack]
+fn same(s: &Scav, worn: &[ItemId]) -> bool {
+    let has = s.wearing();
+    has.len() == worn.len() && worn.iter().all(|id| has.contains(id))
 }
 
 /// (What it stops is for their own game to say.)
-fn wear(s: &mut Scav, [head, chest, back]: [Option<ItemId>; 3]) {
-    (s.helmet, s.vest, s.pack) = (head.map(|h| (h, 1.0)), chest.map(|v| (v, 1.0)), back);
+fn wear(s: &mut Scav, worn: &[ItemId]) {
+    (s.helmet, s.vest, s.pack) = (None, None, None);
+    s.also.clear();
+    for id in worn.iter().take(crate::gear::Outfit::default().len()) {
+        match id.def().cat {
+            Category::Helmet if s.helmet.is_none() => s.helmet = Some((*id, 1.0)),
+            Category::Rig | Category::Armour if s.vest.is_none() && id.armour().is_some() => s.vest = Some((*id, 1.0)),
+            Category::Backpack if s.pack.is_none() => s.pack = Some(*id),
+            Category::Helmet | Category::Rig | Category::Armour | Category::Headset | Category::Mask | Category::Glasses if !s.also.contains(id) => s.also.push(*id),
+            _ => {}
+        }
+    }
 }
 
 /// Friends near enough to see are bodies, moved to where their games say.
@@ -658,7 +670,7 @@ fn show(
             if far < NEAR && !me.down {
                 let mut b = Scav::new(at, gun.unwrap_or(ItemId::Pistol), false);
                 (b.side, b.looks, b.afar) = (Side::Yours, Looks::Body(2), Some(Afar { friend: *n, id: 0 }));
-                wear(&mut b, me.worn);
+                wear(&mut b, &me.worn);
                 b.stand(&p);
                 f.body = Some(embody(&mut commands, &assets, b, at, false));
                 f.lit = None;
@@ -684,8 +696,8 @@ fn show(
             commands.entity(held.gun).despawn_related::<Children>().with_children(|g| assets.arm(g, gun, mods));
             f.lit = None;
         }
-        if worn(&s) != me.worn {
-            wear(&mut s, me.worn);
+        if !same(&s, &me.worn) {
+            wear(&mut s, &me.worn);
             commands.entity(e).insert(Undressed);
         }
         if me.light != f.lit.is_some() {
@@ -875,13 +887,14 @@ fn tell(
             raised: ready,
             reload: [hands.reload.unwrap_or(0.0), hands.reload_total],
             shots: *shots,
+            rest: None,
         },
         gun: held.map(|i| i.id),
         mods: gun.map(|i| i.mods.clone()).unwrap_or_default(),
         down: *mode == UiMode::Dead,
         seat,
         asleep: *mode == UiMode::Asleep,
-        worn: [inv.slot(Slot::Head).map(|i| i.id), inv.rig.as_ref().map(|r| r.0.id), inv.backpack.as_ref().map(|r| r.0.id)],
+        worn: crate::gear::outfit(&inv).into_iter().flatten().collect(),
         light: hands.light && held.is_some_and(|i| i.mods.contains(&ItemId::WeaponLight)),
     };
     say(&line, &Word::Me(me), true);
@@ -1013,7 +1026,7 @@ fn tell_folk(
             continue;
         }
         let pose = s.pose(t.translation);
-        let soul = |who| Soul { who, looks: s.looks.clone(), gun: s.weapon, mods: s.mods.clone(), vest: s.vest, helmet: s.helmet, pack: s.pack, side: s.side, role: s.role.told(), raid: s.raid, pose: s.pose(t.translation) };
+        let soul = |who| Soul { who, looks: s.looks.clone(), gun: s.weapon, mods: s.mods.clone(), vest: s.vest, helmet: s.helmet, pack: s.pack, also: s.also.clone(), side: s.side, role: s.role.told(), raid: s.raid, pose: s.pose(t.translation) };
         if let Some(id) = ours.id(e) {
             if again {
                 say(&line, &Word::New(soul(id)), false);
@@ -1060,7 +1073,7 @@ fn names(
     mut commands: Commands,
     friends: Res<Friends>,
     mode: Res<UiMode>,
-    (cam, view): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>),
+    (cam, view, ui): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>, Res<UiScale>),
     bodies: Query<(&Transform, &Scav)>,
     mut tags: Query<(Entity, &NameTag, &mut Node, &mut Visibility, &mut TextColor)>,
 ) {
@@ -1078,7 +1091,7 @@ fn names(
         let body = friends.body(tag.0).and_then(|b| bodies.get(b).ok());
         let down = body.is_some_and(|b| b.1.dead);
         let at = body.map(|(t, s)| t.translation + if s.dead { Vec3::Y * 0.7 } else { s.skull + Vec3::Y * 0.32 });
-        let on = at.filter(|_| *mode == UiMode::Play).and_then(|p| Some((camera.world_to_viewport(eye, p).ok()? / view.0, p.distance(eye.translation()))));
+        let on = at.filter(|_| *mode == UiMode::Play).and_then(|p| Some((camera.world_to_viewport(eye, p).ok()? / (view.0 * ui.0), p.distance(eye.translation()))));
         vis.set_if_neq(if on.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((s, far)) = on {
             let wide = friends.them[&tag.0].name.chars().count() as f32 * 7.4;
@@ -1320,7 +1333,7 @@ mod tests {
     use super::*;
 
     fn pose(x: f32) -> Pose {
-        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0 }
+        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0, rest: None }
     }
 
     /// Words late by up to 80 ms, a fifth of them lost and some out of order: a friend running
@@ -1358,7 +1371,7 @@ mod tests {
     /// What's said twenty times a second is small.
     #[test]
     fn words_are_short_and_rubbish_is_not_a_word() {
-        let me = Word::Me(Me { when: 1234.5, pose: pose(1.0), gun: Some(ItemId::Ak74m), mods: vec![ItemId::Suppressor545, ItemId::Mag545x45], down: false, seat: None, asleep: false, worn: [None; 3], light: false });
+        let me = Word::Me(Me { when: 1234.5, pose: pose(1.0), gun: Some(ItemId::Ak74m), mods: vec![ItemId::Suppressor545, ItemId::Mag545x45], down: false, seat: None, asleep: false, worn: Vec::new(), light: false });
         let data = postcard::to_allocvec(&me).unwrap();
         assert!(data.len() < 80, "{}", data.len());
         assert_eq!(postcard::from_bytes::<Word>(&data).unwrap(), me);
@@ -1403,8 +1416,8 @@ mod tests {
                 shots += 1;
                 say(&line, &Word::Shot(Shot { who: 0, from: [spot[0], spot[1] + 1.45, spot[2] - 0.8], ways: vec![[0.0, 5.0, -850.0]], round: ItemId::Ammo545, gun: ItemId::Ak74m, loud: 150.0 }), false);
             }
-            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots };
-            say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![ItemId::WeaponLight], down: false, seat, asleep: false, worn: [Some(ItemId::AssaultHelmet), Some(ItemId::PlateCarrier), Some(ItemId::RaidPack)], light: true }), true);
+            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots, rest: None };
+            say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![ItemId::WeaponLight], down: false, seat, asleep: false, worn: vec![ItemId::AssaultHelmet, ItemId::PlateCarrier, ItemId::RaidPack], light: true }), true);
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }

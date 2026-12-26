@@ -108,7 +108,7 @@ pub fn shape(w: &mut Work, piece: Piece, make: Make) {
 fn fence(w: &mut Work, make: Make) {
     let id = Quat::IDENTITY;
     match make {
-        Make::Wood => {
+        Make::Wood | Make::Bound => {
             // Split logs with their tops cut to a point, side by side, and two rails behind.
             let n = 17;
             let step = PANEL * 2.0 / n as f32;
@@ -138,7 +138,7 @@ fn fence(w: &mut Work, make: Make) {
                 w.of(Stuff::Stone).block(Vec3::new(x + 0.006, FENCE - 0.1, -0.215), Vec3::new(x + s - 0.006, FENCE + up, 0.215), 1.9, false, 0.86);
             }
         }
-        Make::Steel => {
+        Make::Steel | Make::Armour => {
             w.of(Stuff::Steel).block(Vec3::new(-PANEL, -ROOTS, -0.03), Vec3::new(PANEL, FENCE - 0.2, 0.03), 1.5, true, 0.95);
             for y in [0.3, 1.15, FENCE - 0.24] {
                 w.bar(Vec3::new(-PANEL, y - 0.04, -0.08), Vec3::new(PANEL, y + 0.04, -0.03));
@@ -165,7 +165,7 @@ fn fence(w: &mut Work, make: Make) {
 /// What stands at each end of a fence.
 pub fn fence_post(w: &mut Work, make: Make) {
     match make {
-        Make::Wood => {
+        Make::Wood | Make::Bound => {
             let f = w.of(Stuff::Planks);
             f.pole(Vec3::new(0.0, -ROOTS, 0.0), Vec3::new(0.0, FENCE + 0.12, 0.0), 0.135, 0.125);
             f.pole(Vec3::new(0.0, FENCE + 0.12, 0.0), Vec3::new(0.0, FENCE + 0.3, 0.0), 0.125, 0.02);
@@ -174,7 +174,7 @@ pub fn fence_post(w: &mut Work, make: Make) {
             w.of(Stuff::Stone).block(Vec3::new(-0.25, -ROOTS, -0.25), Vec3::new(0.25, FENCE + 0.16, 0.25), 1.9, false, 0.95);
             w.of(Stuff::Stone).block(Vec3::new(-0.3, FENCE + 0.16, -0.3), Vec3::new(0.3, FENCE + 0.26, 0.3), 1.9, false, 0.85);
         }
-        Make::Steel => w.bar(Vec3::new(-0.09, -ROOTS, -0.09), Vec3::new(0.09, FENCE + 0.06, 0.09)),
+        Make::Steel | Make::Armour => w.bar(Vec3::new(-0.09, -ROOTS, -0.09), Vec3::new(0.09, FENCE + 0.06, 0.09)),
     }
 }
 
@@ -182,7 +182,7 @@ pub fn fence_post(w: &mut Work, make: Make) {
 fn gate(w: &mut Work, make: Make) {
     let id = Quat::IDENTITY;
     let (wide, high) = (GATE.x, GATE.y);
-    if make == Make::Wood {
+    if make <= Make::Bound {
         w.boarding([0.0, wide, 0.12, high], 0.0, 0.045, true);
         for y in [0.36, high * 0.52, high - 0.22] {
             w.of(Stuff::Planks).board(Vec3::new(wide * 0.5, y, -0.05), Vec3::new(wide, 0.16, 0.055), id);
@@ -197,6 +197,18 @@ fn gate(w: &mut Work, make: Make) {
         for x in [0.04, wide * 0.5, wide - 0.04] {
             w.bar(Vec3::new(x - 0.04, 0.1, -0.06), Vec3::new(x + 0.04, high, 0.045));
         }
+    }
+    match make {
+        Make::Bound => {
+            for y in [0.24, high * 0.34, high * 0.66, high - 0.1] {
+                w.strap([0.0, wide, y - 0.045, y + 0.045], 0.03, 0.3);
+            }
+        }
+        Make::Armour => {
+            w.plates([0.1, wide * 0.5 - 0.06, 0.2, high - 0.1], 0.07);
+            w.plates([wide * 0.5 + 0.06, wide - 0.1, 0.2, high - 0.1], 0.07);
+        }
+        _ => {}
     }
     // Strap hinges, and a bar to draw across with a ring to pull it by.
     for y in [0.36, high - 0.22] {

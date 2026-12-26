@@ -51,6 +51,14 @@ pub struct Friends {
 pub struct Friend {
     pub name: String,
     pub is: String,
+    pub look: Look,
+}
+
+/// What somebody chose to look like on the website. Nothing, if they haven't.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub face: u32,
 }
 
 /// A world to play in with friends, kept on the server.
@@ -222,6 +230,16 @@ impl Pass {
     pub fn here(&self, playing: bool) -> Result<Friends, Trouble> {
         self.ask("here", Some(serde_json::json!({ "playing": playing })))?;
         serde_json::from_str(&self.ask("friends", None)?).map_err(|_| Trouble::Said(NOBODY.into()))
+    }
+
+    /// The face you picked.
+    pub fn face(&self) -> Option<u32> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Me {
+            look: Look,
+        }
+        serde_json::from_str::<Me>(&self.ask("me", None).ok()?).ok().map(|m| m.look.face)
     }
 
     /// Ask to be friends, say yes, say no, or part: "friend" or "unfriend".

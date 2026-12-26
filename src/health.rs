@@ -6,7 +6,11 @@
 //! down: legs stop you sprinting, arms spoil your aim, the belly burns food and water.
 //!
 //! Medicine takes time and both hands. `Medic` holds the treatment under way; the F key picks
-//! the most urgent wound you have something for, and the inventory lets you choose.
+//! the most urgent wound you have something for. Hold it and you choose: a list of what's hurt, with
+//! what you'd use on each, the wheel to go up and down it, and let go to start.
+//!
+//! An operation saves a limb but it's never quite what it was: it takes less until time, or a doctor,
+//! puts it right.
 
 use crate::{
     Notify, UiMode, WorldRng,
@@ -106,6 +110,9 @@ pub struct Wound {
     pub hp: f32,
     pub bleed: Bleed,
     pub broken: bool,
+    /// The share of its best that an operation has cost it, for now.
+    #[serde(default)]
+    pub worn: f32,
 }
 
 #[derive(Resource, Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
@@ -148,7 +155,7 @@ impl Default for Hardy {
 
 impl Default for Body {
     fn default() -> Self {
-        Self { parts: Part::ALL.map(|p| Wound { hp: p.max(), bleed: Bleed::None, broken: false }), blood: 100.0, pain: 0.0, relief: 0.0, rush: 0.0, crash: 0.0, hardy: Hardy::default(), clot: 0.0 }
+        Self { parts: Part::ALL.map(|p| Wound { hp: p.max(), bleed: Bleed::None, broken: false, worn: 0.0 }), blood: 100.0, pain: 0.0, relief: 0.0, rush: 0.0, crash: 0.0, hardy: Hardy::default(), clot: 0.0 }
     }
 }
 
@@ -159,6 +166,11 @@ impl Body {
 
     pub fn part_mut(&mut self, p: Part) -> &mut Wound {
         &mut self.parts[p.idx()]
+    }
+
+    /// The best a part can be just now.
+    pub fn best(&self, p: Part) -> f32 {
+        p.max() * (1.0 - self.part(p).worn)
     }
 
     /// 0 (ruined) to 1.
@@ -335,10 +347,11 @@ impl Body {
             let mend = self.hardy.mend;
             self.blood = (self.blood + 0.09 * mend * dt).min(100.0);
             for p in Part::ALL {
-                let broken = self.part(p).broken;
+                let best = self.best(p);
                 let w = self.part_mut(p);
-                if w.hp > 0.0 && !broken {
-                    w.hp = (w.hp + 0.035 * mend * dt).min(p.max());
+                if w.hp > 0.0 && !w.broken {
+                    w.hp = (w.hp + 0.035 * mend * dt).min(best.max(w.hp));
+                    w.worn = (w.worn - 0.00015 * mend * dt).max(0.0);
                 }
             }
         }
@@ -358,9 +371,10 @@ impl Body {
     /// Every part that isn't ruined or broken, a little better.
     pub fn mend_all(&mut self, hp: f32) {
         for p in Part::ALL {
+            let best = self.best(p);
             let w = self.part_mut(p);
             if w.hp > 0.0 && !w.broken {
-                w.hp = (w.hp + hp).min(p.max());
+                w.hp = (w.hp + hp).min(best.max(w.hp));
             }
         }
     }
@@ -405,7 +419,7 @@ pub fn helps(id: ItemId, body: &Body, p: Part) -> bool {
         ItemId::Bandage => w.bleed == Bleed::Light,
         ItemId::Tourniquet => w.bleed == Bleed::Heavy && p.is_limb(),
         ItemId::ClottingGauze => w.bleed != Bleed::None,
-        ItemId::Medkit => w.bleed == Bleed::Light || (w.hp > 0.0 && w.hp < p.max() - 1.0 && w.bleed != Bleed::Heavy),
+        ItemId::Medkit => w.bleed == Bleed::Light || (w.hp > 0.0 && w.hp < body.best(p) - 1.0 && w.bleed != Bleed::Heavy),
         ItemId::Splint => w.broken && w.hp > 0.0,
         ItemId::SurgicalKit => w.hp <= 0.0 && !p.is_vital(),
         _ => false,
@@ -457,17 +471,19 @@ pub fn treat(id: ItemId, body: &mut Body, p: Option<Part>, charge: u16) -> u16 {
         }
         (ItemId::Medkit, Some(p)) => {
             let mut used = 0.0;
+            let best = body.best(p);
             let w = body.part_mut(p);
             if w.bleed == Bleed::Light {
                 w.bleed = Bleed::None;
                 used += 10.0;
             }
-            let heal = (p.max() - w.hp).min(45.0).min((charge as f32 - used).max(0.0));
+            let heal = (best - w.hp).clamp(0.0, 45.0).min((charge as f32 - used).max(0.0));
             w.hp += heal;
             ((used + heal).ceil() as u16).clamp(1, charge)
         }
         (ItemId::SurgicalKit, Some(p)) => {
             let w = body.part_mut(p);
+            w.worn = (w.worn + 0.25).min(0.55);
             w.hp = p.max() * 0.35;
             w.broken = false;
             w.bleed = Bleed::None;
@@ -492,6 +508,54 @@ pub struct Medic {
     pub job: Option<Job>,
     /// Set by the inventory: start this item (by uid) on this part when the inventory closes.
     pub request: Option<(u32, Option<Part>)>,
+    /// A key for it is down.
+    pub pick: Option<Pick>,
+}
+
+/// Choosing what to treat, while the key's held.
+#[derive(Clone, Copy, Debug)]
+pub struct Pick {
+    /// Seconds it's been down.
+    pub held: f32,
+    /// Which line of the list you're on.
+    pub line: usize,
+    /// With this and nothing else: it's the number you've put it on.
+    pub with: Option<ItemId>,
+    pub key: crate::settings::Action,
+}
+
+/// Held longer than this, it's to choose.
+const HOLD: f32 = 0.22;
+
+impl Medic {
+    /// Which line, while the list's up.
+    pub fn choosing(&self) -> Option<Pick> {
+        self.pick.filter(|p| p.held >= HOLD)
+    }
+}
+
+/// Everything you could see to with what you've got, worst first: a part or the whole of you, and what with.
+pub fn choices(body: &Body, inv: &Inventory) -> Vec<(ItemId, Option<Part>)> {
+    let mut parts: Vec<Part> = Part::ALL.into_iter().filter(|p| body.part(*p).hp < body.best(*p) - 1.0 || body.part(*p).broken || body.part(*p).bleed != Bleed::None).collect();
+    parts.sort_by(|a, b| urgency(body, *b).total_cmp(&urgency(body, *a)));
+    let mut out: Vec<_> = parts.into_iter().filter_map(|p| remedy(body, inv, p).map(|id| (id, Some(p)))).collect();
+    let whole = [(ItemId::SalineDrip, body.blood < 97.0), (ItemId::Painkillers, body.pain > 5.0 && body.relief < 30.0), (ItemId::Adrenaline, body.rush <= 0.0)];
+    out.extend(whole.into_iter().filter(|(id, useful)| *useful && inv.count(*id) > 0).map(|(id, _)| (id, None)));
+    out
+}
+
+/// The same with one kind of thing: everywhere it would do some good.
+pub fn choices_with(with: Option<ItemId>, body: &Body, inv: &Inventory) -> Vec<(ItemId, Option<Part>)> {
+    let Some(id) = with else { return choices(body, inv) };
+    match best_part(id, body) {
+        None => Vec::new(),
+        Some(None) => vec![(id, None)],
+        Some(_) => {
+            let mut parts: Vec<Part> = Part::ALL.into_iter().filter(|p| helps(id, body, *p)).collect();
+            parts.sort_by(|a, b| urgency(body, *b).total_cmp(&urgency(body, *a)));
+            parts.into_iter().map(|p| (id, Some(p))).collect()
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -597,7 +661,7 @@ impl Plugin for HealthPlugin {
 pub(crate) fn medic(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    (mouse, scroll): (Res<ButtonInput<MouseButton>>, Res<bevy::input::mouse::AccumulatedMouseScroll>),
     binds: Res<crate::settings::Binds>,
     mode: Res<UiMode>,
     mut medic: ResMut<Medic>,
@@ -613,6 +677,7 @@ pub(crate) fn medic(
         return;
     }
     if *mode != UiMode::Play {
+        medic.pick = None;
         return;
     }
     let mut start = medic.request.take().and_then(|(uid, p)| inv.find(uid).map(|i| (i.id, uid, p)));
@@ -621,10 +686,27 @@ pub(crate) fn medic(
             notify.write(Notify("Stopped".into()));
             return;
         }
-        match triage(&body, &inv) {
-            Some((id, p)) => start = inv.first_of(id).map(|uid| (id, uid, p)),
-            None => {
-                notify.write(Notify(complaint(&body).into()));
+        medic.pick = Some(Pick { held: 0.0, line: 0, with: None, key: Action::Treat });
+    }
+    if let Some(Pick { held, line, with, key }) = medic.pick {
+        let all = choices_with(with, &body, &inv);
+        let wrong = |body: &Body| with.map_or_else(|| complaint(body).to_string(), |id| format!("Nothing to use the {} on right now", id.def().name.to_lowercase()));
+        let line = line.min(all.len().saturating_sub(1));
+        if binds.pressed(&keys, key) {
+            let step = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { all.len().max(1) - 1 } else { 0 };
+            medic.pick = Some(Pick { held: held + time.delta_secs(), line: (line + step) % all.len().max(1), with, key });
+            if held < HOLD && held + time.delta_secs() >= HOLD && all.is_empty() {
+                notify.write(Notify(wrong(&body)));
+            }
+        } else {
+            medic.pick = None;
+            // A tap sees to the worst of it.
+            match if held >= HOLD { all.get(line).copied() } else if with.is_some() { all.first().copied() } else { triage(&body, &inv) } {
+                Some((id, p)) => start = inv.first_of(id).map(|uid| (id, uid, p)),
+                None if held < HOLD => {
+                    notify.write(Notify(wrong(&body)));
+                }
+                None => {}
             }
         }
     }
@@ -859,6 +941,34 @@ mod tests {
             broken += b.part(Part::LeftLeg).broken as i32;
         }
         assert!((30..110).contains(&heavy) && light > heavy && (40..130).contains(&broken), "{heavy} {light} {broken}");
+    }
+
+    #[test]
+    fn an_operation_leaves_its_mark_and_the_list_is_worst_first() {
+        let mut b = Body::default();
+        let mut inv = Inventory::starter();
+        assert!(choices(&b, &inv).iter().all(|c| c.1.is_none()));
+        for id in [ItemId::SurgicalKit, ItemId::Medkit, ItemId::Tourniquet, ItemId::Bandage] {
+            let _ = inv.add(Item::new(id, 1));
+        }
+        b.part_mut(Part::LeftArm).hp -= 10.0;
+        b.part_mut(Part::RightLeg).bleed = Bleed::Heavy;
+        let all = choices(&b, &inv);
+        assert_eq!(all[0], (ItemId::Tourniquet, Some(Part::RightLeg)));
+        assert!(all.contains(&(ItemId::Medkit, Some(Part::LeftArm))));
+        // Held on its own number, it's only what that would do good to.
+        assert_eq!(choices_with(Some(ItemId::Tourniquet), &b, &inv), [(ItemId::Tourniquet, Some(Part::RightLeg))]);
+        assert!(choices_with(Some(ItemId::Splint), &b, &inv).is_empty());
+        let p = Part::LeftLeg;
+        b.part_mut(p).hp = 0.0;
+        treat(ItemId::SurgicalKit, &mut b, Some(p), 1);
+        assert!(b.part(p).hp > 0.0 && b.best(p) < p.max());
+        b.mend_all(500.0);
+        assert_eq!(b.part(p).hp, b.best(p));
+        assert!(!helps(ItemId::Medkit, &b, p));
+        b.parts[Part::RightLeg.idx()].bleed = Bleed::None;
+        (0..4000).for_each(|_| b.tick(1.0, true));
+        assert_eq!(b.part(p).hp, p.max(), "good as new in the end");
     }
 
     #[test]

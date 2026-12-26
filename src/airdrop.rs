@@ -88,7 +88,7 @@ fn cargo(rng: &mut impl Rng) -> Vec<Item> {
     let mut out = vec![Item { condition: rng.random_range(0.96..1.0), ..Item::loaded(gun, 0) }];
     out.push(Item::new(one(&[PlateCarrier, ArmorCarrier, AssaultHelmet, CompositeHelmet], rng), 1));
     out.extend([Item::new(rounds, n), Item::new(rounds, n), Item::new(SurgicalKit, 1), Item::new(one(&[SalineDrip, Adrenaline, Medkit], rng), 1)]);
-    let mut parts = vec![Suppressor762, Suppressor545, PrismSight, RedDot, WeaponLight, LaserSight, RailCover, SlrMag30, Mag762x45, Mag545x45];
+    let mut parts = vec![Suppressor762, Suppressor545, PrismSight, LongScope, RedDot, HoloSight, Brake556, WeaponLight, LaserSight, RailCover, SlrMag30, Mag762x45, Mag545x45];
     for _ in 0..2 {
         out.push(Item::new(parts.swap_remove(rng.random_range(0..parts.len())), 1));
     }
@@ -239,7 +239,7 @@ fn fall(
             }
             // Whoever else saw it, on their way in from the far side.
             let away = (d.to - me).with_y(0.0).normalize_or(Vec3::X);
-            let some = if friends.falls_to_you(d.to, me) { 2 + (clock.day as usize / 3).min(2) } else { 0 };
+            let some = if friends.falls_to_you(d.to, me) && !crate::haven::Haven::default().holds(d.to.xz(), 30.0) { 2 + (clock.day as usize / 3).min(2) } else { 0 };
             for i in 0..some {
                 let side = Quat::from_rotation_y((i as f32 - 1.0) * 0.16) * away;
                 let from = d.to + side * rng.random_range(62.0..80.0);

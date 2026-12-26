@@ -6,7 +6,7 @@
 //! for the same file. terrain.rs shapes the ground to it, land.rs and town.rs put it up round you as
 //! you walk, and carto.rs draws it on the map.
 
-use crate::{cities, market::{self, Line}, outposts::{HUT, Made}, street::Kind, terrain::HALF, village};
+use crate::{campworks::{Trade, Works}, cities, market::{self, Line}, outposts::{HUT, Made}, street::Kind, terrain::HALF, village};
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::Deserialize;
@@ -389,6 +389,8 @@ pub enum Build {
     Gateway { wide: f32, made: Made },
     Watchtower,
     Hut,
+    /// What they do there all day (campworks.rs).
+    Life(Works),
     /// One of a market's stalls (market.rs).
     Stall(Line),
 }
@@ -479,6 +481,7 @@ impl Site {
             Build::Palisade { len, made } => Some((len * 0.5, -made.half(), made.half())),
             Build::Watchtower => Some((1.7, -1.6, 6.3)),
             Build::Hut => Some((HUT.0 * 0.5, -0.6, HUT.1)),
+            Build::Life(w) => Some(w.floor()),
             Build::Stall(_) => Some((2.3, -0.2, 3.6)),
             // (A carriage stands on its rails.)
             Build::Gateway { .. } => None,
@@ -791,6 +794,16 @@ impl Region {
             r.land(f, &towns, &gates, &ways_in);
             r.lands.push(Land { name: leak(&f.name), about: leak(&f.about), at: f.at, places: first..r.places.len(), lakes: wet..wet + f.lakes.len() });
             wet += f.lakes.len();
+        }
+        // A fire and a tent for each of those you meet first, facing the shelter.
+        for (i, (_, at)) in crate::folk::ROUND_THE_SHELTER.iter().enumerate() {
+            let f = Frame { at: *at, turn: at.to_angle() - std::f32::consts::FRAC_PI_2 };
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            r.shelves.push(Shelf { frame: f, half: Vec2::new(4.5, 4.0), fade: 9.0, lift: 0.0, base: Base::Own, bay: None });
+            for (build, l, turn) in [(Build::Fire, Vec2::ZERO, 0.0), (Build::Tent, Vec2::new(-3.6 * side, 2.8), -0.9 * side)] {
+                let n = r.sites.len() as u64;
+                r.sites.push(Site { build, at: f.out(l), yaw: f.yaw() + turn, seed: 0xf01c << 32 | n });
+            }
         }
         r.index();
         r
@@ -1135,6 +1148,17 @@ impl Region {
                 put(sites, Build::Fire, 0.0, -3.0, 0.0);
                 put(sites, Build::Crates { n: 3 }, 6.0, 4.0, 0.3);
                 put(sites, Build::Crates { n: 2 }, -6.5, 10.0, 1.2);
+                // Where they plan it, mend it, practise it and eat after it.
+                put(sites, Build::Life(Works::Cookhouse), 0.0, 5.6, 0.0);
+                put(sites, Build::Life(Works::Ops), 18.0 * flip, -9.6, 0.0);
+                put(sites, Build::Life(Works::Armourer), -17.4 * flip, -9.0, 0.0);
+                put(sites, Build::Life(Works::Range { len: 27.0 }), 28.4 * flip, -7.0, 0.0);
+                put(sites, Build::Life(Works::Latrine), -29.4 * flip, 6.0, 0.0);
+                put(sites, Build::Life(Works::Cage), -6.6 * flip, 27.4, 0.0);
+                put(sites, Build::Life(Works::Scrap), 6.8 * flip, 27.0, 0.0);
+                for side in [-1.0, 1.0] {
+                    put(sites, Build::Life(Works::Stakes { len: 8.0 }), side * 14.6, -26.0, side * 0.12);
+                }
                 // A wall all round, and one way through it at the front. (Each stretch's outside
                 // is its front.)
                 for (u, v, len, turn) in [(0.0, 32.0, 64.0, PI), (-32.0, 5.0, 54.0, PI * 0.5), (32.0, 5.0, 54.0, -PI * 0.5), (-18.0, -22.0, 28.0, 0.0), (18.0, -22.0, 28.0, 0.0)] {
@@ -1156,16 +1180,59 @@ impl Region {
             // Two in three have been there long enough to put a wall round it.
             SpotKind::Camp if walled(s.seed) => {
                 let made = Made::of(s.seed);
-                put(sites, Build::Fire, 0.0, -2.0, 0.0);
-                put(sites, Build::Hut, -1.5 * flip, 2.6, 0.0);
                 put(sites, Build::Watchtower, 9.6 * flip, -9.8, 0.0);
-                put(sites, Build::Tent, -7.6 * flip, -3.6, -1.1 * flip);
-                put(sites, Build::Tent, 7.6 * flip, 5.6, 1.3 * flip);
-                put(sites, Build::Crates { n: 3 }, -7.8 * flip, 8.0, 1.5);
+                // By how they live, and always so that whoever's in the tower can see the gate, the
+                // stores are at the back, and nobody sleeps next to the latrine.
+                let side = PI * 0.5 * flip;
+                match Trade::of(s.seed) {
+                    Trade::Soldiers => {
+                        put(sites, Build::Fire, -3.2 * flip, -5.6, 0.0);
+                        put(sites, Build::Hut, -8.6 * flip, 2.4, 0.0);
+                        put(sites, Build::Life(Works::Ops), -1.6 * flip, 1.6, 0.0);
+                        put(sites, Build::Life(Works::Range { len: 12.8 }), 9.8 * flip, -1.6, 0.0);
+                        put(sites, Build::Life(Works::Armourer), -11.6 * flip, -6.0, -side + PI);
+                        put(sites, Build::Life(Works::Latrine), 5.6 * flip, 10.4, 0.0);
+                        put(sites, Build::Crates { n: 3 }, -1.4 * flip, 10.6, 0.0);
+                    }
+                    Trade::Raiders => {
+                        put(sites, Build::Fire, 0.0, -2.4, 0.0);
+                        put(sites, Build::Hut, 6.4 * flip, 2.4, 0.0);
+                        put(sites, Build::Life(Works::Cage), -1.8 * flip, 9.4, 0.0);
+                        put(sites, Build::Life(Works::Scrap), -8.6 * flip, 8.4, 0.0);
+                        put(sites, Build::Tent, -8.6 * flip, 1.6, -1.1 * flip);
+                        put(sites, Build::Tent, -8.2 * flip, -5.2, -1.4 * flip);
+                        put(sites, Build::Life(Works::Latrine), 10.9 * flip, 10.3, 0.0);
+                        put(sites, Build::Crates { n: 2 }, 0.2 * flip, 4.4, 0.4);
+                    }
+                    Trade::Growers => {
+                        put(sites, Build::Fire, 3.4 * flip, -5.4, 0.0);
+                        put(sites, Build::Life(Works::Garden { w: 7.0, d: 9.4 }), -8.2 * flip, -6.8, 0.0);
+                        put(sites, Build::Hut, -8.6 * flip, 3.3, 0.0);
+                        put(sites, Build::Life(Works::Cookhouse), 0.6 * flip, 1.0, 0.0);
+                        put(sites, Build::Tent, 8.2 * flip, 2.4, 1.3 * flip);
+                        put(sites, Build::Life(Works::Latrine), 10.8 * flip, 10.3, 0.0);
+                        put(sites, Build::Crates { n: 2 }, 1.6 * flip, 10.4, 0.1);
+                    }
+                    Trade::Hunters => {
+                        put(sites, Build::Fire, -0.8 * flip, -3.4, 0.0);
+                        put(sites, Build::Life(Works::Racks), -8.6 * flip, -8.4, 0.0);
+                        put(sites, Build::Tent, -8.4 * flip, 0.6, -1.2 * flip);
+                        put(sites, Build::Hut, -4.4 * flip, 3.4, 0.0);
+                        put(sites, Build::Life(Works::Armourer), 11.6 * flip, 1.0, -side);
+                        put(sites, Build::Tent, 4.4 * flip, 6.2, 1.2 * flip);
+                        put(sites, Build::Logs { n: 3 }, 9.4 * flip, 6.4, side);
+                        put(sites, Build::Life(Works::Latrine), 5.0 * flip, 10.6, 0.0);
+                        put(sites, Build::Crates { n: 2 }, -10.4 * flip, 8.0, 1.5);
+                    }
+                }
                 for (u, v, len, turn) in [(0.0, 13.0, 26.0, PI), (-13.0, 0.0, 26.0, PI * 0.5), (13.0, 0.0, 26.0, -PI * 0.5), (-7.75, -13.0, 10.5, 0.0), (7.75, -13.0, 10.5, 0.0)] {
                     put(sites, Build::Palisade { len, made }, u, v, turn);
                 }
                 put(sites, Build::Gateway { wide: 4.6, made }, 0.0, -13.0, 0.0);
+                // Nothing comes at the gate in a straight line.
+                for side in [-1.0, 1.0] {
+                    put(sites, Build::Life(Works::Stakes { len: 5.6 }), side * 6.6, -16.6, side * 0.22);
+                }
                 Vec2::new(14.0, 14.0)
             }
             SpotKind::Camp => {
@@ -1485,6 +1552,24 @@ mod tests {
             });
             println!("CAMP {name} {found:?}");
         }
+    }
+
+    /// Two of each kind of walled camp, as places to stand over the gate and look in.
+    #[test]
+    #[ignore]
+    fn camps_by_trade() {
+        let mut seen = std::collections::HashMap::new();
+        for s in REGION.sites.iter() {
+            let Build::Life(w) = s.build else { continue };
+            let name = format!("{w:?}");
+            let kind = name.split([' ', '{']).next().unwrap_or_default().to_string();
+            let n = seen.entry(kind.clone()).or_insert(0);
+            *n += 1;
+            if *n <= 3 {
+                println!("LIFE {kind} {:.1} {:.1} yaw {:.2}", s.at.x, s.at.y, s.yaw);
+            }
+        }
+        println!("LIFE {seen:?}");
     }
 
     use crate::cities::overlap;

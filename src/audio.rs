@@ -102,6 +102,8 @@ pub struct Ears {
     pub indoors: f32,
     /// Ringing from a blast: 1 is nothing but a dull roar.
     pub deaf: f32,
+    /// How much of a loud noise a headset keeps out.
+    pub muffs: f32,
 }
 
 impl Ears {
@@ -273,8 +275,9 @@ fn add_listener(mut commands: Commands, cam: Query<Entity, Added<PlayerCamera>>)
 }
 
 /// Feel out the room you're in, and let the ringing die down.
-fn listen(time: Res<Time>, ear: Query<&GlobalTransform, With<SpatialListener>>, colliders: Res<Colliders>, mut ears: ResMut<Ears>, mut due: Local<f32>, mut want: Local<f32>) {
+fn listen(time: Res<Time>, ear: Query<&GlobalTransform, With<SpatialListener>>, colliders: Res<Colliders>, players: Query<&Player>, mut ears: ResMut<Ears>, mut due: Local<f32>, mut want: Local<f32>) {
     let dt = time.delta_secs();
+    ears.muffs = if players.single().is_ok_and(|p| p.knack.muffs) { 0.4 } else { 0.0 };
     ears.deaf = (ears.deaf - dt * 0.16).max(0.0);
     *due -= dt;
     if let (true, Ok(ear)) = (*due <= 0.0, ear.single()) {
@@ -348,12 +351,12 @@ fn gunshots(mut s: Speaker, mut shots: MessageReader<Gunshot>) {
         let (folder, pitch) = report(gun, shot.loud);
         let quiet = shot.loud < 50.0;
         if shot.by_player {
-            let indoors = s.ears.indoors;
-            s.play(Play { stray: 0.03, ..Play::new(folder, "own", if quiet { 0.6 } else { 0.95 }).pitch(pitch).room(indoors * 0.8) });
+            let (indoors, open) = (s.ears.indoors, 1.0 - s.ears.muffs);
+            s.play(Play { stray: 0.03, ..Play::new(folder, "own", if quiet { 0.6 } else { 0.95 * open }).pitch(pitch).room(indoors * 0.8) });
             if !quiet {
                 // Back off the trees and the hill, or a harder knock from the walls.
                 s.play(Play::new(folder, "far", 0.16 * (1.0 - indoors)).pitch(pitch * 0.97).wait(0.24).dull(1_800.0));
-                s.ears.deaf = s.ears.deaf.max(0.16 * indoors);
+                s.ears.deaf = s.ears.deaf.max(0.16 * indoors * open);
             }
             continue;
         }
@@ -364,10 +367,11 @@ fn gunshots(mut s: Speaker, mut shots: MessageReader<Gunshot>) {
         let wait = d / SPEED_OF_SOUND;
         // Close to, the bang; far off, the boom rolling round the valley; both in between.
         let far = ((d - 45.0) / 55.0).clamp(0.0, 1.0);
-        let base = Play { stray: 0.04, ..Play::new(folder, "near", 1.0).pitch(pitch).at(Some(shot.pos), near).wait(wait) };
+        let open = 1.0 - s.ears.muffs * (1.0 - d / 60.0).clamp(0.0, 1.0);
+        let base = Play { stray: 0.04, ..Play::new(folder, "near", open).pitch(pitch).at(Some(shot.pos), near).wait(wait) };
         if far < 1.0 {
             let take = if quiet { "own" } else { "near" };
-            s.play(Play { take, vol: (1.0 - far).sqrt(), ..base });
+            s.play(Play { take, vol: (1.0 - far).sqrt() * open, ..base });
         }
         if far > 0.0 {
             s.play(Play { take: "far", vol: 1.3 * far.sqrt(), ..base });
@@ -444,7 +448,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 }
                 s.play(Play::new("weapons/shots/blast", "far", 1.0).pitch(0.85).at(e.at, 40.0).wait(wait + 0.05));
                 // Too close, and your ears go.
-                s.ears.deaf = s.ears.deaf.max(1.0 - d / 16.0);
+                s.ears.deaf = s.ears.deaf.max((1.0 - d / 16.0) * (1.0 - s.ears.muffs));
                 continue;
             }
         };
@@ -590,11 +594,11 @@ fn scav_footsteps(mut s: Speaker, players: Query<&Player>, scavs: Query<(Entity,
         // `walk` advances 3.2 per metre: about a step every 0.75 m at a walk.
         let n = (sc.walk / 2.4).floor() as i64;
         let prev = last.insert(e, n);
-        if prev.is_none_or(|p| p == n) || sc.speed < 0.3 || ear.distance(tr.translation) > 45.0 {
+        if prev.is_none_or(|p| p == n) || sc.speed < 0.3 || ear.distance(tr.translation) > 45.0 * hear.min(1.6) {
             continue;
         }
         let running = sc.speed > 2.6;
-        let kg = 11.0 + sc.vest.map_or(0.0, |v| v.0.weight()) + sc.helmet.map_or(0.0, |v| v.0.weight()) + sc.pack.map_or(0.0, |p| p.weight() + 9.0);
+        let kg = 11.0 + sc.also.iter().map(|i| i.weight()).sum::<f32>() + sc.vest.map_or(0.0, |v| v.0.weight()) + sc.helmet.map_or(0.0, |v| v.0.weight()) + sc.pack.map_or(0.0, |p| p.weight() + 9.0);
         let at = tr.translation + Vec3::Y * 0.1;
         let g = ground::under(tr.translation, &s.terrain, &s.colliders).map_or(Ground::Dirt, |f| f.kind);
         step(&mut s, g, kg, hear * g.loud().sqrt() * if running { 1.25 } else { 0.8 }, if running { 1.0 } else { 0.45 }, Some(at));

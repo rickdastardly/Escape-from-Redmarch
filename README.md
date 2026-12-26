@@ -4,7 +4,7 @@
 
 A first-person survival game about scavenging, base building and combat, written in Rust with the Bevy engine. You come up out of a shelter in the Hollow Pines with a pistol, a hatchet and a pickaxe. You search towns for supplies, take on tasks from the survivors, choose which of seven factions to cross, and build something of your own: a base, a following, and the ground to keep them on.
 
-**Status:** early development, demo build 31. The whole of Redmarch is there: twelve territories, sixteen kilometres across, with eight cities five to ten minutes' drive apart.
+**Status:** early development, demo build 32. The whole of Redmarch is there: twelve territories, sixteen kilometres across, with eight cities five to ten minutes' drive apart.
 
 ![A fight in the street](media/trailer_still.jpg)
 
@@ -53,7 +53,7 @@ It fetches the rest of the game and puts it in your menu.
 - **Take sides:** seven factions fight over the country and remember what you do to them. Win people over, start a faction of your own with its name and banner, take ground and hold it.
 - **Drive:** forty-four trucks of five kinds stand by the roads. They need fuel and repairs, carry what you can't in the back, on the roof and in the cab, and tell every scav for a hundred metres that you're coming.
 - **Survive:** bandages, tourniquets, splints and medicine; food, water, cooking and sleep.
-- **Build:** thirty-four base pieces in timber, stone or steel, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
+- **Build:** thirty-four base pieces, from timber to iron-bound, stone, steel and armour plate, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
 - **Grow:** thirty-one skills, eight weapon masteries and fifty levels, all earned by doing.
 - **Take on work:** three hundred and seventy-four tasks from people across the map, and a trade with each of them.
 - **Trade:** twenty-four markets with five traders in each, where prices change by the day and you sell straight out of your truck.
@@ -70,12 +70,12 @@ It fetches the rest of the game and puts it in your menu.
 | Left / right mouse | Fire or swing / aim down sights |
 | R, B, T, Y | Reload, fire mode, check the magazine, check the chamber |
 | 1 / 2 / 3 | Primary, secondary, sidearm |
-| 4 to 8 | Whatever you put there: point at it in the inventory and press the number |
+| 4 to 8 | Whatever you put there: point at it in the inventory and press the number. Hold a medicine's number and roll the wheel to choose the wound |
 | 9 / 0, H | Hatchet, pickaxe, holster |
 | F | Use, search, talk, get in and out of a pickup |
 | N | Drop your backpack |
 | Tab | Inventory and crafting |
-| G | Build mode (wheel picks a piece, R rotates, LMB places, X demolishes) |
+| G | Build mode (wheel picks a piece, R rotates, LMB places, X takes a piece down and gives everything back, U mends or upgrades) |
 | J, M, K | Task log, map, weapon modding bench |
 | F5 / F9 | Save / load |
 | F1 | Show controls in game |

@@ -1483,7 +1483,7 @@ impl Garage<'_, '_> {
 
 /// The same things in at least this much room: a save may be older than the truck.
 fn roomy(g: &Grid, w: u8, h: u8) -> Grid {
-    Grid { w: g.w.max(w), h: g.h.max(h), items: g.items.clone(), only: g.only }
+    Grid { w: g.w.max(w), h: g.h.max(h), items: g.items.clone(), only: g.only, of: None }
 }
 
 /// Out of the cab, for somebody who'd otherwise be standing in the middle of a truck.

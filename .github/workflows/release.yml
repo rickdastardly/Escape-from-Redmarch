@@ -2,6 +2,7 @@ name: Attach the game to its release
 
 # Pushing the `release-files` branch puts the full game, the launcher and the setup program on the release named in
 # its release.txt. The game is too big for one file in git, so it arrives there in pieces.
+# Without the pieces, only the launcher and the setup program are changed, on a release that's already out.
 # See docs/TRAILER_AND_RELEASE.md.
 
 on:
@@ -17,18 +18,29 @@ jobs:
   attach:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      game: ${{ steps.check.outputs.game }}
     steps:
       - name: Fetch the pieces
         run: git clone --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
 
       - name: Put them together and check them
+        id: check
         working-directory: files
         run: |
-          cat pieces/EscapeFromRedmarch-Windows.zip.* > EscapeFromRedmarch-Windows.zip
-          rm -r pieces .git
-          sha256sum --check SHA256.txt
-          unzip -tq EscapeFromRedmarch-Windows.zip
+          rm -rf .git
+          if [ -d pieces ]; then
+            cat pieces/EscapeFromRedmarch-Windows.zip.* > EscapeFromRedmarch-Windows.zip
+            rm -r pieces
+            sha256sum --strict --check SHA256.txt
+            unzip -tq EscapeFromRedmarch-Windows.zip
+            echo game=yes >> "$GITHUB_OUTPUT"
+          else
+            grep -q Windows.zip SHA256.txt
+            grep -v Windows.zip SHA256.txt | sha256sum --strict --check
+          fi
           unzip -tq EscapeFromRedmarch-Launcher.zip
+          [[ "$(cat launcher.txt)" =~ ^[0-9]+$ ]]
 
       - name: Attach them
         working-directory: files
@@ -37,14 +49,17 @@ jobs:
         run: |
           tag=$(cat release.txt)
           [[ "$tag" =~ ^demo-build-[0-9.]+$ ]] || { echo "not a release: $tag"; exit 1; }
-          gh release upload "$tag" EscapeFromRedmarch-Setup.exe EscapeFromRedmarch-Launcher.zip EscapeFromRedmarch-Windows.zip SHA256.txt \
-            --clobber --repo "$GITHUB_REPOSITORY"
+          game=(); if [ -f EscapeFromRedmarch-Windows.zip ]; then game=(EscapeFromRedmarch-Windows.zip); fi
+          # (The number last: launchers go by it, and the new one has to be there when they come.)
+          gh release upload "$tag" EscapeFromRedmarch-Setup.exe EscapeFromRedmarch-Launcher.zip "${game[@]}" SHA256.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" launcher.txt --clobber --repo "$GITHUB_REPOSITORY"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
 
   # The Mac and Linux versions were built and played by mac.yml and linux.yml. The game's files are
   # the ones in the Windows zip, so everybody has the same ones.
   mac:
     needs: attach
+    if: needs.attach.outputs.game == 'yes'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -52,11 +67,13 @@ jobs:
     steps:
       - name: Fetch the build and what it was built from
         run: |
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
-          gh run download "${run% *}" --repo "$GITHUB_REPOSITORY" --name mac-game --dir built; chmod +x built/holdout
+          read -r run sha branch < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac.yml --status success --limit 1 --json databaseId,headSha,headBranch --jq '.[0]|"\(.databaseId) \(.headSha) \(.headBranch)"')
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name mac-game --dir built; chmod +x built/holdout
           git init -q source && cd source && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git config core.sparseCheckout true && printf 'tools/mac/\nPATCH_NOTES.md\n' > .git/info/sparse-checkout
-          git fetch -q --depth 1 --filter=blob:none origin "${run#* }" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 --filter=blob:none origin "$sha" && git checkout -q FETCH_HEAD
+          # (How it's packed is the newest way, whatever it was built from.)
+          git fetch -q --depth 1 --filter=blob:none origin "$branch" && git checkout -q FETCH_HEAD -- tools/mac
           cd .. && git clone -q --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
           cat files/pieces/EscapeFromRedmarch-Windows.zip.* > game.zip && rm -r files/pieces files/.git
           (grep Windows.zip files/SHA256.txt | sed 's/EscapeFromRedmarch-Windows.zip/game.zip/') | shasum -a 256 -c -
@@ -65,6 +82,8 @@ jobs:
         run: |
           tag=$(cat files/release.txt)
           [[ "$tag" =~ ^demo-build-[0-9.]+$ ]] || { echo "not a release: $tag"; exit 1; }
+          # (The game is on the disk three times over by the end of this: make room, or it can run out.)
+          rm -rf ~/Library/Android; sudo rm -rf /Library/Developer/CoreSimulator; df -h .
           pip3 install --break-system-packages dmgbuild==1.6.7
           mkdir out && bash source/tools/mac/pack.sh built/holdout EscapeFromRedmarch out
           cd out && shasum -a 256 EscapeFromRedmarch-Mac.dmg | tee EscapeFromRedmarch-Mac.dmg.sha256
@@ -72,6 +91,7 @@ jobs:
 
   linux:
     needs: attach
+    if: needs.attach.outputs.game == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

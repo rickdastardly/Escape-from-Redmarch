@@ -1,0 +1,58 @@
+name: Mac download
+
+# Tries the Mac download the way somebody who's just clicked it would: fetches it off its release, copies the game out
+# of the disk image, plays it, and has it take pictures of itself.
+
+on:
+  push:
+    branches: ["build-*"]
+    paths: ['.github/workflows/mac-download.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOLDOUT_TEXTURES: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: PATCH_NOTES.md
+          sparse-checkout-cone-mode: false
+      - name: Fetch it and install it
+        run: |
+          tag=demo-build-$(grep -o 'demo build [0-9.]*' PATCH_NOTES.md | head -1 | grep -o '[0-9.]*$')
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'EscapeFromRedmarch-Mac.dmg*' --dir got
+          cd got && shasum -a 256 -c EscapeFromRedmarch-Mac.dmg.sha256
+          mkdir /tmp/disk && hdiutil attach -nobrowse -readonly -mountpoint /tmp/disk EscapeFromRedmarch-Mac.dmg
+          ls -la /tmp/disk; ditto "/tmp/disk/Escape from Redmarch.app" "/Applications/Escape from Redmarch.app"
+          hdiutil detach /tmp/disk; rm EscapeFromRedmarch-Mac.dmg
+          codesign --verify --strict --verbose=2 "/Applications/Escape from Redmarch.app"
+          find "/Applications/Escape from Redmarch.app" -type f | wc -l; df -h /
+      - name: Play it
+        run: |
+          game="/Applications/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch"
+          HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=32,6 "$game" > play.log 2>&1 || { tail -30 play.log; exit 1; }
+          grep "MONKEY 32 fin" play.log
+          if grep -a -i "panick\|not found" play.log | cut -c1-300 | head -20 | grep .; then exit 1; fi
+      - name: Open it and see the menu
+        if: always()
+        run: |
+          HOLDOUT_SIZE=1024x640 "/Applications/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch" > menu.log 2>&1 & p=$!
+          for n in 1 2 3 4; do
+            sleep 60; kill -0 $p || { echo "it closed"; tail -30 menu.log; exit 1; }
+            screencapture -x menu$n.png && sips -Z 900 -s format jpeg -s formatOptions 50 menu$n.png --out menu$n.jpg > /dev/null && echo "PICTURE menu$n $(base64 < menu$n.jpg | tr -d '\n')"
+          done
+          kill $p || true; grep -a -i "AdapterInfo\|error\|panick\|not found" menu.log | cut -c1-300 | head -20; tail -5 menu.log | cut -c1-300
+      - name: Have it take pictures of itself
+        if: always()
+        run: |
+          HOLDOUT_SIZE=1024x640 HOLDOUT_WARMUP=300 HOLDOUT_SHOTS=1,8,12,21 HOLDOUT_SHOWCASE="$PWD/shots" "/Applications/Escape from Redmarch.app/Contents/MacOS/EscapeFromRedmarch" > shots.log 2>&1 & p=$!
+          for n in $(seq 90); do sleep 10; kill -0 $p 2> /dev/null || break; done; kill $p 2> /dev/null || true
+          grep -a -i "error\|panick\|not found" shots.log | cut -c1-300 | head -20; tail -5 shots.log | cut -c1-300; ls -la shots
+          for f in shots/*.png; do b=$(basename "$f" .png); sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "$b.jpg" > /dev/null; echo "PICTURE $b $(base64 < "$b.jpg" | tr -d '\n')"; done

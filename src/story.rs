@@ -314,7 +314,7 @@ pub struct Person {
     pub name: &'static str,
     /// Their camp fire.
     pub at: Vec2,
-    model: &'static str,
+    pub model: &'static str,
     /// Whose side they're on, and what the map calls them.
     pub side: Side,
     pub label: &'static str,
@@ -752,8 +752,9 @@ pub struct Idler;
 
 /// Most of the townspeople's models have no moves of their own, so nothing in them is set up to be
 /// moved, and left alone they'd stand with their arms out. Everybody shares a skeleton: this ties
-/// its bones to a player by the same names the clips know them by.
-fn string_up(mut commands: Commands, hips: Query<(Entity, &Name), (Added<Name>, Without<AnimationPlayer>)>, parents: Query<&ChildOf>, idlers: Query<(), With<Idler>>, kids: Query<&Children>, names: Query<&Name>) {
+/// its bones to a player by the same names the clips know them by. (The ones you can win over wear
+/// these too, and nobody's seen until they're moving: ai.rs.)
+fn string_up(mut commands: Commands, hips: Query<(Entity, &Name), (Added<Name>, Without<AnimationPlayer>)>, parents: Query<&ChildOf>, idlers: Query<(), Or<(With<Idler>, With<crate::ai::Scav>)>>, kids: Query<&Children>, names: Query<&Name>) {
     for (top, name) in hips.iter().filter(|(_, n)| n.as_str() == "Bip01") {
         if !parents.iter_ancestors(top).any(|e| idlers.contains(e)) {
             continue;
@@ -1255,7 +1256,7 @@ fn markers(
     clock: Res<DayClock>,
     mode: Res<UiMode>,
     npcs: Query<(&Npc, &GlobalTransform)>,
-    (cam, view): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>),
+    (cam, view, ui): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>, Res<UiScale>),
     mut marks: Query<(&Marker, &mut Node, &mut Text, &mut TextColor, &mut Visibility)>,
     mut made: Local<bool>,
 ) {
@@ -1273,7 +1274,7 @@ fn markers(
         let offer = (0..story.defs.len()).any(|i| story.status[i] == Status::Available && story.defs[i].giver == person.id);
         let sym = if hand_in { "?" } else if offer { "!" } else { "" };
         let at = npcs.iter().find(|(n, _)| n.0 == m.0).map(|(_, g)| g.translation() + Vec3::Y * 0.85);
-        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok()).map(|p| p / view.0);
+        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok()).map(|p| p / (view.0 * ui.0));
         let show = *mode == UiMode::Play && !sym.is_empty() && screen.is_some();
         vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(s) = screen {

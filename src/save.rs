@@ -650,6 +650,7 @@ fn load_game(
     }
     reserve_uids_above(max_uid);
     *inv = file.inventory;
+    inv.settle();
     // The prison pocket was smaller before demo build 30.
     (inv.pouch.w, inv.pouch.h) = (inv.pouch.w.max(3), inv.pouch.h.max(3));
     // From before there were magazines to carry: one spare for each gun, already loaded.

@@ -1,6 +1,10 @@
 //! Trading. Mara deals in medicine, food and gear; Corwin in guns, rounds and parts; Varley in
 //! what the Garrison carries. Talk to them (F) when they've no task for you, and buy and sell for old banknotes. What they have
 //! changes every day, and the more tasks you've done for someone the better their prices.
+//!
+//! How much of it they'll let you see goes by how far they trust you, in four ranks: your level, the
+//! tasks you've done for them and the notes that have changed hands. They'll also swap things for
+//! things, and do some jobs: mend a gun, see to your wounds, feed you, send somebody for your bags.
 
 #![allow(deprecated)]
 
@@ -14,10 +18,11 @@ use crate::{
     market::{self, Holder},
     sky::DayClock,
     factions::Ties,
+    health::{Body, Part},
     story::{PEOPLE, Status, Story},
 };
 use bevy::{prelude::*, text::LetterSpacing};
-use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
+use rand::{Rng, SeedableRng, rngs::StdRng, seq::{IndexedRandom, SliceRandom}};
 
 const INK: Color = Color::srgb(0.86, 0.84, 0.76);
 const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.5);
@@ -64,19 +69,19 @@ fn deals_in(who: usize, cat: Category) -> bool {
         return h.line.deals_in(cat);
     }
     match PEOPLE[who].id {
-        "mara" => matches!(cat, Key | Medical | Food | Resource | Backpack | Rig | Valuable),
+        "mara" => matches!(cat, Key | Medical | Food | Resource | Backpack | Rig | Glasses | Valuable),
         // What a quartermaster walked off with.
-        "varley" => matches!(cat, Case | Ammo | Magazine | Helmet | Rig | Part | Medical | Valuable),
+        "varley" => matches!(cat, Case | Ammo | Magazine | Helmet | Armour | Headset | Mask | Rig | Part | Medical | Valuable),
         "magda" => matches!(cat, Key | Tool | Resource | Food | Medical | Valuable),
         "tallow" => matches!(cat, Case | Weapon | Ammo | Magazine | Part | Valuable),
-        "hester" => matches!(cat, Food | Rig | Backpack | Resource | Medical | Valuable),
+        "hester" => matches!(cat, Food | Rig | Mask | Glasses | Backpack | Resource | Medical | Valuable),
         "quill" => matches!(cat, Key | Electronics | Valuable | Part | Weapon),
-        "lammas" => matches!(cat, Medical | Helmet | Rig | Ammo | Valuable),
+        "lammas" => matches!(cat, Medical | Helmet | Armour | Headset | Mask | Rig | Ammo | Valuable),
         "imre" => matches!(cat, Tool | Resource | Food | Magazine | Valuable),
         "sedge" => matches!(cat, Key | Food | Medical | Resource | Backpack | Valuable),
         "crispin" => matches!(cat, Key | Case | Tool | Electronics | Valuable | Part),
-        "strand" => matches!(cat, Case | Weapon | Ammo | Magazine | Helmet | Rig | Valuable),
-        "dessa" => matches!(cat, Ammo | Magazine | Part | Medical | Rig | Valuable),
+        "strand" => matches!(cat, Case | Weapon | Ammo | Magazine | Helmet | Armour | Headset | Mask | Rig | Valuable),
+        "dessa" => matches!(cat, Ammo | Magazine | Part | Medical | Rig | Armour | Headset | Glasses | Valuable),
         "isolde" => matches!(cat, Case | Medical | Food | Resource | Valuable),
         "barnaby" => matches!(cat, Key | Case | Tool | Valuable | Backpack | Food),
         "katya" => matches!(cat, Key | Electronics | Tool | Resource | Part | Valuable),
@@ -85,7 +90,7 @@ fn deals_in(who: usize, cat: Category) -> bool {
         "rowan" => matches!(cat, Tool | Weapon | Ammo | Key | Backpack | Valuable),
         "posy" => matches!(cat, Food | Medical | Resource | Case | Valuable),
         "dez" => matches!(cat, Key | Case | Electronics | Valuable | Food | Magazine),
-        _ => matches!(cat, Key | Case | Weapon | Ammo | Magazine | Part | Tool | Helmet | Electronics | Valuable),
+        _ => matches!(cat, Key | Case | Weapon | Ammo | Magazine | Part | Tool | Helmet | Mask | Glasses | Electronics | Valuable),
     }
 }
 
@@ -115,7 +120,7 @@ pub fn stock(who: usize, day: u32) -> Vec<Offer> {
     let mut out: Vec<Offer> = Vec::new();
     for id in all {
         // There's a lot of odds and ends in the world, and only so much of it on one table.
-        let odd = if holder(who).is_some() { 1.3 } else if crate::goods::GOODS.iter().any(|g| g.id == id) { 0.45 } else { 1.0 };
+        let odd = if holder(who).is_some() { 1.3 } else if crate::goods::GOODS.iter().any(|g| g.id == id) || crate::gear::find(id).is_some() { 0.45 } else { 1.0 };
         let (chance, most) = match id.rarity() {
             Rarity::Common => (0.85, 6),
             Rarity::Uncommon => (0.5, 3),
@@ -127,6 +132,121 @@ pub fn stock(who: usize, day: u32) -> Vec<Offer> {
     }
     out.sort_by_key(|o| (o.id.def().cat as u8, o.id.value(), o.id.def().name));
     out
+}
+
+const NUMERALS: [&str; 4] = ["I", "II", "III", "IV"];
+
+/// What each rank after the first takes: your level, tasks done for them, and notes changed hands.
+const RANKS: [(u32, u32, u32); 3] = [(4, 1, 400), (8, 3, 1500), (13, 5, 4000)];
+
+/// Where you've got to with somebody, in the same three.
+fn been(who: usize, story: &Story, ties: &Ties, level: u32) -> (u32, u32, u32) {
+    let Some(p) = PEOPLE.get(who) else { return (level, 0, 0) };
+    let done = (0..story.defs.len()).filter(|i| story.status[*i] == Status::Done && story.defs[*i].giver == p.id).count();
+    (level, done as u32, ties.traded.get(p.id).copied().unwrap_or(0))
+}
+
+/// One to four: how much they'll let you see. Behind a stall they only go by your name.
+fn rank(who: usize, (level, done, notes): (u32, u32, u32)) -> usize {
+    1 + RANKS.iter().take_while(|r| level >= r.0 && (holder(who).is_some() || done >= r.1 && notes >= r.2)).count()
+}
+
+/// The rank it takes to be sold something.
+fn rank_for(id: ItemId) -> usize {
+    1 + RANKS.iter().take_while(|r| crate::level::trusted_with(id) >= r.0).count()
+}
+
+/// Notes have changed hands. Says so if that's what it took.
+fn dealt(who: usize, story: &Story, ties: &mut Ties, level: u32, notes: u32) -> Option<String> {
+    let p = PEOPLE.get(who)?;
+    let was = rank(who, been(who, story, ties, level));
+    *ties.traded.entry(p.id.into()).or_default() += notes;
+    let now = rank(who, been(who, story, ties, level));
+    (now > was).then(|| format!("{} trusts you more: loyalty {}", p.name, NUMERALS[now - 1]))
+}
+
+/// Things for things: no notes in it.
+#[derive(Clone, Debug, PartialEq)]
+struct Swap {
+    get: ItemId,
+    lot: u16,
+    want: Vec<(ItemId, u16)>,
+}
+
+/// What `who` would take for something of theirs today. It can be a rank above what they'd sell you.
+fn swaps(who: usize, day: u32) -> Vec<Swap> {
+    use Category::*;
+    let mut rng = StdRng::seed_from_u64(0x5a4a_0000 ^ (day as u64) << 8 ^ who as u64);
+    let usual = |i: &ItemId| *i != ItemId::LakeWater && *i != ItemId::Cash && !crate::goods::is_marked(*i);
+    let every = crate::icons::every_item();
+    let mut goods: Vec<ItemId> = every.iter().copied().filter(|i| deals_in(who, i.def().cat) && usual(i) && !matches!(i.def().cat, Valuable | Resource | Electronics | Key) && i.value() * lot(*i) as u32 >= 45).collect();
+    goods.shuffle(&mut rng);
+    let odds: Vec<ItemId> = every.into_iter().filter(|i| usual(i) && matches!(i.def().cat, Valuable | Electronics | Tool | Food | Resource | Medical) && i.value() >= 4 && !matches!(i, ItemId::Hatchet | ItemId::Pickaxe)).collect();
+    let mut out: Vec<Swap> = Vec::new();
+    for get in goods {
+        if out.len() == 5 {
+            break;
+        }
+        let lot = lot(get);
+        let worth = (get.value() * lot as u32) as f32;
+        // Two or three sorts of thing that come to about as much.
+        let found = (0..40).find_map(|_| {
+            let mut want: Vec<(ItemId, u16)> = Vec::new();
+            let parts = rng.random_range(1..=3);
+            for left in (1..=parts).rev() {
+                let owed = worth - want.iter().map(|(i, n)| (i.value() * *n as u32) as f32).sum::<f32>();
+                let id = *odds.choose(&mut rng)?;
+                let n = (owed / left as f32 / id.value() as f32).round();
+                if id == get || want.iter().any(|w| w.0 == id) || !(1.0..=8.0).contains(&n) {
+                    return None;
+                }
+                want.push((id, n as u16));
+            }
+            let sum: f32 = want.iter().map(|(i, n)| (i.value() * *n as u32) as f32).sum();
+            (0.88..1.12).contains(&(sum / worth)).then_some(want)
+        });
+        out.extend(found.map(|want| Swap { get, lot, want }));
+    }
+    out.sort_by_key(|s| rank_for(s.get));
+    out
+}
+
+/// A job somebody will do for you.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+enum Job {
+    /// The thing with this number, made good.
+    Mend(u32),
+    Doctor,
+    Meal,
+    /// Everything you've dropped by dying, brought here.
+    Bags,
+}
+
+/// What they'll take on: whether they mend guns, armour, people, feed you, and fetch.
+fn does(who: usize) -> [bool; 5] {
+    use Category::*;
+    let d = |c| deals_in(who, c);
+    [d(Weapon) || d(Part) || d(Tool), d(Helmet) || d(Rig), d(Medical), d(Food), holder(who).is_none()]
+}
+
+/// How good as new they can make a thing, by how well they know you.
+const GOOD: [f32; 4] = [0.85, 0.92, 0.97, 1.0];
+
+fn mending(it: &Item, rank: usize) -> Option<u32> {
+    let good = GOOD[rank - 1];
+    (it.condition < good - 0.01).then(|| (it.id.value() as f32 * 0.4 * (good - it.condition)).ceil().max(4.0) as u32)
+}
+
+/// What a doctor asks for putting you right, if there's anything to put right.
+fn doctoring(b: &Body) -> Option<u32> {
+    let hurt: f32 = Part::ALL.into_iter().map(|p| (1.0 - b.frac(p)) * 22.0 + b.part(p).worn * 60.0 + if b.ruined(p) { 45.0 } else { 0.0 } + if b.part(p).broken { 25.0 } else { 0.0 } + if b.part(p).bleed != crate::health::Bleed::None { 12.0 } else { 0.0 }).sum();
+    let n = hurt + (100.0 - b.blood) * 0.5;
+    (n > 1.0).then(|| n.ceil() as u32 + 8)
+}
+
+/// And what it costs to have somebody go out for a bag: a third of what's in it.
+fn fetching(b: &LootBox) -> u32 {
+    (b.grid.items.iter().map(|p| p.item.id.value() * p.item.count as u32).sum::<u32>() / 3).max(25)
 }
 
 /// How much of a discount the tasks you've done for them have earned: 2.5% each, 25% at most.
@@ -178,12 +298,39 @@ pub struct Deal {
     open: bool,
     dirty: bool,
     root: Option<Entity>,
+    page: Page,
+    /// Only this sort of thing.
+    only: Option<Category>,
+    /// Swaps made today: who with, and which.
+    swapped: Vec<(usize, usize)>,
 }
+
+#[derive(Component, Clone, Copy, PartialEq, Default, Debug)]
+enum Page {
+    #[default]
+    Goods,
+    Swaps,
+    Jobs,
+}
+
+#[derive(Component)]
+struct Only(Option<Category>);
+
+#[derive(Component)]
+struct Take(usize);
 
 impl Deal {
     pub fn with(&mut self, who: usize) {
         self.who = who;
         self.dirty = true;
+        (self.page, self.only) = (Page::Goods, None);
+    }
+
+    /// For looking at (devview.rs).
+    pub fn turn_to(&mut self, page: usize) {
+        let page = [Page::Goods, Page::Swaps, Page::Jobs][page % 3];
+        self.dirty |= self.page != page;
+        self.page = page;
     }
 }
 
@@ -198,6 +345,7 @@ impl Plugin for TradePlugin {
 fn restock(clock: Res<DayClock>, mut deal: ResMut<Deal>) {
     if deal.day != Some(clock.day) {
         deal.day = Some(clock.day);
+        deal.swapped.clear();
         deal.stock = (0..everybody()).map(|who| stock(who, clock.day)).collect();
         deal.dirty = true;
     }
@@ -266,14 +414,15 @@ struct Sell(u32);
 #[derive(Component)]
 struct SellLoad;
 
-fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, keys: Res<ButtonInput<KeyCode>>, (story, level, ties, clock): (Res<Story>, Res<crate::level::Level>, Res<Ties>, Res<DayClock>), mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, keys: Res<ButtonInput<KeyCode>>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     let Ok(b) = q.get(ev.event_target()) else { return };
     let who = deal.who;
     let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
     let times = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 5 } else { 1 };
     deal.dirty = true;
     for n in 0..times {
-        let Some(o) = deal.stock[who].get_mut(b.0).filter(|o| o.left > 0 && crate::level::trusted_with(o.id) <= level.level()) else { return };
+        let trust = rank(who, been(who, &story, &ties, level.level()));
+        let Some(o) = deal.stock[who].get_mut(b.0).filter(|o| o.left > 0 && rank_for(o.id) <= trust) else { return };
         let cost = price(who, o, k, clock.day);
         if inv.count(ItemId::Cash) < cost {
             if n == 0 {
@@ -293,6 +442,7 @@ fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Pla
         inv.dirty = true;
         o.left -= 1;
         deeds.write(Deed::Traded(cost));
+        notify.write_batch(dealt(who, &story, &mut ties, level.level(), cost).map(Notify));
         sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPick, at: None });
     }
 }
@@ -321,7 +471,7 @@ fn pay(inv: &mut Inventory, bed: Option<&mut Grid>, mut owed: u32) -> u32 {
 
 type Boxes<'w, 's> = Query<'w, 's, &'static mut LootBox, Or<(With<crate::drive::Bed>, With<crate::drive::Stow>)>>;
 
-fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, ties, clock): (Res<Story>, Res<Ties>, Res<DayClock>), mut boxes: Boxes, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut boxes: Boxes, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     let Ok(s) = q.get(ev.event_target()) else { return };
     let k = standing(&story, &ties, deal.who) + knack.single().map_or(0.0, |p| p.knack.prices);
     // Off your back, or out of the truck.
@@ -366,12 +516,13 @@ fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::P
         }
     }
     deal.dirty = true;
+    notify.write_batch(dealt(deal.who, &story, &mut ties, level.level(), paid).map(Notify));
     deeds.write(Deed::Sold(paid));
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
 }
 
 /// Everything in the back that they deal in, in one go.
-fn on_sell_load(_: On<PointerClick>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, ties, clock): (Res<Story>, Res<Ties>, Res<DayClock>), mut boxes: Boxes, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+fn on_sell_load(_: On<PointerClick>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut boxes: Boxes, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
     let who = deal.who;
     let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
     let Some(mut g) = deal.truck.first().and_then(|e| boxes.get(*e).ok()).map(|b| b.grid.clone()) else { return };
@@ -392,9 +543,105 @@ fn on_sell_load(_: On<PointerClick>, knack: Query<&crate::player::Player>, mut d
     }
     deal.dirty = true;
     notify.write(Notify(format!("Sold {sold} things out of the truck for {paid} notes")));
+    notify.write_batch(dealt(who, &story, &mut ties, level.level(), paid).map(Notify));
     deeds.write(Deed::Sold(paid));
     sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
 }
+
+fn on_swap(ev: On<PointerClick>, q: Query<&Take>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut deeds: MessageWriter<Deed>, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
+    let Ok(t) = q.get(ev.event_target()) else { return };
+    let who = deal.who;
+    let all = swaps(who, clock.day);
+    let Some(s) = all.get(t.0).filter(|s| !deal.swapped.contains(&(who, t.0)) && rank_for(s.get) <= rank(who, been(who, &story, &ties, level.level())) + 1) else { return };
+    if let Some((id, n)) = s.want.iter().find(|(id, n)| inv.count(*id) < *n as u32) {
+        notify.write(Notify(format!("You need {n} x {} for that. You have {}.", id.def().name.to_lowercase(), inv.count(*id))));
+        return;
+    }
+    let mut after = inv.clone();
+    for (id, n) in &s.want {
+        after.take(*id, *n as u32);
+    }
+    let item = if s.get.magazine().is_some() { Item::loaded(s.get, 0) } else { Item::new(s.get, s.lot) };
+    if after.add(item).is_some() {
+        notify.write(Notify("No room for that".into()));
+        return;
+    }
+    *inv = after;
+    inv.dirty = true;
+    deal.swapped.push((who, t.0));
+    deal.dirty = true;
+    let worth = s.get.value() * s.lot as u32;
+    notify.write(Notify(format!("Swapped for: {}", s.get.def().name)));
+    notify.write_batch(dealt(who, &story, &mut ties, level.level(), worth).map(Notify));
+    deeds.write(Deed::Traded(worth));
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPick, at: None });
+}
+
+type Mine<'w, 's> = Query<'w, 's, (Entity, &'static LootBox, &'static Transform), (With<crate::drops::Yours>, Without<crate::player::Player>)>;
+
+#[allow(clippy::too_many_arguments)]
+fn on_job(
+    ev: On<PointerClick>,
+    q: Query<&Job>,
+    mut commands: Commands,
+    (story, level, mut ties): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>),
+    mut deal: ResMut<Deal>,
+    mut inv: ResMut<Inventory>,
+    (mut body, mut vitals): (ResMut<Body>, ResMut<crate::player::Vitals>),
+    bags: Mine,
+    player: Query<&Transform, With<crate::player::Player>>,
+    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>),
+) {
+    let Ok(job) = q.get(ev.event_target()) else { return };
+    let who = deal.who;
+    let trust = rank(who, been(who, &story, &ties, level.level()));
+    let Some(cost) = (match job {
+        Job::Mend(uid) => inv.find(*uid).and_then(|i| mending(i, trust)),
+        Job::Doctor => doctoring(&body),
+        Job::Meal => Some(MEAL),
+        Job::Bags => Some(bags.iter().map(|b| fetching(b.1)).sum()).filter(|n| *n > 0),
+    }) else {
+        return;
+    };
+    if inv.count(ItemId::Cash) < cost {
+        notify.write(Notify(format!("That's {cost} notes. You have {}.", inv.count(ItemId::Cash))));
+        return;
+    }
+    inv.take(ItemId::Cash, cost);
+    let said = match job {
+        Job::Mend(uid) => {
+            let Some(it) = inv.find_mut(*uid) else { return };
+            it.condition = GOOD[trust - 1];
+            format!("{} mended", it.id.def().name)
+        }
+        Job::Doctor => {
+            *body = Body { hardy: body.hardy, ..default() };
+            vitals.health = body.overall();
+            "Every wound seen to".into()
+        }
+        Job::Meal => {
+            (vitals.hydration, vitals.energy) = (100.0, 100.0);
+            "A hot meal, and as much water as you can drink".into()
+        }
+        Job::Bags => {
+            let Ok(me) = player.single() else { return };
+            for (i, (e, b, _)) in bags.iter().enumerate() {
+                commands.entity(e).despawn();
+                let round = Quat::from_rotation_y(i as f32 * 1.7) * Vec3::Z * if i == 0 { 0.0 } else { 0.7 };
+                commands.spawn(crate::drops::brought(me.translation + round, b.grid.clone()));
+            }
+            "Your gear's at your feet".into()
+        }
+    };
+    inv.dirty = true;
+    deal.dirty = true;
+    notify.write(Notify(said));
+    notify.write_batch(dealt(who, &story, &mut ties, level.level(), cost).map(Notify));
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+}
+
+/// What a square meal costs.
+const MEAL: u32 = 15;
 
 /// Does this go when you sell the load? Only what they deal in, and never a case with things in it.
 fn goes(who: usize, it: &Item, k: f32, day: u32) -> bool {
@@ -406,7 +653,20 @@ fn load_worth(who: usize, g: &Grid, k: f32, day: u32) -> (u32, usize) {
     g.items.iter().map(|p| &p.item).filter(|i| goes(who, i, k, day)).fold((0, 0), |(n, c), i| (n + offer_for(who, i, k, day), c + 1))
 }
 
-fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, inv: Res<Inventory>, (story, ties): (Res<Story>, Res<Ties>), level: Res<crate::level::Level>, binds: Res<crate::settings::Binds>, knack: Query<&crate::player::Player>, scrolls: Res<Scrolls>, (clock, boxes): (Res<DayClock>, Query<&LootBox, Or<(With<crate::drive::Bed>, With<crate::drive::Stow>)>>)) {
+#[allow(clippy::too_many_arguments)]
+fn rebuild(
+    mut commands: Commands,
+    (mode, server): (Res<UiMode>, Res<AssetServer>),
+    mut deal: ResMut<Deal>,
+    inv: Res<Inventory>,
+    (story, ties): (Res<Story>, Res<Ties>),
+    level: Res<crate::level::Level>,
+    binds: Res<crate::settings::Binds>,
+    knack: Query<&crate::player::Player>,
+    scrolls: Res<Scrolls>,
+    (clock, body, bags): (Res<DayClock>, Res<Body>, Mine),
+    boxes: Query<&LootBox, Or<(With<crate::drive::Bed>, With<crate::drive::Stow>)>>,
+) {
     if *mode != UiMode::Trade || !(deal.dirty || inv.dirty) {
         return;
     }
@@ -417,121 +677,334 @@ fn rebuild(mut commands: Commands, mode: Res<UiMode>, mut deal: ResMut<Deal>, in
     let who = deal.who;
     let (name, day) = (name_of(who), clock.day);
     let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
-    let level = level.level();
+    let so_far = been(who, &story, &ties, level.level());
+    let trust = rank(who, so_far);
     let money = inv.count(ItemId::Cash);
     let root = commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, padding: UiRect::axes(px(60), px(34)), row_gap: px(16), ..default() },
-            BackgroundColor(Color::srgba(0.008, 0.010, 0.009, 0.88)),
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), column_gap: px(18), padding: UiRect::axes(px(46), px(30)), ..default() },
+            BackgroundColor(Color::srgba(0.008, 0.010, 0.009, 0.90)),
             GlobalZIndex(10),
             crate::menu::KeepShown,
         ))
         .with_children(|p| {
-            // Who, how you stand with them, and what's in your purse.
-            p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::End, ..default() }).with_children(|h| {
-                h.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
-                    c.spawn((Text::new("TRADING WITH"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
-                    c.spawn((Text::new(name.to_uppercase()), fonts::title(54.0), LetterSpacing::Px(3.0), TextColor(INK), Node { margin: UiRect::vertical(px(-6)), ..default() }));
-                    let what = line_of(who);
-                    let how = if k > 0.0 { format!("{what}.  {:.1}% off, for what you've done and how you haggle.", k * 100.0) } else { format!("{what}.  Do some tasks and the prices get better.") };
-                    let how = match holder(who) {
-                        Some(h) => {
-                            let w = market::wanted(h.market, day);
-                            format!("{}.  Wanted here today: {} (+{:.0}%) and {} (+{:.0}%).  Plenty of {}, a third off.", line_of(who), market::called(w[0].0), w[0].1 * 100.0, market::called(w[1].0), w[1].1 * 100.0, market::called(market::plenty(h.market, day)))
-                        }
-                        None => how,
+            // Who, and how you stand with them.
+            p.spawn((Node { width: px(290), flex_shrink: 0.0, flex_direction: FlexDirection::Column, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), overflow: Overflow::clip(), ..default() }, BackgroundColor(Color::srgba(0.045, 0.048, 0.045, 0.96)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.06)))).with_children(|c| {
+                c.spawn(Node { width: percent(100), height: px(360), flex_shrink: 0.0, ..default() }).with_children(|f| {
+                    f.spawn((ImageNode::new(server.load(portrait(who))), Node { width: percent(100), height: percent(100), ..default() }));
+                    // The name over the foot of it.
+                    f.spawn((
+                        Node { position_type: PositionType::Absolute, bottom: px(0), width: percent(100), height: px(150), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::axes(px(16), px(10)), ..default() },
+                        BackgroundGradient::from(LinearGradient::to_top(vec![ColorStop::new(Color::srgba(0.02, 0.022, 0.02, 0.97), percent(12)), ColorStop::new(Color::srgba(0.02, 0.022, 0.02, 0.0), percent(100))])),
+                    ))
+                    .with_children(|n| {
+                        n.spawn((Text::new(name.to_uppercase()), fonts::title(if name.len() > 14 { 28.0 } else { 38.0 }), LetterSpacing::Px(2.0), TextColor(INK)));
+                        n.spawn((Text::new(line_of(who)), font(12.0), TextColor(DIM)));
+                    });
+                });
+                c.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(16)), row_gap: px(9), ..default() }).with_children(|c| {
+                    let head = |c: &mut ChildSpawnerCommands, t: String| {
+                        c.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(GOLD)));
                     };
-                    c.spawn((Text::new(how), font(14.0), TextColor(DIM)));
-                });
-                h.spawn(Node { column_gap: px(12), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                    if let Some(img) = crate::icons::icon(ItemId::Cash) {
-                        r.spawn((ImageNode::new(img), Node { width: px(44), height: px(44), ..default() }));
-                    }
-                    r.spawn((Text::new(money.to_string()), fonts::title(40.0), TextColor(INK)));
-                    r.spawn((Text::new("notes"), font(14.0), TextColor(DIM)));
-                });
-            });
-            p.spawn(Node { flex_grow: 1.0, min_height: px(0), column_gap: px(20), ..default() }).with_children(|b| {
-                panel(b, "THEIRS", "Restocked every morning", 1, scrolls.0[1], |l| {
-                    if deal.stock[who].iter().all(|o| o.left == 0) {
-                        l.spawn((Text::new("Sold out. Come back tomorrow."), font(13.0), TextColor(DIM)));
-                    }
-                    // What they'd rather not show a stranger comes last, and only the next of it.
-                    let shut = |o: &Offer| crate::level::trusted_with(o.id) > level;
-                    let next = deal.stock[who].iter().filter(|o| shut(o)).map(|o| crate::level::trusted_with(o.id)).min().unwrap_or(0);
-                    let (open, later): (Vec<_>, Vec<_>) = deal.stock[who].iter().enumerate().filter(|(_, o)| o.left > 0 && (!shut(o) || crate::level::trusted_with(o.id) == next)).partition(|(_, o)| !shut(o));
-                    for (i, o) in open {
-                        let cost = price(who, o, k, day);
-                        let name = if o.lot > 1 { format!("{}  x{}", o.id.def().name, o.lot) } else { o.id.def().name.to_string() };
-                        card(l, o.id, name, format!("{} left", o.left), cost, money >= cost, Buy(i)).observe(on_buy);
-                    }
-                    if !later.is_empty() {
-                        l.spawn((Text::new(format!("FROM LEVEL {next}")), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.7)), Node { width: percent(100), margin: UiRect::top(px(10)), ..default() }));
-                        for id in later.iter().map(|(_, o)| o.id) {
-                            l.spawn((Node { width: px(150), height: px(54), column_gap: px(8), align_items: AlignItems::Center, padding: UiRect::all(px(5)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.012)))).with_children(|b| {
-                                let d = id.def();
-                                let k = (52.0 / d.w as f32).min(38.0 / d.h as f32);
-                                if let Some(img) = crate::icons::icon(id) {
-                                    b.spawn((ImageNode::new(img).with_color(Color::WHITE.with_alpha(0.35)), Node { width: px(d.w as f32 * k), height: px(d.h as f32 * k), flex_shrink: 0.0, ..default() }));
-                                }
-                                b.spawn((Text::new(d.name), font(11.0), TextColor(DIM.with_alpha(0.4))));
+                    head(c, if holder(who).is_some() { "WHAT THEY'VE HEARD OF YOU".into() } else { "LOYALTY".into() });
+                    c.spawn(Node { column_gap: px(7), ..default() }).with_children(|r| {
+                        for (i, n) in NUMERALS.iter().enumerate() {
+                            let on = i < trust;
+                            r.spawn((Node { flex_grow: 1.0, height: px(30), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(if on { GOLD.with_alpha(0.88) } else { Color::srgba(1.0, 1.0, 1.0, 0.02) }), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.16) }))).with_children(|b| {
+                                b.spawn((Text::new(*n), fonts::title(17.0), TextColor(if on { Color::srgb(0.06, 0.05, 0.03) } else { DIM })));
                             });
                         }
+                    });
+                    match RANKS.get(trust - 1) {
+                        Some(r) => {
+                            let rows = [("Your level", so_far.0, r.0), ("Tasks for them", so_far.1, r.1), ("Notes traded", so_far.2, r.2)];
+                            for (what, have, need) in rows.into_iter().take(if holder(who).is_some() { 1 } else { 3 }) {
+                                let met = have >= need;
+                                c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|c| {
+                                    c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
+                                        r.spawn((Text::new(what), font(12.5), TextColor(INK.with_alpha(0.8))));
+                                        r.spawn((Text::new(format!("{have} / {need}")), font(12.5), TextColor(if met { GREEN } else { INK })));
+                                    });
+                                    c.spawn((Node { width: percent(100), height: px(3), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)))).with_children(|b| {
+                                        b.spawn((Node { width: percent((have as f32 / need as f32).min(1.0) * 100.0), height: percent(100), ..default() }, BackgroundColor(if met { GREEN } else { GOLD })));
+                                    });
+                                });
+                            }
+                        }
+                        None => {
+                            c.spawn((Text::new("As far in as anyone gets. Everything they have is yours to buy."), font(12.5), TextColor(DIM)));
+                        }
                     }
+                    if k > 0.0 {
+                        c.spawn((Text::new(format!("{:.1}% off, for what you've done and how you haggle", k * 100.0)), font(12.0), TextColor(GREEN)));
+                    }
+                    if let Some(h) = holder(who) {
+                        let w = market::wanted(h.market, day);
+                        head(c, "THIS MARKET TODAY".into());
+                        for (t, col) in [(format!("Wants {}: +{:.0}%", market::called(w[0].0), w[0].1 * 100.0), GREEN), (format!("Wants {}: +{:.0}%", market::called(w[1].0), w[1].1 * 100.0), GREEN), (format!("Too much of: {}, a third off", market::called(market::plenty(h.market, day))), INK)] {
+                            c.spawn((Text::new(t), font(12.5), TextColor(col)));
+                        }
+                    }
+                    let mins = ((1.0 - clock.t) * 24.0 * 60.0) as u32;
+                    c.spawn((Text::new(format!("New stock in {} h {:02} min", mins / 60, mins % 60)), font(12.0), TextColor(DIM), Node { margin: UiRect::top(px(4)), ..default() }));
                 });
-                panel(b, "YOURS", "What's in your bags, and in your truck if it's parked close by. Click to sell.", 2, scrolls.0[2], |l| {
-                    let held: Vec<&Grid> = deal.truck.iter().filter_map(|e| boxes.get(*e).ok()).map(|b| &b.grid).collect();
-                    let hauled: Vec<&Item> = held.iter().flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| i.id != ItemId::Cash).collect();
-                    let mut mine: Vec<&Item> = [GridRef::Backpack, GridRef::Rig, GridRef::Pockets].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| i.id != ItemId::Cash).collect();
-                    mine.sort_by_key(|i| std::cmp::Reverse(offer_for(who, i, k, day)));
-                    if mine.is_empty() && hauled.is_empty() {
-                        l.spawn((Text::new("Nothing to sell."), font(13.0), TextColor(DIM)));
-                    }
-                    let mut hauled = hauled;
-                    hauled.sort_by_key(|i| std::cmp::Reverse(offer_for(who, i, k, day)));
-                    let first = hauled.first().map(|i| i.uid);
-                    let (worth, many) = held.first().map_or((0, 0), |g| load_worth(who, g, k, day));
-                    for it in hauled.into_iter().chain(mine.iter().copied()) {
-                        if Some(it.uid) == first {
-                            l.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::bottom(px(2)), ..default() }).with_children(|h| {
-                                h.spawn((Text::new("IN YOUR TRUCK"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8))));
-                                if many > 0 {
-                                    h.spawn((SellLoad, Node { padding: UiRect::axes(px(14), px(7)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(GOLD.with_alpha(0.9))))
+            });
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), flex_direction: FlexDirection::Column, row_gap: px(12), ..default() }).with_children(|p| {
+                p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|h| {
+                    h.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
+                        for (page, t) in [(Page::Goods, "BUY AND SELL"), (Page::Swaps, "SWAP"), (Page::Jobs, "SERVICES")] {
+                            let on = page == deal.page;
+                            r.spawn((page, Node { padding: UiRect::axes(px(22), px(9)), border: UiRect::bottom(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if on { 0.07 } else { 0.015 })), BorderColor::all(if on { GOLD } else { Color::NONE })))
+                                .with_children(|b| {
+                                    b.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(2.0), TextColor(if on { INK } else { DIM }), Pickable::IGNORE));
+                                })
+                                .observe(|ev: On<PointerClick>, q: Query<&Page>, mut deal: ResMut<Deal>, mut scrolls: ResMut<Scrolls>, mut sfx: MessageWriter<crate::audio::Sfx>| {
+                                    if let Ok(p) = q.get(ev.event_target()) {
+                                        (deal.page, deal.dirty) = (*p, true);
+                                        (scrolls.0[1], scrolls.0[2]) = (0.0, 0.0);
+                                        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
+                                    }
+                                });
+                        }
+                    });
+                    h.spawn(Node { column_gap: px(12), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                        if let Some(img) = crate::icons::icon(ItemId::Cash) {
+                            r.spawn((ImageNode::new(img), Node { width: px(40), height: px(40), ..default() }));
+                        }
+                        r.spawn((Text::new(money.to_string()), fonts::title(36.0), TextColor(INK)));
+                        r.spawn((Text::new("notes"), font(14.0), TextColor(DIM)));
+                    });
+                });
+                p.spawn(Node { flex_grow: 1.0, min_height: px(0), column_gap: px(16), ..default() }).with_children(|b| match deal.page {
+                    Page::Goods => {
+                        let only = deal.only;
+                        panel(b, "THEIRS", "Restocked every morning", 1, scrolls.0[1], |l| {
+                            let mut cats: Vec<Category> = Vec::new();
+                            for o in deal.stock[who].iter().filter(|o| o.left > 0) {
+                                if !cats.contains(&o.id.def().cat) {
+                                    cats.push(o.id.def().cat);
+                                }
+                            }
+                            l.spawn(Node { width: percent(100), column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, margin: UiRect::bottom(px(3)), ..default() }).with_children(|r| {
+                                for c in std::iter::once(None).chain(cats.into_iter().map(Some)) {
+                                    let on = c == only;
+                                    r.spawn((Only(c), Node { padding: UiRect::axes(px(9), px(4)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if on { 0.09 } else { 0.0 })), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.18) })))
                                         .with_children(|b| {
-                                            b.spawn((Text::new(format!("SELL THE LOAD  {worth} NOTES")), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(1.5), TextColor(Color::srgb(0.06, 0.05, 0.03)), Pickable::IGNORE));
+                                            b.spawn((Text::new(c.map_or("ALL".to_string(), |c| market::called(c).to_uppercase())), fonts::with(&fonts::TITLE_MEDIUM, 13.0), LetterSpacing::Px(1.0), TextColor(if on { INK } else { DIM }), Pickable::IGNORE));
                                         })
-                                        .observe(on_sell_load);
+                                        .observe(|ev: On<PointerClick>, q: Query<&Only>, mut deal: ResMut<Deal>| {
+                                            if let Ok(o) = q.get(ev.event_target()) {
+                                                (deal.only, deal.dirty) = (o.0, true);
+                                            }
+                                        });
                                 }
                             });
-                        }
-                        if first.is_some() && mine.first().is_some_and(|m| m.uid == it.uid) {
-                            l.spawn((Text::new("IN YOUR BAGS"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8)), Node { width: percent(100), margin: UiRect::top(px(10)), ..default() }));
-                        }
-                        let name = if it.count > 1 { format!("{}  x{}", it.id.def().name, it.count) } else { it.id.def().name.to_string() };
-                        let wears = it.id.magazine().is_some() || it.id.is_armour();
-                        let mut note = if wears { format!("condition {:.0}%", it.condition * 100.0) } else { String::new() };
-                        if let Some(cap) = crate::mags::holds(it.id) {
-                            note = if it.loaded == 0 { "empty".into() } else { format!("{} of {cap} rounds", it.loaded) };
-                        }
-                        if !it.mods.is_empty() {
-                            note += &format!("  +{} parts", it.mods.len());
-                        }
-                        if !deals_in(who, it.id.def().cat) {
-                            note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, format!("{}'s", name_of(who).split(' ').next().unwrap_or_default()));
-                        }
-                        let up = if deals_in(who, it.id.def().cat) { extra(who, day, it.id.def().cat) } else { 0.0 };
-                        if up > 0.0 {
-                            note = format!("{}wanted today, +{:.0}%", if note.is_empty() { String::new() } else { note + "  |  " }, up * 100.0);
-                        }
-                        let paid = offer_for(who, it, k, day);
-                        card(l, it.id, name, note, paid, paid > 0, Sell(it.uid)).observe(on_sell);
+                            let there: Vec<(usize, &Offer)> = deal.stock[who].iter().enumerate().filter(|(_, o)| o.left > 0 && only.is_none_or(|c| o.id.def().cat == c)).collect();
+                            if there.is_empty() {
+                                l.spawn((Text::new("Sold out. Come back tomorrow."), font(13.0), TextColor(DIM)));
+                            }
+                            for (i, o) in there.iter().filter(|(_, o)| rank_for(o.id) <= trust) {
+                                let cost = price(who, o, k, day);
+                                let name = if o.lot > 1 { format!("{}  x{}", o.id.def().name, o.lot) } else { o.id.def().name.to_string() };
+                                card(l, o.id, name, format!("{} left", o.left), cost, money >= cost, Buy(*i)).observe(on_buy);
+                            }
+                            // What they'd rather not show you yet comes last.
+                            for r in trust + 1..=4 {
+                                let later: Vec<ItemId> = there.iter().map(|(_, o)| o.id).filter(|id| rank_for(*id) == r).collect();
+                                if later.is_empty() {
+                                    continue;
+                                }
+                                l.spawn((Text::new(if holder(who).is_some() { format!("FROM LEVEL {}", RANKS[r - 2].0) } else { format!("AT LOYALTY {}", NUMERALS[r - 1]) }), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.7)), Node { width: percent(100), margin: UiRect::top(px(10)), ..default() }));
+                                for id in later {
+                                    l.spawn((Node { width: px(150), height: px(54), column_gap: px(8), align_items: AlignItems::Center, padding: UiRect::all(px(5)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.012)))).with_children(|b| {
+                                        picture(b, id, 52.0, 38.0, 0.4);
+                                        b.spawn((Text::new(id.def().name), font(11.0), TextColor(DIM.with_alpha(0.45))));
+                                    });
+                                }
+                            }
+                        });
+                        panel(b, "YOURS", "What's in your bags, and in your truck if it's parked close by. Click to sell.", 2, scrolls.0[2], |l| {
+                            let held: Vec<&Grid> = deal.truck.iter().filter_map(|e| boxes.get(*e).ok()).map(|b| &b.grid).collect();
+                            let hauled: Vec<&Item> = held.iter().flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| i.id != ItemId::Cash).collect();
+                            let mut mine: Vec<&Item> = [GridRef::Backpack, GridRef::Rig, GridRef::Pockets].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| i.id != ItemId::Cash).collect();
+                            mine.sort_by_key(|i| std::cmp::Reverse(offer_for(who, i, k, day)));
+                            if mine.is_empty() && hauled.is_empty() {
+                                l.spawn((Text::new("Nothing to sell."), font(13.0), TextColor(DIM)));
+                            }
+                            let mut hauled = hauled;
+                            hauled.sort_by_key(|i| std::cmp::Reverse(offer_for(who, i, k, day)));
+                            let first = hauled.first().map(|i| i.uid);
+                            let (worth, many) = held.first().map_or((0, 0), |g| load_worth(who, g, k, day));
+                            for it in hauled.into_iter().chain(mine.iter().copied()) {
+                                if Some(it.uid) == first {
+                                    l.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::bottom(px(2)), ..default() }).with_children(|h| {
+                                        h.spawn((Text::new("IN YOUR TRUCK"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8))));
+                                        if many > 0 {
+                                            h.spawn((SellLoad, Node { padding: UiRect::axes(px(14), px(7)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(GOLD.with_alpha(0.9))))
+                                                .with_children(|b| {
+                                                    b.spawn((Text::new(format!("SELL THE LOAD  {worth} NOTES")), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(1.5), TextColor(Color::srgb(0.06, 0.05, 0.03)), Pickable::IGNORE));
+                                                })
+                                                .observe(on_sell_load);
+                                        }
+                                    });
+                                }
+                                if first.is_some() && mine.first().is_some_and(|m| m.uid == it.uid) {
+                                    l.spawn((Text::new("IN YOUR BAGS"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8)), Node { width: percent(100), margin: UiRect::top(px(10)), ..default() }));
+                                }
+                                let name = if it.count > 1 { format!("{}  x{}", it.id.def().name, it.count) } else { it.id.def().name.to_string() };
+                                let wears = it.id.magazine().is_some() || it.id.is_armour();
+                                let mut note = if wears { format!("condition {:.0}%", it.condition * 100.0) } else { String::new() };
+                                if let Some(cap) = crate::mags::holds(it.id) {
+                                    note = if it.loaded == 0 { "empty".into() } else { format!("{} of {cap} rounds", it.loaded) };
+                                }
+                                if !it.mods.is_empty() {
+                                    note += &format!("  +{} parts", it.mods.len());
+                                }
+                                if !deals_in(who, it.id.def().cat) {
+                                    note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, format!("{}'s", name_of(who).split(' ').next().unwrap_or_default()));
+                                }
+                                let up = if deals_in(who, it.id.def().cat) { extra(who, day, it.id.def().cat) } else { 0.0 };
+                                if up > 0.0 {
+                                    note = format!("{}wanted today, +{:.0}%", if note.is_empty() { String::new() } else { note + "  |  " }, up * 100.0);
+                                }
+                                let paid = offer_for(who, it, k, day);
+                                card(l, it.id, name, note, paid, paid > 0, Sell(it.uid)).observe(on_sell);
+                            }
+                        });
+                    }
+                    Page::Swaps => {
+                        let all = swaps(who, day);
+                        panel(b, "SWAP", "Things for things. A different lot every morning, one of each.", 1, scrolls.0[1], |l| {
+                            for (i, s) in all.iter().enumerate() {
+                                let gone = deal.swapped.contains(&(who, i));
+                                let shut = rank_for(s.get) > trust + 1;
+                                let ready = !gone && !shut && s.want.iter().all(|(id, n)| inv.count(*id) >= *n as u32);
+                                let fade = if gone || shut { 0.35 } else { 1.0 };
+                                l.spawn((Node { width: percent(100), min_height: px(112), align_items: AlignItems::Center, padding: UiRect::axes(px(16), px(10)), column_gap: px(14), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.014)), BorderColor::all(if ready { GREEN.with_alpha(0.5) } else { Color::srgba(1.0, 1.0, 1.0, 0.04) }))).with_children(|r| {
+                                    for (n, (id, many)) in s.want.iter().enumerate() {
+                                        if n > 0 {
+                                            r.spawn((Text::new("+"), fonts::title(24.0), TextColor(DIM)));
+                                        }
+                                        let have = inv.count(*id);
+                                        r.spawn(Node { width: px(134), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(4), ..default() }).with_children(|c| {
+                                            tile(c, *id, 92.0, 56.0, fade);
+                                            c.spawn((Text::new(format!("{many} x {}", id.def().name)), font(12.0), TextColor(INK.with_alpha(fade)), TextLayout::justify(Justify::Center)));
+                                            c.spawn((Text::new(format!("you have {have}")), font(11.0), TextColor(if have >= *many as u32 { GREEN } else { RED }.with_alpha(fade))));
+                                        });
+                                    }
+                                    r.spawn(Node { flex_grow: 1.0, ..default() });
+                                    r.spawn((Text::new("FOR"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(fade))));
+                                    tile(r, s.get, 150.0, 74.0, fade);
+                                    r.spawn(Node { width: px(190), flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|c| {
+                                        c.spawn((Text::new(if s.lot > 1 { format!("{}  x{}", s.get.def().name, s.lot) } else { s.get.def().name.into() }), font(15.0), TextColor(INK.with_alpha(fade))));
+                                        c.spawn((Text::new(format!("worth about {} notes", s.get.value() * s.lot as u32)), font(11.5), TextColor(DIM)));
+                                    });
+                                    let t = if gone { "DONE TODAY".to_string() } else if shut && holder(who).is_some() { format!("FROM LEVEL {}", RANKS[rank_for(s.get) - 3].0) } else if shut { format!("LOYALTY {}", NUMERALS[rank_for(s.get) - 2]) } else { "SWAP".into() };
+                                    let mut b = r.spawn(button(ready));
+                                    b.with_children(|b| {
+                                        b.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(1.5), TextColor(if ready { Color::srgb(0.06, 0.05, 0.03) } else { DIM }), Pickable::IGNORE));
+                                    });
+                                    if !gone && !shut {
+                                        b.insert(Take(i)).observe(on_swap);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    Page::Jobs => {
+                        let can = does(who);
+                        panel(b, "SERVICES", "Paid for in notes, done while you wait.", 1, scrolls.0[1], |l| {
+                            let mut job = |j: Option<Job>, id: ItemId, name: String, note: String, cost: Option<u32>| {
+                                let ok = cost.is_some_and(|c| money >= c);
+                                l.spawn((Node { width: percent(100), min_height: px(76), align_items: AlignItems::Center, padding: UiRect::axes(px(14), px(8)), column_gap: px(16), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.014)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.04)))).with_children(|r| {
+                                    tile(r, id, 110.0, 56.0, if cost.is_some() { 1.0 } else { 0.4 });
+                                    r.spawn(Node { flex_grow: 1.0, flex_basis: px(0), flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|c| {
+                                        c.spawn((Text::new(name), font(15.0), TextColor(INK)));
+                                        c.spawn((Text::new(note), font(12.0), TextColor(DIM)));
+                                    });
+                                    let Some(cost) = cost else { return };
+                                    r.spawn((Text::new(cost.to_string()), fonts::title(24.0), TextColor(if ok { GREEN } else { RED })));
+                                    let mut b = r.spawn(button(ok));
+                                    b.with_children(|b| {
+                                        b.spawn((Text::new("PAY"), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(1.5), TextColor(if ok { Color::srgb(0.06, 0.05, 0.03) } else { DIM }), Pickable::IGNORE));
+                                    });
+                                    if let Some(j) = j {
+                                        b.insert(j).observe(on_job);
+                                    }
+                                });
+                            };
+                            if can[2] {
+                                let cost = doctoring(&body);
+                                job(Some(Job::Doctor), ItemId::SurgicalKit, "See to every wound".into(), if cost.is_some() { "Bleeding, breaks, ruined limbs and lost blood, all of it".into() } else { "There's nothing wrong with you".into() }, cost);
+                            }
+                            if can[3] {
+                                job(Some(Job::Meal), ItemId::HotStew, "A hot meal and a drink".into(), "Energy and hydration back to full".into(), Some(MEAL));
+                            }
+                            if can[4] {
+                                let n = bags.iter().count();
+                                let cost: u32 = bags.iter().map(|b| fetching(b.1)).sum();
+                                let note = match n {
+                                    0 => "You've left nothing behind out there. If you're killed, your bag waits where you fell, and they'll send somebody for it".into(),
+                                    1 => "Your bag's still out there where you fell. A third of what's in it, and it's at your feet".into(),
+                                    _ => format!("{n} bags of yours are out there. A third of what's in them, and they're at your feet"),
+                                };
+                                job(Some(Job::Bags), ItemId::DuffelBag, "Fetch what I dropped".into(), note, (n > 0).then_some(cost));
+                            }
+                            if can[0] || can[1] {
+                                let worn = inv.slots.iter().flatten().chain(inv.rig.iter().map(|r| &r.0)).chain([GridRef::Backpack, GridRef::Rig, GridRef::Pockets].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.all()));
+                                let mut any = false;
+                                for it in worn {
+                                    let theirs = if it.id.magazine().is_some() { can[0] } else { it.id.is_armour() && can[1] };
+                                    if let Some(cost) = mending(it, trust).filter(|_| theirs) {
+                                        any = true;
+                                        job(Some(Job::Mend(it.uid)), it.id, format!("Mend the {}", it.id.def().name), format!("Condition {:.0}%, up to {:.0}%{}", it.condition * 100.0, GOOD[trust - 1] * 100.0, if trust < 4 { ". They take more care for people they trust" } else { "" }), Some(cost));
+                                    }
+                                }
+                                if !any {
+                                    let what = match (can[0], can[1]) {
+                                        (true, true) => "guns and armour",
+                                        (true, false) => "guns",
+                                        _ => "armour",
+                                    };
+                                    job(None, ItemId::Spanner, format!("Mending {what}"), "Nothing you have needs it".into(), None);
+                                }
+                            }
+                        });
                     }
                 });
+                let how = match deal.page {
+                    Page::Goods => "Click to buy or sell  |  Shift-click buys five  |  ",
+                    _ => "",
+                };
+                p.spawn((Text::new(format!("{how}{} or Esc to leave", crate::settings::key_name(binds.key(crate::settings::Action::Interact)))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
             });
-            p.spawn((Text::new(format!("Click to buy or sell  |  Shift-click buys five  |  {} or Esc to leave", crate::settings::key_name(binds.key(crate::settings::Action::Interact)))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
         })
         .id();
     deal.root = Some(root);
+}
+
+/// Everybody's picture (tools/render_portraits.py).
+pub fn portrait(who: usize) -> String {
+    let face = holder(who).map_or_else(|| PEOPLE[who].model.trim_start_matches("characters/").trim_end_matches(".glb"), |h| h.face);
+    format!("portraits/{face}.jpg")
+}
+
+fn button(on: bool) -> impl Bundle {
+    (Node { width: px(124), height: px(40), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(if on { GOLD.with_alpha(0.9) } else { Color::srgba(1.0, 1.0, 1.0, 0.03) }), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.12) }))
+}
+
+/// A thing's picture, no bigger than this.
+fn picture(p: &mut ChildSpawnerCommands, id: ItemId, w: f32, h: f32, alpha: f32) {
+    let d = id.def();
+    let k = (w / d.w as f32).min(h / d.h as f32);
+    if let Some(img) = crate::icons::icon(id) {
+        p.spawn((ImageNode::new(img).with_color(Color::WHITE.with_alpha(alpha)), Node { width: px(d.w as f32 * k), height: px(d.h as f32 * k), flex_shrink: 0.0, ..default() }, Pickable::IGNORE));
+    }
+}
+
+/// And on its coloured ground.
+fn tile(p: &mut ChildSpawnerCommands, id: ItemId, w: f32, h: f32, alpha: f32) {
+    p.spawn((Node { width: px(w), height: px(h), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(id.tile_color().with_alpha(0.75 * alpha)), Pickable::IGNORE)).with_children(|f| picture(f, id, w - 6.0, h - 6.0, alpha));
 }
 
 fn panel(p: &mut ChildSpawnerCommands, title: &str, sub: &str, id: usize, at: f32, body: impl FnOnce(&mut ChildSpawnerCommands)) {
@@ -573,13 +1046,7 @@ fn card<'a>(l: &'a mut ChildSpawnerCommands, id: ItemId, name: String, note: Str
         }
     });
     e.with_children(|b| {
-        let d = id.def();
-        let k = (84.0 / d.w as f32).min(48.0 / d.h as f32);
-        b.spawn((Node { width: px(88), height: px(50), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(id.tile_color()), Pickable::IGNORE)).with_children(|f| {
-            if let Some(img) = crate::icons::icon(id) {
-                f.spawn((ImageNode::new(img), Node { width: px(d.w as f32 * k), height: px(d.h as f32 * k), ..default() }, Pickable::IGNORE));
-            }
-        });
+        tile(b, id, 88.0, 50.0, 1.0);
         b.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(4), flex_grow: 1.0, min_width: px(0), ..default() }, Pickable::IGNORE)).with_children(|t| {
             t.spawn((Text::new(name), font(14.0), TextColor(INK), Pickable::IGNORE));
             t.spawn((Text::new(note), font(11.0), TextColor(DIM), Pickable::IGNORE));
@@ -607,6 +1074,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn trust_is_earned_and_swaps_are_fair() {
+        assert_eq!(rank(0, (1, 0, 0)), 1);
+        assert_eq!(rank(0, (30, 0, 9000)), 1, "doing nothing for them gets you nowhere");
+        assert_eq!(rank(0, (4, 1, 400)), 2);
+        assert_eq!(rank(0, (13, 5, 4000)), 4);
+        assert_eq!(rank(at_stall(0), (8, 0, 0)), 3, "a stall goes by your level");
+        for who in (0..PEOPLE.len()).chain((0..5).map(at_stall)) {
+            assert_eq!(swaps(who, 3), swaps(who, 3));
+            assert!((1..12).map(|d| swaps(who, d).len()).sum::<usize>() > 20, "{} hardly ever swaps", name_of(who));
+            for s in (1..12).flat_map(|d| swaps(who, d)) {
+                let (give, get) = (s.want.iter().map(|(i, n)| i.value() * *n as u32).sum::<u32>() as f32, (s.get.value() * s.lot as u32) as f32);
+                assert!((0.88..1.12).contains(&(give / get)), "{s:?}: {give} for {get}");
+                assert!(s.want.iter().all(|w| w.0 != s.get && w.1 > 0));
+            }
+            assert!(std::path::Path::new("assets").join(portrait(who)).exists(), "no picture of {}", name_of(who));
+        }
+        let gun = Item { condition: 0.5, ..Item::loaded(ItemId::Ak74m, 0) };
+        assert!(mending(&gun, 4) > mending(&gun, 1) && mending(&Item::loaded(ItemId::Ak74m, 0), 4).is_none());
+        let mut hurt = Body::default();
+        assert_eq!(doctoring(&hurt), None);
+        hurt.part_mut(Part::ALL[1]).hp *= 0.5;
+        assert!(doctoring(&hurt).is_some());
     }
 
     #[test]

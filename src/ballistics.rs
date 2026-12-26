@@ -8,7 +8,7 @@ use crate::{
     WorldRng,
     audio::{Sfx, SfxKind},
     health::Part,
-    items::{Inventory, ItemId},
+    items::{Inventory, ItemId, Slot},
     physics::{ColKind, Colliders, ray_body, ray_capsule},
     player::{Damage, Player, PlayerCamera},
     terrain::Terrain,
@@ -369,25 +369,27 @@ fn part_hit(at: Vec3, dir: Vec3, body: &Transform, tall: f32, head: bool) -> Par
 /// Your armour and a round: which part it covers, and what gets through.
 pub fn through_armour(inv: &mut Inventory, part: Part, dmg: f32, pen: f32, luck: f32, care: f32) -> (f32, bool, Option<f32>) {
     if part == Part::Head {
-        let Some((it, rating)) = inv.slots[crate::items::Slot::Head.idx()].as_mut().and_then(|i| i.id.helmet().map(|r| (i, r))) else { return (dmg, true, None) };
-        if it.condition <= 0.0 {
-            return (dmg, true, None);
-        }
+        // Your helmet, or what's over your face if that's better.
+        let on = |s: Slot| inv.slot(s).filter(|i| i.condition > 0.0).and_then(|i| Some((s, i.id.helmet()?)));
+        let Some((s, rating)) = [on(Slot::Head), on(Slot::Face)].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1)) else { return (dmg, true, None) };
+        let Some(it) = inv.slots[s.idx()].as_mut() else { return (dmg, true, None) };
         let (left, through, wear) = meet_armour(dmg, pen, rating, it.condition, luck);
         it.condition = (it.condition - wear * care).max(0.0);
         let left_of_it = it.condition;
         inv.dirty = true;
         return (left, through, Some(left_of_it));
     }
-    let Some((rig, _)) = inv.rig.as_mut() else { return (dmg, true, None) };
+    // The plates in your carrier, or the armour under your rig.
+    let Some(rig) = inv.rig.as_mut().map(|(r, _)| r).filter(|r| r.id.armour().is_some()).or(inv.slots[Slot::Body.idx()].as_mut()) else { return (dmg, true, None) };
     let Some((rating, belly)) = rig.id.armour() else { return (dmg, true, None) };
     if !(part == Part::Chest || belly && part == Part::Belly) || rig.condition <= 0.0 {
         return (dmg, true, None);
     }
     let (left, through, wear) = meet_armour(dmg, pen, rating, rig.condition, luck);
     rig.condition = (rig.condition - wear * care).max(0.0);
+    let left_of_it = rig.condition;
     inv.dirty = true;
-    (left, through, inv.rig.as_ref().map(|(r, _)| r.condition))
+    (left, through, Some(left_of_it))
 }
 
 #[cfg(test)]

@@ -476,6 +476,43 @@ impl Work {
         self.of(Stuff::Iron).block(lo, hi, 1.0, false, 1.0);
     }
 
+    /// An iron strap across the outside of something, bolted every so often.
+    pub fn strap(&mut self, [x0, x1, y0, y1]: [f32; 4], z: f32, every: f32) {
+        self.bar(Vec3::new(x0, y0, z - 0.006), Vec3::new(x1, y1, z + 0.007));
+        let n = ((x1 - x0) / every).ceil().max(1.0);
+        for i in 0..n as u32 {
+            self.bolt(Vec3::new(x0 + (x1 - x0) * (i as f32 + 0.5) / n, (y0 + y1) * 0.5, z + 0.006), 0.016);
+        }
+    }
+
+    /// The head of a bolt, sticking out towards +z.
+    pub fn bolt(&mut self, at: Vec3, r: f32) {
+        self.of(Stuff::Iron).pole(at, at + Vec3::Z * r * 0.75, r, r * 0.8);
+        self.of(Stuff::Iron).cap(at + Vec3::Z * r * 0.75, Vec3::X * r * 0.8, Vec3::NEG_Y * r * 0.8, Vec3::Z, 0.5, 1.25);
+    }
+
+    /// Armour plate over a rectangle, in pieces about a metre across with a bolt at every corner.
+    pub fn plates(&mut self, [x0, x1, y0, y1]: [f32; 4], z: f32) {
+        if x1 - x0 < 0.05 || y1 - y0 < 0.05 {
+            return;
+        }
+        let (nx, ny) = (((x1 - x0) / 0.95).round().max(1.0), ((y1 - y0) / 0.9).round().max(1.0));
+        let (dx, dy) = ((x1 - x0) / nx, (y1 - y0) / ny);
+        for i in 0..nx as u32 {
+            for j in 0..ny as u32 {
+                let lo = Vec2::new(x0 + i as f32 * dx + 0.007, y0 + j as f32 * dy + 0.007);
+                let hi = lo + Vec2::new(dx, dy) - 0.014;
+                let f = self.of(Stuff::Steel);
+                let luck = chance(f.n, 57);
+                f.block(lo.extend(z - 0.03), hi.extend(z + 0.004 + luck * 0.012), 1.5, false, 0.55 + 0.22 * luck);
+                let e = Vec2::new(dx, dy).min(Vec2::splat(0.5)) * 0.14;
+                for c in [lo + e, hi - e, Vec2::new(lo.x + e.x, hi.y - e.y), Vec2::new(hi.x - e.x, lo.y + e.y)] {
+                    self.bolt(c.extend(z + 0.004 + luck * 0.012), 0.021);
+                }
+            }
+        }
+    }
+
     pub fn done(self) -> Vec<(Stuff, Mesh)> {
         self.0.into_iter().map(|(s, f)| (s, f.finish())).collect()
     }
@@ -485,6 +522,34 @@ impl Work {
 fn wall(w: &mut Work, piece: Piece, make: Make) {
     let hole = hole(piece);
     match make {
+        Make::Bound => {
+            // The timber wall, with iron strapped across the outside of it and up its ends.
+            wall(w, piece, Make::Wood);
+            for y in [0.34, 1.18, 1.98, 2.5] {
+                for r in round_hole(hole, HALF) {
+                    if r[2] < y - 0.05 && r[3] > y + 0.05 {
+                        w.strap([r[0], r[1], y - 0.045, y + 0.045], 0.103, 0.4);
+                    }
+                }
+            }
+            for x in [-HALF + 0.05, HALF - 0.05] {
+                w.bar(Vec3::new(x - 0.05, 0.02, 0.098), Vec3::new(x + 0.05, WALL_H - 0.02, 0.112));
+            }
+            return;
+        }
+        Make::Armour => {
+            // Steel behind, with plates bolted over it, no two quite the same colour, and girders
+            // up the inside.
+            wall(w, piece, Make::Steel);
+            for r in round_hole(hole, HALF - 0.06) {
+                w.plates([r[0], r[1], r[2].max(0.08), r[3].min(WALL_H - 0.08)], 0.074);
+            }
+            for x in [-1.05, 1.05] {
+                w.bar(Vec3::new(x - 0.07, 0.0, -0.19), Vec3::new(x + 0.07, WALL_H, -0.17));
+                w.bar(Vec3::new(x - 0.012, 0.0, -0.17), Vec3::new(x + 0.012, WALL_H, -0.075));
+            }
+            return;
+        }
         Make::Wood => {
             // Weatherboards outside, over sheathing that shows between the studs inside.
             for (i, r) in round_hole(hole, HALF).into_iter().enumerate() {
@@ -595,6 +660,18 @@ pub fn post(make: Make) -> Vec<(Stuff, Mesh)> {
         Make::Wood => w.of(Stuff::Planks).board(Vec3::Y * WALL_H * 0.5, Vec3::new(0.23, WALL_H, 0.23), Quat::IDENTITY),
         Make::Stone => w.of(Stuff::Stone).block(Vec3::new(-0.18, 0.0, -0.18), Vec3::new(0.18, WALL_H, 0.18), 1.9, false, 0.95),
         Make::Steel => w.bar(Vec3::new(-0.1, 0.0, -0.1), Vec3::new(0.1, WALL_H, 0.1)),
+        Make::Bound => {
+            w.of(Stuff::Planks).board(Vec3::Y * WALL_H * 0.5, Vec3::new(0.23, WALL_H, 0.23), Quat::IDENTITY);
+            for y in [0.34, 1.18, 1.98, 2.5] {
+                w.bar(Vec3::new(-0.124, y - 0.045, -0.124), Vec3::new(0.124, y + 0.045, 0.124));
+            }
+        }
+        Make::Armour => {
+            w.bar(Vec3::new(-0.13, 0.0, -0.13), Vec3::new(0.13, WALL_H, 0.13));
+            for y in [0.02, WALL_H - 0.14] {
+                w.of(Stuff::Steel).block(Vec3::new(-0.16, y, -0.16), Vec3::new(0.16, y + 0.12, 0.16), 1.5, false, 0.6);
+            }
+        }
     }
     w.done()
 }
@@ -955,7 +1032,7 @@ fn pitch(w: &mut Work) {
 
 fn door(w: &mut Work, make: Make) {
     let id = Quat::IDENTITY;
-    if make == Make::Wood {
+    if make <= Make::Bound {
         w.boarding([-0.58, 0.58, -1.08, 1.08], 0.0, 0.04, true);
         for y in [-0.8, 0.0, 0.8] {
             w.of(Stuff::Planks).board(Vec3::new(0.0, y, -0.035), Vec3::new(1.06, 0.14, 0.03), id);
@@ -975,6 +1052,38 @@ fn door(w: &mut Work, make: Make) {
             w.bar(Vec3::new(x - 0.03, -1.08, -0.04), Vec3::new(x + 0.03, 1.08, 0.04));
         }
         w.bar(Vec3::new(-0.2, 0.12, -0.07), Vec3::new(0.57, 0.17, -0.04));
+    }
+    match make {
+        Make::Bound => {
+            // Straps right across, up both edges, and studs between them.
+            for y in [-0.94, -0.42, 0.42, 0.94] {
+                w.strap([-0.58, 0.58, y - 0.04, y + 0.04], 0.027, 0.22);
+            }
+            for x in [-0.545, 0.545] {
+                w.bar(Vec3::new(x - 0.035, -1.08, 0.02), Vec3::new(x + 0.035, 1.08, 0.031));
+            }
+            for (i, y) in [-0.66, 0.66].into_iter().enumerate() {
+                for k in 0..4 {
+                    w.bolt(Vec3::new(-0.36 + k as f32 * 0.24, y + 0.02 * (i as f32 - 0.5), 0.02), 0.02);
+                }
+            }
+        }
+        Make::Armour => {
+            w.plates([-0.5, 0.5, -1.0, 0.42], 0.062);
+            w.plates([-0.5, 0.5, 0.72, 1.0], 0.062);
+            // A slit to look out of, with a shutter pushed to one side.
+            for y in [0.44, 0.7] {
+                w.bar(Vec3::new(-0.5, y - 0.02, 0.04), Vec3::new(0.5, y + 0.02, 0.085));
+            }
+            w.of(Stuff::Paint).block(Vec3::new(-0.2, 0.52, 0.026), Vec3::new(0.2, 0.62, 0.029), 1.0, false, 0.02);
+            w.of(Stuff::Steel).block(Vec3::new(-0.46, 0.47, 0.03), Vec3::new(-0.22, 0.67, 0.07), 1.5, false, 0.6);
+            // Three bolts across the inside, drawn by a wheel.
+            for y in [-0.7, 0.05, 0.8] {
+                w.of(Stuff::Iron).pole(Vec3::new(-0.1, y, -0.075), Vec3::new(0.57, y, -0.075), 0.026, 0.026);
+            }
+            w.of(Stuff::Iron).pole(Vec3::new(-0.1, -0.72, -0.075), Vec3::new(-0.1, 0.82, -0.075), 0.016, 0.016);
+        }
+        _ => {}
     }
     // A pull on both sides.
     for s in [-1.0f32, 1.0] {

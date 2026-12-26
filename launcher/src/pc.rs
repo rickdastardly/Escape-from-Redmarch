@@ -62,6 +62,11 @@ mod imp {
         }
     }
 
+    /// A folder or a file of ours, in whatever opens those.
+    pub fn show(at: &Path) {
+        unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(at), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    }
+
     pub fn free(dir: &Path) -> Option<u64> {
         let mut free = 0u64;
         unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir), Some(&mut free), None, None).ok()? };
@@ -88,6 +93,9 @@ mod imp {
     }
     pub fn open(url: &str) {
         println!("open {url}");
+    }
+    pub fn show(at: &Path) {
+        println!("show {}", at.display());
     }
     pub fn free(_: &Path) -> Option<u64> {
         None

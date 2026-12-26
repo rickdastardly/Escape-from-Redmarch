@@ -733,6 +733,17 @@ pub fn spawn_street(
     wares.push(mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.2), metallic: 0.85, perceptual_roughness: 0.38, ..default() }));
     wares.push(flat(Color::srgb(0.17, 0.09, 0.05), 0.55, &mut mats));
     wares.push(flat(Color::srgb(0.07, 0.075, 0.08), 0.7, &mut mats));
+    // Dug earth, and the leaves of what's grown in it: cabbage, potato and bean, and onion.
+    wares.push({
+        let mut m = interior(&tx::FOREST_GROUND, 1.0, true, &mut images);
+        m.base_color = Color::linear_rgb(0.40, 0.30, 0.24);
+        mats.add(m)
+    });
+    for c in [[0.20, 0.28, 0.20], [0.16, 0.235, 0.085], [0.24, 0.31, 0.15]] {
+        wares.push(mats.add(StandardMaterial { base_color: Color::srgb_from_array(c), perceptual_roughness: 0.75, reflectance: 0.2, cull_mode: None, double_sided: true, ..default() }));
+    }
+    // The map on a planning table.
+    wares.push(mats.add(StandardMaterial { base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/weather/map.png"), &mut images)), perceptual_roughness: 0.9, reflectance: 0.2, ..default() }));
     let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, papers };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
@@ -2433,6 +2444,17 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sheet has to be square, and a power of two across, for its smaller copies to be made.
+    #[test]
+    fn every_sheet_is_square() {
+        for dir in ["assets/textures/weather", "assets/textures/home"] {
+            for f in std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "png") && !p.ends_with("base.png")) {
+                let (w, h) = image::image_dimensions(&f).unwrap();
+                assert!(w == h && w.is_power_of_two(), "{} is {w} by {h}", f.display());
+            }
+        }
+    }
 
     #[test]
     fn windows_one_above_another_are_all_holes() {

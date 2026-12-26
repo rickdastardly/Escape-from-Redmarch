@@ -112,16 +112,44 @@ pub const ROW: usize = 9;
 pub enum Make {
     #[default]
     Wood,
+    /// Timber with iron straps bolted across it. Added 26 Dec, build 32, as was the last.
+    Bound,
     Stone,
     Steel,
+    /// Steel with armour plate bolted over it.
+    Armour,
 }
 
 impl Make {
     pub fn name(self) -> &'static str {
         match self {
             Make::Wood => "timber",
+            Make::Bound => "iron-bound timber",
             Make::Stone => "stone",
             Make::Steel => "steel",
+            Make::Armour => "armour plate",
+        }
+    }
+
+    /// How much of what somebody does to it with their boots and a rifle butt it feels.
+    pub fn gives(self) -> f32 {
+        match self {
+            Make::Wood => 1.0,
+            Make::Bound => 0.75,
+            Make::Stone => 0.5,
+            Make::Steel => 0.3,
+            Make::Armour => 0.15,
+        }
+    }
+
+    /// Blows of an axe to take one down yourself.
+    fn blows(self) -> f32 {
+        match self {
+            Make::Wood => 4.0,
+            Make::Bound => 6.0,
+            Make::Stone => 8.0,
+            Make::Steel => 10.0,
+            Make::Armour => 12.0,
         }
     }
 }
@@ -169,13 +197,13 @@ impl Piece {
     pub fn about(self) -> &'static str {
         match self {
             Piece::Foundation => "What a house stands on. Put them side by side.",
-            Piece::Wall => "Bullets go through timber. Rebuild it in stone or steel to stop them.",
+            Piece::Wall => "Bullets go through timber. Look at it and rebuild it: iron-bound, stone, steel, armour plate.",
             Piece::Doorway => "Leaves room for a door.",
             Piece::Window => "Look out, shoot out, climb out.",
             Piece::Loophole => "A slit at eye height: you can shoot out, and they've little to shoot at.",
             Piece::Floor => "A roof over your head, and a floor above it.",
             Piece::Stairs => "Up to the roof. Leave the space above it open.",
-            Piece::Door => "Goes in a doorway.",
+            Piece::Door => "Goes in a doorway. Rebuild it iron-bound, then in steel, then in armour plate.",
             Piece::Campfire => "Cook, boil water and keep warm.",
             Piece::Storage => "Keeps what you can't carry.",
             Piece::Workbench => "Craft and mend guns, armour and tools.",
@@ -245,9 +273,9 @@ impl Piece {
     /// What it can be made of, worst first.
     pub fn makes(self) -> &'static [Make] {
         match self {
-            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole | Piece::Fence => &[Make::Wood, Make::Stone, Make::Steel],
-            Piece::Storage => &[Make::Wood, Make::Stone, Make::Steel],
-            Piece::Door | Piece::Gate => &[Make::Wood, Make::Steel],
+            Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => &[Make::Wood, Make::Bound, Make::Stone, Make::Steel, Make::Armour],
+            Piece::Storage | Piece::Fence => &[Make::Wood, Make::Stone, Make::Steel],
+            Piece::Door | Piece::Gate => &[Make::Wood, Make::Bound, Make::Steel, Make::Armour],
             _ => &[Make::Wood],
         }
     }
@@ -262,21 +290,32 @@ impl Piece {
         Some((
             next,
             match (self, next) {
+                (Piece::Door, Make::Bound) => &[(Wood, 6), (MetalParts, 2)],
+                (Piece::Door, Make::Armour) => &[(MetalParts, 12)],
                 (Piece::Door, _) => &[(MetalParts, 5)],
+                (Piece::Gate, Make::Bound) => &[(Wood, 10), (MetalParts, 4)],
+                (Piece::Gate, Make::Armour) => &[(MetalParts, 18)],
                 (Piece::Gate, _) => &[(MetalParts, 9)],
                 (Piece::Storage, Make::Stone) => &[(Wood, 10), (MetalParts, 6)],
                 (Piece::Storage, _) => &[(MetalParts, 16)],
+                (_, Make::Bound) => &[(Wood, 8), (MetalParts, 2)],
+                (_, Make::Armour) => &[(MetalParts, 14)],
                 (_, Make::Stone) => &[(Stone, 25)],
                 _ => &[(MetalParts, 6)],
             },
         ))
     }
     /// All that has gone into one of this make.
-    fn worth(self, make: Make) -> Vec<(ItemId, u16)> {
+    pub fn worth(self, make: Make) -> Vec<(ItemId, u16)> {
         let mut v = self.cost().to_vec();
         let mut at = Make::Wood;
         while let Some((next, cost)) = self.upgrade(at).filter(|u| u.0 <= make) {
-            v.extend_from_slice(cost);
+            for (id, n) in cost {
+                match v.iter_mut().find(|c| c.0 == *id) {
+                    Some(c) => c.1 += n,
+                    None => v.push((*id, *n)),
+                }
+            }
             at = next;
         }
         v
@@ -285,10 +324,11 @@ impl Piece {
     /// its make is known for.
     pub fn mend(self, make: Make, left: f32) -> (ItemId, u16) {
         let (id, n) = match make {
-            Make::Wood => self.cost()[0],
+            Make::Wood | Make::Bound => self.cost()[0],
             Make::Stone if self == Piece::Storage => (ItemId::MetalParts, 6),
             Make::Stone => (ItemId::Stone, 25),
             Make::Steel => (ItemId::MetalParts, 6),
+            Make::Armour => (ItemId::MetalParts, 12),
         };
         (id, ((n as f32 * 0.5 * (1.0 - left)).ceil() as u16).max(1))
     }
@@ -305,13 +345,15 @@ impl Piece {
         };
         base * match make {
             Make::Wood => 1.0,
+            Make::Bound => 1.6,
             Make::Stone => 2.5,
             Make::Steel => 4.0,
+            Make::Armour => 7.0,
         }
     }
     /// Stops bullets dead.
     fn solid(self, make: Make) -> bool {
-        self == Piece::Foundation || self == Piece::Sandbags || make > Make::Wood
+        self == Piece::Foundation || self == Piece::Sandbags || make > Make::Bound
     }
 }
 
@@ -387,6 +429,8 @@ pub struct BaseGrid {
 pub struct BaseInfo {
     pub center: Option<Vec3>,
     pub pieces: usize,
+    /// The part of it somebody would raid, and how big that is (haven.rs).
+    pub raid: Option<(Vec3, usize)>,
 }
 
 #[derive(Message, Clone, Copy)]
@@ -418,6 +462,8 @@ pub struct Over {
     pub make: Make,
     /// Share of its strength left.
     pub left: f32,
+    /// How many more pieces of yours come down if this does.
+    pub brings: usize,
 }
 
 impl Over {
@@ -489,8 +535,9 @@ impl Plugin for BuildingPlugin {
             .init_resource::<Doorsteps>()
             .add_message::<StructureDamage>()
             .add_systems(Startup, (setup_assets, spawn_cabin).chain().in_set(crate::StartupSet::Late))
-            .add_systems(Update, (build_input, plan_placement, update_ghost, place, rework).chain().run_if(crate::in_play))
+            .add_systems(Update, (build_input, plan_placement, pull_down, update_ghost, place, rework).chain().run_if(crate::in_play))
             .add_message::<Better>()
+            .add_message::<Hewn>()
             .add_systems(Update, bigger)
             .add_systems(Update, (rain, stakes).run_if(crate::in_play))
             .add_systems(Update, (hide_ghost_outside_play, doors, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle));
@@ -560,7 +607,7 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         }
     }
     let foundations = (2..=18).map(|i| store(carpentry::shape(Piece::Foundation, Make::Wood, i as f32 * DEPTH_STEP))).collect();
-    let posts = [Make::Wood, Make::Stone, Make::Steel].into_iter().flat_map(|m| [((m, false), carpentry::post(m)), ((m, true), carpentry::fence_post(m))]).map(|(k, p)| (k, store(p))).collect();
+    let posts = [Make::Wood, Make::Bound, Make::Stone, Make::Steel, Make::Armour].into_iter().flat_map(|m| [((m, false), carpentry::post(m)), ((m, true), carpentry::fence_post(m))]).map(|(k, p)| (k, store(p))).collect();
     let doorsteps = (1..=MOST_STEPS).map(|n| store(carpentry::doorsteps(n))).collect();
     let mut steel = material(&SHUTTER_PAINTED, &mut images, 0.62);
     // The photo is a blue-grey shutter; this is older and duller.
@@ -759,9 +806,9 @@ pub fn spawn_made(
     let kind = if piece.solid(make) { ColKind::Rampart } else { ColKind::Structure };
     let floor = match (piece, make) {
         (Piece::Sandbags, _) => crate::ground::Ground::Dirt,
-        (Piece::Foundation, _) | (_, Make::Wood) | (Piece::Storage, Make::Stone) => crate::ground::Ground::Wood,
+        (Piece::Foundation, _) | (_, Make::Wood | Make::Bound) | (Piece::Storage, Make::Stone) => crate::ground::Ground::Wood,
         (_, Make::Stone) => crate::ground::Ground::Concrete,
-        (_, Make::Steel) => crate::ground::Ground::Metal,
+        (_, Make::Steel | Make::Armour) => crate::ground::Ground::Metal,
     };
     colliders.paint(e, floor);
     for (c, half) in carpentry::boxes(piece, depth) {
@@ -813,6 +860,9 @@ fn spawn_cabin(mut commands: Commands, a: Res<BuildAssets>, world: Res<WorldAsse
     if let Some(at) = spot("HOLDOUT_YARD") {
         spawn_yard(&mut commands, &a, &world, &mut colliders, &mut grid, &terrain, at);
     }
+    if let Some(at) = spot("HOLDOUT_MAKES") {
+        spawn_makes(&mut commands, &a, &world, &mut colliders, &mut grid, &terrain, at);
+    }
     if let Some(at) = spot("HOLDOUT_ROW") {
         spawn_row(&mut commands, &a, &world, &mut colliders, &mut grid, &terrain, at);
     }
@@ -852,6 +902,7 @@ fn plan_placement(
     colliders: Res<Colliders>,
     grid: Res<BaseGrid>,
     structures: Query<&Structure>,
+    placed: Query<(Entity, &Structure)>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     player: Query<(&Transform, &Player)>,
 ) {
@@ -862,9 +913,9 @@ fn plan_placement(
         return;
     }
     let (Ok(ct), Ok((ptr, pl))) = (cam.single(), player.single()) else { return };
-    st.over = colliders.raycast(ct.translation(), ct.forward().as_vec3(), 5.0).and_then(|h| h.entity).and_then(|entity| {
-        let s = structures.get(entity).ok().filter(|s| s.player_built)?;
-        Some(Over { entity, piece: s.piece, make: s.make, left: (s.hp / s.piece.hp(s.make)).clamp(0.0, 1.0) })
+    st.over = looked_at(ct.translation(), ct.forward().as_vec3(), &colliders, &placed).and_then(|entity| {
+        let s = structures.get(entity).ok()?;
+        Some(Over { entity, piece: s.piece, make: s.make, left: (s.hp / s.piece.hp(s.make)).clamp(0.0, 1.0), brings: comes_down(entity, s.slot, &placed).len() - 1 })
     });
     let piece = PIECES[st.sel];
     let (o, d) = (ct.translation(), ct.forward().as_vec3());
@@ -1015,6 +1066,148 @@ fn plan_placement(
     st.plan = Some(plan);
 }
 
+/// The piece of your own you're looking at, within reach. Some of them (a sleeping bag, tins on a
+/// string) are too low or thin to have anything solid to hit, so those go by where they lie.
+fn looked_at(o: Vec3, d: Vec3, colliders: &Colliders, all: &Query<(Entity, &Structure)>) -> Option<Entity> {
+    let hit = colliders.raycast(o, d, REACH);
+    let far = hit.as_ref().map_or(REACH, |h| h.dist + 0.7);
+    let small = all
+        .iter()
+        .filter(|(_, s)| s.player_built && s.slot == Slot::Free && s.plan.pos.distance(o) < REACH + 1.0)
+        .filter_map(|(e, s)| crate::physics::ray_sphere(o, d, s.plan.pos + Vec3::Y * 0.25, 0.42).filter(|t| *t < far).map(|t| (t, e)))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let solid = hit.and_then(|h| h.entity).filter(|e| all.get(*e).is_ok_and(|(_, s)| s.player_built));
+    // Something standing on the floor before the floor itself.
+    match solid.and_then(|e| all.get(e).ok()) {
+        Some((e, s)) if !matches!(s.slot, Slot::Cell(..) | Slot::Roof(..)) => Some(e),
+        _ => small.map(|s| s.1).or(solid),
+    }
+}
+
+/// How far off you can work on something you've built.
+const REACH: f32 = 5.0;
+
+/// What comes down with it: itself first, then your walls if it's the foundation they stand on, the
+/// doors in them, the roof over it and so on.
+fn comes_down(e: Entity, slot: Slot, all: &Query<(Entity, &Structure)>) -> Vec<Entity> {
+    let mut gone = vec![(e, slot)];
+    if slot == Slot::Free {
+        return vec![e];
+    }
+    let stands: Vec<(Entity, Slot, bool)> = all.iter().filter(|(_, s)| s.slot != Slot::Free).map(|(e, s)| (e, s.slot, s.player_built)).collect();
+    loop {
+        let there = |slot: Slot| stands.iter().any(|(e, s, _)| *s == slot && !gone.iter().any(|g| g.0 == *e));
+        let next: Vec<(Entity, Slot)> = stands
+            .iter()
+            .filter(|(e, s, yours)| *yours && !gone.iter().any(|g| g.0 == *e) && !held(*s, |c| there(Slot::Cell(c.0, c.1)), there))
+            .map(|(e, s, _)| (*e, *s))
+            .collect();
+        if next.is_empty() {
+            return gone.into_iter().map(|g| g.0).collect();
+        }
+        gone.extend(next);
+    }
+}
+
+/// Is what this stands on still there?
+fn held(slot: Slot, floor: impl Fn((i32, i32)) -> bool, there: impl Fn(Slot) -> bool) -> bool {
+    match slot {
+        Slot::Edge(i, j, d) => edge_cells(i, j, d).into_iter().any(floor),
+        Slot::Roof(i, j) => floor((i, j)),
+        Slot::Door(i, j, d) => there(Slot::Edge(i, j, d)),
+        Slot::Pitch(i, j) => there(Slot::Roof(i, j)),
+        Slot::Cell(..) | Slot::Fence(..) | Slot::Free => true,
+    }
+}
+
+/// An axe or a pick has just landed on something built.
+#[derive(Message, Clone, Copy)]
+pub struct Hewn(pub Entity);
+
+/// Take down something of yours, whenever you built it: with the key while the build menu's open,
+/// or with an axe. All that went into it comes back to you, and so does whatever was in it.
+#[allow(clippy::too_many_arguments)]
+fn pull_down(
+    (binds, keys): (Res<crate::settings::Binds>, Res<ButtonInput<KeyCode>>),
+    mut commands: Commands,
+    mut st: ResMut<BuildState>,
+    mut hewn: MessageReader<Hewn>,
+    mut inv: ResMut<Inventory>,
+    (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
+    mut all: ParamSet<(Query<(Entity, &Structure)>, Query<(&mut Structure, Option<&mut LootBox>)>)>,
+    you: Query<&Transform, With<Player>>,
+    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>),
+) {
+    let mut down = None;
+    if st.active && binds.just_pressed(&keys, crate::settings::Action::Demolish) {
+        match st.over {
+            Some(o) => down = Some(o.entity),
+            None => st.fail = Some(("Look at something you've built".into(), 2.5)),
+        }
+    }
+    for Hewn(e) in hewn.read() {
+        let mut q = all.p1();
+        let Ok((mut s, _)) = q.get_mut(*e) else { continue };
+        if !s.player_built {
+            continue;
+        }
+        let blow = s.piece.hp(s.make) / s.make.blows();
+        s.hp -= blow;
+        let left = (s.hp / blow).ceil();
+        if left < 1.0 {
+            down = Some(*e);
+        } else {
+            notify.write(Notify(format!("{}: {left:.0} more {} to take it down", s.piece.name(), if left > 1.0 { "blows" } else { "blow" })));
+        }
+    }
+    let Some(e) = down else { return };
+    let q = all.p0();
+    let Ok(slot) = q.get(e).map(|(_, s)| s.slot) else { return };
+    let gone = comes_down(e, slot, &q);
+    let mut back: Vec<(ItemId, u32)> = Vec::new();
+    let mut name = "";
+    let mut q = all.p1();
+    for (k, e) in gone.iter().enumerate() {
+        let Ok((s, loot)) = q.get_mut(*e) else { continue };
+        for (id, n) in s.piece.worth(s.make) {
+            match back.iter_mut().find(|b| b.0 == id) {
+                Some(b) => b.1 += n as u32,
+                None => back.push((id, n as u32)),
+            }
+        }
+        if k == 0 {
+            name = s.piece.name();
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(s.plan.pos) });
+        }
+        spill(&mut commands, &s, loot);
+        destroy(&mut commands, &mut colliders, &mut grid, *e, &s);
+    }
+    let words = back.iter().map(|(id, n)| format!("{n} {}", id.def().name.to_lowercase())).collect::<Vec<_>>().join(", ");
+    let mut over = Vec::new();
+    for (id, mut n) in back {
+        while n > 0 {
+            let some = n.min(id.def().stack.max(1) as u32);
+            over.extend(inv.add(Item::new(id, some as u16)));
+            n -= some;
+        }
+    }
+    inv.dirty = true;
+    let full = !over.is_empty();
+    if let Ok(t) = you.single() {
+        crate::drops::drop_at(&mut commands, t.translation, over);
+    }
+    st.over = None;
+    let more = if gone.len() > 1 { format!(" and {} more", gone.len() - 1) } else { String::new() };
+    notify.write(Notify(format!("{name}{more} taken down: {words} back{}", if full { ". What you can't carry is at your feet" } else { "" })));
+}
+
+/// What was in it lies where it stood.
+fn spill(commands: &mut Commands, s: &Structure, loot: Option<Mut<LootBox>>) {
+    if let Some(mut l) = loot {
+        crate::drops::drop_at(commands, s.plan.pos, l.grid.items.drain(..).map(|p| p.item).collect());
+    }
+}
+
 fn update_ghost(mut commands: Commands, mut st: ResMut<BuildState>, a: Res<BuildAssets>, inv: Res<Inventory>, mut q: Query<(&mut Transform, &mut Visibility), With<Ghost>>, children: Query<&Children>, mut mats: Query<&mut MeshMaterial3d<StandardMaterial>>) {
     let want = st.plan.map(|p| (p.piece, if p.piece == Piece::Foundation { depth_step(p.depth) } else { 0 }));
     if st.ghost.map(|g| (g.1, g.2)) != want {
@@ -1072,42 +1265,19 @@ fn hide_ghost_outside_play(mode: Res<UiMode>, mut st: ResMut<BuildState>, mut co
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place(
-    binds: Res<crate::settings::Binds>,
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut st: ResMut<BuildState>,
     a: Res<BuildAssets>,
     world: Res<WorldAssets>,
     mut inv: ResMut<Inventory>,
     mut colliders: ResMut<Colliders>,
     mut grid: ResMut<BaseGrid>,
-    structures: Query<(&Structure, &GlobalTransform)>,
-    cam: Query<&GlobalTransform, With<PlayerCamera>>,
     mut notify: MessageWriter<Notify>,
     (mut sfx, mut built): (MessageWriter<crate::audio::Sfx>, MessageWriter<crate::story::Built>),
     (player, mut rng): (Query<&crate::player::Player>, ResMut<crate::WorldRng>),
 ) {
     if !st.active {
-        return;
-    }
-    if binds.just_pressed(&keys, crate::settings::Action::Demolish) {
-        let Ok(ct) = cam.single() else { return };
-        if let Some(h) = colliders.raycast(ct.translation(), ct.forward().as_vec3(), 5.0) {
-            if let Some(e) = h.entity {
-                if let Ok((s, _)) = structures.get(e) {
-                    if s.player_built {
-                        for (id, n) in s.piece.worth(s.make) {
-                            inv.add(Item::new(id, (n / 2).max(1)));
-                        }
-                        destroy(&mut commands, &mut colliders, &mut grid, e, s);
-                        notify.write(Notify(format!("{} demolished, half refunded", s.piece.name())));
-                    } else {
-                        notify.write(Notify("You can only demolish your own structures".into()));
-                    }
-                }
-            }
-        }
         return;
     }
     if !mouse.just_pressed(MouseButton::Left) {
@@ -1248,14 +1418,7 @@ fn hold_up(grid: Res<BaseGrid>, q: Query<(Entity, &Structure)>, mut breaks: Mess
         return;
     }
     for (e, s) in &q {
-        let held = match s.slot {
-            Slot::Edge(i, j, d) => edge_cells(i, j, d).iter().any(|c| grid.tops.contains_key(c)),
-            Slot::Roof(i, j) => grid.tops.contains_key(&(i, j)),
-            Slot::Door(i, j, d) => grid.slots.contains_key(&Slot::Edge(i, j, d)),
-            Slot::Pitch(i, j) => grid.slots.contains_key(&Slot::Roof(i, j)),
-            Slot::Cell(..) | Slot::Fence(..) | Slot::Free => true,
-        };
-        if !held {
+        if !held(s.slot, |c| grid.tops.contains_key(&c), |slot| grid.slots.contains_key(&slot)) {
             breaks.write(StructureDamage { entity: e, amount: f32::MAX });
         }
     }
@@ -1526,11 +1689,17 @@ fn doors(
     }
 }
 
-fn apply_damage(mut commands: Commands, mut msgs: MessageReader<StructureDamage>, mut q: Query<&mut Structure>, mut colliders: ResMut<Colliders>, mut grid: ResMut<BaseGrid>, mut notify: MessageWriter<Notify>) {
+fn apply_damage(mut commands: Commands, mut msgs: MessageReader<StructureDamage>, mut q: Query<(&mut Structure, Option<&mut LootBox>)>, mut colliders: ResMut<Colliders>, mut grid: ResMut<BaseGrid>, mut notify: MessageWriter<Notify>) {
     for m in msgs.read() {
-        if let Ok(mut s) = q.get_mut(m.entity) {
-            s.hp -= m.amount;
+        if let Ok((mut s, loot)) = q.get_mut(m.entity) {
+            let was = s.hp;
+            s.hp -= m.amount * s.make.gives();
             if s.hp <= 0.0 {
+                // (Two of them at it at once: it only comes down the once.)
+                if was <= 0.0 {
+                    continue;
+                }
+                spill(&mut commands, &s, loot.filter(|_| s.player_built));
                 if s.player_built {
                     notify.write(Notify(format!("Your {} was destroyed", s.piece.name().to_lowercase())));
                 }
@@ -1541,16 +1710,11 @@ fn apply_damage(mut commands: Commands, mut msgs: MessageReader<StructureDamage>
 }
 
 fn update_base_info(mut info: ResMut<BaseInfo>, q: Query<(&Structure, &GlobalTransform)>) {
-    let mut sum = Vec3::ZERO;
-    let mut n = 0;
-    for (s, t) in &q {
-        if s.player_built {
-            sum += t.translation();
-            n += 1;
-        }
-    }
+    let all: Vec<Vec3> = q.iter().filter(|(s, _)| s.player_built).map(|(_, t)| t.translation()).collect();
+    let n = all.len();
     info.pieces = n;
-    info.center = (n > 0).then(|| sum / n as f32);
+    info.center = (n > 0).then(|| all.iter().sum::<Vec3>() / n as f32);
+    info.raid = crate::haven::worth_raiding(&all);
 }
 
 /// Lay out a small walled base on a `w` x `h` block of cells starting at (i0, j0).
@@ -1637,6 +1801,16 @@ fn spawn_row(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, coll
     }
 }
 
+/// `HOLDOUT_MAKES=x,z`: walls, doors and gates in every make, in rows facing south.
+fn spawn_makes(commands: &mut Commands, a: &BuildAssets, world: &WorldAssets, colliders: &mut Colliders, grid: &mut BaseGrid, terrain: &Terrain, at: (f32, f32)) {
+    for (row, piece) in [Piece::Wall, Piece::Loophole, Piece::Door, Piece::Gate].into_iter().enumerate() {
+        for (k, make) in piece.makes().iter().enumerate() {
+            let (x, z) = (at.0 + k as f32 * 3.2, at.1 - row as f32 * 4.5);
+            spawn_made(commands, a, world, colliders, grid, Plan { piece, pos: Vec3::new(x, terrain.height(x, z) + 0.05, z), yaw: 0.0, depth: 0.0, slot: Slot::Free }, *make, true, None);
+        }
+    }
+}
+
 /// A room with a side in each make, stairs up its outside, and one of everything else round it, in
 /// the order you'd build it. (The trailer puts it up piece by piece.)
 pub fn yard(terrain: &Terrain, at: (f32, f32)) -> Vec<(Plan, Make)> {
@@ -1688,12 +1862,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn walls_can_be_rebuilt_up_to_steel_and_give_half_back() {
-        let (stone, _) = Piece::Wall.upgrade(Make::Wood).unwrap();
-        let (steel, _) = Piece::Wall.upgrade(stone).unwrap();
-        assert_eq!((stone, steel), (Make::Stone, Make::Steel));
-        assert!(Piece::Wall.upgrade(steel).is_none());
-        assert_eq!(Piece::Door.upgrade(Make::Wood).unwrap().0, Make::Steel);
+    fn everything_can_be_rebuilt_better_and_better() {
+        let steps = |p: Piece| std::iter::successors(Some(Make::Wood), |m| p.upgrade(*m).map(|u| u.0)).collect::<Vec<_>>();
+        assert_eq!(steps(Piece::Wall), [Make::Wood, Make::Bound, Make::Stone, Make::Steel, Make::Armour]);
+        assert_eq!(steps(Piece::Door), [Make::Wood, Make::Bound, Make::Steel, Make::Armour]);
+        assert_eq!(steps(Piece::Fence), [Make::Wood, Make::Stone, Make::Steel]);
+        // Each takes a raider longer to get through: a timber wall under half a minute, the best a
+        // good part of an hour.
+        for p in [Piece::Wall, Piece::Door, Piece::Gate, Piece::Fence] {
+            let secs: Vec<f32> = steps(p).into_iter().map(|m| p.hp(m) / (30.0 * m.gives())).collect();
+            assert!(secs.windows(2).all(|w| w[1] > w[0] * 1.8), "{p:?} {secs:?}");
+        }
+        assert!(Piece::Wall.hp(Make::Armour) / (30.0 * Make::Armour.gives()) > 900.0);
         assert!(Piece::Workbench.upgrade(Make::Wood).is_none());
         // A storage box gets bigger each time, and nothing falls out of it.
         let mut last = crate::homestead::stored(Piece::Storage, Make::Wood, None).unwrap();
@@ -1703,9 +1883,68 @@ mod tests {
             last = crate::homestead::stored(Piece::Storage, make, Some(last.grid)).unwrap();
             assert!(last.grid.used().1 as f32 > cells.1 as f32 * 1.5 && last.grid.used().0 == cells.0);
         }
-        // Each make is stronger, and what it's worth grows with what went in.
-        assert!(Piece::Wall.hp(Make::Wood) < Piece::Wall.hp(stone) && Piece::Wall.hp(stone) < Piece::Wall.hp(steel));
-        assert_eq!(Piece::Wall.worth(steel).len(), 3);
+        // What it's worth is all that went in.
+        assert_eq!(Piece::Wall.worth(Make::Steel), [(ItemId::Wood, 23), (ItemId::MetalParts, 8), (ItemId::Stone, 25)]);
+    }
+
+    /// Take a foundation down and all that stood on it comes with it, but not next door's; every
+    /// scrap of it comes back, and what was in the box is on the ground.
+    #[test]
+    fn a_mistake_can_be_put_right_and_costs_nothing() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Colliders>()
+            .init_resource::<BaseGrid>()
+            .init_resource::<BuildState>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(crate::settings::Binds(Vec::new()))
+            .insert_resource(Inventory::starter_for_run())
+            .add_message::<Hewn>()
+            .add_message::<Notify>()
+            .add_message::<crate::audio::Sfx>()
+            .add_systems(Update, pull_down);
+        app.world_mut().spawn((Player::default(), Transform::default()));
+        let mut put = |piece: Piece, make, slot, loot: Option<LootBox>| {
+            let plan = Plan { piece, pos: Vec3::ZERO, yaw: 0.0, depth: 0.0, slot };
+            let mut e = app.world_mut().spawn(Structure { piece, make, hp: piece.hp(make), fill: 0.0, on: false, slot, player_built: true, plan });
+            if let Some(l) = loot {
+                e.insert(l);
+            }
+            let e = e.id();
+            app.world_mut().resource_mut::<BaseGrid>().slots.insert(slot, e);
+            e
+        };
+        let floor = put(Piece::Foundation, Make::Wood, Slot::Cell(0, 0), None);
+        let other = put(Piece::Foundation, Make::Wood, Slot::Cell(1, 0), None);
+        let frame = put(Piece::Doorway, Make::Bound, Slot::Edge(0, 0, 0), None);
+        let door = put(Piece::Door, Make::Wood, Slot::Door(0, 0, 0), None);
+        let shared = put(Piece::Wall, Make::Wood, Slot::Edge(1, 0, 1), None);
+        let mut full = crate::homestead::stored(Piece::Storage, Make::Wood, None).unwrap();
+        full.grid.insert(Item::new(ItemId::Rifle, 1));
+        let chest = put(Piece::Storage, Make::Wood, Slot::Free, Some(full));
+        let count = |app: &mut App, id: ItemId| {
+            let lying: u32 = app.world_mut().query_filtered::<&LootBox, With<crate::drops::Dropped>>().iter(app.world()).map(|l| l.grid.count(id) as u32).sum();
+            app.world().resource::<Inventory>().count(id) + lying
+        };
+        let had = (count(&mut app, ItemId::Wood), count(&mut app, ItemId::Stone), count(&mut app, ItemId::MetalParts), count(&mut app, ItemId::Rifle));
+        // Axe it: timber takes four blows, and it's all still standing after three.
+        for k in 0..4 {
+            assert!(app.world().get_entity(floor).is_ok(), "down after {k}");
+            app.world_mut().write_message(Hewn(floor));
+            app.update();
+        }
+        for e in [floor, frame, door] {
+            assert!(app.world().get_entity(e).is_err());
+        }
+        assert!(app.world().get_entity(other).is_ok() && app.world().get_entity(shared).is_ok(), "next door's still up");
+        let now = (count(&mut app, ItemId::Wood), count(&mut app, ItemId::Stone), count(&mut app, ItemId::MetalParts));
+        assert_eq!((now.0 - had.0, now.1 - had.1, now.2 - had.2), (20 + 15 + 8 + 12, 10, 2 + 2));
+        for _ in 0..4 {
+            app.world_mut().write_message(Hewn(chest));
+        }
+        app.update();
+        assert!(app.world().get_entity(chest).is_err());
+        assert_eq!(count(&mut app, ItemId::Rifle), had.3 + 1, "the rifle in it");
     }
 
     #[test]
@@ -1740,6 +1979,7 @@ mod tests {
         starts(plan_placement);
         starts(update_ghost);
         starts(place);
+        starts(pull_down);
         starts(rework);
         starts(rain);
         starts(stakes);

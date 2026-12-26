@@ -22,7 +22,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 #[derive(Component)]
 pub struct Dropped;
 
-/// The bag with what you had when you were last killed.
+/// A bag with what you had on you when you were killed.
 #[derive(Component)]
 pub struct Yours;
 
@@ -129,16 +129,18 @@ fn empty_out(inv: &mut Inventory) -> Vec<Item> {
     all
 }
 
-/// You were killed at `at`: what you had stays there, and only the pouch comes with you. There's
-/// one such bag at a time, so what was in the last one is gone.
-pub fn fall(commands: &mut Commands, inv: &mut Inventory, at: Vec3, last: impl Iterator<Item = Entity>) {
-    for e in last {
-        commands.entity(e).despawn();
-    }
+/// You were killed at `at`: what you had stays there until you come back for it, however many
+/// times that takes, and only the pouch comes with you. Each bag is on your map (minimap.rs).
+pub fn fall(commands: &mut Commands, inv: &mut Inventory, at: Vec3) {
     let all = empty_out(inv);
     if !all.is_empty() {
         commands.spawn((bag(GEAR, at, hold_all(all)), Yours));
     }
+}
+
+/// Somebody's been out for it: down in front of you, and still yours.
+pub fn brought(at: Vec3, grid: Grid) -> impl Bundle {
+    (bag(GEAR, at, grid), Yours)
 }
 
 /// The key that slips your pack off your shoulders.
@@ -272,7 +274,7 @@ fn look(b: &LootBox, pack: Option<&Pack>) -> Look {
     match &b.grid.items[..] {
         [one] => match one.item.id {
             id if id == ItemId::Rifle || crate::arsenal::model(HandKind::from_item(id)).is_some() => Look::Gun(id, one.item.mods.clone()),
-            id if crate::icons::worn_layer(id).is_some() => Look::Worn(id),
+            id if crate::icons::model(id).is_some() => Look::Worn(id),
             ItemId::FuelCan => Look::Prop("jerrycan"),
             id => match (small(id), id.def().cat) {
                 (Some((name, ..)), _) => Look::Aid(name),
@@ -333,7 +335,7 @@ fn show(
                 } else {
                     // One that's worn is in the chest's or head's space: centimetres, up along +X, out
                     // in front along +Y. Packs and helmets stand, a vest lies on its back with nobody in it.
-                    let Some(g) = scavs.as_ref().and_then(|s| gltfs.get(&s.worn)) else { continue };
+                    let Some(g) = scavs.as_ref().and_then(|s| s.worn(&gltfs)) else { continue };
                     let stands = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_Z, Vec3::NEG_X));
                     let flat = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X));
                     let (y, rotation) = match id {
@@ -344,7 +346,11 @@ fn show(
                         ItemId::AssaultHelmet => (-0.02, stands),
                         ItemId::PlateCarrier => (0.194, flat),
                         ItemId::ArmorCarrier => (0.245, flat),
-                        _ => (0.273, flat),
+                        _ => match crate::gear::lies(*id) {
+                            Some((low, false)) => (low, stands),
+                            Some((back, true)) => (back, flat),
+                            None => (0.273, flat),
+                        },
                     };
                     let slump = if rotation == flat { 0.55 } else { 1.0 };
                     (crate::ai::worn_parts(*id, g, &meshes, &server), Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
@@ -512,7 +518,7 @@ mod tests {
             let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
             String::from_utf8_lossy(&b[20..20 + n]).into_owned()
         };
-        let (bags, aid, worn) = (names(BAGS), names(AID), names("characters/worn.glb"));
+        let (bags, aid, worn) = (names(BAGS), names(AID), format!("{} {}", names("characters/worn.glb"), names("characters/gear.glb")));
         let has = |text: &str, name: &str| assert!(text.contains(&format!("\"name\":\"{name}\"")), "no {name}");
         for name in ["Duffel", "RaidPack", "FieldRucksack"] {
             has(&bags, name);
@@ -521,7 +527,7 @@ mod tests {
             let b = LootBox { name: String::new(), grid: hold_all(vec![Item::new(id, 1)]), hidden: Vec::new(), search_t: 0.0 };
             match look(&b, None) {
                 Look::Aid(name) => has(&aid, name),
-                Look::Worn(id) => has(&worn, crate::icons::worn_layer(id).unwrap()),
+                Look::Worn(id) => has(&worn, crate::icons::model(id).unwrap()),
                 _ => {}
             }
         }
@@ -534,14 +540,17 @@ mod tests {
         let mut c = w.commands();
         drop_at(&mut c, Vec3::X, vec![Item::loaded(ItemId::Slr, 3)]);
         let mut inv = crate::level::kit(24);
-        fall(&mut c, &mut inv, Vec3::Z, std::iter::empty());
+        fall(&mut c, &mut inv, Vec3::Z);
+        // Killed again on the way back for it: the first bag's still there, and so is the second.
+        fall(&mut c, &mut crate::level::kit(3), Vec3::NEG_Z * 40.0);
         let mut pack = Grid::new(5, 5);
         pack.insert(Item::new(ItemId::Wood, 9));
         c.spawn((bag(PACK, Vec3::Y, pack), Pack(Item::new(ItemId::HikingPack, 1))));
         w.flush();
         let text = w.run_system_once(|b: Bags| ron::to_string(&b.save()).unwrap()).unwrap();
         let count = |t: &str| ron::from_str::<Vec<BagSave>>(t).unwrap().iter().map(|b| (b.items().count(), b.yours, b.pack.is_some())).collect::<Vec<_>>();
-        assert_eq!(count(&text).len(), 3);
+        assert_eq!(count(&text).len(), 4);
+        assert_eq!(count(&text).iter().filter(|b| b.1).count(), 2, "a bag for each time you were killed");
         // Loading puts back what was saved, in place of what's there.
         let saved: Vec<BagSave> = ron::from_str(&text).unwrap();
         w.run_system_once(move |b: Bags, mut c: Commands| b.load(saved.clone(), &mut c)).unwrap();

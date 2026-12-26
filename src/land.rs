@@ -166,6 +166,28 @@ fn plant(t: &Terrain, camps: &[Vec3], s: Square, thin: bool) -> Vec<Plant> {
         let size = if roll < f * 0.22 { 1.1 + more * 0.9 } else { 1.0 + more * 0.8 };
         out.push(Plant { kind, at: on(p, 0.03), yaw, size });
     }
+    // Seams of iron: two to five rocks of it together, in about half the squares, where there's
+    // room. (With dice of their own, so that nothing else has moved.)
+    let mut dice = StdRng::seed_from_u64(((s.0 as i64 & 0xffff) << 16 | (s.1 as i64 & 0xffff)) as u64 ^ 0x1f_e0_0e);
+    if dice.random::<f32>() < 0.55 {
+        let middle = spot(&mut dice);
+        let many = dice.random_range(2..=5);
+        for _ in 0..many * 3 {
+            let p = middle + Vec2::from_angle(dice.random_range(0.0..TAU)) * dice.random_range(0.0..8.5);
+            let (which, yaw, size) = (dice.random_range(0..13u8), dice.random_range(0.0..TAU), dice.random_range(0.75..1.5f32));
+            let rocks = out.iter().filter(|o| matches!(o.kind, Kind::Ore(_))).count();
+            let crowded = |o: &Plant| match o.kind {
+                Kind::Fir(_) => o.at.xz().distance(p) < 1.9 + size,
+                Kind::Rock(_) | Kind::Ore(_) => o.at.xz().distance(p) < 1.2 * (size + o.size),
+                Kind::Log | Kind::Stump => o.at.xz().distance(p) < 2.2,
+                _ => false,
+            };
+            if rocks >= many + 3 || p.length() < 24.0 || !inside(p) || steep(p) < 0.6 || !clear(t, camps, p.x, p.y, 3.0) || out.iter().any(crowded) {
+                continue;
+            }
+            out.push(Plant { kind: Kind::Ore(which), at: on(p, 0.12 * size), yaw, size });
+        }
+    }
     out.retain(|p| inside(p.at.xz()));
     out
 }
@@ -224,10 +246,9 @@ impl Kit {
             let both = m::parts_as(src, Detail::Close, |_| true).into_iter().zip(m::parts_as(src, Detail::Far, |_| true));
             both.map(|((_, c), (_, f))| Pair { close: meshes.add(shape(c)), far: meshes.add(shape(f)), mat: mat.clone() }).collect::<Vec<_>>()
         };
-        let rust = Color::srgb(1.0, 0.62, 0.45);
         let boulder = crate::world::normalise_rock;
         let rocks: Vec<Pair> = [&m::ROCK_MOSS_1, &m::ROCK_MOSS_2].into_iter().flat_map(|s| set(s, Color::WHITE, boulder)).collect();
-        let ores: Vec<Pair> = set(&m::ROCK_MOSS_2, rust, boulder);
+        let ores: Vec<Pair> = set(&m::IRON_ORE, Color::WHITE, boulder);
         let (ferns, branches) = (set(&m::FERN, Color::WHITE, |m| m), set(&m::BRANCHES, Color::WHITE, |m| m));
         let log_mat = mats.add(m::material(&m::DEAD_TRUNK.tex, images, Color::WHITE));
         let mut whole = |src: &ModelSrc, mat: Handle<StandardMaterial>| Pair { close: meshes.add(m::whole(src, |_| true)), far: meshes.add(m::whole_as(src, Detail::Far, |_| true)), mat };
@@ -692,6 +713,18 @@ mod tests {
             println!("N={s:?}: {} things", a.len());
         }
         assert!(trees > 100, "{trees}");
+    }
+
+    /// Iron enough for a pickaxe's worth of an afternoon, a walk from where you wake up.
+    #[test]
+    fn theres_iron_near_the_start() {
+        let t = Terrain::generate(crate::terrain::SEED);
+        let r = (180.0 / SQUARE).ceil() as i32;
+        let mut ore: Vec<Vec2> = (-r..r).flat_map(|x| (-r..r).map(move |z| (x, z))).flat_map(|s| plant(&t, &[], s, false)).filter(|p| matches!(p.kind, Kind::Ore(_))).map(|p| p.at.xz()).filter(|p| p.length() < 180.0).collect();
+        ore.sort_by(|a, b| a.length().total_cmp(&b.length()));
+        println!("ore: {ore:?}");
+        assert!(ore.len() >= 12, "only {} rocks of it", ore.len());
+        assert!(ore.iter().any(|a| ore.iter().filter(|b| a.distance(**b) < 14.0).count() >= 3), "no seams");
     }
 
     #[test]

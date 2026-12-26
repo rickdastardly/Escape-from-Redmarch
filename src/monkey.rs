@@ -30,7 +30,7 @@ fn asked() -> Option<(u64, f32)> {
 fn dry() -> Option<(String, String)> {
     let v = std::env::var("HOLDOUT_MONKEY").ok()?;
     let (a, only) = v.split_once(',').unwrap_or((&v, ""));
-    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo" | "beds").then(|| (a.to_string(), only.to_string()))
+    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo" | "beds" | "build").then(|| (a.to_string(), only.to_string()))
 }
 
 /// Whether it's one of the set rounds, which do their own saving.
@@ -74,6 +74,7 @@ impl Plugin for MonkeyPlugin {
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
             Some((how, _)) if how == "beds" => crate::dry_run::beds(app),
             Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),
+            Some((how, _)) if how == "build" => crate::dry_run::rethink(app),
             Some((_, at)) => {
                 let (x, z) = at.split_once('/').expect("walk,<x>/<z>");
                 crate::dry_run::walk(app, Vec2::new(x.parse().unwrap(), z.parse().unwrap()));
@@ -250,6 +251,20 @@ fn act(
     if rng.random_bool(1.0 / 600.0) {
         let id = *crate::icons::every_item().choose(rng).unwrap();
         inv.add(Item::new(id, rng.random_range(1..=id.def().stack.max(1))));
+    }
+    // Get dressed again, out of anything there is to wear, whatever's on already.
+    if rng.random_bool(1.0 / 400.0) {
+        let it = Item::new(crate::gear::WEAR.choose(rng).unwrap().id, 1);
+        if rng.random_bool(0.3) {
+            (inv.rig, inv.dirty) = (None, true);
+        }
+        if rng.random_bool(0.3) {
+            (inv.backpack, inv.dirty) = (None, true);
+        }
+        if let Some(s) = crate::items::Slot::ALL.choose(rng).filter(|_| rng.random_bool(0.5)) {
+            inv.unequip(*s);
+        }
+        let _ = if it.id.grid().is_some() { inv.equip_container(it).is_ok() } else { inv.add(it).is_none() };
     }
     if rng.random_bool(1.0 / 3000.0) {
         clock.t = rng.random_range(0.0..1.0);

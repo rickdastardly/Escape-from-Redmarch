@@ -19,7 +19,7 @@ use crate::{
     story::{TalkTo, carried},
     terrain::Terrain,
 };
-use bevy::{asset::RenderAssetUsages, input::keyboard::KeyboardInput, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}, text::LetterSpacing};
+use bevy::{asset::RenderAssetUsages, input::keyboard::KeyboardInput, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}, tasks::{AsyncComputeTaskPool, Task, block_on, poll_once}, text::LetterSpacing};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -226,6 +226,8 @@ pub struct Ties {
     pub folk: BTreeMap<String, crate::folk::Bond>,
     /// The day the last attack on you was settled on.
     pub last_attack: u32,
+    /// Notes that have gone either way between you and each trader (trade.rs).
+    pub traded: BTreeMap<String, u32>,
     /// Whoever lives at your base, and what they're making of it (settle.rs).
     pub camp: crate::settle::Camp,
     /// The middle of your base, and how many pieces it has.
@@ -277,6 +279,7 @@ impl Default for Ties {
             sites,
             folk: BTreeMap::new(),
             last_attack: 0,
+            traded: BTreeMap::new(),
             camp: default(),
             base: None,
             hot: 0.0,
@@ -429,7 +432,7 @@ impl Plugin for FactionsPlugin {
             .init_resource::<Crests>()
             .init_resource::<Naming>()
             .add_systems(Startup, make_bands)
-            .add_systems(Update, (reckon, poles, wave, watch, mind_sites.run_if(crate::coop::yours), dye).run_if(resource_exists::<ScavAssets>))
+            .add_systems(Update, (reckon, poles, hang, wave, watch, mind_sites.run_if(crate::coop::yours), dye).run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, (approach, answer, panel).chain())
             .add_systems(Update, (faction_clicks, type_name).chain());
     }
@@ -500,143 +503,16 @@ fn dye(ties: Res<Ties>, bands: Option<Res<Bands>>, mut mats: ResMut<Assets<Stand
 
 // --- Emblems ------------------------------------------------------------------------------------
 
-/// Is `p` (-1 to 1 each way, y up) inside this outline?
-fn inside(poly: &[(f32, f32)], p: Vec2) -> bool {
-    let mut odd = false;
-    for i in 0..poly.len() {
-        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
-        if (a.1 > p.y) != (b.1 > p.y) && p.x < (b.0 - a.0) * (p.y - a.1) / (b.1 - a.1) + a.0 {
-            odd = !odd;
-        }
-    }
-    odd
-}
+/// How wide a flag's picture is in the lists, and flying.
+const SMALL: u32 = 384;
+const LARGE: u32 = 1024;
 
-/// What's drawn on a flag.
-fn drawn(k: u8, p: Vec2) -> bool {
-    let line = |a: (f32, f32), b: (f32, f32), w: f32| crate::region::off(Vec2::from(a), Vec2::from(b), p) < w;
-    let ring = |c: (f32, f32), r: f32, w: f32| (p.distance(Vec2::from(c)) - r).abs() < w;
-    let m = Vec2::new(p.x.abs(), p.y);
-    let mirror = |poly: &[(f32, f32)]| inside(poly, m);
-    match k {
-        // A pine.
-        0 => mirror(&[(-0.01, 0.92), (0.34, 0.42), (0.18, 0.42), (0.5, 0.02), (0.28, 0.02), (0.68, -0.52), (0.09, -0.52), (0.09, -0.86), (-0.01, -0.86)]),
-        // A star in a gear ring.
-        1 => {
-            let a = p.x.atan2(p.y).rem_euclid(std::f32::consts::TAU / 5.0) - std::f32::consts::PI / 5.0;
-            let q = Vec2::new(a.abs(), p.length());
-            let edge = 0.60 / (1.0 + (std::f32::consts::PI / 5.0 - q.x) * 2.3).max(0.2);
-            q.y < edge || ring((0.0, 0.0), 0.82, 0.07)
-        }
-        // Three breaking waves.
-        2 => [0.42, -0.08, -0.58].iter().any(|y| (p.y - y - 0.15 * ((p.x * 4.4 + y * 3.0).sin().abs().powf(0.7) * 2.0 - 1.0)).abs() < 0.095 && p.x.abs() < 0.86),
-        // A bell under a cross.
-        3 => {
-            mirror(&[(-0.01, 0.42), (0.2, 0.36), (0.3, 0.12), (0.36, -0.28), (0.6, -0.52), (-0.01, -0.52)]) || p.distance(Vec2::new(0.0, -0.66)) < 0.12 || line((0.0, 0.42), (0.0, 0.94), 0.055) || line((-0.2, 0.74), (0.2, 0.74), 0.055)
-        }
-        // An anchor.
-        4 => {
-            ring((0.0, 0.7), 0.14, 0.055)
-                || line((0.0, 0.54), (0.0, -0.76), 0.07)
-                || line((-0.32, 0.34), (0.32, 0.34), 0.06)
-                || ring((0.0, -0.18), 0.6, 0.075) && p.y < -0.3
-                || mirror(&[(0.44, -0.34), (0.78, -0.34), (0.66, -0.04)])
-        }
-        // A heron among reeds.
-        5 => {
-            line((-0.05, -0.8), (-0.05, -0.2), 0.035)
-                || line((0.1, -0.8), (0.1, -0.2), 0.035)
-                || ((p - Vec2::new(0.06, -0.02)) / Vec2::new(0.4, 0.22)).length() < 1.0
-                || line((-0.24, 0.08), (-0.34, 0.42), 0.065)
-                || line((-0.34, 0.42), (-0.2, 0.68), 0.06)
-                || inside(&[(-0.26, 0.78), (-0.1, 0.72), (-0.16, 0.6), (-0.78, 0.6)], p)
-                || line((0.62, -0.84), (0.68, 0.5), 0.032)
-                || line((0.68, 0.34), (0.69, 0.66), 0.075)
-                || line((0.8, -0.84), (0.86, 0.16), 0.032)
-                || line((0.86, 0.02), (0.87, 0.32), 0.075)
-        }
-        // A drop with a leaf in it.
-        6 => {
-            let drop = if p.y > -0.1 { p.x.abs() < 0.56 * ((0.9 - p.y) / 1.0).max(0.0).powf(1.25) } else { p.distance(Vec2::new(0.0, -0.22)) < 0.565 };
-            let leaf = p.distance(Vec2::new(-0.26, -0.24)) < 0.42 && p.distance(Vec2::new(0.26, -0.24)) < 0.42;
-            drop && (!leaf || line((0.0, -0.55), (0.0, 0.02), 0.03))
-        }
-        // A bolt between two pylons' wires.
-        7 => inside(&[(0.16, 0.9), (-0.44, -0.06), (-0.04, -0.06), (-0.2, -0.9), (0.44, 0.14), (0.04, 0.14)], p) || (p.x.abs() > 0.5 && [0.34, 0.0, -0.34].iter().any(|y| (p.y - y + 0.1 * (p.x.abs() - 0.75).powi(2) * 4.0).abs() < 0.045) && p.x.abs() < 0.94),
-        // A wolf, head on.
-        8 => {
-            let head = mirror(&[(-0.01, 0.36), (0.2, 0.42), (0.5, 0.92), (0.62, 0.3), (0.84, -0.06), (0.52, -0.16), (0.42, -0.36), (0.2, -0.5), (0.13, -0.86), (-0.01, -0.9)]);
-            let eye = mirror(&[(0.16, 0.0), (0.46, 0.17), (0.38, -0.02)]);
-            let nose = mirror(&[(-0.01, -0.62), (0.09, -0.62), (0.05, -0.74), (-0.01, -0.77)]);
-            head && !eye && !nose
-        }
-        // Two peaks with snow on them.
-        9 => {
-            let big = inside(&[(-0.94, -0.62), (-0.2, 0.72), (0.56, -0.62)], p);
-            let small = inside(&[(0.1, -0.62), (0.52, 0.24), (0.96, -0.62)], p);
-            let snow = inside(&[(-0.52, 0.12), (-0.36, 0.0), (-0.22, 0.14), (-0.06, -0.02), (0.12, 0.13), (0.12, 0.06), (-0.06, -0.1), (-0.22, 0.05), (-0.36, -0.1), (-0.56, 0.04)], p);
-            (big || small) && !snow
-        }
-        // A hammer and a spanner, crossed.
-        10 => {
-            let (c, s) = (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
-            let q = Vec2::new(p.x * c + p.y * s, -p.x * s + p.y * c);
-            let r = Vec2::new(-p.x * c + p.y * s, p.x * s + p.y * c);
-            let hammer = q.y.abs() < 0.075 && q.x.abs() < 0.88 || (0.52..0.86).contains(&q.x) && q.y.abs() < 0.33;
-            let spanner = r.y.abs() < 0.08 && r.x.abs() < 0.68 || (r - Vec2::new(0.74, 0.0)).length() < 0.24 && !(r.x > 0.72 && r.y.abs() < 0.1) || ((r + Vec2::new(0.74, 0.0)).length() - 0.13).abs() < 0.075;
-            hammer || spanner
-        }
-        // A flame.
-        11 => {
-            let out = inside(&[(0.02, 0.95), (0.3, 0.5), (0.28, 0.24), (0.42, 0.38), (0.6, -0.06), (0.56, -0.5), (0.3, -0.84), (-0.3, -0.84), (-0.58, -0.48), (-0.56, -0.04), (-0.36, 0.3), (-0.26, 0.06), (-0.16, 0.5)], p);
-            let core = inside(&[(0.04, 0.12), (0.22, -0.22), (0.24, -0.54), (0.1, -0.72), (-0.12, -0.72), (-0.26, -0.5), (-0.16, -0.24), (-0.08, -0.34)], p);
-            out && !core
-        }
-        // A stag's head and antlers.
-        12 => {
-            mirror(&[(-0.01, -0.02), (0.14, 0.02), (0.38, 0.1), (0.2, -0.14), (0.17, -0.42), (0.09, -0.84), (-0.01, -0.88)])
-                || [((0.1, 0.0), (0.24, 0.36)), ((0.24, 0.36), (0.58, 0.5)), ((0.58, 0.5), (0.66, 0.9)), ((0.42, 0.44), (0.4, 0.82)), ((0.2, 0.26), (0.12, 0.62)), ((0.6, 0.6), (0.84, 0.72))].iter().any(|(a, b)| crate::region::off(Vec2::from(*a), Vec2::from(*b), m) < 0.05)
-        }
-        // Three arrows, tied.
-        13 => {
-            [-0.62f32, 0.0, 0.62].iter().any(|a| {
-                let q = Vec2::from_angle(-*a).rotate(p + Vec2::Y * 0.12);
-                q.x.abs() < 0.045 && q.y.abs() < 0.74 || inside(&[(-0.14, 0.62), (0.0, 0.98), (0.14, 0.62)], q) || q.y < -0.5 && q.y > -0.82 && q.x.abs() < 0.13 && (q.x.abs() * 1.0 + q.y * 6.0).rem_euclid(0.6) < 0.36
-            }) || p.x.abs() < 0.26 && (p.y + 0.12).abs() < 0.075
-        }
-        // A crown.
-        _ => mirror(&[(-0.01, 0.62), (0.2, 0.02), (0.56, 0.42), (0.68, -0.46), (-0.01, -0.46)]) || [(0.0, 0.7), (0.6, 0.5)].iter().any(|c| m.distance(Vec2::from(*c)) < 0.1) || p.x.abs() < 0.68 && (-0.7..-0.55).contains(&p.y),
-    }
-}
-
-/// A flag, `W` by `H`: the colour, a paler mark in the middle, and a hem.
-const W: u32 = 384;
-const H: u32 = 256;
-
-fn flag_image(k: u8, c: Color, bare: bool) -> Image {
-    let base = c.to_srgba();
-    // Pale on dark, dark on pale.
-    let light = base.red * 0.3 + base.green * 0.59 + base.blue * 0.11;
-    let ink = if light > 0.5 { Vec3::new(0.10, 0.09, 0.10) } else { Vec3::new(0.90, 0.87, 0.78) };
-    let base = Vec3::new(base.red, base.green, base.blue);
-    let mut data = Vec::with_capacity((W * H * 4) as usize);
-    for y in 0..H {
-        for x in 0..W {
-            let mut n = 0;
-            for (sx, sy) in [(0.17, 0.33), (0.5, 0.83), (0.83, 0.17), (0.33, 0.67), (0.67, 0.5), (0.95, 0.95)] {
-                let p = Vec2::new((x as f32 + sx - W as f32 * 0.5) / (H as f32 * 0.41), (H as f32 * 0.5 - y as f32 - sy) / (H as f32 * 0.41));
-                n += (p.abs().max_element() < 1.0 && drawn(k, p)) as u32;
-            }
-            let a = n as f32 / 6.0;
-            // The weave, a hem all round, and the band it's hung by.
-            let weave = 1.0 - 0.035 * ((x % 4 < 2) ^ (y % 4 < 2)) as u32 as f32;
-            let (dx, dy) = (x.min(W - 1 - x), y.min(H - 1 - y));
-            let hem = if dx.min(dy) == 7 { 0.72 } else if x < 14 { 0.82 } else { 1.0 };
-            let c = if bare { ink } else { base.lerp(ink, a) * weave * hem };
-            data.extend([(c.x * 255.0) as u8, (c.y * 255.0) as u8, (c.z * 255.0) as u8, if bare { (a * 255.0) as u8 } else { 255 }]);
-        }
-    }
-    Image::new(Extent3d { width: W, height: H, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
+fn picture(w: u32, format: TextureFormat, data: Vec<u8>, levels: u32) -> Image {
+    let mut i = Image::new_uninit(Extent3d { width: w, height: w * 2 / 3, depth_or_array_layers: 1 }, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
+    i.texture_descriptor.mip_level_count = levels;
+    i.data = Some(data);
+    i.sampler = bevy::image::ImageSampler::Descriptor(bevy::image::ImageSamplerDescriptor { anisotropy_clamp: 8, ..bevy::image::ImageSamplerDescriptor::linear() });
+    i
 }
 
 /// Flags drawn so far.
@@ -647,11 +523,42 @@ impl Crests {
     pub fn get(&mut self, images: &mut Assets<Image>, (k, c): (u8, Color)) -> Handle<Image> {
         let s = c.to_srgba();
         let key = [s.red, s.green, s.blue].map(|v| (v * 255.0) as u8);
-        self.0.entry((k, key)).or_insert_with(|| images.add(flag_image(k, c, false))).clone()
+        self.0.entry((k, key)).or_insert_with(|| images.add(picture(SMALL, TextureFormat::Rgba8UnormSrgb, crate::flag::picture(k, rgb(c), SMALL as usize), 1))).clone()
     }
 }
 
+fn rgb(c: Color) -> Vec3 {
+    let s = c.to_srgba();
+    Vec3::new(s.red, s.green, s.blue)
+}
+
 // --- Banners ------------------------------------------------------------------------------------
+
+/// A flag being made up, away from the frame: a second's work.
+#[derive(Component)]
+struct Sewing(Task<[Vec<u8>; 2]>);
+
+/// Hang it once it's made.
+fn hang(mut commands: Commands, mut sewing: Query<(Entity, &mut Sewing, &mut MeshMaterial3d<StandardMaterial>, &mut Visibility)>, (mut mats, mut images): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>)) {
+    for (e, mut s, mut m, mut vis) in &mut sewing {
+        let Some([colour, faces]) = block_on(poll_once(&mut s.0)) else { continue };
+        let levels = crate::flag::levels(LARGE as usize);
+        m.0 = mats.add(StandardMaterial {
+            base_color_texture: Some(images.add(picture(LARGE, TextureFormat::Rgba8UnormSrgb, colour, levels))),
+            normal_map_texture: Some(images.add(picture(LARGE, TextureFormat::Rgba8Unorm, faces, levels))),
+            alpha_mode: AlphaMode::Mask(0.5),
+            perceptual_roughness: 0.94,
+            reflectance: 0.18,
+            // Thin enough for the sun to come through.
+            diffuse_transmission: 0.35,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        });
+        *vis = Visibility::Inherited;
+        commands.entity(e).remove::<Sewing>();
+    }
+}
 
 /// The pole at a site, and what's flying from it.
 #[derive(Component)]
@@ -668,16 +575,92 @@ struct Cloth {
     up: f32,
 }
 
-const FLAG: Vec2 = Vec2::new(2.4, 1.6);
-const GRID: (usize, usize) = (14, 6);
+const FLAG: Vec2 = crate::flag::SIZE;
+const GRID: (usize, usize) = (30, 14);
 const TALL: f32 = 7.4;
+
+fn joined(parts: Vec<Mesh>) -> Mesh {
+    let mut all = parts.into_iter();
+    let mut m = all.next().expect("something to join");
+    all.for_each(|p| m.merge(&p).expect("all made the same way"));
+    m
+}
+
+/// The pole: scaffold tube in three lengths that slide into each other, collars bolted where they
+/// meet, a pulley and a cap at the top and a cleat at the bottom.
+fn rigging() -> Mesh {
+    let tube = |r: f32, from: f32, to: f32| Cylinder::new(r, to - from).mesh().resolution(20).build().translated_by(Vec3::Y * (from + to) * 0.5);
+    let mut p = vec![tube(0.041, -0.2, 2.9), tube(0.034, 2.8, 5.4), tube(0.027, 5.3, TALL + 0.02)];
+    for (y, r) in [(2.88, 0.041), (5.38, 0.034)] {
+        p.push(tube(r + 0.010, y - 0.075, y + 0.02));
+        for s in [-1.0, 1.0] {
+            p.push(Cylinder::new(0.009, 0.03).mesh().resolution(6).build().rotated_by(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)).translated_by(Vec3::new((r + 0.016) * s, y - 0.03, 0.0)));
+        }
+    }
+    // Cap, pulley cheeks and wheel.
+    p.push(tube(0.045, TALL + 0.01, TALL + 0.05));
+    p.push(Sphere::new(0.05).mesh().uv(20, 12).translated_by(Vec3::Y * (TALL + 0.09)));
+    for z in [-0.012, 0.012] {
+        p.push(Cuboid::new(0.075, 0.05, 0.004).mesh().build().translated_by(Vec3::new(0.06, TALL - 0.02, z)));
+    }
+    p.push(Cylinder::new(0.022, 0.016).mesh().resolution(16).build().rotated_by(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)).translated_by(Vec3::new(0.075, TALL - 0.022, 0.0)));
+    // The cleat.
+    p.push(Cuboid::new(0.03, 0.03, 0.02).mesh().build().translated_by(Vec3::new(0.05, 1.18, 0.0)));
+    p.push(Capsule3d::new(0.009, 0.14).mesh().build().translated_by(Vec3::new(0.068, 1.18, 0.0)));
+    joined(p)
+}
+
+/// The halyard: up one side of the pulley, down the other, and wound on the cleat with the end hanging.
+fn rope_mesh() -> Mesh {
+    let run = |a: Vec3, b: Vec3| {
+        let d = b - a;
+        Cylinder::new(0.005, d.length()).mesh().resolution(7).build().rotated_by(Quat::from_rotation_arc(Vec3::Y, d.normalize())).translated_by((a + b) * 0.5)
+    };
+    let mut p = vec![
+        run(Vec3::new(0.068, 1.22, 0.006), Vec3::new(0.054, TALL - 0.01, 0.004)),
+        run(Vec3::new(0.075, 1.22, -0.006), Vec3::new(0.097, TALL - 0.02, -0.002)),
+        run(Vec3::new(0.054, TALL - 0.01, 0.004), Vec3::new(0.075, TALL + 0.004, 0.0)),
+        run(Vec3::new(0.075, TALL + 0.004, 0.0), Vec3::new(0.097, TALL - 0.02, -0.002)),
+    ];
+    // Figures of eight.
+    let turn = |i: usize| {
+        let a = i as f32 * std::f32::consts::TAU / 16.0;
+        Vec3::new(0.068 + 0.014 * (a * 2.0).cos().abs() + 0.0011 * (i / 16) as f32, 1.18 + 0.047 * a.cos(), 0.017 * (a * 2.0).sin())
+    };
+    p.extend((0..64).map(|i| run(turn(i), turn(i + 1))));
+    let mut last = turn(64);
+    for (x, y, z) in [(0.078, 1.05, 0.01), (0.074, 0.80, 0.016), (0.07, 0.55, 0.01), (0.075, 0.34, 0.02)] {
+        let next = Vec3::new(x, y, z);
+        p.push(run(last, next));
+        last = next;
+    }
+    joined(p)
+}
+
+/// What it stands in: a tyre's worth of poured concrete, and wedges.
+fn footing() -> Mesh {
+    let mut p = vec![
+        ConicalFrustum { radius_top: 0.27, radius_bottom: 0.33, height: 0.36 }.mesh().resolution(28).build().translated_by(Vec3::Y * 0.04),
+        Cylinder::new(0.075, 0.03).mesh().resolution(20).build().translated_by(Vec3::Y * 0.232),
+    ];
+    for i in 0..4 {
+        let q = Quat::from_rotation_y(i as f32 * std::f32::consts::FRAC_PI_2 + 0.4);
+        p.push(Cuboid::new(0.05, 0.07, 0.03).mesh().build().rotated_by(q * Quat::from_rotation_z(0.25)).translated_by(q * Vec3::X * 0.055 + Vec3::Y * 0.25));
+    }
+    joined(p)
+}
 
 /// Where the cloth is at a moment, `u` along from the pole and `v` down.
 fn billow(u: f32, v: f32, t: f32) -> Vec3 {
     let loose = u.powf(1.15);
+    let gust = 0.85 + 0.25 * (t * 0.43).sin() + 0.12 * (t * 1.13 + 2.0).sin();
     let a = (u * 7.2 - t * 6.1 + v * 0.9).sin() * 0.13 + (u * 12.5 - t * 9.3 - v * 1.7).sin() * 0.035;
-    let sag = 0.16 * u * u + 0.03 * (t * 1.7 + u * 3.0).sin() * u;
-    Vec3::new(u * FLAG.x * (1.0 - 0.05 * loose), -v * FLAG.y - sag, a * loose)
+    // Small folds, running out from the corners it hangs by and dying away along it.
+    let pull = ((v - u * 0.55) * 21.0 + (t * 0.9).sin() * 0.6).sin() * 0.022 * (u * 9.0).min(1.0) * (1.0 - u * 0.8) * (1.0 - v * 0.6);
+    // The free end cracks.
+    let crack = (u * 21.0 - t * 15.0 + v * 4.0).sin() * 0.016 * u.powi(3);
+    let sag = (0.22 - 0.07 * gust) * u * u + 0.03 * (t * 1.7 + u * 3.0).sin() * u;
+    Vec3::new(u * FLAG.x * (1.0 - 0.05 * loose), -v * FLAG.y - sag, a * loose * gust + pull + crack)
 }
 
 fn cloth_mesh() -> Mesh {
@@ -699,8 +682,11 @@ fn cloth_mesh() -> Mesh {
     }
     let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::default());
     let normals = vec![[0.0, 0.0, 1.0]; pos.len()];
+    // Along the cloth, whichever way it blows: near enough for stitches.
+    let along = vec![[1.0, 0.0, 0.0, 1.0]; pos.len()];
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, along);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
     mesh.insert_indices(bevy::mesh::Indices::U32(idx));
     mesh
@@ -717,8 +703,8 @@ fn poles(
     ties: Res<Ties>,
     players: Query<&Transform, With<Player>>,
     mut up: Query<(Entity, &mut Pole, &Transform), Without<Player>>,
-    mut cloths: Query<(&mut MeshMaterial3d<StandardMaterial>, &mut Visibility, &mut Cloth)>,
-    (mut meshes, mut mats, mut images, mut crests): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>, ResMut<Crests>),
+    mut cloths: Query<(&mut Visibility, &mut Cloth)>,
+    (mut meshes, mut mats): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
     *wait -= time.delta_secs();
     if *wait > 0.0 {
@@ -735,11 +721,15 @@ fn poles(
         let by = ties.sites.get(p.site).map(|h| h.by);
         let want = by.map(|b| (b, ties.emblem, ties.colour));
         if want != p.shown {
-            if let Ok((mut m, mut vis, mut c)) = cloths.get_mut(p.cloth) {
-                *vis = if by.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+            if let Ok((mut vis, mut c)) = cloths.get_mut(p.cloth) {
+                // Down comes the old one, and the new one goes up when it's made (`hang`).
+                *vis = Visibility::Hidden;
                 if let Some(b) = by {
-                    let img = crests.get(&mut images, ties.emblem_of(b));
-                    m.0 = mats.add(StandardMaterial { base_color_texture: Some(img), perceptual_roughness: 0.92, reflectance: 0.2, double_sided: true, cull_mode: None, ..default() });
+                    let (k, colour) = ties.emblem_of(b);
+                    let dye = rgb(colour);
+                    commands.entity(p.cloth).insert(Sewing(AsyncComputeTaskPool::get().spawn(async move { crate::flag::flown(k, dye, LARGE as usize) })));
+                } else {
+                    commands.entity(p.cloth).remove::<Sewing>();
                 }
                 // Hauled up, if you were there to do it.
                 if p.shown.map(|s| s.0) != by && by == Some(Side::Yours) {
@@ -763,7 +753,8 @@ fn poles(
     let mesh = meshes.add(cloth_mesh());
     let steel = mats.add(StandardMaterial { base_color: Color::srgb(0.42, 0.43, 0.42), metallic: 0.75, perceptual_roughness: 0.52, ..default() });
     let stone = mats.add(StandardMaterial { base_color: Color::srgb(0.33, 0.32, 0.29), perceptual_roughness: 0.96, ..default() });
-    let cloth = commands.spawn((Cloth { mesh: mesh.clone(), up: 1.0 }, Mesh3d(mesh), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.03, TALL - 0.12, 0.0), Visibility::Hidden, bevy::camera::visibility::NoFrustumCulling)).id();
+    let rope = mats.add(StandardMaterial { base_color: Color::srgb(0.47, 0.40, 0.28), perceptual_roughness: 0.95, ..default() });
+    let cloth = commands.spawn((Cloth { mesh: mesh.clone(), up: 1.0 }, Mesh3d(mesh), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.045, TALL - 0.12, 0.0), Visibility::Hidden, bevy::camera::visibility::NoFrustumCulling)).id();
     let e = commands
         .spawn((
             Name::new("Banner"),
@@ -772,9 +763,9 @@ fn poles(
             Visibility::default(),
             Interactable { kind: Interact::Talk, label: format!("{}: see to the banner", c.name), radius: 1.0 },
             children![
-                (Mesh3d(meshes.add(Cylinder::new(0.034, TALL + 0.4))), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.0, TALL * 0.5 - 0.2, 0.0)),
-                (Mesh3d(meshes.add(Sphere::new(0.07))), MeshMaterial3d(steel), Transform::from_xyz(0.0, TALL + 0.05, 0.0)),
-                (Mesh3d(meshes.add(Cylinder::new(0.26, 0.34))), MeshMaterial3d(stone), Transform::from_xyz(0.0, 0.05, 0.0)),
+                (Mesh3d(meshes.add(rigging())), MeshMaterial3d(steel), Transform::default()),
+                (Mesh3d(meshes.add(rope_mesh())), MeshMaterial3d(rope), Transform::default()),
+                (Mesh3d(meshes.add(footing())), MeshMaterial3d(stone), Transform::default()),
             ],
         ))
         .add_child(cloth)
@@ -1580,35 +1571,30 @@ mod tests {
         assert!(waiting(&t, c, 2.0)[0].1 > alone);
     }
 
-    /// Every flag has something on it, and none the same as another. `HOLDOUT_FLAGS=<file>` writes
-    /// them all out to look at.
+    /// Every flag has something on it, and none the same as another.
     #[test]
     fn every_flag_is_its_own() {
         let mut seen = Vec::new();
-        let mut sheet = Vec::new();
         for k in 0..15u8 {
             let c = Side::ALL.into_iter().find(|s| s.emblem() == k).map_or(COLOURS[k as usize % 8].1, |s| s.colour());
             let mut bits = Vec::new();
             for y in 0..40 {
                 for x in 0..40 {
-                    bits.push(drawn(k, Vec2::new(x as f32, y as f32) / 20.0 - 0.975));
+                    bits.push(crate::flag::drawn(k, Vec2::new(x as f32, y as f32) / 20.0 - 0.975));
                 }
             }
             let on = bits.iter().filter(|b| **b).count();
             assert!((150..1100).contains(&on), "flag {k}: {on}");
             assert!(!seen.contains(&bits));
             seen.push(bits);
-            sheet.push(flag_image(k, c, false).data.unwrap());
+            // It's all there but for the holes and the ragged end.
+            let art = crate::flag::picture(k, rgb(c), 192);
+            let gone = art.chunks(4).filter(|p| p[3] == 0).count();
+            assert_eq!(art.len(), 192 * 128 * 4);
+            assert!((50..192 * 128 / 12).contains(&gone), "flag {k}: {gone} gone");
         }
-        if let Ok(f) = std::env::var("HOLDOUT_FLAGS") {
-            let mut out = format!("P6 {} {} 255\n", W * 5, H * 3).into_bytes();
-            for y in 0..H * 3 {
-                for x in 0..W * 5 {
-                    let i = (((y % H) * W + x % W) * 4) as usize;
-                    out.extend(&sheet[(y / H * 5 + x / W) as usize][i..i + 3]);
-                }
-            }
-            std::fs::write(f, out).unwrap();
-        }
+        let [a, b] = crate::flag::flown(3, Vec3::splat(0.3), 192);
+        let whole: usize = (0..crate::flag::levels(192)).map(|l| (192usize >> l).max(1) * (128usize >> l).max(1) * 4).sum();
+        assert_eq!((a.len(), b.len()), (whole, whole));
     }
 }

@@ -245,6 +245,8 @@ pub struct Hands {
     pub away: Option<(HandKind, f32)>,
     /// The blow under way has struck something, so the blade stops there.
     pub bite: bool,
+    /// How this blow leans, -1 to 1: no two are quite the same.
+    pub vary: f32,
     pub flash: f32,
     /// Lets the showcase camera hold aim without a mouse.
     pub force_ads: bool,
@@ -356,7 +358,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 
@@ -600,15 +602,14 @@ fn spawn_view_models(
         });
     }
 
-    // Hatchet and pickaxe. Both are photo-scanned; a right hand closes on the bottom of the
+    // Hatchet and pickaxe. A right hand closes on the bottom of the
     // handle (y = -0.08) with the blade or pick facing away (-z).
     let tools = [
         // Hatchet: handle along +y, blade towards +z in the file. A little bigger than the scan
         // (29 cm), which reads as a toy in first person.
         (HandKind::Hatchet, &crate::models::HATCHET, Mat4::from_translation(Vec3::Y * 0.004) * Mat4::from_rotation_y(std::f32::consts::PI) * Mat4::from_scale(Vec3::splat(1.35))),
-        // Pickaxe: head across x in the file; turn it so one point faces forward. Shortened from
-        // 1.1 m so the head stays in view.
-        (HandKind::Pickaxe, &crate::models::PICKAXE, Mat4::from_translation(Vec3::Y * 0.15) * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::splat(0.65))),
+        // Pickaxe: made for this hand (`tools/make_pickaxe.py`), its point facing forward in the file.
+        (HandKind::Pickaxe, &crate::models::PICKAXE, Mat4::IDENTITY),
     ];
     for (kind, src, place) in tools {
         let vm = commands.spawn((ViewModel(kind), Transform::default(), Visibility::Hidden)).id();
@@ -927,7 +928,7 @@ pub(crate) fn aim_and_fire(
             // Holding your breath narrows your focus a touch.
             let focus = if player.breath { 0.93 } else { 1.0 };
             let target = match &stats {
-                Some(_) if hands.scoped() => crate::optics::SCOPE_FOV,
+                Some(_) if hands.scoped() => crate::optics::scope_fov(hands.zoom),
                 Some(s) => base + (s.ads_fov.min(base) * focus - base) * hands.ads,
                 None => base,
             };
@@ -1229,6 +1230,8 @@ pub(crate) fn aim_and_fire(
     player.since_shot = 0.0;
     let stance = 1.0 - 0.18 * player.crouch;
     let stance = (stance + (0.55 - stance) * player.prone) * (1.0 - 0.38 * player.rest);
+    let legs = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).rested);
+    let stance = stance * (1.0 + (legs - 1.0) * player.prone.max(player.rest));
     let tired = 1.0 + 0.35 * (1.0 - vitals.arms / 100.0);
     let hold = stance * tired * player.knack.kick * round.kick * (0.8 + 0.2 * body.shakes().min(2.5)) * if hands.ads > 0.5 { 0.8 } else { 1.0 };
     let climb = (stats.rise * hold * match n { 0 => 1.0, 1..=3 => 1.15, 4..=9 => 0.72, _ => 0.45 }).to_radians();
@@ -1384,7 +1387,7 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx, mut locks, mut chopped): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>),
+    (mut notify, mut sfx, mut locks, mut chopped, mut hewn): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>, MessageWriter<crate::building::Hewn>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
@@ -1393,14 +1396,16 @@ fn melee(
     let dt = time.delta_secs();
     if hands.swing.is_none() && mouse.pressed(MouseButton::Left) && vitals.arms > 4.0 && hands.raise > 0.8 && hands.busy < 0.3 && hands.run < 0.5 {
         (hands.swing, hands.bite) = (Some((0.0, false)), false);
+        hands.vary = rng.0.random_range(-1.0..1.0);
         sfx.write(Sfx { kind: SfxKind::Swing, at: None });
         vitals.arms -= 6.0 * players.single().map_or(1.0, |p| p.knack.swing);
         vitals.winded = vitals.winded.max(0.5);
     }
     let mut bit = false;
+    let (_, strike, swing) = beat(kind);
     let Some((t, done)) = hands.swing.as_mut() else { return };
     *t += dt;
-    if *t >= STRIKE && !*done {
+    if *t >= strike && !*done {
         *done = true;
         let Ok(ct) = cam.single() else { return };
         let (o, d) = (ct.translation(), ct.forward().as_vec3());
@@ -1410,7 +1415,7 @@ fn melee(
         if let Some(h) = cast_shot(o, d, reach, &colliders, &terrain, &mut scavs) {
             bit = true;
             if let Ok(mut p) = players.single_mut() {
-                p.shake = 0.35;
+                p.shake = if kind == HandKind::Pickaxe { 0.5 } else { 0.35 };
             }
             match h.target {
                 ShotTarget::Scav(e, head) => {
@@ -1439,6 +1444,8 @@ fn melee(
                     if let Some(rh) = colliders.raycast(o, d, reach) {
                         if let Some(e) = rh.entity {
                             let mut heard = 0.0;
+                            // Something you've built and thought better of (building.rs).
+                            hewn.write(crate::building::Hewn(e));
                             if let Ok(mut l) = locks.get_mut(e) {
                                 heard = crate::locks::CLATTER;
                                 if let Some(say) = crate::locks::strike(&mut l, tool) {
@@ -1479,16 +1486,18 @@ fn melee(
             }
         }
     }
-    let over = *t >= SWING;
+    let over = *t >= swing;
     hands.bite |= bit;
     if over {
         hands.swing = None;
     }
 }
 
-/// When a blow lands, and when the arm is back where it was.
-const STRIKE: f32 = 0.24;
-const SWING: f32 = 0.66;
+/// When a blow's wound up, when it lands, and when the arms are back where they were. A pickaxe is
+/// slower than a hatchet, and does more each time (world.rs).
+fn beat(kind: HandKind) -> (f32, f32, f32) {
+    if kind == HandKind::Pickaxe { (0.27, 0.385, 0.95) } else { (0.145, 0.24, 0.66) }
+}
 
 /// How fast things go down out of your hands: an eighth of a second and they're gone.
 const STOW: f32 = 5.5;
@@ -1530,15 +1539,18 @@ fn drawn(kind: HandKind, up: f32) -> Transform {
 /// A blow with the hatchet or the pickaxe, `t` seconds in, as you see it: back over the shoulder,
 /// down and across with all your weight, then either stopped dead in what it hit and pulled free,
 /// or carried on past and brought round again.
-fn swing_pose(kind: HandKind, t: f32, bite: bool) -> (Vec3, Quat) {
+/// `vary` (-1 to 1) leans each blow a little differently, so no two in a row look the same.
+fn swing_pose(kind: HandKind, t: f32, bite: bool, vary: f32) -> (Vec3, Quat) {
     use crate::terrain::smoothstep as ramp;
+    let pick = kind == HandKind::Pickaxe;
+    let (wound, strike, swing) = beat(kind);
     // (place, turn) with it wound up, at the moment it lands, and at the end of a miss.
-    let (back, hit, past) = if kind == HandKind::Pickaxe {
-        // Up over your head and down in front.
+    let (mut back, mut hit, past) = if pick {
+        // Up past your ear until the head's out of sight, then the whole weight of it down in front.
         (
-            (Vec3::new(-0.02, 0.16, 0.04), Vec3::new(0.75, -0.10, -0.25)),
-            (Vec3::new(-0.12, -0.03, -0.16), Vec3::new(-0.80, 0.90, 0.20)),
-            (Vec3::new(-0.18, -0.17, -0.12), Vec3::new(-0.95, 1.0, 0.35)),
+            (Vec3::new(-0.05, 0.27, 0.10), Vec3::new(1.05, -0.16, -0.30)),
+            (Vec3::new(-0.13, -0.02, -0.19), Vec3::new(-0.82, 0.90, 0.18)),
+            (Vec3::new(-0.19, -0.20, -0.12), Vec3::new(-1.05, 1.0, 0.35)),
         )
     } else {
         // From over the right shoulder, down to the left, the edge landing where you're looking. The arm
@@ -1549,21 +1561,44 @@ fn swing_pose(kind: HandKind, t: f32, bite: bool) -> (Vec3, Quat) {
             (Vec3::new(-0.20, -0.24, -0.05), Vec3::new(-0.95, 0.75, 0.70)),
         )
     };
+    back.0 += Vec3::new(0.025, 0.012, 0.0) * vary;
+    back.1 += Vec3::new(0.06, 0.05, -0.10) * vary;
+    hit.0 += Vec3::new(0.012, 0.006, 0.0) * vary;
+    hit.1 += Vec3::new(0.02, 0.03, -0.05) * vary;
     let mix = |a: (Vec3, Vec3), b: (Vec3, Vec3), k: f32| (a.0.lerp(b.0, k), a.1.lerp(b.1, k));
     let still = (Vec3::ZERO, Vec3::ZERO);
-    const WOUND: f32 = 0.145;
-    let (at, r) = if t < WOUND {
-        mix(still, back, ramp(0.0, WOUND, t))
-    } else if t < STRIKE {
+    let (at, r) = if t < wound {
+        let (mut p, mut q) = mix(still, back, ramp(0.0, wound, t));
+        if pick {
+            // It dips first, as the knees and shoulders get under the weight.
+            let dip = (std::f32::consts::PI * (t / (wound * 0.5)).min(1.0)).sin();
+            p += Vec3::new(0.0, -0.035, 0.012) * dip;
+            q.x -= 0.07 * dip;
+        }
+        (p, q)
+    } else if t < strike {
         // Slow to start and fastest as it lands.
-        let k = (t - WOUND) / (STRIKE - WOUND);
+        let k = (t - wound) / (strike - wound);
         mix(back, hit, k * k)
     } else {
-        let u = t - STRIKE;
-        if bite {
+        let u = t - strike;
+        let rest = swing - strike;
+        if bite && pick {
+            // The point's in the rock: the handle rings, then you lean on it and lever until a piece
+            // gives, and it comes away with a jerk.
+            let ring = (u * 105.0).sin() * (-u * 26.0).exp() * 0.055;
+            let lever = ramp(0.08, 0.21, u) * (1.0 - ramp(0.21, 0.27, u));
+            let give = ramp(0.21, 0.26, u) * (1.0 - ramp(0.27, 0.40, u));
+            let (mut p, mut q) = mix(hit, still, ramp(0.22, rest, u));
+            q += Vec3::new(ring - 0.13 * lever + 0.12 * give, 0.03 * lever, ring * 0.5 + 0.09 * lever * (1.0 + vary));
+            // It swings back low, past your knees, so the arms never fill the view.
+            let low = (std::f32::consts::PI * ((u - 0.22) / (rest - 0.22)).clamp(0.0, 1.0)).sin();
+            p += Vec3::new(0.0, -0.022 * lever + 0.018 * give - 0.13 * low, -0.012 * lever + 0.035 * give);
+            (p, q)
+        } else if bite {
             // Stuck: it shudders, then has to be worked loose before it comes back.
             let ring = (u * 95.0).sin() * (-u * 22.0).exp() * 0.05;
-            let (mut p, mut q) = mix(hit, still, ramp(0.13, SWING - STRIKE, u));
+            let (mut p, mut q) = mix(hit, still, ramp(0.13, rest, u));
             let loose = ramp(0.07, 0.14, u) * (1.0 - ramp(0.14, 0.26, u));
             q += Vec3::new(ring + 0.10 * loose, 0.0, ring * 0.6 - 0.10 * loose);
             p += Vec3::new(0.0, 0.0, 0.03 * loose);
@@ -1571,7 +1606,7 @@ fn swing_pose(kind: HandKind, t: f32, bite: bool) -> (Vec3, Quat) {
         } else {
             let on = 1.0 - (1.0 - (u / 0.13).min(1.0)).powi(2);
             let (p, q) = mix(hit, past, on);
-            mix((p, q), still, ramp(0.12, SWING - STRIKE, u))
+            mix((p, q), still, ramp(0.12, rest, u))
         }
     };
     (at, Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z))
@@ -1680,7 +1715,7 @@ pub fn animate_view_model(
             t.rotation *= Quat::from_rotation_x(-0.5 * hands.busy);
         }
         if let Some((s, _)) = hands.swing {
-            let (at, turn) = swing_pose(kind, s, hands.bite);
+            let (at, turn) = swing_pose(kind, s, hands.bite, hands.vary);
             t.translation += at;
             t.rotation = turn * t.rotation;
         }
@@ -1781,9 +1816,9 @@ mod tests {
             }
             assert!(up(0).y < -0.6 && up(200).distance(tip(hip_pose(k))) < 1e-4, "{k:?} starts out of sight and ends in its place");
         }
-        for (k, bite) in [(HandKind::Hatchet, false), (HandKind::Hatchet, true), (HandKind::Pickaxe, false), (HandKind::Pickaxe, true)] {
+        for (k, bite, vary) in [HandKind::Hatchet, HandKind::Pickaxe].into_iter().flat_map(|k| [false, true].into_iter().flat_map(move |b| [-1.0, 0.0, 1.0].map(|v| (k, b, v)))) {
             let at = |i: i32| {
-                let (p, q) = swing_pose(k, SWING * i as f32 / 400.0, bite);
+                let (p, q) = swing_pose(k, beat(k).2 * i as f32 / 400.0, bite, vary);
                 tip(Transform { translation: p, rotation: q, ..default() })
             };
             for i in 0..400 {

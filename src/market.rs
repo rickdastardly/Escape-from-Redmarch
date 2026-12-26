@@ -39,7 +39,7 @@ impl Line {
         match self {
             Line::Guns => matches!(c, Weapon | Ammo | Magazine | Part),
             Line::Food => matches!(c, Food | Backpack | Resource),
-            Line::Medicine => matches!(c, Medical | Helmet | Rig),
+            Line::Medicine => matches!(c, Medical | Helmet | Rig | Armour | Headset | Mask | Glasses),
             Line::Scrap => matches!(c, Resource | Tool | Electronics | Part),
             Line::Curios => matches!(c, Valuable | Key | Case | Electronics),
         }
@@ -70,7 +70,7 @@ pub struct Holder {
     pub line: Line,
     /// Which market, by its place in `markets()`.
     pub market: usize,
-    face: &'static str,
+    pub face: &'static str,
     at: Vec2,
     yaw: f32,
 }
@@ -142,6 +142,10 @@ pub fn called(c: Category) -> &'static str {
         Food => "food",
         Helmet => "helmets",
         Rig => "vests",
+        Armour => "body armour",
+        Headset => "headsets",
+        Mask => "masks and scarves",
+        Glasses => "eyewear",
         Backpack => "packs",
         Tool => "tools",
         Electronics => "electronics",
@@ -164,7 +168,7 @@ const DEEP: f32 = 3.4;
 const WIDE: f32 = 4.2;
 
 /// A sheet of cloth: `at` gives where each point of it hangs, from nought to one along and across.
-fn cloth(along: usize, across: usize, repeat: Vec2, both: bool, at: impl Fn(f32, f32) -> Vec3) -> Mesh {
+pub(crate) fn cloth(along: usize, across: usize, repeat: Vec2, both: bool, at: impl Fn(f32, f32) -> Vec3) -> Mesh {
     let (mut pos, mut nrm, mut tan, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for j in 0..=across {
         for i in 0..=along {

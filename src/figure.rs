@@ -7,6 +7,7 @@
 use crate::{
     UiMode,
     ai::{ScavAssets, worn_parts},
+    gear::{Outfit, on_head, outfit},
     items::{Inventory, ItemId, Slot},
     limbs::{self, Cue, HEAD, Hold, Motion, N, SPINE2, Skeleton},
     weapons::HandKind,
@@ -27,7 +28,7 @@ const STUDIO: usize = 2;
 /// Where the studio is. Nothing else is on its layer, so this only has to be somewhere numbers are fine.
 const FLOOR: Vec3 = Vec3::new(0.0, 0.0, 0.0);
 /// The picture, wide and high for its height in pixels.
-const SHAPE: f32 = 0.74;
+const SHAPE: f32 = 0.625;
 
 pub struct FigurePlugin;
 
@@ -81,7 +82,7 @@ struct Studio;
 #[derive(Component, Default)]
 struct Figure {
     bones: Option<([Entity; N], Skeleton)>,
-    worn: [Option<ItemId>; 3],
+    worn: Outfit,
 }
 
 #[derive(Component)]
@@ -229,16 +230,17 @@ fn find_bones(mut figures: Query<(Entity, &mut Figure)>, children: Query<&Childr
 
 /// The vest, the pack and the helmet you have on.
 fn put_on(mut commands: Commands, lit: Res<Lit>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, mut figures: Query<&mut Figure>, children: Query<&Children>, on: Query<(), With<Gear>>) {
-    let Some(g) = a.as_ref().filter(|_| lit.0).and_then(|a| gltfs.get(a.worn())) else { return };
+    let Some(g) = a.as_ref().filter(|_| lit.0).and_then(|a| a.worn(&gltfs)) else { return };
     for mut f in &mut figures {
-        let now = [inv.rig.as_ref().map(|r| r.0.id), inv.backpack.as_ref().map(|r| r.0.id), inv.slot(Slot::Head).map(|i| i.id)];
+        let now = outfit(&inv);
         let Some((bones, _)) = f.bones.as_ref().filter(|_| f.worn != now) else { continue };
         let (chest, head) = (bones[SPINE2], bones[HEAD]);
         for old in children.iter_descendants(chest).filter(|c| on.contains(*c)) {
             commands.entity(old).despawn();
         }
-        for (bone, id) in [chest, chest, head].into_iter().zip(now) {
-            for (mesh, mat) in id.map(|id| worn_parts(id, g, &meshes, &server)).unwrap_or_default() {
+        for id in now.into_iter().flatten() {
+            let bone = if on_head(id) { head } else { chest };
+            for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
                 commands.spawn((Gear, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
             }
         }
@@ -295,8 +297,8 @@ fn size_up(lit: Res<Lit>, windows: Query<&Window>, portrait: Res<Portrait>, mut 
         }
     }
     let Some(w) = windows.iter().next().filter(|_| on) else { return };
-    // (It's shown at 0.41 of the window's height: twice that; even, so it halves cleanly.)
-    let high = (w.physical_height() as f32 * 0.41 * 2.0 / 32.0).round().clamp(12.0, 60.0) as u32 * 32;
+    // (It's shown at 0.43 of the window's height: twice that; even, so it halves cleanly.)
+    let high = (w.physical_height() as f32 * 0.43 * 2.0 / 32.0).round().clamp(12.0, 60.0) as u32 * 32;
     let size = UVec2::new((high as f32 * SHAPE / 2.0).round() as u32 * 2, high);
     if images.get(&portrait.0).is_some_and(|i| i.size() != size) {
         let _ = images.insert(&portrait.0, picture(size));

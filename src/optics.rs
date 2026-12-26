@@ -1,12 +1,14 @@
-//! What sights, lights and lasers do on screen: the view through the 4x prism sight with drop
+//! What sights, lights and lasers do on screen: the view through the magnifying sights with drop
 //! marks for the round loaded, the weapon light's beam and the laser's dot.
 
 use crate::{UiMode, hud::font, items::{Inventory, ItemId}, physics::Colliders, settings::{Action, Binds}, terrain::Terrain, weapons::Hands};
 use bevy::{asset::RenderAssetUsages, light::{NotShadowCaster, NotShadowReceiver}, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}};
 
-/// The field of view through a magnifying sight, degrees top to bottom: four times closer than a
-/// 60 degree view, whatever the player's own setting.
-pub const SCOPE_FOV: f32 = 16.42;
+/// The field of view through a magnifying sight, degrees top to bottom: `zoom` times closer than
+/// a 60 degree view, whatever the player's own setting.
+pub fn scope_fov(zoom: f32) -> f32 {
+    2.0 * (30f32.to_radians().tan() / zoom.max(1.0)).atan().to_degrees()
+}
 /// How much of the window's height the round picture fills.
 const PICTURE: f32 = 0.94;
 /// Drop marks below the aiming point, metres.
@@ -189,7 +191,7 @@ fn scope(
     }
     let size = w.height() * PICTURE;
     // Pixels per unit of tangent.
-    let scale = w.height() * 0.5 / (SCOPE_FOV.to_radians() * 0.5).tan();
+    let scale = w.height() * 0.5 / (scope_fov(hands.zoom).to_radians() * 0.5).tan();
     let (ox, oy) = (-hands.point.x.tan() * scale, -hands.point.y.tan() * scale);
     (d.width, d.height, d.left, d.top) = (px(size), px(size), px((w.width() - size) * 0.5 + ox), px((w.height() - size) * 0.5 + oy));
     let Some((it, g)) = inv.hand_item().and_then(|i| crate::weapons::stats_of(i).map(|g| (i, g))) else { return };

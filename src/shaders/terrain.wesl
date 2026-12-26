@@ -575,6 +575,8 @@ fn fragment(
     var albedo = mixed.colour * (0.78 + 0.26 * broad + 0.18 * drift);
     albedo *= 1.0 - 0.28 * bald * cover.r;
     albedo *= mix(vec3<f32>(1.0), vec3<f32>(1.24, 1.05, 0.74), smoothstep(0.32, 0.72, broad * 0.6 + scruff * 0.4) * cover.r * (1.0 - bed));
+    // Olive and bracken rather than lawn (the same as the blades that stand on it).
+    albedo *= mix(vec3<f32>(1.0), vec3<f32>(0.985, 0.88, 1.185), cover.r * (1.0 - bed));
 
     // --- wet ---
     // Rain stands in the ruts, and in hollows on bare earth; everything round it is dark.
