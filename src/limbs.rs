@@ -25,7 +25,7 @@ use crate::{
     weapons::HandKind,
 };
 use bevy::prelude::*;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 pub const N: usize = 23;
 const NONE: usize = usize::MAX;
@@ -298,6 +298,8 @@ pub struct Motion {
     stepping: bool,
     /// Feet that came down this frame.
     landed: u32,
+    /// A hammer came down this frame.
+    struck: bool,
     was: Option<(Vec3, f32)>,
     vel: Vec3,
     walk: f32,
@@ -339,6 +341,7 @@ impl Default for Motion {
             duty: DUTY,
             stepping: false,
             landed: 0,
+            struck: false,
             was: None,
             vel: Vec3::ZERO,
             walk: 0.0,
@@ -517,6 +520,38 @@ fn laid(f: Vec3, up: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z))
 }
 
+/// Seconds between one blow of a hammer and the next, how many there are before a breather, and how
+/// long it is till they start again.
+const BLOW: f32 = 0.68;
+const BLOWS: f32 = 5.0;
+const NAIL: f32 = 4.8;
+
+/// How far up a hammer is, `t` seconds in: 0 on the nail.
+fn lift(t: f32) -> f32 {
+    let c = t.rem_euclid(NAIL);
+    let p = (c / BLOW).fract();
+    if c > BLOW * BLOWS { 0.22 * ramp(c, BLOW * BLOWS, BLOW * BLOWS + 0.5) * (1.0 - ramp(c, NAIL - 0.3, NAIL)) } else { ramp(p, 0.10, 0.62) * (1.0 - ((p - 0.66) / 0.20).clamp(0.0, 1.0).powi(2)) }
+}
+
+/// How many times it's come down by then.
+fn blows(t: f32) -> i32 {
+    let c = t.rem_euclid(NAIL);
+    ((t / NAIL).floor() * BLOWS + (c / BLOW + 1.0 - 0.86).floor().min(BLOWS)) as i32
+}
+
+/// Where a hammer's held, down on one knee: which way the shaft goes and the fingers point, and the
+/// middle of the grip.
+fn hammer(t: f32) -> (Vec3, Vec3, Vec3) {
+    let up = lift(t);
+    let (s, c) = (0.10 + 1.15 * up).sin_cos();
+    let (shaft, fingers) = (Vec3::new(0.0, s, -c), Vec3::new(0.0, -c, -s));
+    let nail = Vec3::new(0.05, 0.56, -0.64);
+    (shaft, fingers, (nail - Vec3::new(0.0, 0.10, -0.995) * HAMMER).lerp(Vec3::new(0.17, 0.86, -0.36), up))
+}
+
+/// From the grip to the head.
+const HAMMER: f32 = 0.24;
+
 /// Where a hand is while its owner passes the time: which way it's turned, and the wrist.
 /// `on_gun` is where it'd be holding the gun.
 fn idle_hand(act: Act, i: usize, t: f32, sk: &Skeleton, on_gun: Bone, handgun: bool) -> Bone {
@@ -541,6 +576,12 @@ fn idle_hand(act: Act, i: usize, t: f32, sk: &Skeleton, on_gun: Bone, handgun: b
             let shut = (hand(Vec3::new(-0.28 * s, 0.50, -0.82), Vec3::new(-s, -0.05, 0.0)), Vec3::new(0.052 * s, 1.10 + to_and_fro * 0.5, -0.27 - to_and_fro));
             (open.0.slerp(shut.0, rub), open.1.lerp(shut.1, rub))
         }
+        Act::Build if i == 1 => {
+            let (_, f, grip) = hammer(t);
+            (hand(f, Vec3::NEG_X), grip - f * 0.085)
+        }
+        // The other has the nail, or what it's going into.
+        Act::Build => (hand(Vec3::new(0.62, -0.42, -0.66), Vec3::new(0.25, -0.88, 0.20)), Vec3::new(-0.13, 0.60, -0.50)),
         Act::Cook if i == 1 => {
             // Round and round, and a rest.
             let (go, a) = (1.0 - spell(14.0, 2.0), t * 4.2);
@@ -593,12 +634,14 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     let first = m.own == 0.0;
     m.own = (m.own + if c.step { dt } else { -dt } / 0.22).clamp(0.0, 1.0);
     let w = ramp(m.own, 0.0, 1.0);
-    m.low.step(if c.crouch && c.step { 1.0 } else { 0.0 }, 1.25, 0.95, dt);
-    let down = c.crouch && c.step && speed < 0.3;
+    let rest = if let Hold::Rest(act) = c.hold { Some(act) } else { None };
+    let crouch = c.crouch || rest == Some(Act::Build);
+    m.low.step(if crouch && c.step { 1.0 } else { 0.0 }, 1.25, 0.95, dt);
+    let down = crouch && c.step && speed < 0.3;
     m.kneel = (m.kneel + if down { dt / 0.42 } else { -dt / 0.24 }).clamp(0.0, 1.0);
     let kneel = ramp(m.kneel, 0.0, 1.0) * (1.0 - m.walk);
     let low = m.low.x.clamp(0.0, 1.1);
-    let rest = if let Hold::Rest(act) = c.hold { Some(act) } else { None };
+    m.struck = rest == Some(Act::Build) && m.since > 1.0 && blows(t) != blows(t - dt);
     m.sit = (m.sit + if rest == Some(Act::Sit) { dt / 1.05 } else { -dt / 0.55 }).clamp(0.0, 1.0);
     // Back over the log first, and then down on to it.
     let (back, sat) = (ramp(m.sit, 0.0, 0.75), ramp(m.sit, 0.12, 1.0));
@@ -715,6 +758,7 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
         Hold::Throw => -0.22 * wound + 0.34 * thrown,
         Hold::Rest(Act::Sit) => 0.10 + 0.05 * (t * 0.21).sin(),
         Hold::Rest(Act::Warm) => -0.10 + 0.04 * (t * 0.33).sin(),
+        Hold::Rest(Act::Build) => 0.24 - 0.05 * lift(t),
         Hold::Rest(_) => 0.06 + 0.03 * (t * 0.4).sin(),
         _ => 0.0,
     };
@@ -734,6 +778,7 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
         // Into the fire, mostly.
         Hold::Rest(Act::Sit) => Vec2::new(0.5 * m.look.x, -0.30 + 0.12 * (t * 0.27).sin()),
         Hold::Rest(Act::Warm) => Vec2::new(0.6 * m.look.x, -0.34),
+        Hold::Rest(Act::Build) => Vec2::new(0.0, -0.42),
         Hold::Rest(_) => Vec2::new(0.25 * m.look.x * ramp((t * 0.19).sin(), 0.5, 0.9), -0.52 + 0.35 * ramp((t * 0.19).sin(), 0.5, 0.9)),
         _ => m.look,
     };
@@ -777,6 +822,8 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             let f = Vec3::new(-0.97, 0.03, -0.16).normalize();
             (laid(f, Vec3::new(0.0, 0.10, 1.0)), sk.pos(PELVIS) + Vec3::new(0.13, 0.155, -0.27))
         }
+        // Down on a knee it goes muzzle up, out of the dirt.
+        Hold::Rest(Act::Build) => (moved * laid(Vec3::new(-0.42, 0.90, 0.05), Vec3::new(0.9, 0.42, 0.0)), chest.1 + moved * Vec3::new(0.17, -0.30, 0.20)),
         // On its sling, muzzle down, flat against the back.
         Hold::Rest(_) => (moved * laid(Vec3::new(-0.42, -0.90, 0.05), Vec3::new(0.9, -0.42, 0.0)), chest.1 + moved * Vec3::new(0.13, 0.03, 0.185)),
         Hold::Throw => (sway * about(-0.25, 0.75, 0.0), chest.1 + Quat::from_rotation_y(twist * 0.5) * Vec3::new(-0.02, -0.28, -0.20)),
@@ -884,6 +931,24 @@ pub struct Limbs {
     since: f32,
     /// Nothing on the gun is out of its place.
     still: bool,
+    /// The hammer they're given the first time they need one.
+    tool: Option<Entity>,
+}
+
+/// What a hammer's made of: its handle and its head, along the way it points.
+#[derive(Resource)]
+struct Hammer([(Handle<Mesh>, Handle<StandardMaterial>, Transform); 3]);
+
+fn forge(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let mut mat = |c: Color, metallic: f32, perceptual_roughness: f32| mats.add(StandardMaterial { base_color: c, metallic, perceptual_roughness, ..default() });
+    let (ash, steel) = (mat(Color::srgb(0.46, 0.33, 0.20), 0.0, 0.7), mat(Color::srgb(0.30, 0.30, 0.31), 0.8, 0.42));
+    // (It points along -z, and strikes with what's below.)
+    let shaft = Transform::from_xyz(0.0, 0.0, -HAMMER * 0.5 + 0.02).with_rotation(Quat::from_rotation_x(FRAC_PI_2)).with_scale(Vec3::new(1.0, 1.0, 1.25));
+    commands.insert_resource(Hammer([
+        (meshes.add(Capsule3d::new(0.0125, HAMMER + 0.10).mesh().longitudes(12).latitudes(6).build()), ash, shaft),
+        (meshes.add(Cylinder::new(0.0155, 0.052).mesh().resolution(16).build()), steel.clone(), Transform::from_xyz(0.0, -0.022, -HAMMER)),
+        (meshes.add(Cuboid::new(0.016, 0.066, 0.026)), steel, Transform::from_xyz(0.0, 0.030, -HAMMER - 0.004).with_rotation(Quat::from_rotation_x(0.35))),
+    ]));
 }
 
 impl Limbs {
@@ -906,7 +971,7 @@ impl Limbs {
             e = up?;
         }
         let motion = Motion { clock: scav.index_u32() as f32 * 7.31 % 60.0, ..default() };
-        Some(Self { bones, base: (at.rotation, at.translation), motion, felt: (0, 0), since: 9.0, still: true })
+        Some(Self { bones, base: (at.rotation, at.translation), motion, felt: (0, 0), since: 9.0, still: true, tool: None })
     }
 }
 
@@ -996,6 +1061,7 @@ pub struct LimbsPlugin;
 
 impl Plugin for LimbsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(Startup, forge);
         app.add_systems(PostUpdate, sit_at_wheels.before(TransformSystems::Propagate));
         app.add_systems(PostUpdate, move_bodies.after(bevy::app::AnimationSystems).before(TransformSystems::Propagate));
     }
@@ -1016,16 +1082,19 @@ fn skull(sk: &Skeleton) -> Vec3 {
     sk.pos(HEAD) + (sk.pos(HEAD) - sk.pos(NECK)).normalize_or(Vec3::Y).lerp(Vec3::Y, 0.5) * 0.09
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn move_bodies(
+    mut commands: Commands,
+    kit: Res<Hammer>,
     time: Res<Time>,
     terrain: Res<Terrain>,
     colliders: Res<Colliders>,
-    mut scavs: Query<(&Transform, &mut Scav, &mut HeldGun, Option<&mut Limbs>, Option<&crate::ai::ScavRig>, Option<&LootBox>)>,
+    mut scavs: Query<(Entity, &Transform, &mut Scav, &mut HeldGun, Option<&mut Limbs>, Option<&crate::ai::ScavRig>, Option<&LootBox>)>,
     mut others: Query<(&mut Transform, Option<&mut Visibility>), Without<Scav>>,
     (children, parts): (Query<&Children>, Query<&crate::gun_anim::TheirPart>),
 ) {
     let dt = time.delta_secs();
-    for (root, mut s, mut held, limbs, rig, body) in &mut scavs {
+    for (who, root, mut s, mut held, limbs, rig, body) in &mut scavs {
         if s.dead {
             held.fall(root, &s, body, &terrain, &mut others, dt);
             continue;
@@ -1062,6 +1131,30 @@ fn move_bodies(
         if l.motion.landed > 0 {
             // A footstep to hear (audio.rs), as each foot comes down.
             s.walk = ((s.walk / 2.4).floor() + 1.0) * 2.4 + 0.01;
+        }
+        if l.motion.struck {
+            s.taps += 1;
+        }
+        let building = l.motion.hold == Hold::Rest(Act::Build) && l.motion.since > 0.3;
+        match l.tool.and_then(|t| others.get_mut(t).ok()) {
+            Some((mut t, v)) => {
+                if let Some(mut v) = v {
+                    v.set_if_neq(if building { Visibility::Inherited } else { Visibility::Hidden });
+                }
+                if building {
+                    let (r, wrist) = sk.at[ARM[1] + 2];
+                    // Along the thumb, out of the bottom of the fist.
+                    let (f, shaft) = (r * Vec3::X, r * Vec3::Z);
+                    let at = Transform { translation: root.translation + turn * (wrist + f * 0.085 + r * Vec3::Y * 0.022), rotation: turn * laid(shaft, -f), ..default() };
+                    *t = Transform::from_matrix(root.to_matrix().inverse() * at.to_matrix());
+                }
+            }
+            None if building && l.tool.is_none() => {
+                l.tool = Some(commands.spawn((Transform::default(), Visibility::Hidden, ChildOf(who))).with_children(|p| for (mesh, mat, at) in &kit.0 {
+                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), *at));
+                }).id());
+            }
+            None => {}
         }
         held.was = gun;
         if let Ok((mut t, v)) = others.get_mut(held.gun) {
@@ -1248,7 +1341,7 @@ mod tests {
     fn at_ease() -> Vec<Bit> {
         let rest = |act| Cue { step: true, hold: Hold::Rest(act), ..default() };
         let still = |secs, cue| Bit { cue, ..bit(secs, Vec2::ZERO) };
-        let bits = [bit(1.0, Vec2::ZERO), still(12.0, rest(Act::Sit)), bit(1.5, Vec2::ZERO), still(9.0, rest(Act::Warm)), still(9.0, rest(Act::Work)), still(9.0, rest(Act::Cook)), bit(1.0, Vec2::ZERO)];
+        let bits = [bit(1.0, Vec2::ZERO), still(12.0, rest(Act::Sit)), bit(1.5, Vec2::ZERO), still(9.0, rest(Act::Warm)), still(9.0, rest(Act::Work)), still(9.0, rest(Act::Cook)), still(9.0, rest(Act::Build)), bit(1.0, Vec2::ZERO)];
         bits.into()
     }
 

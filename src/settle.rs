@@ -11,6 +11,7 @@ use crate::{
     ai::{Role, Scav, ScavAssets, spawn_for},
     audio::{Sfx, SfxKind},
     building::{BaseGrid, BuildAssets, CELL, Make, Piece, Plan, ROOF_TOP, Slot, Structure, WALL_H, destroy, edge_pose, fence_foot, spawn_made},
+    campworks::{Act, Post},
     factions::{Side, Ties},
     items::{Item, ItemId, LootBox},
     physics::{ColKind, Collider, Colliders, Shape},
@@ -64,7 +65,7 @@ const ROOM: i32 = 6;
 const LEAST: i32 = 16;
 /// They get on with it while you're this close; further off the work's saved up, up to a limit.
 const CLOSE: f32 = 170.0;
-const SAVED: f32 = 900.0;
+const SAVED: f32 = 600.0;
 
 /// Friends of yours who live here, by their place in `folk::PEOPLE`.
 pub fn friends(t: &Ties) -> impl Iterator<Item = usize> + '_ {
@@ -93,13 +94,13 @@ impl Job {
     fn takes(&self) -> f32 {
         match self {
             Job::Put(p, _) => match p.piece {
-                Piece::Foundation => 34.0,
-                Piece::FarmPlot | Piece::Gate => 45.0,
-                Piece::Fence => 26.0,
-                _ => 20.0,
+                Piece::Foundation => 6.0,
+                Piece::FarmPlot | Piece::Gate => 8.0,
+                Piece::Fence => 4.5,
+                _ => 3.5,
             },
-            Job::Better(..) => 60.0,
-            Job::Mend(_) => 12.0,
+            Job::Better(..) => 9.0,
+            Job::Mend(_) => 4.0,
         }
     }
 }
@@ -230,18 +231,28 @@ pub fn house((i0, j0, door): (i32, i32, u8), terrain: &Terrain) -> Vec<Plan> {
     out
 }
 
-/// What's standing, for deciding what isn't.
+/// What's standing, or being seen to, for deciding what isn't.
 struct Standing<'a> {
     all: Vec<(Entity, &'a Structure)>,
     slots: &'a HashMap<Slot, Entity>,
+    busy: &'a [Job],
 }
 
 impl Standing<'_> {
     fn has(&self, p: &Plan) -> bool {
         match p.slot {
-            Slot::Free => self.all.iter().any(|(_, s)| s.piece == p.piece && s.plan.pos.distance(p.pos) < 0.8),
-            _ => self.slots.contains_key(&p.slot),
+            Slot::Free => self.all.iter().any(|(_, s)| s.piece == p.piece && s.plan.pos.distance(p.pos) < 0.8) || self.going_up().any(|b| b.piece == p.piece && b.pos.distance(p.pos) < 0.8),
+            _ => self.slots.contains_key(&p.slot) || self.going_up().any(|b| b.slot == p.slot),
         }
+    }
+
+    fn going_up(&self) -> impl Iterator<Item = &Plan> {
+        self.busy.iter().filter_map(|j| if let Job::Put(p, _) = j { Some(p) } else { None })
+    }
+
+    /// Whether somebody's at one that's there already.
+    fn seen_to(&self, e: Entity) -> bool {
+        self.busy.iter().any(|j| matches!(j, Job::Better(b, _) | Job::Mend(b) if *b == e))
     }
 }
 
@@ -299,7 +310,7 @@ fn choose_ground(camp: &mut Camp, people: usize, terrain: &Terrain, colliders: &
 /// What wants doing next.
 fn next(camp: &Camp, there: &Standing, terrain: &Terrain, colliders: &Colliders, road: impl Fn(Vec2) -> f32 + Copy) -> Option<Job> {
     // What's been knocked about comes first.
-    if let Some((e, _)) = there.all.iter().filter(|(_, s)| s.hp < s.piece.hp(s.make) * 0.97).min_by(|a, b| (a.1.hp / a.1.piece.hp(a.1.make)).total_cmp(&(b.1.hp / b.1.piece.hp(b.1.make)))) {
+    if let Some((e, _)) = there.all.iter().filter(|(e, s)| s.hp < s.piece.hp(s.make) * 0.97 && !there.seen_to(*e)).min_by(|a, b| (a.1.hp / a.1.piece.hp(a.1.make)).total_cmp(&(b.1.hp / b.1.piece.hp(b.1.make)))) {
         return Some(Job::Mend(*e));
     }
     let ring = camp.ring?;
@@ -352,7 +363,7 @@ fn next(camp: &Camp, there: &Standing, terrain: &Terrain, colliders: &Colliders,
                 (Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole, Make::Stone) => Some(3),
                 _ => None,
             };
-            there.all.iter().filter_map(|(e, s)| Some((rank(s)?, *e, s.piece.upgrade(s.make)?.0))).min_by_key(|r| (r.0, r.1)).map(|(_, e, m)| Job::Better(e, m))
+            there.all.iter().filter(|(e, _)| !there.seen_to(*e)).filter_map(|(e, s)| Some((rank(s)?, *e, s.piece.upgrade(s.make)?.0))).min_by_key(|r| (r.0, r.1)).map(|(_, e, m)| Job::Better(e, m))
         })
 }
 
@@ -364,8 +375,52 @@ fn whereabouts(info: Res<crate::building::BaseInfo>, mut ties: ResMut<Ties>) {
     }
 }
 
-/// The work itself, a job at a time.
-#[allow(clippy::too_many_arguments)]
+/// Somebody at something: what, where they stand to do it and which way they face.
+struct Shift {
+    who: Entity,
+    job: Job,
+    /// The middle of what they're putting up.
+    at: Vec3,
+    stand: Vec2,
+    /// Seconds of work still in it.
+    left: f32,
+    /// How long they've been getting there, and how long is long enough.
+    walked: f32,
+    patience: f32,
+    taps: u32,
+}
+
+/// What has to be up before a piece can go on it.
+fn storey(p: Piece) -> u8 {
+    match p {
+        Piece::Foundation => 0,
+        Piece::Wall | Piece::Doorway | Piece::Window | Piece::Loophole => 1,
+        Piece::Floor | Piece::Door => 2,
+        _ => 3,
+    }
+}
+
+/// Somewhere to stand by a piece, on the ground and not in anything, nearest to `from`.
+fn beside(at: Vec3, reach: f32, from: Vec2, terrain: &Terrain, colliders: &Colliders) -> Vec2 {
+    let room = |p: Vec2| {
+        !colliders.near(p, 3.0).iter().any(|c| {
+            let d = Quat::from_rotation_y(if let Shape::Box { yaw, .. } = c.shape { -yaw } else { 0.0 }) * (c.pos - Vec3::new(p.x, c.pos.y, p.y));
+            c.solid
+                && match c.shape {
+                    Shape::Cyl { r, .. } => d.xz().length() < r + 0.35,
+                    Shape::Box { half, .. } => d.x.abs() < half.x + 0.35 && d.z.abs() < half.z + 0.35,
+                }
+        })
+    };
+    let round = (0..12).map(|i| at.xz() + Vec2::from_angle(i as f32 * PI / 6.0) * reach);
+    let ok = |p: &Vec2| room(*p) && (terrain.height(p.x, p.y) - terrain.height(at.x, at.z)).abs() < 1.6 && terrain.height(p.x, p.y) > terrain.water_at(p.x, p.y);
+    round.filter(ok).min_by(|a, b| a.distance(from).total_cmp(&b.distance(from))).unwrap_or(at.xz() + (from - at.xz()).normalize_or(Vec2::Y) * reach)
+}
+
+/// The work itself. Everybody takes a job of their own, goes over to it and gets on with it, so
+/// twice the people is twice as quick. Whatever gets done while you're away, or by those who aren't
+/// about, is saved up and goes up as you get back.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn work(
     mut commands: Commands,
     (time, clock, mode): (Res<Time>, Res<DayClock>, Res<UiMode>),
@@ -373,82 +428,143 @@ fn work(
     (mut colliders, mut grid, mut ties): (ResMut<Colliders>, ResMut<BaseGrid>, ResMut<Ties>),
     mut structures: Query<(Entity, &mut Structure)>,
     me: Query<&Transform, With<Player>>,
-    mut hands: Query<(&mut Scav, &Transform), With<Settler>>,
+    mut hands: Query<(Entity, &mut Scav, &Transform, Has<Settler>)>,
     (mut sfx, mut notify): (MessageWriter<Sfx>, MessageWriter<Notify>),
     mut wait: Local<f32>,
     mut told: Local<bool>,
+    mut shifts: Local<Vec<Shift>>,
 ) {
     let people = living_here(&ties);
     if people == 0 || matches!(*mode, UiMode::Menu | UiMode::Dead) || crate::trailer::active() {
+        shifts.clear();
         return;
     }
     let dt = time.delta_secs();
-    // (A night's sleep is a night's sleep for them too, but they start early.)
-    ties.camp.work = (ties.camp.work + dt * clock.speed.clamp(1.0, 40.0) * people as f32).min(SAVED);
-    *wait -= dt;
     let (Some((base, _)), Ok(me)) = (ties.base, me.single()) else { return };
-    if *wait > 0.0 || me.translation.distance(base) > CLOSE {
+    let near = me.translation.distance(base) <= CLOSE;
+    // Anybody with something worse on their hands drops it, and somebody else can have it.
+    let fit = |s: &Scav| !s.dead && s.foe.is_none() && s.awareness < 0.5 && s.afar.is_none();
+    let theirs = |s: &Scav, lives: bool| lives || (s.follows && s.side == Side::Yours && me.translation.distance(base) < 45.0);
+    shifts.retain(|w| near && hands.get(w.who).is_ok_and(|(_, s, _, lives)| fit(s) && theirs(s, lives)));
+    // (A night's sleep is a night's sleep for them too, but they start early.)
+    let out = shifts.iter().filter(|w| hands.get(w.who).is_ok_and(|h| h.3)).count() as f32;
+    ties.camp.work = (ties.camp.work + dt * (clock.speed.clamp(1.0, 40.0) * people as f32 - out).max(0.0)).min(SAVED);
+    if !near {
         return;
     }
-    *wait = if ties.camp.rush { 0.0 } else { 0.8 };
-    if ties.camp.ring.is_none() {
-        let cells: Vec<_> = structures.iter().filter(|(_, s)| s.player_built).filter_map(|(_, s)| if let Slot::Cell(i, j) = s.slot { Some((i, j)) } else { None }).collect();
-        ties.camp.ring = lay_out(&cells).or_else(|| lay_out(&[((base.x / CELL).floor() as i32, (base.z / CELL).floor() as i32)]));
-    }
-    choose_ground(&mut ties.camp, people, &terrain, &colliders, base.xz());
-    let there = Standing { all: structures.iter().filter(|(_, s)| s.player_built).collect(), slots: &grid.slots };
-    let Some(job) = next(&ties.camp, &there, &terrain, &colliders, |p| REGION.road_dist(p)) else {
-        if !std::mem::replace(&mut *told, true) {
-            notify.write(Notify("There's nothing left to do on your base. They've put the kettle on.".into()));
-        }
-        ties.camp.work = 0.0;
-        return;
-    };
-    *told = false;
-    let standing = there.all.len();
-    let at = match job {
-        Job::Put(p, _) => p.pos,
-        Job::Better(e, _) | Job::Mend(e) => structures.get(e).map_or(base, |s| s.1.plan.pos),
-    };
-    // Whoever's nearest and not busy with something worse goes over to it.
-    if let Some((mut s, t)) = hands.iter_mut().filter(|(s, _)| !s.dead && s.foe.is_none() && s.awareness < 0.5).min_by(|a, b| a.1.translation.distance(at).total_cmp(&b.1.translation.distance(at))) {
-        let to = at + (base - at).with_y(0.0).normalize_or(Vec3::X) * 1.4;
-        if s.home.distance(to) > 1.0 {
-            (s.home, s.goal) = (to, to);
-        }
-        // They have to get there, unless they're having trouble with it.
-        if t.translation.distance(at) > 7.0 && ties.camp.work < job.takes() * 2.5 {
-            return;
-        }
-    }
-    if ties.camp.work < job.takes() {
-        return;
-    }
-    // Nobody gets walled in by a fence going up where they're standing.
-    if me.translation.xz().distance(at.xz()) < 2.0 && matches!(job, Job::Put(..)) {
-        return;
-    }
-    ties.camp.work -= job.takes();
-    if ties.camp.rush {
-        info!("{standing} pieces up, the next at {at}");
-    }
-    match job {
-        Job::Put(plan, make) => {
-            spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);
-        }
-        Job::Mend(e) => {
-            if let Ok((_, mut s)) = structures.get_mut(e) {
-                s.hp = s.piece.hp(s.make);
+
+    // ---- Those who are at it ----
+    let mut done: Vec<Job> = Vec::new();
+    let mut i = 0;
+    while i < shifts.len() {
+        let low = |w: &Shift| if let Job::Put(p, _) = w.job { storey(p.piece) } else { 9 };
+        // Nothing goes up on a floor that isn't there yet.
+        let early = shifts.iter().enumerate().any(|(j, o)| j != i && low(o) < low(&shifts[i]) && o.at.xz().distance(shifts[i].at.xz()) < CELL * 3.0);
+        let w = &mut shifts[i];
+        let Ok((_, mut s, t, _)) = hands.get_mut(w.who) else { continue };
+        let off = t.translation.xz().distance(w.stand);
+        let post = Post { at: w.stand, yaw: (t.translation.x - w.at.x).atan2(t.translation.z - w.at.z), act: Act::Build };
+        let there = s.posted && off < 0.8 || w.walked > w.patience;
+        if !there {
+            w.walked += dt;
+            if s.post.is_none_or(|p| p.act != Act::Build || p.at != w.stand) {
+                let goal = Vec3::new(w.stand.x, t.translation.y, w.stand.y);
+                (s.home, s.goal, s.mode, s.post, s.posted, s.stuck) = (goal, goal, crate::ai::Mode::Patrol, Some(post), false, 0.0);
+            }
+        } else {
+            w.left -= dt * clock.speed.clamp(1.0, 40.0);
+            if s.posted {
+                (s.post, s.idle_t) = (Some(post), 1.0);
             }
         }
-        Job::Better(e, make) => {
-            let Ok((_, s)) = structures.get(e) else { return };
-            let plan = s.plan;
-            destroy(&mut commands, &mut colliders, &mut grid, e, s);
-            spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);
+        if s.taps != w.taps {
+            w.taps = s.taps;
+            sfx.write(Sfx { kind: SfxKind::Tap, at: Some(s.hand) });
+        }
+        // Nobody gets walled in by a fence going up where they're standing.
+        let in_the_way = matches!(w.job, Job::Put(..)) && me.translation.xz().distance(w.at.xz()) < 2.0 && !ties.camp.rush;
+        if w.left <= 0.0 && !early && !in_the_way {
+            s.idle_t = 0.3;
+            done.push(shifts.swap_remove(i).job);
+        } else {
+            i += 1;
         }
     }
-    sfx.write(Sfx { kind: SfxKind::Build, at: Some(at) });
+
+    // ---- Those who aren't, and what's been saved up ----
+    *wait -= dt;
+    if *wait <= 0.0 || ties.camp.rush {
+        *wait = 0.35;
+        if ties.camp.ring.is_none() {
+            let cells: Vec<_> = structures.iter().filter(|(_, s)| s.player_built).filter_map(|(_, s)| if let Slot::Cell(i, j) = s.slot { Some((i, j)) } else { None }).collect();
+            ties.camp.ring = lay_out(&cells).or_else(|| lay_out(&[((base.x / CELL).floor() as i32, (base.z / CELL).floor() as i32)]));
+        }
+        choose_ground(&mut ties.camp, people, &terrain, &colliders, base.xz());
+        let mut idle: Vec<(Entity, Vec3, u32)> = hands.iter().filter(|(e, s, _, lives)| fit(s) && theirs(s, *lives) && !shifts.iter().any(|w| w.who == *e)).map(|(e, s, t, _)| (e, t.translation, s.taps)).collect();
+        // (A couple at a time: there's thinking in it.)
+        for _ in 0..3 {
+            if idle.is_empty() && ties.camp.work < 3.0 {
+                break;
+            }
+            let busy: Vec<Job> = shifts.iter().map(|w| w.job).chain(done.iter().copied()).collect();
+            let there = Standing { all: structures.iter().filter(|(_, s)| s.player_built).collect(), slots: &grid.slots, busy: &busy };
+            let Some(job) = next(&ties.camp, &there, &terrain, &colliders, |p| REGION.road_dist(p)) else {
+                if shifts.is_empty() && done.is_empty() {
+                    if !std::mem::replace(&mut *told, true) {
+                        notify.write(Notify("There's nothing left to do on your base. They've put the kettle on.".into()));
+                    }
+                    ties.camp.work = 0.0;
+                }
+                break;
+            };
+            *told = false;
+            // What's been saved up goes first, a piece at a time.
+            if ties.camp.work >= job.takes() && !matches!(job, Job::Put(p, _) if me.translation.xz().distance(p.pos.xz()) < 2.0 && !ties.camp.rush) {
+                ties.camp.work -= job.takes();
+                if ties.camp.rush {
+                    info!("{} pieces up", there.all.len());
+                }
+                done.push(job);
+                break;
+            }
+            let at = match job {
+                Job::Put(p, _) => p.pos,
+                Job::Better(e, _) | Job::Mend(e) => structures.get(e).map_or(base, |s| s.1.plan.pos),
+            };
+            // Whoever's nearest.
+            let Some(n) = (0..idle.len()).min_by(|a, b| idle[*a].1.distance(at).total_cmp(&idle[*b].1.distance(at))) else { break };
+            let (who, from, taps) = idle.swap_remove(n);
+            let reach = match job {
+                Job::Put(p, _) if matches!(p.piece, Piece::Foundation | Piece::Floor | Piece::Pitch) => CELL * 0.5 + 0.55,
+                Job::Put(p, _) if p.piece == Piece::FarmPlot => 1.9,
+                _ => 0.95,
+            };
+            let stand = beside(at, reach, from.xz(), &terrain, &colliders);
+            shifts.push(Shift { who, job, at, stand, left: job.takes(), walked: 0.0, patience: 3.0 + from.xz().distance(stand) / 2.2, taps });
+        }
+    }
+
+    for job in done {
+        let at = match job {
+            Job::Put(plan, make) => {
+                spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);
+                plan.pos
+            }
+            Job::Mend(e) => {
+                let Ok((_, mut s)) = structures.get_mut(e) else { continue };
+                s.hp = s.piece.hp(s.make);
+                s.plan.pos
+            }
+            Job::Better(e, make) => {
+                let Ok((_, s)) = structures.get(e) else { continue };
+                let plan = s.plan;
+                destroy(&mut commands, &mut colliders, &mut grid, e, s);
+                spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);
+                plan.pos
+            }
+        };
+        sfx.write(Sfx { kind: SfxKind::Build, at: Some(at) });
+    }
 }
 
 /// One set of hands to a hammer: whoever of you is nearest the base has them.
@@ -628,7 +744,7 @@ mod tests {
         assert_eq!((camp.houses.len(), camp.plots.len()), (2, 4));
         let mut jobs = 0;
         loop {
-            let there = Standing { all: built.iter().enumerate().map(|(i, s)| (Entity::from_raw_u32(i as u32 + 1).unwrap(), s)).collect(), slots: &slots };
+            let there = Standing { all: built.iter().enumerate().map(|(i, s)| (Entity::from_raw_u32(i as u32 + 1).unwrap(), s)).collect(), slots: &slots, busy: &[] };
             let Some(job) = next(&camp, &there, &terrain, &colliders, |_| 80.0) else { break };
             jobs += 1;
             assert!(jobs < 900, "they never finish: {job:?}");

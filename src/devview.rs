@@ -100,8 +100,9 @@ fn settle(
         ties.rev += 1;
         time.elapsed_secs()
     });
-    ties.camp.rush = true;
-    ties.camp.work = if time.elapsed_secs() - began < long { 900.0 } else { 0.0 };
+    // (After that they're left to do it by hand.)
+    ties.camp.rush = time.elapsed_secs() - began < long;
+    ties.camp.work = if ties.camp.rush { 900.0 } else { 0.0 };
 }
 
 /// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.

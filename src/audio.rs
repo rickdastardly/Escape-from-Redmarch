@@ -56,6 +56,8 @@ pub enum SfxKind {
     Hit(Surface),
     Swing,
     Build,
+    /// Somebody else's hammer.
+    Tap,
     Hurt,
     /// Rummaging through a container while searching it.
     Rummage,
@@ -406,6 +408,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 s.play(Play::new("impacts/metal", "", 0.25).pitch(1.25).at(e.at, 6.0));
                 Play::new("impacts/wood", "", 0.9)
             }
+            SfxKind::Tap => Play::new("impacts/wood", "plank", 0.55).pitch(1.3),
             SfxKind::Hurt => Play::new("impacts/flesh", "heavy", 1.0),
             SfxKind::Rummage => {
                 crate::trailer::log_shot("rummage");

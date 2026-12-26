@@ -4,6 +4,21 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 26 Dec: sights, reloads and quicker builders, demo build 33
+
+**Put right**
+
+- **Magazines, bolts and slides move again.** The new gun finish in build 32 stopped the game finding the parts that move, so your hands reloaded and the gun just sat there. The same goes for everybody else's guns, and for the magazine in your hand while you press rounds into it.
+- **Red dots and holographic sights work like real ones.** The dot used to be stuck to the glass, so it was off whenever the gun swayed, bobbed or kicked. Now it's always where the next round will go, and it slides about in the window as the gun moves. The glass is clear instead of milky, and it comes closer to your eye, so there's more to see through.
+
+**Your base**
+
+- **The people you recruit build about five times faster.** They used to share one job between all of them. Now everybody takes their own, jogs over and gets down on a knee with a hammer, so more people means a base goes up quicker.
+- **Friends who are with you lend a hand** while you're at your base, if anybody lives there.
+- **Walls don't go up before the floor they stand on.**
+
+---
+
 ### 26 Dec: somewhere safe to start, demo build 32
 
 **The place you start**

@@ -639,13 +639,16 @@ pub fn hip_pose(kind: HandKind) -> Transform {
 fn ads_pose(kind: HandKind, held: Option<&Item>) -> Transform {
     let sight = held.and_then(|i| crate::guns::sight_line(i.id, &i.mods));
     if let Some(s) = sight {
-        // The eye rises to look through the sight, at the same distance down the gun.
+        // The eye rises to look through the sight, and the gun comes back until the glass is close.
+        let away = held.and_then(|i| crate::guns::optic(&i.mods)).map_or(0.4, crate::guns::eye_relief);
+        // (Your hand's over the top of a shotgun's stock, so that stays further off.)
+        let away = if kind == HandKind::Mr133 { away + 0.09 } else { away };
         if kind == HandKind::Rifle {
-            return Transform::from_translation(-Vec3::new(s.x, s.y, 0.0) + Vec3::Z * (-0.46 - crate::guns::AK_NOTCH_Z));
+            return Transform::from_translation(-s - Vec3::Z * (away + crate::guns::AK_NOTCH_Z));
         }
         if let Some(m) = crate::arsenal::model(kind) {
-            let (g, p) = (m.grip(), m.ads_pose());
-            return Transform::from_xyz(-(g.x + s.x), -(g.y + s.y), p.translation.z);
+            let g = m.grip();
+            return Transform::from_translation(-(g + s) - Vec3::Z * away);
         }
     }
     match kind {

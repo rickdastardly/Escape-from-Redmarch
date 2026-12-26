@@ -141,6 +141,8 @@ pub struct Scav {
     /// got there.
     pub post: Option<crate::campworks::Post>,
     pub posted: bool,
+    /// Blows struck with a hammer, each of them heard (settle.rs).
+    pub taps: u32,
     /// The floor of the watchtower they're up, which they stay on.
     pub perch: Option<Vec3>,
     /// Somebody in a friend's game, not ours to move (coop.rs).
@@ -315,6 +317,7 @@ impl Scav {
             skull: Vec3::Y * 1.66,
             post: None,
             posted: false,
+            taps: 0,
             perch: None,
             afar: None,
             wounds: Vec::new(),
@@ -1243,7 +1246,10 @@ fn act(
         };
         // And those with you keep to you: at a run if they've fallen behind.
         let mut late = 1.0f32;
-        if s.follows {
+        // (Lending a hand with your base while you're there, they get on with that.)
+        let building = s.post.is_some_and(|p| p.act == crate::campworks::Act::Build);
+        let follows = s.follows && !building;
+        if follows {
             let gap = pos.distance(you.at);
             s.home = you.at;
             if gap > 38.0 && s.mode != Mode::Idle && s.mode != Mode::Patrol && !s.sees {
@@ -1264,11 +1270,14 @@ fn act(
             // Falling behind, they jog to catch up.
             speed = if pos.distance(at) > 9.0 { 2.8 } else { 1.6 };
         }
-        if s.follows {
+        if building {
+            speed = 3.1;
+        }
+        if follows {
             speed = late;
         }
         // Whatever they were at, this comes first.
-        if s.post.is_some() && (!matches!(s.mode, Mode::Idle | Mode::Patrol) || s.follows || s.stung.1 > 0.0) {
+        if s.post.is_some() && (!matches!(s.mode, Mode::Idle | Mode::Patrol) || follows || s.stung.1 > 0.0) {
             (s.post, s.posted) = (None, false);
         }
         match s.mode {
@@ -1746,7 +1755,7 @@ impl Scav {
         use crate::campworks::Act;
         let calm = self.posted && !self.aiming && !self.crouch && matches!(self.mode, Mode::Idle);
         // (A gun won't go over a shoulder with a pack on it.)
-        self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (*a == Act::Sit || self.pack.is_none()))
+        self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (matches!(a, Act::Sit | Act::Build) || self.pack.is_none()))
     }
 
     pub fn pose(&self, at: Vec3) -> Pose {

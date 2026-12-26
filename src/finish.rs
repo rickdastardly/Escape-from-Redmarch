@@ -7,6 +7,7 @@
 use crate::{guns::{GunKit, PlayerGun}, items::Inventory};
 use bevy::{
     asset::embedded_asset,
+    ecs::query::QueryData,
     mesh::MeshTag,
     pbr::{ExtendedMaterial, MaterialExtension},
     platform::collections::HashMap,
@@ -36,6 +37,36 @@ impl MaterialExtension for Finish {
 /// The better material made from each plain one, so guns that look alike still share it.
 #[derive(Resource, Default)]
 struct Made(HashMap<AssetId<StandardMaterial>, Handle<GunMaterial>>);
+
+/// What a piece was made of before it was given a finish.
+#[derive(Component, Clone)]
+struct Before(Handle<StandardMaterial>);
+
+/// What a piece of a gun is made of, whether or not it's been given its finish yet. Anything that
+/// goes looking for parts asks for this: `MeshMaterial3d<StandardMaterial>` is gone once it has.
+#[derive(QueryData)]
+pub struct MadeOf {
+    plain: AnyOf<(&'static MeshMaterial3d<StandardMaterial>, &'static Before)>,
+    done: Option<(&'static MeshMaterial3d<GunMaterial>, &'static MeshTag)>,
+}
+
+impl MadeOfItem<'_, '_> {
+    pub fn plain(&self) -> Handle<StandardMaterial> {
+        match self.plain {
+            (Some(m), _) => m.0.clone(),
+            (_, Some(b)) => b.0.clone(),
+            _ => default(),
+        }
+    }
+
+    /// Make another piece of the same stuff, as worn as this one.
+    pub fn put_on(&self, other: &mut EntityCommands) {
+        match self.done {
+            Some((m, worn)) => other.insert((m.clone(), worn.clone())),
+            None => other.insert(MeshMaterial3d(self.plain())),
+        };
+    }
+}
 
 /// A piece of one of the guns in your own hands, whose wear follows the real thing.
 #[derive(Component)]
@@ -95,7 +126,7 @@ fn put_on(
         // Other people's have seen some use, no two the same amount.
         let worn = if mine { FRESH } else { 70 + (kit.index_u32().wrapping_mul(2_654_435_761) >> 25) };
         let mut c = commands.entity(e);
-        c.remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(gun), MeshTag::new(worn)));
+        c.remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(gun), Before(m.0.clone()), MeshTag::new(worn)));
         if mine {
             c.insert(Mine(kit));
         }
@@ -117,4 +148,10 @@ fn wear(inv: Res<Inventory>, kits: Query<&GunKit>, mut mine: Query<(&Mine, &mut 
             tag.set_if_neq(MeshTag::new(worn));
         }
     }
+}
+
+/// A piece that's been given its finish, for trying what looks for parts on.
+#[cfg(test)]
+pub fn finished() -> impl Bundle {
+    (Before(default()), MeshMaterial3d::<GunMaterial>(default()), MeshTag::new(FRESH))
 }

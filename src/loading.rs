@@ -5,6 +5,7 @@
 use crate::{
     UiMode,
     arsenal::PISTOL_GRIP,
+    finish::MadeOf,
     gun_anim::{LeftArm, Moving, Role, upright},
     guns::ARMS,
     items::{Inventory, ItemId},
@@ -155,8 +156,8 @@ fn build(
     mut commands: Commands,
     mut s: ResMut<Showing>,
     holder: Query<Entity, With<Mag>>,
-    parts: Query<(Entity, &Moving, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf)>,
-    bodies: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &Transform)>,
+    parts: Query<(Entity, &Moving, &Mesh3d, MadeOf, &ChildOf)>,
+    bodies: Query<(&Mesh3d, MadeOf, &Transform)>,
     (parents, children, names, vms): (Query<&ChildOf>, Query<&Children>, Query<&Name>, Query<&ViewModel>),
 ) {
     let (Some(w), Ok(holder)) = (s.now, holder.single()) else { return };
@@ -172,9 +173,9 @@ fn build(
         if role.0 != Role::Magazine || !parents.iter_ancestors(e).any(|a| vms.get(a).is_ok_and(|v| v.0 == shape.of)) || !named() {
             continue;
         }
-        commands.spawn((mesh.clone(), mat.clone(), base, NotShadowCaster, ChildOf(holder)));
+        mat.put_on(&mut commands.spawn((mesh.clone(), base, NotShadowCaster, ChildOf(holder))));
         for (mesh, mat, t) in children.get(e).into_iter().flatten().filter_map(|c| bodies.get(*c).ok()) {
-            commands.spawn((mesh.clone(), mat.clone(), base * *t, NotShadowCaster, ChildOf(holder)));
+            mat.put_on(&mut commands.spawn((mesh.clone(), base * *t, NotShadowCaster, ChildOf(holder))));
         }
         s.built = Some(w.mag);
     }

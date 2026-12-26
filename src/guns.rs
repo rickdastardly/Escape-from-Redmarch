@@ -477,6 +477,16 @@ const RIFLE_GRIP_IN_KIT: Vec3 = Vec3::new(0.0, -0.064, 0.121);
 /// space, grip space for the downloaded guns, the view model's for the P38). None for parts that
 /// come with the AKM kit, or that only change something already there.
 pub fn place(gun: ItemId, part: ItemId) -> Option<Transform> {
+    let t = stands(gun, part)?;
+    // Shorter and wider than they were made, so there's more to see through them.
+    Some(match part {
+        RedDot => t.with_scale(Vec3::new(1.12, 1.12, 0.68)),
+        HoloSight => t.with_scale(Vec3::new(1.06, 1.06, 0.72)),
+        _ => t,
+    })
+}
+
+fn stands(gun: ItemId, part: ItemId) -> Option<Transform> {
     let at = Transform::from_xyz;
     Some(match (gun, part) {
         (Rifle, Suppressor762) => at(0.0, -0.0515, -0.462),
@@ -552,7 +562,16 @@ pub fn sight_line(gun: ItemId, mods: &[ItemId]) -> Option<Vec3> {
         HoloSight => HOLO_AXIS,
         _ => DOT_AXIS,
     };
-    place(gun, sight).map(|t| t.translation + Vec3::Y * axis)
+    place(gun, sight).map(|t| t.transform_point(Vec3::Y * axis))
+}
+
+/// How far in front of your eye a sight you look through sits when you're aiming.
+pub fn eye_relief(sight: ItemId) -> f32 {
+    match sight {
+        RedDot => 0.205,
+        HoloSight => 0.225,
+        _ => 0.30,
+    }
 }
 
 /// How far the muzzle device sticks out past the factory muzzle.
@@ -621,6 +640,82 @@ pub struct PlayerGun;
 #[derive(Component)]
 pub struct Fitted(pub ItemId);
 
+/// The lit mark in a sight on one of your own guns, kept where the rounds will go (see `steer`).
+#[derive(Component)]
+struct Reticle(ItemId);
+
+/// Where the glass with the mark in it is, in the sight's own space, and half its size.
+fn window(sight: ItemId) -> (Vec3, Vec2) {
+    if sight == HoloSight { (Vec3::new(0.0, HOLO_AXIS, -0.0268), Vec2::new(0.0165, 0.0135)) } else { (Vec3::new(0.0, DOT_AXIS, -0.0232), Vec2::splat(0.0114)) }
+}
+
+/// Where the mark shows in the glass, and how many times its size. `from` is from the sight's space
+/// to the eye's, and `aim` is where the gun points as you see it. None if it's off the glass.
+fn mark(sight: ItemId, from: Mat4, aim: Vec3) -> Option<(Vec3, f32)> {
+    let (at, half) = window(sight);
+    let to = from.inverse();
+    let (eye, d) = (to.transform_point3(Vec3::ZERO), to.transform_vector3(aim));
+    if d.z >= -1e-4 {
+        return None;
+    }
+    let t = (at.z - eye.z) / d.z;
+    let p = eye + d * t;
+    let off = (p.truncate() - at.truncate()) / half;
+    let inside = if sight == HoloSight { off.abs().max_element() < 1.0 } else { off.length() < 1.0 };
+    (t > 0.05 && inside).then_some((p, t / (eye_relief(sight) - at.z)))
+}
+
+/// What a real one does with mirrors: the mark is as far off as what you're aiming at, so however
+/// the gun sways, jolts or kicks behind the glass, it's on the spot the next round goes to.
+fn steer(
+    hands: Res<Hands>,
+    bench: Res<crate::bench::Bench>,
+    mut marks: Query<(Entity, &Reticle, &mut Transform, &mut Visibility)>,
+    places: Query<(&Transform, &ChildOf), Without<Reticle>>,
+    parents: Query<&ChildOf>,
+    eyes: Query<(), With<crate::player::PlayerCamera>>,
+) {
+    let aim = Quat::from_rotation_y(hands.point.x) * Quat::from_rotation_x(hands.point.y) * Vec3::NEG_Z;
+    for (e, r, mut t, mut vis) in &mut marks {
+        let home = window(r.0).0;
+        if bench.open {
+            t.set_if_neq(Transform::from_translation(home));
+            vis.set_if_neq(Visibility::Inherited);
+            continue;
+        }
+        let (mut from, mut at) = (Mat4::IDENTITY, parents.get(e).map(|p| p.parent()).ok());
+        while let Some(up) = at.filter(|a| !eyes.contains(*a)) {
+            let Ok((place, p)) = places.get(up) else { break };
+            from = place.to_matrix() * from;
+            at = Some(p.parent());
+        }
+        let shown = mark(r.0, from, aim);
+        if let Some((p, big)) = shown {
+            t.set_if_neq(Transform::from_translation(p).with_scale(Vec3::splat(big)));
+        }
+        vis.set_if_neq(if shown.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// The front glass of a sight is coated: next to nothing shows in it but what's behind it.
+fn clear_glass(art: Res<PartArt>, mut mats: ResMut<Assets<StandardMaterial>>, mut done: Local<bool>) {
+    if *done || art.parts.is_empty() {
+        return;
+    }
+    let panes: Vec<_> = ["RedDot", "HoloSight"].iter().flat_map(|n| art.pieces(n)).map(|p| p.1.clone()).collect();
+    if panes.iter().any(|h| mats.get(h).is_none()) {
+        return;
+    }
+    *done = true;
+    for h in panes {
+        if mats.get(&h).is_some_and(|m| m.alpha_mode == AlphaMode::Blend)
+            && let Some(mut m) = mats.get_mut(&h)
+        {
+            (m.reflectance, m.perceptual_roughness, m.base_color) = (0.0, 1.0, Color::linear_rgba(0.10, 0.16, 0.30, 0.045));
+        }
+    }
+}
+
 /// Where a weapon light shines from, in the part's own space.
 pub const LAMP: Vec3 = Vec3::new(-0.0235, -0.0095, -0.044);
 
@@ -632,6 +727,25 @@ pub struct PartArt {
     dot: (Handle<Mesh>, Handle<StandardMaterial>),
     /// The holographic sight's ring and the dot inside it.
     ring: [Handle<Mesh>; 2],
+    /// What the insides of those two are lined with: flat black, as the real ones are, or the sky
+    /// shines off them and washes out what you're looking at.
+    lining: ([Handle<Mesh>; 2], Handle<StandardMaterial>),
+}
+
+/// The sides of a hole right through a sight, `edge` being its outline and `z` where it starts and
+/// stops.
+fn lining(edge: &[Vec2], z: [f32; 2]) -> Mesh {
+    let n = edge.len();
+    let (mut at, mut out, mut idx) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..n {
+        let (a, b) = (edge[i], edge[(i + 1) % n]);
+        let way = (b - a).perp().normalize_or(Vec2::Y);
+        let first = at.len() as u32;
+        at.extend([a.extend(z[0]), b.extend(z[0]), b.extend(z[1]), a.extend(z[1])]);
+        out.extend([way.extend(0.0); 4]);
+        idx.extend([0, 1, 2, 0, 2, 3].map(|k| first + k));
+    }
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, out).with_inserted_indices(bevy::mesh::Indices::U32(idx))
 }
 
 impl PartArt {
@@ -642,16 +756,23 @@ impl PartArt {
 }
 
 fn load_parts(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let round: Vec<Vec2> = (0..64).map(|i| Vec2::new(0.0, DOT_AXIS) + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 64.0) * 0.0119).collect();
+    // (As it's cut in tools/build_attachments.py, a hair smaller.)
+    let square: Vec<Vec2> = [(0.0160, 0.0205), (0.0178, 0.0225), (0.0178, 0.0458), (0.0140, 0.0494), (-0.0140, 0.0494), (-0.0178, 0.0458), (-0.0178, 0.0225), (-0.0160, 0.0205)].map(|(x, y)| Vec2::new(x * 0.955, 0.035 + (y - 0.035) * 0.955)).into();
     commands.insert_resource(PartArt {
         file: server.load(ATTACHMENTS),
         parts: default(),
         // The red dot's dot: a disc on the front glass, facing the eye. Emissive isn't scaled by
         // exposure, so this is a display brightness that holds up against a bright sky.
         dot: (
-            meshes.add(Circle::new(0.0015).mesh().resolution(24).build()),
-            mats.add(StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(3.2, 0.1, 0.05), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
+            meshes.add(Circle::new(0.0013).mesh().resolution(24).build()),
+            mats.add(StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(4.5, 0.06, 0.03), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
         ),
-        ring: [meshes.add(Annulus::new(0.0056, 0.0063).mesh().resolution(48).build()), meshes.add(Circle::new(0.0009).mesh().resolution(20).build())],
+        ring: [meshes.add(Annulus::new(0.0052, 0.0058).mesh().resolution(48).build()), meshes.add(Circle::new(0.0008).mesh().resolution(20).build())],
+        lining: (
+            [meshes.add(lining(&round, [0.0318, -0.0353])), meshes.add(lining(&square, [0.0036, -0.0337]))],
+            mats.add(StandardMaterial { base_color: Color::linear_rgb(0.003, 0.003, 0.003), unlit: true, cull_mode: None, ..default() }),
+        ),
     });
 }
 
@@ -716,7 +837,8 @@ pub struct GunsPlugin;
 
 impl Plugin for GunsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, load_parts).add_systems(Update, (lift_finishes, index_parts, follow_inventory, dress_guns, move_muzzles, no_view_shadows, show_arms).chain());
+        app.add_systems(Startup, load_parts).add_systems(Update, (lift_finishes, index_parts, follow_inventory, dress_guns, move_muzzles, no_view_shadows, show_arms, clear_glass).chain());
+        app.add_systems(PostUpdate, steer.before(TransformSystems::Propagate));
     }
 }
 
@@ -802,6 +924,12 @@ fn dress_guns(
             let name = format!("{part:?}");
             let Some(pieces) = art.parts.get(&format!("{name}@{:?}", kit.gun)).or_else(|| art.parts.get(&name)) else { continue };
             commands.entity(root).with_children(|c| {
+                let lit = |p: &mut ChildSpawnerCommands, m: &Handle<Mesh>| {
+                    let mut e = p.spawn((Mesh3d(m.clone()), MeshMaterial3d(art.dot.1.clone()), Transform::from_translation(window(part).0), NotShadowCaster));
+                    if mine {
+                        e.insert((Reticle(part), Visibility::Hidden));
+                    }
+                };
                 c.spawn((Fitted(part), at, Visibility::Inherited)).with_children(|p| {
                     if part == WeaponLight && mine {
                         p.spawn(crate::optics::lamp());
@@ -809,13 +937,17 @@ fn dress_guns(
                     for (mesh, mat) in pieces {
                         p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone())));
                     }
+                    if matches!(part, RedDot | HoloSight) {
+                        let (shape, black) = &art.lining;
+                        p.spawn((Mesh3d(shape[(part == HoloSight) as usize].clone()), MeshMaterial3d(black.clone()), NotShadowCaster));
+                    }
                     if part == HoloSight {
                         for m in &art.ring {
-                            p.spawn((Mesh3d(m.clone()), MeshMaterial3d(art.dot.1.clone()), Transform::from_xyz(0.0, HOLO_AXIS, -0.0268), NotShadowCaster));
+                            lit(p, m);
                         }
                     }
                     if part == RedDot {
-                        p.spawn((Mesh3d(art.dot.0.clone()), MeshMaterial3d(art.dot.1.clone()), Transform::from_xyz(0.0, DOT_AXIS, -0.0232), NotShadowCaster));
+                        lit(p, &art.dot.0);
                     }
                 });
             });
@@ -942,6 +1074,25 @@ mod tests {
         }
         // A sight with nothing to stand on isn't offered.
         assert!(!suggest(&Item::new(Ak74m, 1), Goal::Long, |p| p == LongScope).contains(&LongScope));
+    }
+
+    /// However the gun's been knocked about, the mark is on what the next round will hit.
+    #[test]
+    fn the_dot_is_where_the_rounds_go() {
+        for sight in [RedDot, HoloSight] {
+            let at = Transform::from_translation(Vec3::new(0.0, 0.0, -eye_relief(sight)) - Vec3::Y * window(sight).0.y);
+            let (p, big) = mark(sight, at.to_matrix(), Vec3::NEG_Z).unwrap();
+            assert!(p.distance(window(sight).0) < 1e-5 && (big - 1.0).abs() < 1e-3, "{sight:?}: {p} {big}");
+            for (shift, point) in [(Vec3::new(0.004, -0.003, 0.02), Vec2::new(0.01, 0.0)), (Vec3::new(-0.006, 0.004, -0.01), Vec2::new(-0.02, 0.01))] {
+                let turn = Quat::from_rotation_y(point.x) * Quat::from_rotation_x(point.y);
+                let aim = turn * Vec3::NEG_Z;
+                let from = Transform::from_rotation(turn) * Transform { translation: at.translation + shift, rotation: Quat::from_rotation_z(0.05), ..default() };
+                let (p, _) = mark(sight, from.to_matrix(), aim).unwrap();
+                assert!(from.transform_point(p).normalize().dot(aim) > 0.999999);
+            }
+            // Held down by your side there's nothing in it.
+            assert!(mark(sight, Transform::from_xyz(0.13, -0.11, -0.32).to_matrix(), Vec3::NEG_Z).is_none());
+        }
     }
 
     #[test]
