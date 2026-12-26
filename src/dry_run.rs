@@ -10,6 +10,8 @@
 //! gets up, saves, loads and fetches everything, and adds up whether any of it went missing.
 //! `HOLDOUT_MONKEY=beds` opens everything there is to open in the shelter, closing each with Escape,
 //! sleeps in its bunk till morning, and then in a bed in a house, a hospital and a hotel.
+//! `HOLDOUT_MONKEY=build` puts up a floor, a doorway, a door and a box, betters them, saves, loads,
+//! and takes them all down again, from the menu and with an axe, and counts what it gets back.
 //! No window and nothing drawn, like the monkey (monkey.rs), whose rules it runs by.
 
 use crate::{
@@ -1157,6 +1159,245 @@ fn turn_in(
     }
     for k in want.iter().filter(|k| !b.held.contains(k)) {
         send.set(Held::Key(*k), true, w);
+    }
+    b.held = want;
+}
+
+/// Second thoughts (`HOLDOUT_MONKEY=build`).
+#[derive(Resource, Default)]
+struct Rethink {
+    n: usize,
+    t: f32,
+    held: Vec<Held>,
+    /// The middle of the floor, with its y on the ground there.
+    mid: Vec3,
+    /// What you had to begin with.
+    had: Vec<(ItemId, u32)>,
+    heard: String,
+    stood: usize,
+    failed: u32,
+}
+
+pub fn rethink(app: &mut App) {
+    app.init_resource::<Rethink>().add_systems(First, think_again.after(bevy::ecs::message::MessageUpdateSystems));
+}
+
+/// One thing after another: where to look from the middle of the floor, and what to do there.
+#[derive(Clone, Copy, Debug)]
+enum Work {
+    Put(crate::building::Piece),
+    Better,
+    /// Shut the menu, save, load, and open it again.
+    Later,
+    Down,
+    Hew,
+}
+
+const FLOOR: Vec3 = Vec3::new(0.0, 0.0, 1.3);
+const EDGE: Vec3 = Vec3::new(0.0, 0.3, 1.45);
+const FACE: Vec3 = Vec3::new(0.0, 1.3, 1.5);
+const ASIDE: Vec3 = Vec3::new(1.6, 0.1, 3.3);
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn think_again(
+    mut b: ResMut<Rethink>,
+    mut send: Send,
+    window: Query<Entity, With<PrimaryWindow>>,
+    mut player: Query<(&mut Player, &mut Transform)>,
+    (binds, mode, colliders): (Res<Binds>, Res<UiMode>, Res<Colliders>),
+    (mut inv, mut body, mut vitals, terrain): (ResMut<Inventory>, ResMut<crate::health::Body>, ResMut<Vitals>, Option<Res<Terrain>>),
+    mut build: ResMut<crate::building::BuildState>,
+    built: Query<&crate::building::Structure>,
+    lying: Query<&LootBox, With<crate::drops::Dropped>>,
+    mut told: MessageReader<crate::Notify>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    use crate::building::{PIECES, Piece};
+    const WORK: [(Work, Vec3); 22] = [
+        (Work::Put(Piece::Foundation), FLOOR),
+        (Work::Put(Piece::Doorway), EDGE),
+        (Work::Put(Piece::Door), EDGE),
+        (Work::Better, FACE),
+        (Work::Better, FACE),
+        (Work::Put(Piece::Storage), ASIDE),
+        (Work::Later, FACE),
+        (Work::Down, ASIDE),
+        (Work::Down, FACE),
+        (Work::Put(Piece::Door), EDGE),
+        (Work::Better, FACE),
+        // (The floor, and all that stands on it.)
+        (Work::Down, Vec3::new(0.0, 0.12, 1.5)),
+        (Work::Put(Piece::Foundation), FLOOR),
+        (Work::Put(Piece::Wall), EDGE),
+        (Work::Better, FACE),
+        (Work::Put(Piece::Storage), ASIDE),
+        (Work::Later, FACE),
+        (Work::Hew, FACE),
+        (Work::Hew, Vec3::new(0.0, 0.12, 1.5)),
+        (Work::Hew, ASIDE),
+        (Work::Put(Piece::Foundation), FLOOR),
+        (Work::Down, Vec3::new(0.0, 0.12, 1.5)),
+    ];
+    let (Ok(w), Ok((mut p, mut tr)), Some(terrain)) = (window.single(), player.single_mut(), terrain) else { return };
+    let b = &mut *b;
+    for n in told.read() {
+        b.heard += &n.0;
+        b.heard += ". ";
+    }
+    if b.n == 0 && *mode != UiMode::Play || *mode == UiMode::Menu {
+        return;
+    }
+    let (was, now) = (b.t, b.t + STEP);
+    b.t = now;
+    let at = |s: f32| was < s && now >= s;
+    let during = |s: f32| (s..s + 0.1).contains(&now);
+    let mut want: Vec<Held> = Vec::new();
+    let key = |a: Action| Held::Key(binds.key(a));
+    let mut done: Option<Result<String, String>> = None;
+    (*body, *vitals) = default();
+    let yours = built.iter().filter(|s| s.player_built).count();
+    if b.n == 0 {
+        if at(4.0) {
+            // Somewhere level with nothing on it.
+            let cell = crate::building::CELL;
+            let spots = (-12..12).flat_map(|i| (-12..12).map(move |j| (Vec2::new(i as f32, j as f32) + 0.5) * cell));
+            let level = |c: &Vec2| {
+                let h: Vec<f32> = (0..25).map(|k| terrain.height(c.x + (k % 5 - 2) as f32 * 1.4, c.y + (k / 5 - 1) as f32 * 1.4)).collect();
+                h.iter().cloned().fold(f32::MIN, f32::max) - h.iter().cloned().fold(f32::MAX, f32::min)
+            };
+            let best = spots.filter(|c| colliders.near(*c, 6.0).is_empty() && crate::folk::ROUND_THE_SHELTER.iter().all(|f| f.1.distance(*c) > 14.0)).min_by(|a, c| level(a).total_cmp(&level(c))).expect("somewhere level");
+            b.mid = Vec3::new(best.x, terrain.height(best.x, best.y), best.y);
+            info!("BUILD at {:.1}, {:.2} m from level", b.mid, level(&best));
+            *inv = Inventory::starter();
+            let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
+            for r in [crate::items::GridRef::Backpack, crate::items::GridRef::Rig] {
+                if let Some(g) = inv.grid_mut(r) {
+                    g.items.clear();
+                }
+            }
+            for (id, n) in PIECES.iter().filter(|p| matches!(p, Piece::Foundation | Piece::Doorway | Piece::Door | Piece::Wall | Piece::Storage)).flat_map(|p| p.worth(crate::building::Make::Stone)) {
+                let mut n = n as u32 * 2;
+                while n > 0 {
+                    let some = n.min(id.def().stack.max(1) as u32);
+                    if inv.add(Item::new(id, some as u16)).is_some() {
+                        info!("BUILD no room for {} {}", some, id.def().name);
+                    }
+                    n -= some;
+                }
+            }
+            tr.translation = Vec3::new(b.mid.x, terrain.height(b.mid.x, b.mid.z + 2.9) + 0.1, b.mid.z + 2.9);
+        }
+        if at(4.5) {
+            let tally = |id: ItemId| (id, inv.count(id));
+            b.had = PIECES.iter().flat_map(|p| p.worth(crate::building::Make::Armour)).map(|c| tally(c.0)).collect();
+            b.had.sort_by_key(|c| format!("{:?}", c.0));
+            b.had.dedup();
+            want.push(key(Action::BuildMode));
+        }
+        if at(6.0) {
+            (b.n, b.t) = (1, 0.0);
+        }
+    } else if let Some(&(what, look)) = WORK.get(b.n - 1) {
+        let mut look = b.mid + look;
+        look.y += terrain.height(look.x, look.z) - b.mid.y;
+        let to = look - (tr.translation + Vec3::Y * p.eye());
+        (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), to.y.atan2(to.xz().length()));
+        let over = build.over.map(|o| format!("{:?} of {:?}", o.piece, o.make));
+        match what {
+            Work::Put(piece) => {
+                build.sel = PIECES.iter().position(|q| *q == piece).unwrap();
+                if during(0.5) {
+                    want.push(Held::Mouse(MouseButton::Left));
+                }
+                if at(0.45) {
+                    b.stood = yours;
+                }
+                if at(1.2) {
+                    done = Some(if yours == b.stood + 1 { Ok(format!("{yours} standing")) } else { Err(format!("not put up: {:?} {:?}", build.reason, build.fail)) });
+                }
+            }
+            Work::Better => {
+                if during(0.5) {
+                    want.push(key(Action::Upgrade));
+                }
+                if at(1.2) {
+                    done = Some(if build.over.is_some_and(|o| o.make != crate::building::Make::Wood) { Ok(over.unwrap()) } else { Err(format!("{over:?} {:?}", build.fail)) });
+                }
+            }
+            Work::Later => {
+                if during(0.3) || during(10.0) {
+                    want.push(key(Action::BuildMode));
+                }
+                if during(1.0) {
+                    want.push(key(Action::QuickSave));
+                }
+                if during(3.0) {
+                    want.push(key(Action::QuickLoad));
+                }
+                if at(11.0) {
+                    done = Some(if yours > 1 && build.active { Ok(format!("loaded, {yours} standing, looking at {over:?}")) } else { Err(format!("{yours} standing after loading, menu open: {}", build.active)) });
+                }
+            }
+            Work::Down => {
+                if during(0.5) {
+                    want.push(key(Action::Demolish));
+                }
+                if at(1.2) {
+                    done = Some(if b.heard.contains("taken down") { Ok(b.heard.clone()) } else { Err(format!("looking at {over:?}: {:?} {}", build.fail, b.heard)) });
+                }
+            }
+            Work::Hew => {
+                if during(0.1) && build.active {
+                    want.push(key(Action::BuildMode));
+                }
+                if during(0.6) && inv.hands.and_then(|u| inv.find(u)).is_none_or(|i| i.id != ItemId::Hatchet) {
+                    want.push(key(Action::Hatchet));
+                }
+                if now > 2.0 {
+                    want.push(Held::Mouse(MouseButton::Left));
+                }
+                if b.heard.contains("taken down") {
+                    done = Some(Ok(format!("{} ({now:.0} s)", b.heard)));
+                } else if now > 40.0 {
+                    done = Some(Err(format!("still up after {now:.0} s: {:?}", b.heard)));
+                }
+            }
+        }
+        if let Some(end) = done {
+            match end {
+                Ok(s) => info!("BUILD ok     {what:?}: {s}"),
+                Err(s) => {
+                    b.failed += 1;
+                    info!("BUILD FAILED {what:?}: {s}");
+                }
+            }
+            (b.n, b.t, b.heard) = (b.n + 1, 0.0, String::new());
+            want.clear();
+            // From chopping back to the menu.
+            if matches!(what, Work::Hew) && !matches!(WORK.get(b.n - 1), Some((Work::Hew, _))) {
+                want.push(key(Action::BuildMode));
+            }
+        }
+    } else if at(1.0) {
+        for (id, n) in &b.had {
+            let here = inv.count(*id) + lying.iter().map(|l| l.grid.count(*id)).sum::<u32>();
+            if here != *n {
+                b.failed += 1;
+                info!("BUILD FAILED {n} {} to begin with, {here} at the end", id.def().name);
+            }
+        }
+        if yours > 0 {
+            b.failed += 1;
+            info!("BUILD FAILED {yours} still standing");
+        }
+        info!("BUILD finished: {} failed, {} kinds of material counted", b.failed, b.had.len());
+        exit.write(AppExit::Success);
+    }
+    for k in b.held.iter().filter(|k| !want.contains(k)) {
+        send.set(*k, false, w);
+    }
+    for k in want.iter().filter(|k| !b.held.contains(k)) {
+        send.set(*k, true, w);
     }
     b.held = want;
 }

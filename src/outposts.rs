@@ -305,6 +305,8 @@ pub fn round_the_fire(b: &mut Builder, o: &Spot, ground: &dyn Fn(f32, f32) -> Ve
             crate::household::deliver(b, j, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(dice.random_range(0.0..6.0))));
         }
     }
+    // Nobody walks through it.
+    b.solid(ground(0.0, 0.0) + Vec3::Y * 0.4, Vec3::new(0.5, 0.4, 0.5), o.yaw);
     // The pot.
     if dice.random_bool(0.75) {
         let top = ground(0.0, 0.0) + Vec3::Y * 1.72;
