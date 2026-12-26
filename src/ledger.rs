@@ -17,6 +17,11 @@ pub struct Ledger {
     pub trips: Vec<(Vec3, Vec3)>,
     /// What people have brought back that hasn't been put away yet (forays.rs).
     pub hauls: Vec<(crate::items::ItemId, u16)>,
+    /// What you've got up on the notice boards, what's waiting for you from those that sold, and
+    /// which of today's you've had (board.rs).
+    pub pinned: Vec<crate::board::Pinned>,
+    pub owed: u32,
+    pub had: Vec<(u32, u8)>,
     /// It's just come out of a save, so whatever's standing has to be looked at again.
     #[serde(skip)]
     pub again: bool,

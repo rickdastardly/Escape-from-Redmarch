@@ -109,7 +109,7 @@ fn press(
                 notify.write(Notify(format!("No {name} left")));
                 return;
             };
-            if id.def().cat == Category::Food {
+            if id.def().cat == Category::Food || (id == ItemId::TripMine && medic.job.is_none()) {
                 medic.request = Some((uid, None));
             } else if medic.job.take_if(|j| j.id == id).is_some() {
                 notify.write(Notify("Stopped".into()));

@@ -84,6 +84,8 @@ pub struct Scav {
     stung: (u32, f32),
     /// Goes where you go.
     pub follows: bool,
+    /// Where they live. They'll fight for it, but they've work to do: they don't go looking for one.
+    pub keeps: Option<Vec3>,
     /// Parts on their gun (guns.rs).
     pub mods: Vec<ItemId>,
     /// Rounds snapping past keep heads down: over 1 they stop shooting back. Fades quickly.
@@ -287,6 +289,7 @@ impl Scav {
             stung: (0, 0.0),
             foe: None,
             follows: false,
+            keeps: None,
             mods: Vec::new(),
             suppress: 0.0,
             lame: 0.0,
@@ -1025,6 +1028,9 @@ fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut sc
     }
 }
 
+/// How far from the middle of their base settlers will go for somebody.
+const MINE: f32 = 40.0;
+
 fn line_of_sight(from: Vec3, to: Vec3, colliders: &Colliders, terrain: &Terrain) -> bool {
     let d = to - from;
     let len = d.length();
@@ -1090,7 +1096,14 @@ fn think(
         let peace = |at: Vec3| haven.as_ref().is_some_and(|h| h.holds(at.xz(), 0.0));
         let calm = s.stung.1 <= 0.0 && !s.follows;
         let here = calm && peace(tr.translation);
-        if calm && foe.is_some_and(|m| here || peace(m.at)) {
+        // Whoever lives somewhere sees off what comes to it, and lets it go again.
+        let keeps = s.keeps;
+        let minding = |m: &Mark, slack: f32| keeps.is_none_or(|k| m.at.distance(k) < MINE + slack || m.at.distance(tr.translation) < 13.0 && tr.translation.distance(k) < MINE);
+        if calm && foe.is_some_and(|m| here || peace(m.at)) || foe.is_some_and(|m| !minding(m, 14.0)) {
+            foe = None;
+        }
+        // Somebody you caught sight of once and lost isn't somebody you're fighting.
+        if foe.is_some() && !s.sees && s.awareness <= 0.0 && !matches!(s.mode, Mode::Engage | Mode::Search) {
             foe = None;
         }
         if s.foe.is_some() && foe.is_none() {
@@ -1117,7 +1130,7 @@ fn think(
             let mut near: Vec<(f32, &Mark)> = folk
                 .iter()
                 .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
-                .filter(|m| !(here || calm && peace(m.at)))
+                .filter(|m| !(here || calm && peace(m.at)) && minding(m, 0.0))
                 .map(|m| (m.at.distance(tr.translation), m))
                 .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
                 // (Whoever's with you doesn't start it.)
@@ -1174,7 +1187,7 @@ fn think(
     }
     for (at, side, mark) in seen_from {
         for (_, tr, mut s) in &mut scavs {
-            if !s.dead && s.side == side && !s.follows && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 {
+            if !s.dead && s.side == side && !s.follows && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 && s.keeps.is_none_or(|k| mark.distance(k) < MINE) {
                 (s.last_seen, s.mode, s.sweep) = (Some(mark), Mode::Search, 2);
                 s.awareness = s.awareness.max(0.7);
             }
@@ -2293,6 +2306,20 @@ mod tests {
             for e in &all {
                 assert_eq!(app.world().get::<Scav>(*e).unwrap().foe.is_some(), fights, "round {home}");
             }
+        }
+    }
+
+    /// Whoever lives at your base fights for it, and otherwise gets on with what they were doing.
+    #[test]
+    fn settlers_stay_and_mind_the_base() {
+        for (off, fights) in [(60.0, false), (30.0, true)] {
+            let far = Vec3::new(300.0, 0.0, 300.0);
+            let (mut app, all) = field(vec![(far, 0.0), (far - Vec3::Z * off, 0.0)]);
+            app.init_resource::<Ties>();
+            app.world_mut().get_mut::<Scav>(all[0]).unwrap().side = Side::Yours;
+            app.world_mut().get_mut::<Scav>(all[0]).unwrap().keeps = Some(far);
+            run(&mut app, 5.0);
+            assert_eq!(app.world().get::<Scav>(all[0]).unwrap().foe.is_some(), fights, "somebody {off} m off");
         }
     }
 

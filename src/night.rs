@@ -16,7 +16,12 @@ use crate::{
 };
 use bevy::{
     asset::embedded_asset,
-    core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
+    core_pipeline::{
+        Core3dSystems,
+        fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
+        tonemapping::tonemapping,
+    },
+    ecs::{schedule::ScheduleConfigs, system::BoxedSystem},
     prelude::*,
     render::{RenderApp, extract_component::ExtractComponent, render_resource::ShaderType},
     shader::ShaderRef,
@@ -37,6 +42,11 @@ struct Tube {
 impl FullscreenMaterial for Tube {
     fn fragment_shader() -> ShaderRef {
         "embedded://holdout/shaders/tube.wesl".into()
+    }
+    // Last of all, over the finished picture. Anywhere among the vignette, the glow and the rest
+    // there's no saying which goes first, and one of them draws over it.
+    fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
+        system.in_set(Core3dSystems::PostProcess).after(tonemapping)
     }
 }
 
@@ -145,9 +155,9 @@ fn show(mut commands: Commands, sight: Res<Sight>, mode: Res<UiMode>, cam: Query
     let play = matches!(*mode, UiMode::Play);
     let want = if sight.lift > 0.02 && play {
         // (Until they're at your eyes you see past them.)
-        Some(Tube { gain: if sight.swing > 0.5 { 7.0 } else { 0.0 }, down: ease(sight.lift), apart: 0.26, size: 0.46 })
+        Some(Tube { gain: if sight.swing > 0.5 { 18.0 } else { 0.0 }, down: ease(sight.lift), apart: 0.26, size: 0.46 })
     } else if sight.swing > 0.02 && play {
-        Some(Tube { gain: 7.0, down: ease(sight.swing), apart: 0.22, size: 0.54 })
+        Some(Tube { gain: 18.0, down: ease(sight.swing), apart: 0.22, size: 0.54 })
     } else {
         None
     };

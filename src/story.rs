@@ -965,10 +965,14 @@ fn track(
         } else if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Available && story.defs[*i].self_starting()) {
             start(&mut story, i, day);
             let who = story.defs[i].giver.clone();
-            say.write(Say::line(format!("task_{}_brief", story.defs[i].id), name_of(&who)));
-            let label = if story.defs[i].kind == Kind::Main { "New task" } else { "New side task" };
+            // (A day's job is read off a list: nobody makes a speech about it.)
+            let job = story.defs[i].kind == Kind::Daily;
+            if !job {
+                say.write(Say::line(format!("task_{}_brief", story.defs[i].id), name_of(&who)));
+            }
+            let label = if story.defs[i].kind == Kind::Main { "New task" } else if job { "Off the radio" } else { "New side task" };
             notify.write(Notify(format!("{label}: {}  (J for the task log)", story.defs[i].title)));
-            story.wait = voice::line(&format!("task_{}_brief", story.defs[i].id)).map(|l| l.0).unwrap_or(4.0) + 2.0;
+            story.wait = if job { 1.5 } else { voice::line(&format!("task_{}_brief", story.defs[i].id)).map(|l| l.0).unwrap_or(4.0) + 2.0 };
             changed = true;
         }
     }
@@ -1014,7 +1018,9 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
     }
     let who = def.turn_in.clone().unwrap_or(def.giver.clone());
     if def.kind != Kind::Daily {
-        say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+        if def.kind != Kind::Daily {
+            say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+        }
     }
     notify.write(Notify(format!("Task complete: {}", def.title)));
     if !got.is_empty() {

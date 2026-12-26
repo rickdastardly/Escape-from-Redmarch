@@ -1189,8 +1189,13 @@ pub struct Town {
 impl Town {
     /// Whether everything near `p` is up.
     pub fn ready(&self, p: Vec2) -> bool {
+        self.ready_within(p, 45.0)
+    }
+
+    /// Whether every building that comes this close to `p` is there, insides and all.
+    pub fn ready_within(&self, p: Vec2, r: f32) -> bool {
         let c = (p / SQUARE).floor().as_ivec2();
-        (-1..=1).flat_map(|i| (-1..=1).map(move |j| (c.x + i, c.y + j))).filter_map(|s| SQUARES.get(&s)).flatten().all(|&i| near(&REGION.sites[i as usize], p) > 45.0 || self.sites.get(&i).is_some_and(|s| s.level == Some(Level::Full)))
+        (-1..=1).flat_map(|i| (-1..=1).map(move |j| (c.x + i, c.y + j))).filter_map(|s| SQUARES.get(&s)).flatten().all(|&i| near(&REGION.sites[i as usize], p) > r || self.sites.get(&i).is_some_and(|s| s.level == Some(Level::Full)))
     }
 }
 

@@ -82,6 +82,7 @@ fn settle(
     mut since: Local<Option<f32>>,
     mut said: Local<f32>,
     scavs: Query<(&crate::ai::Scav, &Transform)>,
+    place: crate::menu::Place,
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let Some(want) = line.split_whitespace().find_map(|w| w.strip_prefix("settle=")) else { return };
@@ -107,9 +108,10 @@ fn settle(
     ties.camp.work = if ties.camp.rush { 900.0 } else { 0.0 };
     *said -= time.delta_secs();
     if *said < 0.0 {
-        *said = 5.0;
-        let about: Vec<_> = scavs.iter().filter(|(s, _)| s.side == crate::factions::Side::Yours).map(|(s, t)| (t.translation.xz().as_ivec2(), s.post.map(|p| p.act), s.posted, s.taps, s.foe.is_some(), (s.awareness * 100.0) as i32, s.afar.is_some())).collect();
-        info!("{} live here, base {:?}, ring {:?}, about: {about:?}", crate::settle::living_here(&ties), ties.base, ties.camp.ring);
+        *said = 1.5;
+        let about: Vec<_> = scavs.iter().filter(|(s, _)| s.side == crate::factions::Side::Yours).map(|(s, t)| (t.translation.xz().as_ivec2(), s.mode, s.goal.xz().as_ivec2(), s.post.map(|p| p.act), s.posted, s.taps, s.foe.is_some(), (s.awareness * 100.0) as i32, s.afar.is_some())).collect();
+        let to_come = ties.base.map(|b| (place.stands(b.0.xz()), place.missing(b.0.xz())));
+        info!("standing room {to_come:?}, {} live here, base {:?}, ring {:?}, about: {about:?}", crate::settle::living_here(&ties), ties.base, ties.camp.ring);
     }
 }
 
@@ -312,8 +314,13 @@ fn who(file: Res<LookFile>, terrain: Option<Res<Terrain>>, mut scavs: Query<(Ent
     for (_, mut s, _) in &mut scavs {
         (s.awareness, s.last_seen) = (0.0, None);
     }
-    if was.1.is_none_or(|e| !scavs.contains(e)) {
-        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))) else { return };
+    if act == "Boss" {
+        // A city's own, or one of the guards: `n=` which.
+        let n = val("n=").and_then(|n| n.parse().ok()).unwrap_or(0);
+        let Some(chief) = scavs.iter().find(|(_, s, _)| s.chief.is_some()).map(|(e, ..)| e) else { return };
+        was.1 = std::iter::once(chief).chain(scavs.iter().filter(|(_, s, _)| s.role == crate::ai::Role::Guard(chief)).map(|(e, ..)| e)).nth(n);
+    } else if was.1.is_none_or(|e| !scavs.contains(e)) {
+        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))).or_else(|| (act == "Build").then_some(crate::campworks::Post { at: from, yaw: 0.0, act: crate::campworks::Act::Build })) else { return };
         let Some((e, mut s, mut t)) = scavs.iter_mut().filter(|(_, s, _)| !s.dead && s.afar.is_none() && s.perch.is_none()).min_by(|a, b| a.2.translation.xz().distance(from).total_cmp(&b.2.translation.xz().distance(from))) else { return };
         info!("devview: {act} at {} by somebody {:.0} m off", post.at, t.translation.xz().distance(from));
         t.translation = Vec3::new(post.at.x, terrain.height(post.at.x, post.at.y), post.at.y);

@@ -56,7 +56,7 @@ It fetches the rest of the game and puts it in your menu.
 - **Build:** thirty-four base pieces, from timber to iron-bound, stone, steel and armour plate, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
 - **Grow:** thirty-one skills, eight weapon masteries and fifty levels, all earned by doing.
 - **Take on work:** three hundred and seventy-four tasks from people across the map, new jobs off the radio every day and week, eleven named bosses, and a trade with each of them.
-- **Trade:** twenty-four markets with five traders in each, where prices change by the day and you sell straight out of your truck.
+- **Trade:** twenty-four markets with five traders in each, where prices change by the day, you sell straight out of your truck, and there is a notice board for everything else.
 - **Find your way:** a mini map and a full map, both drawn from the world, with scavs you've spotted and marks you place yourself.
 
 ## Controls

@@ -650,6 +650,7 @@ fn load_game(
     file.dropped.iter().flat_map(|b| b.items()).for_each(|i| max_uid = max_uid.max(i.top_uid()));
     file.trucks.iter().flat_map(|t| t.items()).for_each(|i| max_uid = max_uid.max(i.top_uid()));
     file.looted.iter().flat_map(|(_, r)| &r.items).for_each(|i| max_uid = max_uid.max(i.top_uid()));
+    file.ledger.pinned.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));
     for s in &file.structures {
         if let Some(g) = &s.storage {
             g.items.iter().for_each(|p| max_uid = max_uid.max(p.item.top_uid()));

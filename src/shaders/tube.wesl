@@ -30,7 +30,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let light = dot(c.rgb, vec3(0.30, 0.52, 0.18));
         // The tube tops out: a lamp is a white blot, and a dark corner still has something in it.
         let bright = 1.0 - exp(-light * tube.gain);
-        let glow = mix(vec3(0.05, 0.34, 0.10), vec3(0.34, 0.92, 0.42), bright) * (bright * 0.62 + 0.012);
+        let glow = mix(vec3(0.05, 0.34, 0.10), vec3(0.34, 0.92, 0.42), bright) * (bright * 0.85 + 0.012);
         // Softer towards the rim.
         c = vec4(glow * (1.0 - 0.45 * smoothstep(0.55, 1.0, d)), c.a);
     }

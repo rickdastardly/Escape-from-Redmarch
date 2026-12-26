@@ -408,6 +408,13 @@ impl Land {
         out
     }
 
+    /// Whether the trunks and rocks round `p` are there to be bumped into, whatever else is still to come.
+    pub fn firm(&self, p: Vec2) -> bool {
+        let c = (p / SQUARE).floor().as_ivec2();
+        let s = (c.x, c.y);
+        !on_the_map(s) || self.patches.get(&s).is_some_and(|q| q.plants.as_ref().is_some_and(|l| q.rings[Ring::Solid as usize].upto >= l.len()))
+    }
+
     /// Whether everything near `p` is standing.
     pub fn ready(&self, p: Vec2) -> bool {
         let c = (p / SQUARE).floor().as_ivec2();

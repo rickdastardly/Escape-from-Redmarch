@@ -666,6 +666,12 @@ impl Place<'_> {
         self.land.as_ref().is_none_or(|l| l.ready(p)) && self.ground.as_ref().is_none_or(|g| g.ready(p)) && self.town.ready(p)
     }
 
+    /// Whether there's ground for somebody to stand on there. (Less than you'd want for yourself:
+    /// buildings on the far side of them from you mightn't be fitted out until you walk over.)
+    pub fn stands(&self, p: Vec2) -> bool {
+        self.land.as_ref().is_none_or(|l| l.firm(p)) && self.town.ready_within(p, 12.0)
+    }
+
     /// The same, for everything that can be seen from there and not only what's near.
     pub fn ready_far(&self, p: Vec2) -> bool {
         self.ready(p) && self.land.as_ref().is_none_or(|l| l.resting) && self.ground.as_ref().is_none_or(|g| g.resting) && self.town.resting

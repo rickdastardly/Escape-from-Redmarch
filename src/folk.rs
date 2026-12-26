@@ -476,12 +476,13 @@ fn about(
             continue;
         }
         let Some(at) = at.filter(|a| a.distance(me) < NEAR) else { continue };
-        if !place.ready(at) {
+        if !place.stands(at) {
             continue;
         }
         // Behind you, if they're catching up.
         let (at, reach, clear) = if follows { (me - Vec2::new(-player.yaw.sin(), -player.yaw.cos()) * 7.0, 4.0, Vec2::splat(1e6)) } else { (at, 4.0, Vec2::splat(1e6)) };
-        let Some(at) = crate::homes::room(at, reach, clear, &terrain, &colliders, &mut rng.0) else { continue };
+        // (The middle of a base can be a wall, or a tree nobody's cut down.)
+        let Some(at) = [reach, 10.0, 18.0].into_iter().find_map(|r| crate::homes::room(at, r, clear, &terrain, &colliders, &mut rng.0)) else { continue };
         let e = spawn_for(&mut commands, &assets, &terrain, at, at, false, Role::Scav, Side::Yours, Some(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{}.glb", p.face)))), Some(p.gun), &mut rng.0);
         let label = if ties.folk.get(p.id).is_some_and(|b| b.friend) { format!("Talk to {}", p.name) } else { format!("Talk to {} ({})", p.name, p.was.to_lowercase()) };
         let tough = p.knack == Knack::Tough;

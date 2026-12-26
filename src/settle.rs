@@ -444,7 +444,7 @@ fn work(
     let (Some((base, _)), Ok(me)) = (ties.base, me.single()) else { return };
     let near = me.translation.distance(base) <= CLOSE;
     // Anybody with something worse on their hands drops it, and somebody else can have it.
-    let fit = |s: &Scav| !s.dead && s.foe.is_none() && s.awareness < 0.5 && s.afar.is_none();
+    let fit = |s: &Scav| !s.dead && !matches!(s.mode, crate::ai::Mode::Engage | crate::ai::Mode::Search) && s.awareness < 0.5 && s.afar.is_none();
     let theirs = |s: &Scav, lives: bool| lives || (s.follows && s.side == Side::Yours && me.translation.distance(base) < 45.0);
     shifts.retain(|w| near && hands.get(w.who).is_ok_and(|(_, s, _, lives)| fit(s) && theirs(s, lives)));
     // (A night's sleep is a night's sleep for them too, but they start early.)
@@ -700,11 +700,22 @@ fn about(
     commands.entity(e).insert((Other(n), Settler, Name::new(name)));
 }
 
+/// They've a place to look after, so they don't go off after trouble (ai.rs).
+fn rooted(ties: Res<Ties>, mut all: Query<(&mut Scav, Has<Settler>)>) {
+    let base = ties.base.map(|b| b.0);
+    for (mut s, lives) in &mut all {
+        let keeps = base.filter(|_| lives);
+        if s.keeps != keeps {
+            s.keeps = keeps;
+        }
+    }
+}
+
 pub struct SettlePlugin;
 
 impl Plugin for SettlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (whereabouts, work.run_if(yours_to_build), morning.run_if(crate::coop::yours), about).chain().run_if(resource_exists::<ScavAssets>));
+        app.add_systems(Update, (whereabouts, work.run_if(yours_to_build), morning.run_if(crate::coop::yours), about, rooted).chain().run_if(resource_exists::<ScavAssets>));
     }
 }
 

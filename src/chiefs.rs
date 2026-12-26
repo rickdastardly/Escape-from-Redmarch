@@ -150,7 +150,7 @@ fn walk(
     }
     let at = doors[(clock.day as usize * 7 + n) % doors.len()];
     let at = if shown { me.xz() + Vec2::new(0.0, -13.0) } else { at };
-    if !shown && !(55.0..NEAR).contains(&at.distance(me.xz())) || !place.ready(at) {
+    if !shown && !(55.0..NEAR).contains(&at.distance(me.xz())) || !place.stands(at) {
         return;
     }
     let rng = &mut rng.0;
@@ -169,6 +169,15 @@ fn walk(
             s.mods = c.mods.to_vec();
             (s.frags, s.pack) = (c.frags, None);
         }
+        // Their own things on them, and their own parts on the gun.
+        w.entity_mut(chief).insert(crate::ai::Undressed);
+        let Some(gun) = w.get::<crate::ai::HeldGun>(chief).map(|h| h.gun) else { return };
+        w.entity_mut(gun).despawn_related::<Children>();
+        w.resource_scope(|w, a: Mut<ScavAssets>| {
+            let c = &CHIEFS[k as usize];
+            w.commands().entity(gun).with_children(|g| a.arm(g, c.gun, c.mods));
+        });
+        w.flush();
     });
     commands.entity(chief).insert(Name::new(c.name));
     for g in 0..c.company.0 {

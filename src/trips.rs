@@ -59,7 +59,7 @@ impl Plugin for TripsPlugin {
             .add_systems(Startup, |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>| {
                 commands.insert_resource(Kit {
                     stake: meshes.add(Cylinder::new(0.014, 0.5)),
-                    wire: meshes.add(Cylinder::new(0.0016, 1.0)),
+                    wire: meshes.add(Cylinder::new(0.0028, 1.0)),
                     wood: mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.23, 0.15), perceptual_roughness: 0.95, ..default() }),
                     line: mats.add(StandardMaterial { base_color: Color::srgb(0.42, 0.44, 0.38), perceptual_roughness: 0.4, reflectance: 0.6, ..default() }),
                 });
