@@ -259,10 +259,16 @@ fn truck(
 }
 
 /// `press=`.
-fn press(file: Res<LookFile>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>) {
+fn press(file: Res<LookFile>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
     let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX].into_iter().find(|k| format!("{k:?}") == w));
+    // (Once whatever else the line asks for is done.)
+    if line != was.0 {
+        *was = (line, 0);
+    }
+    was.1 += 1;
+    let want = want.filter(|_| was.1 > 8);
     if *down != want {
         if let Some(k) = down.take() {
             keys.release(k);

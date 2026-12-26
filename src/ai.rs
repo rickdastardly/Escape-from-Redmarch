@@ -1005,7 +1005,7 @@ fn think(
     let in_safe_zone = ptr.translation.with_y(0.0).distance(spawn.0.with_y(0.0)) < SAFE_RADIUS;
     let grace = time.elapsed_secs() < GRACE_SECS;
     // And in the country round the shelter nobody comes for you at all, raiding or not.
-    let in_haven = haven.is_some_and(|h| h.holds(ptr.translation.xz(), 0.0));
+    let in_haven = haven.as_ref().is_some_and(|h| h.holds(ptr.translation.xz(), 0.0));
     let alive = *mode != crate::UiMode::Dead;
     let eye_p = ptr.translation + Vec3::Y * (player.eye() - 0.1) + player.lean_offset(ptr.rotation) * 0.8;
     for (e, tr, mut s) in &mut scavs {
@@ -1026,8 +1026,15 @@ fn think(
         }
         let minds = s.side != Side::Yours && (s.riled > 0.0 || ties.as_ref().is_none_or(|t| t.hostile(s.side)));
         let mut foe = s.foe.and_then(|f| folk.iter().find(|m| m.who == Some(f)));
+        // Nor does anybody start a fight across the edge of it, those who live there included.
+        let peace = |at: Vec3| haven.as_ref().is_some_and(|h| h.holds(at.xz(), 0.0));
+        let calm = s.stung.1 <= 0.0 && !s.follows;
+        let here = calm && peace(tr.translation);
+        if calm && foe.is_some_and(|m| here || peace(m.at)) {
+            foe = None;
+        }
         if s.foe.is_some() && foe.is_none() {
-            // Down, or gone.
+            // Down, or gone, or better left alone.
             (s.foe, s.sees, s.awareness, s.last_seen, s.cover) = (None, false, 0.0, None, None);
             (s.mode, s.idle_t, s.rush, s.sweep) = (Mode::Idle, 1.5, 0.0, 0);
         }
@@ -1050,6 +1057,7 @@ fn think(
             let mut near: Vec<(f32, &Mark)> = folk
                 .iter()
                 .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
+                .filter(|m| !(here || calm && peace(m.at)))
                 .map(|m| (m.at.distance(tr.translation), m))
                 .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
                 // (Whoever's with you doesn't start it.)
@@ -2193,6 +2201,24 @@ mod tests {
         app.world_mut().get_mut::<Scav>(all[1]).unwrap().dead = true;
         run(&mut app, 2.0);
         assert!(foe(&app, 0).is_none() && app.world().get::<Scav>(all[0]).unwrap().mode != Mode::Engage);
+    }
+
+    /// Those who live by the shelter and the camp across the way leave each other alone, though
+    /// they'd go for each other anywhere else.
+    #[test]
+    fn no_fights_on_the_doorstep() {
+        use crate::haven::{Haven, REACH};
+        for (home, fights) in [(Vec2::new(4000.0, 4000.0), true), (Vec2::ZERO, false)] {
+            let edge = Vec3::new(REACH, 0.0, 0.0);
+            let (mut app, all) = field(vec![(edge - Vec3::X * 20.0, -std::f32::consts::FRAC_PI_2), (edge + Vec3::X * 20.0, std::f32::consts::FRAC_PI_2)]);
+            app.init_resource::<Ties>().insert_resource(Haven(home));
+            app.world_mut().get_mut::<Scav>(all[0]).unwrap().side = Side::Yours;
+            app.world_mut().get_mut::<Scav>(all[1]).unwrap().side = Side::Loose;
+            run(&mut app, 6.0);
+            for e in &all {
+                assert_eq!(app.world().get::<Scav>(*e).unwrap().foe.is_some(), fights, "round {home}");
+            }
+        }
     }
 
     /// What came of a fight.

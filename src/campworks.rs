@@ -228,7 +228,13 @@ fn ops(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
         bx(b, o, [0.0, 0.81, 1.16 + i as f32 * 0.22], [2.0, 0.035, 0.21], &wood, false);
     }
     b.block("table", o.at(0.0, 0.41, 1.6), Vec3::new(1.0, 0.41, 0.55), o.yaw);
-    b.notice(o.at(0.12, 0.832, 1.62), o.rot * Quat::from_rotation_x(-PI * 0.5) * Quat::from_rotation_z(0.05), Vec2::new(1.05, 0.72), rng.random_range(0..12));
+    // (Curling a little at the edges, where it's been folded.)
+    let map = crate::market::cloth(12, 8, Vec2::ONE, false, |u, v| {
+        let (x, z) = (u * 2.0 - 1.0, v * 2.0 - 1.0);
+        Vec3::new(x * 0.56, 0.004 + 0.010 * (x * z).abs().powi(3) + 0.003 * (u * TAU * 2.0).sin().abs(), z * 0.385)
+    });
+    let paper = b.kit.wares[MAP].clone();
+    b.piece(&map, Transform::from_translation(o.at(0.1, 0.830, 1.6)).with_rotation(o.rot * Quat::from_rotation_y(0.05)), paper, false);
     let mut j = Joiner::default();
     j.put(Vec3::new(-0.72, 0.83, 1.35), 0.3).left_behind(rng);
     j.put(Vec3::new(0.82, 0.83, 1.95), 1.9).left_behind(rng);
@@ -426,6 +432,7 @@ fn scrap(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
 /// Where dug earth and leaves are among `Kit::wares`.
 const SOIL: usize = 11;
 const LEAVES: usize = 12;
+const MAP: usize = 15;
 
 /// What's in a bed.
 #[derive(Clone, Copy, PartialEq)]
