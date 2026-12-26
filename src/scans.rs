@@ -23,7 +23,7 @@ use std::{collections::HashMap, f32::consts::PI};
 pub struct Car {
     pub id: &'static str,
     /// What you're told you're searching.
-    label: &'static str,
+    pub label: &'static str,
     /// Width, height and length of the body for bumping into and hiding behind (open doors and
     /// mirrors don't count), and the height of the bonnet: a car is a low box with a cabin on top.
     /// Vans are one box: their bonnet is as high as the roof.
@@ -38,7 +38,7 @@ const fn car(id: &'static str, label: &'static str, body: Vec3, bonnet: f32, gla
     Car { id, label, body, bonnet, glass, loot }
 }
 
-const CARS: [Car; 10] = [
+pub const CARS: [Car; 10] = [
     car("sedan_a", "Car", Vec3::new(1.8, 1.45, 4.5), 0.95, false, (5, 3, LootTable::Civilian)),
     car("sedan_b", "Car", Vec3::new(1.8, 1.45, 4.5), 0.95, false, (5, 3, LootTable::Civilian)),
     car("crashed", "Wrecked car", Vec3::new(1.9, 1.5, 4.2), 0.9, false, (4, 3, LootTable::Civilian)),
@@ -127,17 +127,19 @@ impl Scans {
             MeshMaterial3d(mat),
             Transform::from_translation(at).with_rotation(rot),
             Interactable { kind: Interact::Loot, label: format!("Search {}", c.label.to_lowercase()), radius: 1.3 },
-            crate::salvage::Hulk::new(c.id),
         ));
+        if let Some(h) = crate::salvage::Hulk::of(c.id) {
+            e.insert(h);
+        }
         if let Some(w) = self.windows.get(c.id) {
-            e.with_child((Mesh3d(w.clone()), MeshMaterial3d(self.glass.clone()), Transform::default(), NotShadowCaster, crate::salvage::Trim));
+            e.with_child((Mesh3d(w.clone()), MeshMaterial3d(self.glass.clone()), Transform::default(), NotShadowCaster));
         }
         if c.id == "sedan_b" {
             // On soft tyres, each stopped at its own angle, with the front ones turned a little.
             for (i, (x, z)) in [(-0.745, 1.42), (0.745, 1.42), (-0.745, -1.14), (0.745, -1.14)].into_iter().enumerate() {
                 let steer = if z > 0.0 { 0.22 } else { 0.0 } + if x > 0.0 { std::f32::consts::PI } else { 0.0 };
                 let turn = Quat::from_rotation_y(steer) * Quat::from_rotation_x(1.7 * i as f32);
-                e.with_child((Mesh3d(self.wheel.0.clone()), MeshMaterial3d(self.wheel.1.clone()), Transform::from_xyz(x, 0.27, z).with_rotation(turn), crate::salvage::Trim));
+                e.with_child((Mesh3d(self.wheel.0.clone()), MeshMaterial3d(self.wheel.1.clone()), Transform::from_xyz(x, 0.27, z).with_rotation(turn)));
             }
         }
         // It hides the sky a puddle would mirror under there, too.

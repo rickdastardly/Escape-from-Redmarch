@@ -64,7 +64,7 @@ const NEWS: [(&str, &str); 9] = [
     ("Many hands", "Everybody you recruit takes a job of their own, and builds about five times faster."),
     ("Eleven names", "Every city has somebody it's afraid of. When they're about, you'll hear."),
     ("Work every day", "Three jobs off the radio each morning, and a bigger one each week."),
-    ("Break a car for parts", "A pickaxe gets metal, screws, wire and the odd battery out of anything on wheels."),
+    ("Break up burnt out cars", "A pickaxe gets metal parts, screws and wire out of them."),
     ("See in the dark", "Night goggles on O, field glasses on P, five injectors, and mines with a wire."),
     ("Send somebody else", "Whoever lives with you will go out scavenging and fill your storage boxes."),
     ("52 new things to wear", "Rigs with real pouches, packs, armour, helmets, headsets, masks and glasses."),

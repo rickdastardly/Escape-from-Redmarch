@@ -36,7 +36,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Cars and trees**
 
-- **Take a pickaxe to a car.** Glass, panels and trim come off, with metal parts, screws, wire and the odd battery. An axe gets half as much. A car that's been picked clean is a rusty shell for a few days, and the whole street hears you do it.
+- **Take a pickaxe to a burnt out car.** Panels fly off, with metal parts, screws and wire. An axe gets half as much. Trucks you can drive and cars left parked are safe from it. One that's been picked clean is a rusty shell for a few days, and the whole street hears you do it.
 - **Felled trees clear themselves away** a few seconds after they land. The wood stays.
 
 ---

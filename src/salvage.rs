@@ -1,8 +1,8 @@
-//! Metal out of cars. A pickaxe goes through a door or a bonnet and every blow gets you something:
-//! metal parts, mostly, and now and then a bit of wire, a plug or the battery. A hatchet does it
-//! too, badly. The windows go first, then whatever still hangs off it, and when there's nothing
-//! left worth having the shell's down on its sills with the paint gone. It makes a row, and people
-//! hear it.
+//! Metal out of burnt-out cars, and only those: whatever's parked with its paint on, or could still
+//! be driven, is left alone. A pickaxe goes through a door or a bonnet and every blow gets you
+//! something: metal parts, mostly, and now and then screws or a bit of wire. A hatchet does it too,
+//! badly. When there's nothing left worth having, the shell's down on its sills and gone to rust.
+//! It makes a row, and people hear it.
 
 use crate::{
     Notify, WorldRng,
@@ -22,16 +22,11 @@ use std::collections::HashMap;
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Hulk {
     left: f32,
-    full: f32,
     /// Seconds since it was last hit, and which way it was pushed.
     since: f32,
     push: Vec3,
     at: Option<Transform>,
 }
-
-/// Something on a car that comes off before the metal does: glass, wheels.
-#[derive(Component)]
-pub struct Trim;
 
 /// A blow that landed on something, whatever it is.
 #[derive(Message, Clone, Copy)]
@@ -43,6 +38,8 @@ pub struct Hacked {
     pub tool: ItemId,
 }
 
+/// How many blows of a pickaxe one's good for.
+const BLOWS: f32 = 9.0;
 /// Days before there's something to be had from it again: people leave cars about.
 const BACK: f32 = 6.0;
 /// How far a shell settles once its wheels are gone.
@@ -51,14 +48,9 @@ const DOWN: f32 = 0.09;
 const ROW: f32 = 55.0;
 
 impl Hulk {
-    pub fn new(id: &str) -> Self {
-        let full = match id {
-            "van" => 13.0,
-            "pickup" | "pirozhok" => 11.0,
-            "burned_a" | "burned_b" => 6.0,
-            _ => 9.0,
-        };
-        Self { left: full, full, since: 9.0, push: Vec3::ZERO, at: None }
+    /// What there is to be had from a car (scans.rs), if it's one of the burnt-out ones.
+    pub fn of(id: &str) -> Option<Self> {
+        id.starts_with("burned").then_some(Self { left: BLOWS, since: 9.0, push: Vec3::ZERO, at: None })
     }
 
     /// One blow: what comes off.
@@ -80,13 +72,9 @@ impl Hulk {
                 got.push((id, 1));
             }
         };
-        odd(ItemId::Screws, 0.12);
-        odd(ItemId::CopperWire, 0.10);
-        odd(ItemId::SparkPlugs, 0.05);
-        // The battery's what you find when you're nearly through.
-        if was > self.full * 0.35 && self.left <= self.full * 0.35 && self.full > 6.0 {
-            odd(ItemId::CarBattery, 0.3);
-        }
+        // (Nothing that wouldn't have come through the fire.)
+        odd(ItemId::Screws, 0.14);
+        odd(ItemId::CopperWire, 0.12);
         got
     }
 }
@@ -95,7 +83,7 @@ impl Hulk {
 struct Bare(HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>);
 
 #[derive(Resource)]
-struct Bits(Handle<Mesh>, Handle<StandardMaterial>, Handle<StandardMaterial>);
+struct Bits(Handle<Mesh>, Handle<StandardMaterial>);
 
 pub struct SalvagePlugin;
 
@@ -105,8 +93,7 @@ impl Plugin for SalvagePlugin {
             .init_resource::<Bare>()
             .add_systems(Startup, |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>| {
                 let steel = StandardMaterial { base_color: Color::srgb(0.34, 0.33, 0.31), metallic: 0.7, perceptual_roughness: 0.55, ..default() };
-                let glass = StandardMaterial { base_color: Color::srgb(0.55, 0.66, 0.62), perceptual_roughness: 0.12, reflectance: 0.6, ..default() };
-                commands.insert_resource(Bits(meshes.add(Cuboid::new(1.0, 0.12, 0.7)), mats.add(steel), mats.add(glass)));
+                commands.insert_resource(Bits(meshes.add(Cuboid::new(1.0, 0.12, 0.7)), mats.add(steel)));
             })
             .add_systems(Update, (hack, rock, remember).chain());
     }
@@ -116,8 +103,7 @@ impl Plugin for SalvagePlugin {
 fn hack(
     mut commands: Commands,
     mut blows: MessageReader<Hacked>,
-    mut cars: Query<(&mut Hulk, Option<&Stocked>, Option<&Children>)>,
-    trim: Query<(), With<Trim>>,
+    mut cars: Query<(&mut Hulk, Option<&Stocked>)>,
     (clock, bits): (Res<DayClock>, Option<Res<Bits>>),
     mut players: Query<&mut Player>,
     mut inv: ResMut<Inventory>,
@@ -127,7 +113,7 @@ fn hack(
 ) {
     let rng = &mut rng.0;
     for b in blows.read() {
-        let (Ok((mut h, site, children)), Some(bits)) = (cars.get_mut(b.car), bits.as_ref()) else { continue };
+        let (Ok((mut h, site)), Some(bits)) = (cars.get_mut(b.car), bits.as_ref()) else { continue };
         if h.left <= 0.0 {
             notify.write(Notify("There's nothing left in it but rust".into()));
             continue;
@@ -139,11 +125,6 @@ fn hack(
         let got = h.hit(b.tool, haul, rng);
         (h.since, h.push) = (0.0, b.dir);
         sfx.write(Sfx { kind: SfxKind::Clang, at: Some(b.at) });
-        let trims: Vec<Entity> = children.into_iter().flat_map(|c| c.iter()).filter(|c| trim.contains(*c)).collect();
-        let broke = !trims.is_empty();
-        for t in trims {
-            commands.entity(t).despawn();
-        }
         let mut fling = |mat: &Handle<StandardMaterial>, n: usize, size: std::ops::Range<f32>, kick: f32| {
             for _ in 0..n {
                 let any = Vec3::new(rng.random_range(-1.0..1.0), rng.random_range(-0.2..1.0), rng.random_range(-1.0..1.0));
@@ -159,9 +140,6 @@ fn hack(
             }
         };
         fling(&bits.1, if h.left > 0.0 { 5 } else { 14 }, 0.02..0.075, 2.6);
-        if broke {
-            fling(&bits.2, 22, 0.012..0.035, 2.2);
-        }
         for (id, n) in got {
             let left = inv.stow(Item::new(id, n));
             notify.write(Notify(match left {
@@ -210,10 +188,10 @@ fn rock(mut commands: Commands, time: Res<Time>, mut bare: ResMut<Bare>, mut mat
     }
 }
 
-/// The same car with its paint gone and the weather let in.
+/// The same car once the weather's been let in.
 fn stripped(mut m: StandardMaterial) -> StandardMaterial {
-    // (Over what was painted on, which is dark enough already.)
-    m.base_color = Color::linear_rgb(1.55, 0.95, 0.62);
+    // (Over bare grey metal and soot: all the ash is off it, and it's orange underneath.)
+    m.base_color = Color::linear_rgb(0.95, 0.44, 0.22);
     m.perceptual_roughness = 1.0;
     m.metallic = 0.0;
     m.reflectance = 0.25;
@@ -221,19 +199,16 @@ fn stripped(mut m: StandardMaterial) -> StandardMaterial {
 }
 
 /// A car you've been at is as you left it when you come back to it.
-fn remember(mut commands: Commands, mut ledger: ResMut<Ledger>, clock: Res<DayClock>, mut cars: Query<(Entity, &Stocked, &mut Hulk, Option<&Children>, Ref<Stocked>)>, trim: Query<(), With<Trim>>) {
+fn remember(mut ledger: ResMut<Ledger>, clock: Res<DayClock>, mut cars: Query<(&mut Hulk, Ref<Stocked>)>) {
     if !ledger.stripped.is_empty() && ledger.stripped.iter().any(|x| !(0.0..BACK).contains(&(clock.now() - x.2))) {
         ledger.stripped.retain(|x| (0.0..BACK).contains(&(clock.now() - x.2)));
     }
-    for (_, s, mut h, children, new) in &mut cars {
-        if !new.is_added() && !ledger.again {
+    for (mut h, s) in &mut cars {
+        if !s.is_added() && !ledger.again {
             continue;
         }
         let Some(x) = ledger.stripped.iter().find(|x| x.0 == *s) else { continue };
         h.left = x.1;
-        for c in children.into_iter().flat_map(|c| c.iter()).filter(|c| trim.contains(*c)) {
-            commands.entity(c).despawn();
-        }
         if h.left <= 0.0 {
             // Straight to how it ends up.
             h.since = 1.0;
@@ -249,8 +224,8 @@ mod tests {
     #[test]
     fn a_car_is_worth_a_few_minutes_and_no_more() {
         let mut rng = StdRng::seed_from_u64(4);
-        for (id, few, many) in [("van", 16, 32), ("bmw", 11, 23), ("burned_a", 6, 16)] {
-            let mut h = Hulk::new(id);
+        for (id, few, many) in [("burned_a", 11, 23), ("burned_b", 11, 23)] {
+            let mut h = Hulk::of(id).unwrap();
             let (mut blows, mut metal) = (0, 0);
             while h.left > 0.0 {
                 blows += 1;
@@ -259,7 +234,7 @@ mod tests {
             assert!(blows <= 13 && (few..=many).contains(&metal), "{id}: {metal} in {blows}");
             assert!(h.hit(ItemId::Pickaxe, 1.0, &mut rng).is_empty());
             // With a hatchet it's twice the work.
-            let mut h = Hulk::new(id);
+            let mut h = Hulk::of(id).unwrap();
             let mut n = 0;
             while h.left > 0.0 {
                 n += 1;
@@ -267,5 +242,12 @@ mod tests {
             }
             assert_eq!(n, blows * 2);
         }
+    }
+
+    #[test]
+    fn only_what_is_burnt_out_breaks_up() {
+        let burnt: Vec<_> = crate::scans::CARS.iter().filter(|c| Hulk::of(c.id).is_some()).map(|c| c.label).collect();
+        assert_eq!(burnt, ["Burnt-out car", "Burnt-out car"]);
+        assert!(["pickup", "van", "sedan_a", "crashed"].iter().all(|id| Hulk::of(id).is_none()));
     }
 }

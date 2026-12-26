@@ -155,6 +155,7 @@ impl Plugin for AudioPlugin {
             .init_resource::<Ears>()
             .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, hums, motors))
             .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps).after(listen))
+            .add_systems(Update, unheard)
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
     }
 }
@@ -749,6 +750,21 @@ fn motors(
             commands.spawn((Motor(e, part), AudioPlayer(voice), PlaybackSettings { spatial: true, ..PlaybackSettings::ONCE }, Placed { at, vol: 0.0, near, shut: 0.0, walls: 0.0, due: 0.0, knobs }, Transform::from_translation(towards(at, ear))));
         }
     }
+}
+
+/// With nothing to play them through (no speakers, or the headphones came out) sounds never start,
+/// so they never finish either. Any that have waited ten seconds are let go.
+fn unheard(mut commands: Commands, time: Res<Time<Real>>, mut wait: Local<f32>, mut stale: Local<bevy::platform::collections::HashSet<Entity>>, silent: Query<(Entity, &PlaybackSettings), (Without<AudioSink>, Without<SpatialAudioSink>)>) {
+    *wait += time.delta_secs();
+    if *wait < 10.0 {
+        return;
+    }
+    *wait = 0.0;
+    let now: bevy::platform::collections::HashSet<Entity> = silent.iter().filter(|(_, p)| matches!(p.mode, PlaybackMode::Despawn)).map(|(e, _)| e).collect();
+    for e in now.intersection(&stale) {
+        commands.entity(*e).try_despawn();
+    }
+    *stale = now;
 }
 
 #[cfg(test)]
