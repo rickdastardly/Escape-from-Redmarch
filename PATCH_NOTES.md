@@ -4,7 +4,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
-### 26 Dec: sights, reloads and quicker builders, demo build 33
+### 26 Dec: names on the list, demo build 33
 
 **Put right**
 
@@ -16,6 +16,24 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **The people you recruit build about five times faster.** They used to share one job between all of them. Now everybody takes their own, jogs over and gets down on a knee with a hammer, so more people means a base goes up quicker.
 - **Friends who are with you lend a hand** while you're at your base, if anybody lives there.
 - **Walls don't go up before the floor they stand on.**
+- **Send somebody out scavenging.** Anybody who lives with you will go out for food and medicine, for parts and tools, or for guns and ammunition. Each is a longer walk than the last, more dangerous, and worth more. What they find goes in your storage boxes. Now and then they limp home with half of it.
+
+**New work**
+
+- **Jobs off the radio, every day.** Three new ones each morning and a bigger one each week, from level 2. They're in the task log under today's jobs, with how long is left.
+- **Eleven names.** Every city has somebody it's afraid of: the Stoker in Cinderbrook, the Harbourmaster in Port Merrow, Colonel Reave at Fort Aldous and eight more. They aren't always about. When they are you'll hear, and they won't be alone. Each has a gun set up their own way and something in their pockets worth the trouble.
+
+**New kit**
+
+- **Injectors.** Five of them. Courser for running, Ox for carrying, Clot to stop every bleed, Hawk for steady hands and sharp ears, Mend to close you up. Each is very good for a minute or few, and then you pay for it.
+- **Night goggles.** Wear them over your eyes and press O. A dark street turns green and readable. By day they're a white wall.
+- **Field glasses.** Hold P to look eight times closer. They tell you how far it is.
+- **Tripwire mines.** Three and a half seconds on your knees and there's a wire across the doorway. You can pick them up again. They don't know whose side you're on.
+
+**Cars and trees**
+
+- **Take a pickaxe to a car.** Glass, panels and trim come off, with metal parts, screws, wire and the odd battery. An axe gets half as much. A car that's been picked clean is a rusty shell for a few days, and the whole street hears you do it.
+- **Felled trees clear themselves away** a few seconds after they land. The wood stays.
 
 ---
 

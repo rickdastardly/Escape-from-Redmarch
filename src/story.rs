@@ -52,6 +52,18 @@ const DONE: Color = Color::srgb(0.55, 0.78, 0.45);
 pub enum Kind {
     Main,
     Side,
+    /// Off the radio, and gone tomorrow (jobs.rs).
+    Daily,
+}
+
+impl Kind {
+    pub fn tag(self) -> &'static str {
+        match self {
+            Kind::Main => "MAIN TASK",
+            Kind::Side => "SIDE TASK",
+            Kind::Daily => "TODAY'S JOB",
+        }
+    }
 }
 
 /// Where something has to happen: round a point (x, z, metres), or in a place by its name.
@@ -121,6 +133,7 @@ pub enum Who {
     Sexton,
     Tide,
     Chapter,
+    Chief,
 }
 
 impl Who {
@@ -132,6 +145,7 @@ impl Who {
             Who::Sexton => f == Foe::Sexton,
             Who::Tide => f == Foe::Tide,
             Who::Chapter => f == Foe::Chapter,
+            Who::Chief => matches!(f, Foe::Chief | Foe::Sexton),
         }
     }
 }
@@ -374,6 +388,8 @@ pub struct Story {
     thanks: Vec<(Side, f32)>,
     /// Seconds until the next self-starting task may start (so briefings don't talk over each other).
     wait: f32,
+    /// How far on a save says you were with something that isn't here yet.
+    said: HashMap<usize, Vec<u32>>,
     /// Bumped on every change, for the UI.
     pub rev: u32,
 }
@@ -387,9 +403,18 @@ impl Story {
                 Err(e) => error!("task file: {e}"),
             }
         }
+        defs.extend((0..crate::jobs::SLOTS).map(crate::jobs::blank));
         let n = defs.len();
         let progress = defs.iter().map(|d| vec![0; d.objectives.len()]).collect();
-        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, done: Vec::new(), thanks: Vec::new(), wait: 4.0, rev: 0 }
+        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, done: Vec::new(), thanks: Vec::new(), wait: 4.0, said: HashMap::new(), rev: 0 }
+    }
+
+    /// A job of the day in its place, with nothing done of it but what a save said there was.
+    pub fn put(&mut self, i: usize, def: TaskDef) {
+        let said = self.said.remove(&i).unwrap_or_default();
+        self.progress[i] = (0..def.objectives.len()).map(|k| said.get(k).copied().unwrap_or(0)).collect();
+        self.defs[i] = def;
+        self.rev += 1;
     }
 
     pub fn index(&self, id: &str) -> Option<usize> {
@@ -414,6 +439,9 @@ impl Story {
             if let Some(i) = self.index(&s.id) {
                 self.status[i] = s.status;
                 self.start_day[i] = s.start_day;
+                if self.defs[i].kind == Kind::Daily {
+                    self.said.insert(i, s.progress.clone());
+                }
                 for (k, p) in s.progress.iter().enumerate().take(self.progress[i].len()) {
                     self.progress[i][k] = *p;
                 }
@@ -473,7 +501,7 @@ impl Story {
         let p = &mut self.progress[i][k];
         if *p < target {
             // (What you make, pick up or see through yourself is yours alone.)
-            if self.done.len() < 64 && !matches!(self.defs[i].objectives[k], Objective::Hold { .. } | Objective::Craft { .. } | Objective::Gather { .. }) {
+            if self.done.len() < 64 && self.defs[i].kind != Kind::Daily && !matches!(self.defs[i].objectives[k], Objective::Hold { .. } | Objective::Craft { .. } | Objective::Gather { .. }) {
                 self.done.push((self.defs[i].id.clone(), k as u8, n));
             }
             *p = p.saturating_add(n).min(target);
@@ -985,7 +1013,9 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
         story.tracked = (0..story.defs.len()).filter(|j| story.status[*j] == Status::Active).min_by_key(|j| (story.defs[*j].kind != Kind::Main, *j));
     }
     let who = def.turn_in.clone().unwrap_or(def.giver.clone());
-    say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+    if def.kind != Kind::Daily {
+        say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+    }
     notify.write(Notify(format!("Task complete: {}", def.title)));
     if !got.is_empty() {
         notify.write(Notify(format!("Received: {}", got.join(", "))));
@@ -1152,7 +1182,7 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::setting
         .with_children(|r| {
             r.spawn((Node { width: px(760), flex_direction: FlexDirection::Column, padding: UiRect::all(px(26)), row_gap: px(8), border: UiRect::left(px(3)), ..default() }, BorderColor::all(GOLD), BackgroundColor(Color::srgba(0.03, 0.035, 0.03, 0.9))))
                 .with_children(|p| {
-                    let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+                    let tag = d.kind.tag();
                     p.spawn((Text::new(format!("{person}   /   {tag}")), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
                     p.spawn((Text::new(d.title.to_uppercase()), fonts::title(40.0), LetterSpacing::Px(2.0), TextColor(INK)));
                     p.spawn((Text::new(format!("\"{}\"", d.brief)), fonts::regular(18.0), TextColor(INK.with_alpha(0.9)), Node { margin: UiRect::vertical(px(6)), ..default() }));
@@ -1223,7 +1253,7 @@ fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, cl
             BackgroundGradient::from(LinearGradient::to_left(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 100.0)])),
         ))
         .with_children(|p| {
-            let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+            let tag = d.kind.tag();
             p.spawn((Text::new(tag), fonts::with(&fonts::TITLE_MEDIUM, 13.0), LetterSpacing::Px(2.5), TextColor(GOLD)));
             p.spawn((Text::new(d.title.to_uppercase()), fonts::title(24.0), LetterSpacing::Px(1.0), TextColor(INK)));
             for (k, o) in d.objectives.iter().enumerate() {

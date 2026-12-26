@@ -80,6 +80,8 @@ fn settle(
     (mut colliders, mut grid, mut ties): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, ResMut<crate::factions::Ties>),
     time: Res<Time>,
     mut since: Local<Option<f32>>,
+    mut said: Local<f32>,
+    scavs: Query<(&crate::ai::Scav, &Transform)>,
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let Some(want) = line.split_whitespace().find_map(|w| w.strip_prefix("settle=")) else { return };
@@ -103,6 +105,12 @@ fn settle(
     // (After that they're left to do it by hand.)
     ties.camp.rush = time.elapsed_secs() - began < long;
     ties.camp.work = if ties.camp.rush { 900.0 } else { 0.0 };
+    *said -= time.delta_secs();
+    if *said < 0.0 {
+        *said = 5.0;
+        let about: Vec<_> = scavs.iter().filter(|(s, _)| s.side == crate::factions::Side::Yours).map(|(s, t)| (t.translation.xz().as_ivec2(), s.post.map(|p| p.act), s.posted, s.taps, s.foe.is_some(), (s.awareness * 100.0) as i32, s.afar.is_some())).collect();
+        info!("{} live here, base {:?}, ring {:?}, about: {about:?}", crate::settle::living_here(&ties), ties.base, ties.camp.ring);
+    }
 }
 
 /// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.
@@ -263,7 +271,7 @@ fn truck(
 fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: ResMut<Inventory>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
-    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::Digit4].into_iter().find(|k| format!("{k:?}") == w));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyO, KeyCode::KeyP, KeyCode::Digit4, KeyCode::Digit5].into_iter().find(|k| format!("{k:?}") == w));
     // (Once whatever else the line asks for is done.)
     if line != was.0 {
         *was = (line, 0);
@@ -275,9 +283,11 @@ fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: R
             keys.release(k);
         }
         if let Some(k) = want {
-            if k == KeyCode::Digit4 {
-                let id = crate::items::ItemId::Medkit;
-                quick.0[0] = Some(id);
+            if k == KeyCode::KeyO {
+                inv.slots[crate::items::Slot::Eyes.idx()] = Some(Item::new(crate::items::ItemId::NightGoggles, 1));
+            }
+            if let Some((n, id)) = [(KeyCode::Digit4, 0, crate::items::ItemId::Medkit), (KeyCode::Digit5, 1, crate::items::ItemId::TripMine), (KeyCode::KeyP, 2, crate::items::ItemId::FieldGlasses)].into_iter().find(|x| x.0 == k).map(|x| (x.1, x.2)) {
+                quick.0[n] = (n < 2).then_some(id);
                 if inv.count(id) == 0 {
                     let _ = inv.add(Item::new(id, 1));
                 }

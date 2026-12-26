@@ -50,6 +50,7 @@ fn grenade(id: ItemId) -> bool {
 /// Whether something can go on a number.
 pub fn fits(id: ItemId) -> bool {
     match id.def().cat {
+        _ if id == ItemId::TripMine => true,
         Category::Medical => true,
         Category::Food => crate::inventory_ui::effects(id).is_some(),
         _ => grenade(id) || tool(id).is_some(),

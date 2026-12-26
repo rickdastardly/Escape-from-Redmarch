@@ -127,6 +127,9 @@ pub struct Body {
     /// Seconds of adrenaline left, then seconds of paying for it.
     pub rush: f32,
     pub crash: f32,
+    /// Seconds of each injector left, or of paying for it (pens.rs).
+    #[serde(default)]
+    pub doses: [f32; crate::pens::N],
     /// What your skills do for it (set by skills.rs).
     #[serde(skip)]
     pub hardy: Hardy,
@@ -155,7 +158,7 @@ impl Default for Hardy {
 
 impl Default for Body {
     fn default() -> Self {
-        Self { parts: Part::ALL.map(|p| Wound { hp: p.max(), bleed: Bleed::None, broken: false, worn: 0.0 }), blood: 100.0, pain: 0.0, relief: 0.0, rush: 0.0, crash: 0.0, hardy: Hardy::default(), clot: 0.0 }
+        Self { parts: Part::ALL.map(|p| Wound { hp: p.max(), bleed: Bleed::None, broken: false, worn: 0.0 }), blood: 100.0, pain: 0.0, relief: 0.0, rush: 0.0, crash: 0.0, doses: [0.0; crate::pens::N], hardy: Hardy::default(), clot: 0.0 }
     }
 }
 
@@ -288,7 +291,7 @@ impl Body {
     pub fn speed(&self) -> f32 {
         let legs = [Part::LeftLeg, Part::RightLeg].into_iter().filter(|p| self.ruined(*p) || self.part(*p).broken).count() as f32;
         let hurt = if self.numb() { 0.07 } else { 0.24 };
-        (1.0 - legs * hurt) * if self.blood < 45.0 { 0.85 } else { 1.0 }
+        (1.0 - legs * hurt) * if self.blood < 45.0 { 0.85 } else { 1.0 } * if self.dosed(ItemId::CourserPen) { 1.12 } else { 1.0 }
     }
 
     /// How unsteady your hands are: 1 is healthy, more is worse.
@@ -297,7 +300,8 @@ impl Body {
         let arms = arms * if self.numb() { 0.5 } else { 1.0 };
         let pain = if self.numb() { 0.0 } else { (self.pain - 25.0).max(0.0) / 75.0 };
         let faint = (70.0 - self.blood).max(0.0) / 70.0;
-        1.0 + arms + (pain * 0.9 + faint * 1.2 + if self.crash > 0.0 { 0.4 } else { 0.0 }) * self.hardy.shaken
+        let paying = [ItemId::OxPen, ItemId::HawkPen].into_iter().filter(|i| self.paying(*i)).count() as f32 * 0.5;
+        (1.0 + arms + (pain * 0.9 + faint * 1.2 + paying + if self.crash > 0.0 { 0.4 } else { 0.0 }) * self.hardy.shaken) * if self.dosed(ItemId::HawkPen) { 0.45 } else { 1.0 }
     }
 
     /// How long reloads and other handwork take: 1 is healthy.
@@ -308,7 +312,8 @@ impl Body {
     /// How much stamina comes back each second, as a multiplier.
     pub fn wind(&self) -> f32 {
         let rush = if self.rush > 0.0 { 2.2 } else if self.crash > 0.0 { 0.55 } else { 1.0 };
-        rush * if self.blood < 70.0 { 0.45 + 0.55 * self.blood / 70.0 } else { 1.0 }
+        let pens = if self.dosed(ItemId::CourserPen) { 2.0 } else { 1.0 } * if self.paying(ItemId::ClotPen) { 0.6 } else { 1.0 };
+        rush * pens * if self.blood < 70.0 { 0.45 + 0.55 * self.blood / 70.0 } else { 1.0 }
     }
 
     /// How much faster food and water go: a holed belly doubles it and more.
@@ -366,6 +371,7 @@ impl Body {
             }
         }
         self.crash = (self.crash - dt).max(0.0);
+        self.wear_off(dt);
     }
 
     /// Every part that isn't ruined or broken, a little better.
@@ -400,6 +406,9 @@ pub fn use_time(id: ItemId) -> Option<f32> {
         ItemId::SurgicalKit => 14.0,
         ItemId::SalineDrip => 8.0,
         ItemId::Adrenaline => 1.5,
+        _ if crate::pens::which(id).is_some() => 1.5,
+        // (Not medicine, but done the same way: kneeling over it with both hands.)
+        ItemId::TripMine => 3.5,
         ItemId::Water | ItemId::LakeWater | ItemId::PineTea => 2.8,
         ItemId::CannedStew | ItemId::HotStew => 3.6,
         ItemId::Crackers => 2.6,
@@ -409,7 +418,7 @@ pub fn use_time(id: ItemId) -> Option<f32> {
 
 /// Things that go down in one go, however badly hurt your arms are.
 fn swallowed(id: ItemId) -> bool {
-    id == ItemId::Painkillers || crate::inventory_ui::effects(id).is_some()
+    matches!(id, ItemId::Painkillers | ItemId::TripMine) || crate::inventory_ui::effects(id).is_some()
 }
 
 /// Whether `id` does anything for `p` right now.
@@ -433,6 +442,8 @@ pub fn best_part(id: ItemId, body: &Body) -> Option<Option<Part>> {
         ItemId::Painkillers => return (body.relief < 30.0).then_some(None),
         ItemId::SalineDrip => return (body.blood < 97.0).then_some(None),
         ItemId::Adrenaline => return (body.rush <= 0.0).then_some(None),
+        ItemId::TripMine => return Some(None),
+        _ if let Some(k) = crate::pens::which(id) => return (body.doses[k] <= 0.0).then_some(None),
         _ => {}
     }
     Part::ALL
@@ -462,6 +473,10 @@ pub fn treat(id: ItemId, body: &mut Body, p: Option<Part>, charge: u16) -> u16 {
         }
         (ItemId::SalineDrip, _) => {
             body.blood = (body.blood + 45.0).min(100.0);
+            0
+        }
+        _ if let Some(k) = crate::pens::which(id) => {
+            body.inject(k);
             0
         }
         (ItemId::Adrenaline, _) => {
@@ -540,7 +555,8 @@ pub fn choices(body: &Body, inv: &Inventory) -> Vec<(ItemId, Option<Part>)> {
     parts.sort_by(|a, b| urgency(body, *b).total_cmp(&urgency(body, *a)));
     let mut out: Vec<_> = parts.into_iter().filter_map(|p| remedy(body, inv, p).map(|id| (id, Some(p)))).collect();
     let whole = [(ItemId::SalineDrip, body.blood < 97.0), (ItemId::Painkillers, body.pain > 5.0 && body.relief < 30.0), (ItemId::Adrenaline, body.rush <= 0.0)];
-    out.extend(whole.into_iter().filter(|(id, useful)| *useful && inv.count(*id) > 0).map(|(id, _)| (id, None)));
+    let pens = crate::pens::PENS.iter().enumerate().map(|(k, p)| (p.id, crate::pens::wants(body, k)));
+    out.extend(whole.into_iter().chain(pens).filter(|(id, useful)| *useful && inv.count(*id) > 0).map(|(id, _)| (id, None)));
     out
 }
 
@@ -580,8 +596,10 @@ impl Job {
             ItemId::Painkillers => "Taking painkillers".into(),
             ItemId::SalineDrip => "Running a saline drip".into(),
             ItemId::Adrenaline => "Injecting adrenaline".into(),
+            _ if let Some(k) = crate::pens::which(self.id) => format!("Injecting {}", crate::pens::PENS[k].on.0.to_lowercase()),
             ItemId::Water | ItemId::LakeWater | ItemId::PineTea => "Drinking".into(),
             ItemId::CannedStew | ItemId::HotStew | ItemId::Crackers => "Eating".into(),
+            ItemId::TripMine => "Setting a tripwire".into(),
             _ => "Working".into(),
         }
     }
@@ -669,6 +687,7 @@ pub(crate) fn medic(
     mut inv: ResMut<Inventory>,
     (mut hands, mut vitals): (ResMut<Hands>, ResMut<Vitals>),
     players: Query<&Player>,
+    (place, mut wires): (Query<&GlobalTransform, With<Player>>, MessageWriter<crate::trips::Set>),
     (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>),
 ) {
     use crate::settings::Action;
@@ -712,7 +731,7 @@ pub(crate) fn medic(
     }
     if let Some((id, uid, part)) = start {
         if let Some(t) = use_time(id) {
-            let total = t * players.single().map_or(1.0, |p| p.knack.treat) * if swallowed(id) || id == ItemId::Adrenaline { 1.0 } else { body.clumsy() };
+            let total = t * players.single().map_or(1.0, |p| p.knack.treat) * if swallowed(id) || id == ItemId::Adrenaline || crate::pens::which(id).is_some() { 1.0 } else { body.clumsy() };
             medic.job = Some(Job { uid, id, part, t: 0.0, total });
             hands.leave_off();
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Rummage, at: None });
@@ -732,6 +751,13 @@ pub(crate) fn medic(
         return;
     }
     medic.job = None;
+    if job.id == ItemId::TripMine {
+        if let (Ok(me), Ok(p)) = (place.single(), players.single()) {
+            wires.write(crate::trips::Set { at: me.translation() + Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z * 1.3, yaw: p.yaw, yours: true });
+            inv.use_up(job.uid);
+        }
+        return;
+    }
     // Food and drink.
     let was = (vitals.energy, vitals.hydration);
     if let Some(msg) = crate::inventory_ui::consume(job.id, &mut vitals, &mut body) {
@@ -777,6 +803,7 @@ pub(crate) fn medic(
     notify.write(Notify(match (job.id, part) {
         (ItemId::Painkillers, _) => "The pain dulls".into(),
         (ItemId::Adrenaline, _) => "Your heart hammers".into(),
+        (id, _) if let Some(k) = crate::pens::which(id) => crate::pens::PENS[k].feels.into(),
         (ItemId::SalineDrip, _) => "You feel steadier".into(),
         (ItemId::Medkit, Some(p)) => match left {
             Some((c, _)) if c > used => format!("{}: treated ({} left in the medkit)", p.label(), c - used),
@@ -791,8 +818,9 @@ pub(crate) fn medic(
 /// Time passing for the body, and the one-number copy of it in `Vitals`.
 pub fn passing(dt: f32, body: &mut Body, v: &mut Vitals, sprinting: bool) {
     let thirst = if sprinting { 2.0 } else { 1.0 } * body.appetite();
-    v.energy = (v.energy - dt * 0.03 * thirst).max(0.0);
-    v.hydration = (v.hydration - dt * 0.05 * thirst).max(0.0);
+    let (hungry, dry) = body.starved();
+    v.energy = (v.energy - dt * 0.03 * thirst * hungry).max(0.0);
+    v.hydration = (v.hydration - dt * 0.05 * thirst * dry).max(0.0);
     let starving = v.energy <= 0.0 || v.hydration <= 0.0;
     body.tick(dt, !starving && v.energy > 30.0 && v.hydration > 30.0 && v.hurt <= 0.0);
     if starving {

@@ -2140,6 +2140,10 @@ fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut l
                 notify.write(Notify(msg));
             }
         }
+        Category::Tool if it.id == ItemId::TripMine && !far => *start = Some((it.uid, None)),
+        Category::Tool if it.id == ItemId::FieldGlasses => {
+            notify.write(Notify("Hold its key to look through them".into()));
+        }
         Category::Weapon | Category::Tool => {
             if far {
                 notify.write(Notify("Take it first".into()));

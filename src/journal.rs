@@ -519,9 +519,10 @@ fn tasks_tab(root: &mut ChildSpawnerCommands, story: &Story, inv: &Inventory, cl
     root.spawn(Node { column_gap: px(40), flex_grow: 1.0, min_height: px(0), ..default() }).with_children(|row| {
         // The list.
         row.spawn(Node { width: px(470), flex_direction: FlexDirection::Column, row_gap: px(2), overflow: Overflow::scroll_y(), ..default() }).with_children(|list| {
-            let groups: [(&str, Box<dyn Fn(usize) -> bool>); 4] = [
+            let groups: [(&str, Box<dyn Fn(usize) -> bool>); 5] = [
                 ("MAIN TASKS", Box::new(|i: usize| story.status[i] == Status::Active && story.defs[i].kind == Kind::Main)),
                 ("SIDE TASKS", Box::new(|i: usize| story.status[i] == Status::Active && story.defs[i].kind == Kind::Side)),
+                ("TODAY'S JOBS", Box::new(|i: usize| story.status[i] == Status::Active && story.defs[i].kind == Kind::Daily)),
                 ("OFFERED", Box::new(|i: usize| story.status[i] == Status::Available && !story.defs[i].giver.is_empty())),
                 ("FINISHED", Box::new(|i: usize| story.status[i] == Status::Done)),
             ];
@@ -567,7 +568,7 @@ fn tasks_tab(root: &mut ChildSpawnerCommands, story: &Story, inv: &Inventory, cl
                 return;
             };
             let d = &story.defs[i];
-            let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+            let tag = d.kind.tag();
             let from = match story::name_of(&d.giver) {
                 "" => String::new(),
                 n => format!("   /   FROM {}", n.to_uppercase()),
@@ -580,6 +581,9 @@ fn tasks_tab(root: &mut ChildSpawnerCommands, story: &Story, inv: &Inventory, cl
                 let done = story.status[i] == Status::Done || story.met(i, k, inv, clock.day);
                 let tail = if b > 1 && story.status[i] == Status::Active { format!("  {a}/{b}") } else { String::new() };
                 p.spawn((Text::new(format!("{}  {}{tail}", if done { "+" } else { "-" }, o.text(d.contact()))), font(17.0), TextColor(if done { DONE } else { INK })));
+            }
+            if let (Some(left), Status::Active) = (crate::jobs::left(d, story.start_day[i], clock), story.status[i]) {
+                p.spawn((Text::new(left), font(15.0), TextColor(GOLD)));
             }
             if d.one_life && story.status[i] != Status::Done {
                 p.spawn((Text::new(story::ONE_LIFE), font(15.0), TextColor(GOLD)));

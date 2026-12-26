@@ -127,16 +127,17 @@ impl Scans {
             MeshMaterial3d(mat),
             Transform::from_translation(at).with_rotation(rot),
             Interactable { kind: Interact::Loot, label: format!("Search {}", c.label.to_lowercase()), radius: 1.3 },
+            crate::salvage::Hulk::new(c.id),
         ));
         if let Some(w) = self.windows.get(c.id) {
-            e.with_child((Mesh3d(w.clone()), MeshMaterial3d(self.glass.clone()), Transform::default(), NotShadowCaster));
+            e.with_child((Mesh3d(w.clone()), MeshMaterial3d(self.glass.clone()), Transform::default(), NotShadowCaster, crate::salvage::Trim));
         }
         if c.id == "sedan_b" {
             // On soft tyres, each stopped at its own angle, with the front ones turned a little.
             for (i, (x, z)) in [(-0.745, 1.42), (0.745, 1.42), (-0.745, -1.14), (0.745, -1.14)].into_iter().enumerate() {
                 let steer = if z > 0.0 { 0.22 } else { 0.0 } + if x > 0.0 { std::f32::consts::PI } else { 0.0 };
                 let turn = Quat::from_rotation_y(steer) * Quat::from_rotation_x(1.7 * i as f32);
-                e.with_child((Mesh3d(self.wheel.0.clone()), MeshMaterial3d(self.wheel.1.clone()), Transform::from_xyz(x, 0.27, z).with_rotation(turn)));
+                e.with_child((Mesh3d(self.wheel.0.clone()), MeshMaterial3d(self.wheel.1.clone()), Transform::from_xyz(x, 0.27, z).with_rotation(turn), crate::salvage::Trim));
             }
         }
         // It hides the sky a puddle would mirror under there, too.

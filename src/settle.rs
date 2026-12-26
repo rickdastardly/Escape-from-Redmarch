@@ -434,7 +434,8 @@ fn work(
     mut told: Local<bool>,
     mut shifts: Local<Vec<Shift>>,
 ) {
-    let people = living_here(&ties);
+    // (Not those who are out scavenging.)
+    let people = living_here(&ties) - friends(&ties).filter(|i| ties.folk[crate::folk::PEOPLE[*i].id].out.is_some()).count();
     if people == 0 || matches!(*mode, UiMode::Menu | UiMode::Dead) || crate::trailer::active() {
         shifts.clear();
         return;

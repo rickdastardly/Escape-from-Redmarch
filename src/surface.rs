@@ -381,9 +381,22 @@ fn trim_mips(mut events: MessageReader<AssetEvent<Image>>, surfaces: Res<Surface
             if skip > 0 {
                 drop_mips(img, skip);
             }
+            // For looking at the game where there's no graphics card and not much memory.
+            #[cfg(debug_assertions)]
+            if std::env::var("HOLDOUT_SMALL").is_ok() {
+                while img.texture_descriptor.size.width.min(img.texture_descriptor.size.height) > 512 {
+                    let w = img.texture_descriptor.size.width;
+                    drop_mips(img, 1);
+                    if w == img.texture_descriptor.size.width {
+                        break;
+                    }
+                }
+            }
         }
     }
 }
+
+const SMALLEST: u32 = if cfg!(debug_assertions) { 1024 } else { 2048 };
 
 /// Remove the `skip` largest mips of a block-compressed 2D image or array.
 fn drop_mips(img: &mut Image, skip: u32) {
@@ -392,7 +405,7 @@ fn drop_mips(img: &mut Image, skip: u32) {
     let flat = img.texture_view_descriptor.as_ref().is_none_or(|v| !matches!(v.dimension, Some(TextureViewDimension::Cube)));
     let Some(block) = d.format.block_copy_size(None) else { return };
     // Small maps (relief, grunge) aren't worth trimming.
-    if !flat || d.size.width.min(d.size.height) < 2048 || d.mip_level_count <= skip {
+    if !flat || d.size.width.min(d.size.height) < SMALLEST || d.mip_level_count <= skip {
         return;
     }
     let Some(data) = img.data.as_mut() else { return };

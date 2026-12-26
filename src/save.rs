@@ -73,6 +73,9 @@ struct SaveFile {
     /// Who thinks what of you, what you hold and who's with you (factions.rs).
     #[serde(default)]
     ties: Option<crate::factions::Ties>,
+    /// Everything added since demo build 33 (ledger.rs).
+    #[serde(default)]
+    ledger: crate::ledger::Ledger,
     /// It was saved on the wide map. (See `widen`.)
     #[serde(default)]
     wide: bool,
@@ -284,7 +287,7 @@ pub fn peek() -> Option<Summary> {
 // --- With friends -------------------------------------------------------------------------------
 
 /// What's yours alone. The rest of a save is the world, which is everybody's.
-const OWN: [&str; 11] = ["player", "spawn", "inventory", "tasks", "tracked", "practice", "level", "been", "flags", "slots", "wide"];
+const OWN: [&str; 12] = ["player", "spawn", "inventory", "tasks", "tracked", "practice", "level", "been", "flags", "slots", "ledger", "wide"];
 
 /// A world shared with friends is kept on the server (line.rs), in two parts: the world, which
 /// whoever runs it saves for everybody, and each player's own. There's a copy of the lot here too.
@@ -468,7 +471,7 @@ fn save_game(
     mut notify: MessageWriter<Notify>,
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
     (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
-    (bags, ties): (crate::drops::Bags, Res<crate::factions::Ties>),
+    (bags, ties, ledger): (crate::drops::Bags, Res<crate::factions::Ties>, Res<crate::ledger::Ledger>),
     (mut kept, line, friends): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
@@ -503,6 +506,7 @@ fn save_game(
         trucks: garage.save(),
         dropped: bags.save(),
         ties: Some(ties.clone()),
+        ledger: ledger.clone(),
         wide: true,
     };
     if let (true, Some(line), Some((world, own))) = (kept.shared() && kept.begun, line, halves(&file)) {
@@ -541,7 +545,7 @@ fn load_game(
     mut notify: MessageWriter<Notify>,
     (mut story, mut skills, mut level, mut been, mut quick, mut flags): (ResMut<crate::story::Story>, ResMut<Skills>, ResMut<crate::level::Level>, ResMut<crate::deeds::Been>, ResMut<crate::quick::Quick>, ResMut<crate::minimap::Flags>),
     (mut shelves, land, mut homes, mut director, scavs, time): (crate::town::Shelves, Option<ResMut<crate::land::Land>>, ResMut<crate::homes::Homes>, ResMut<crate::ai::Director>, Query<Entity, With<crate::ai::Scav>>, Res<Time>),
-    (mut garage, terrain, bags, mut ties, mut kept): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags, ResMut<crate::factions::Ties>, ResMut<Kept>),
+    (mut garage, terrain, bags, mut ties, mut kept, mut ledger): (crate::drive::Garage, Res<crate::terrain::Terrain>, crate::drops::Bags, ResMut<crate::factions::Ties>, ResMut<Kept>, ResMut<crate::ledger::Ledger>),
 ) {
     if !reqs.read().any(|r| *r == SaveRequest::Load) {
         return;
@@ -574,6 +578,7 @@ fn load_game(
             trucks: Vec::new(),
             dropped: Vec::new(),
             ties: None,
+            ledger: ledger.clone(),
             wide: true,
         };
         match kept.parts.take() {
@@ -626,6 +631,8 @@ fn load_game(
     flags.0.clone_from(&file.flags);
     *ties = file.ties.clone().unwrap_or_default();
     ties.settle();
+    *ledger = std::mem::take(&mut file.ledger);
+    ledger.again = true;
     if let Some(q) = file.slots {
         quick.0 = q;
     }
@@ -783,6 +790,7 @@ mod tests {
             trucks: Vec::new(),
             dropped: Vec::new(),
             ties: None,
+            ledger: crate::ledger::Ledger::default(),
             wide: true,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();

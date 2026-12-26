@@ -71,13 +71,16 @@ pub enum Action {
     Quiet,
     /// Slip your pack off.
     DropPack,
+    // Added 26 Dec.
+    Goggles,
+    Glasses,
 }
 
 /// What an action is bound to when it isn't bound to anything (no keyboard has this key).
 pub const NONE: KeyCode = KeyCode::Abort;
 
 impl Action {
-    pub const ALL: [Action; 48] = [
+    pub const ALL: [Action; 50] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -104,6 +107,8 @@ impl Action {
         Action::ZeroUp,
         Action::ZeroDown,
         Action::Light,
+        Action::Goggles,
+        Action::Glasses,
         Action::Rifle,
         Action::Secondary,
         Action::Pistol,
@@ -178,6 +183,8 @@ impl Action {
             Action::ZeroUp => "Sights further",
             Action::ZeroDown => "Sights nearer",
             Action::Light => "Weapon light / laser",
+            Action::Goggles => "Night goggles, up or down",
+            Action::Glasses => "Field glasses (hold)",
         }
     }
 
@@ -231,6 +238,8 @@ impl Action {
             Action::ZeroUp => PageUp,
             Action::ZeroDown => PageDown,
             Action::Light => KeyL,
+            Action::Goggles => KeyO,
+            Action::Glasses => KeyP,
         }
     }
 }

@@ -1066,6 +1066,8 @@ pub enum Pick {
     Home,
     /// Move in at your base.
     Settle,
+    /// Go out scavenging, and which kind (forays.rs).
+    Forage(usize),
 }
 
 #[derive(Resource, Default)]
@@ -1209,7 +1211,7 @@ fn answer(
                 parley.asked += 1;
             }
             parley.said = Some(said);
-            if matches!(pick, Pick::Come | Pick::Home | Pick::Wait | Pick::Settle) {
+            if matches!(pick, Pick::Come | Pick::Home | Pick::Wait | Pick::Settle | Pick::Forage(_)) {
                 parley.shut = true;
             }
         }

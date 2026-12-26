@@ -1083,6 +1083,35 @@ def weld_goggles(k):
     k.belt(H, [(s, 0.2 + 1.4 * math.sin((s - 6.5) / 49.8 * math.pi)) for s in np.linspace(6.5, 56.3, 30)], 2.0, dye("3a3a38"), 0.7, 0.3)
 
 
+@thing("nightgoggles", on="head")
+def night_goggles(k):
+    """Two tubes on an arm off a plate on your forehead, swung down in front of your eyes."""
+    k.pouch(H, 0, 4.3, 4.8, 3.8, 1.1, BLACK * 1.3, 0.35, r=0.9, puff=0.1, sag=0, band="hard", soft=0)
+    k.belt(H, [(s, 3.9 - 2.4 * math.sin((s - 2.5) / 57.8 * math.pi)) for s in np.linspace(2.5, 60.3, 34)], 2.2, BLACK * 1.2, 0.45, 0.3)
+    tops = []
+    for side in (1, -1):
+        a = H.at(side * 3.4, -0.4, 2.2)
+        d = H.at(side * 3.4, -0.6, 5.2) - a
+        d /= np.linalg.norm(d)
+        k.tube([a, a + d * 1.5], 1.75, BLACK * 0.9, "rubber", 18)
+        k.tube([a + d * 1.4, a + d * 4.4], 1.5, dye("3b3f33"), "hard", 20)
+        k.tube([a + d * 4.3, a + d * 6.6], 1.95, dye("34382d"), "hard", 22)
+        k.tube([a + d * 6.5, a + d * 7.1], 2.05, BLACK * 0.8, "rubber", 22)
+        k.tube([a + d * 7.05, a + d * 7.13], 1.6, dye("16301f"), "hard", 20)
+        # What it hangs from.
+        up = H.at(side * 3.4, 2.2, 2.2) - H.at(side * 3.4, -0.4, 2.2)
+        up = up - d * np.dot(up, d)
+        up /= np.linalg.norm(up)
+        foot = a + d * 2.9
+        k.tube([foot + up * 1.1, foot + up * 2.7], 0.75, PLASTIC * 1.1, "hard", 12)
+        tops.append(foot + up * 2.4)
+    # The bridge they hang from, and the arm from that to the plate.
+    mid = (tops[0] + tops[1]) * 0.5
+    k.tube([tops[0], mid, tops[1]], 0.7, PLASTIC * 1.2, "hard", 12)
+    top = H.at(0, 4.3, 1.4)
+    k.tube([top, top + (H.at(0, 4.3, 4.2) - top) * 0.8, mid], 0.62, PLASTIC * 1.25, "hard", 12)
+
+
 def shade(v, n, t):
     """How much of the sky each corner sees past the rest of it."""
     from mathutils.bvhtree import BVHTree

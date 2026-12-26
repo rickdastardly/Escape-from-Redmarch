@@ -26,6 +26,7 @@ mod carto;
 mod cinema;
 mod coop;
 mod cities;
+mod chiefs;
 mod clips;
 mod clouds;
 mod deeds;
@@ -72,6 +73,7 @@ mod nav;
 mod optics;
 mod outposts;
 mod own_body;
+mod pens;
 mod physics;
 mod player;
 mod power;
@@ -91,6 +93,7 @@ mod memreport;
 mod rtx;
 mod scans;
 mod safety;
+mod salvage;
 mod same_maths;
 mod save;
 mod settle;
@@ -98,6 +101,8 @@ mod settings;
 mod share;
 mod shelter;
 mod showcase;
+mod jobs;
+mod ledger;
 mod level;
 mod limbs;
 
@@ -108,6 +113,9 @@ mod mags;
 mod market;
 mod dry_run;
 mod monkey;
+mod night;
+mod trips;
+mod forays;
 mod skills;
 mod skin;
 mod sky;
@@ -364,7 +372,7 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin, (salvage::SalvagePlugin, ledger::LedgerPlugin, jobs::JobsPlugin, chiefs::ChiefsPlugin, night::NightPlugin, trips::TripsPlugin, forays::ForaysPlugin)), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, finish::FinishPlugin, scans::ScansPlugin, devview::DevViewPlugin))

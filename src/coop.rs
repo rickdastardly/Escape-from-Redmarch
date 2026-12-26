@@ -504,7 +504,7 @@ pub fn hear(
                         let boss = s.role == Role::Sexton;
                         let items = serde_json::from_str::<Vec<Item>>(&left).unwrap_or_default().into_iter().map(Item::again).collect();
                         commands.entity(e).insert(crate::share::Fallen(n, who));
-                        lie(&mut commands, e, boss, LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, 9, items));
+                        lie(&mut commands, e, boss.then_some("the Sexton"), LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, 9, items));
                     }
                     Word::Gone(who) => {
                         if let Some((e, _)) = f.souls.remove(&who)

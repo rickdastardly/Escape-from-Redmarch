@@ -586,9 +586,9 @@ fn footsteps(mut s: Speaker, q: Query<&Player>, inv: Res<Inventory>, mut gait: L
 }
 
 /// Scavs' footsteps, placed in the world, so you can hear someone coming through the trees.
-fn scav_footsteps(mut s: Speaker, players: Query<&Player>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
+fn scav_footsteps(mut s: Speaker, players: Query<&Player>, body: Res<crate::health::Body>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
     let Some(ear) = s.ear() else { return };
-    let hear = players.single().map_or(1.0, |p| p.knack.hear);
+    let hear = players.single().map_or(1.0, |p| p.knack.hear * if body.dosed(crate::items::ItemId::HawkPen) { 1.5 } else { 1.0 });
     for (e, tr, sc) in &scavs {
         if sc.dead {
             last.remove(&e);

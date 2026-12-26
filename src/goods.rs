@@ -25,6 +25,8 @@ const fn g(id: ItemId, name: &'static str, short: &'static str, size: (u8, u8), 
     Good { id, name, short, size, stack, cat, rarity, value, kg, desc, lore }
 }
 
+const MED: Category = Category::Medical;
+const TOOL: Category = Category::Tool;
 const VAL: Category = Category::Valuable;
 const ELE: Category = Category::Electronics;
 const RES: Category = Category::Resource;
@@ -83,6 +85,15 @@ pub const GOODS: &[Good] = &[
     g(Canvas, "Roll of canvas", "CANVAS", (2, 1), 1, RES, U, 95, 1.8, "Waxed. Keeps the rain out.", "Cut from a lorry's cover. There's most of a number stencilled on it."),
     g(GasCylinder, "Gas cylinder", "GAS", (2, 2), 1, RES, U, 180, 6.0, "Half full. It hisses if you ask it to.", "Camping gas, blue paint, a valve that sticks. Keep it out of the sun."),
     g(WaterFilter, "Water filter", "FILTER", (1, 2), 1, RES, U, 240, 0.4, "Turns a ditch into a drink.", "Ceramic, in a plastic sleeve. Wash it and it'll outlast you."),
+    // --- injectors (pens.rs)
+    g(CourserPen, "Courser injector", "COURSER", (1, 1), 1, MED, U, 150, 0.04, "A minute and a half of running like you're nineteen. Then thirst. 1.5 s.", "Made for horses, the label says, and then somebody's crossed that out."),
+    g(OxPen, "Ox injector", "OX", (1, 1), 1, MED, U, 170, 0.04, "Five minutes of carrying 25 kg more than you should. Then your hands shake. 1.5 s.", "Dockers at Port Merrow bought these by the box. You can tell which ones by their backs."),
+    g(ClotPen, "Clot injector", "CLOT", (1, 1), 1, MED, U, 220, 0.04, "Every wound stops bleeding, and none will start for a minute. Then you're short of breath. 1.5 s.", "Garrison issue, one to a man. The orders say to use it on yourself first."),
+    g(HawkPen, "Hawk injector", "HAWK", (1, 1), 1, MED, R, 260, 0.04, "Steady hands and sharp ears for a minute and a quarter. Then neither. 1.5 s.", "No markings at all, which is the marking."),
+    g(MendPen, "Mend injector", "MEND", (1, 1), 1, MED, R, 340, 0.04, "Forty seconds of everything healing at once. Then you're starving. 1.5 s.", "From the top floor at Queenswell. The Wells say they never made it. They ask how you're feeling, though."),
+    // --- seeing further (night.rs), and seeing to it that nobody gets near (trips.rs)
+    g(FieldGlasses, "Field glasses", "GLASSES", (2, 1), 1, TOOL, U, 280, 0.9, "Eight times nearer, and tells you how far it is. Hold P to look.", "Rubber-coated, with a scale etched in the left eye. Somebody's scratched a row of small crosses on the case."),
+    g(TripMine, "Tripwire mine", "TRIPWIRE", (1, 1), 3, TOOL, U, 130, 0.5, "A frag on a stake and a wire across the way. Not fussy about who. Use it from your bags, or from a number key.", "A grenade, a tent peg and three metres of fishing line. The hard part is remembering where."),
     g(SeedPacket, "Packets of seed", "SEEDS", (1, 1), 10, RES, U, 42, 0.02, "Beans, beet and barley. Put them in the ground.", "Dated, long past their date, and they come up anyway. Whoever has seed has next year."),
     g(Fertiliser, "Bag of fertiliser", "FERT", (2, 2), 1, RES, C, 85, 5.0, "Your beans will thank you.", "Keep it dry, and keep it away from anyone who's asking how much you've got."),
     g(Soap, "Bar of soap", "SOAP", (1, 1), 4, RES, C, 22, 0.1, "Lavender, under the dust.", "It's surprising what people will swap for this."),
@@ -220,13 +231,13 @@ fn also(kind: LootTable) -> (u8, f32, &'static [(ItemId, u16)]) {
         LootTable::Suitcase => (3, 0.55, &[(Soap, 6), (Locket, 3), (Chocolate, 5), (HandPhone, 5), (LaptopComputer, 2), (OldCoins, 4), (Lighter, 4), (FieldDiary, 3), (RingBox, 1), (PocketWatch, 2), (HotelKey, 2), (Cigarettes, 5)]),
         LootTable::Tools => (4, 0.65, &[(Nails, 10), (Screws, 10), (Hammer, 5), (Screwdriver, 7), (Spanner, 6), (Pliers, 6), (DuctTape, 7), (HandDrill, 2), (CopperWire, 6), (SparkPlugs, 6), (Multimeter, 4), (PaintTin, 4), (Rope, 4), (CarBattery, 1), (AmmoCase, 1)]),
         LootTable::Industrial => (3, 0.6, &[(CopperWire, 9), (SparkPlugs, 6), (CarBattery, 3), (GasCylinder, 4), (PaintTin, 5), (Rope, 5), (Canvas, 4), (Nails, 7), (Screws, 7), (HandDrill, 2), (Spanner, 4), (Fertiliser, 3), (LightBulbs, 4), (WaterFilter, 2), (GeigerCounter, 1)]),
-        LootTable::Medical => (1, 0.3, &[(Soap, 6), (WaterFilter, 2), (WardKey, 1), (SampleCase, 1)]),
-        LootTable::MedCabinet => (2, 0.4, &[(Soap, 5), (WaterFilter, 3), (WardKey, 2), (SampleCase, 1), (MedCase, 1)]),
+        LootTable::Medical => (1, 0.35, &[(CourserPen, 1), (OxPen, 1), (ClotPen, 2), (MendPen, 1), (Soap, 6), (WaterFilter, 2), (WardKey, 1), (SampleCase, 1)]),
+        LootTable::MedCabinet => (2, 0.45, &[(CourserPen, 1), (OxPen, 1), (ClotPen, 2), (HawkPen, 1), (MendPen, 1), (Soap, 5), (WaterFilter, 3), (WardKey, 2), (SampleCase, 1), (MedCase, 1)]),
         LootTable::Scav => (2, 0.4, &[(Cigarettes, 10), (Lighter, 5), (Matches, 6), (Jerky, 6), (DuctTape, 3), (OldCoins, 4), (HandRadio, 2), (Chocolate, 2), (FieldDiary, 1), (Potatoes, 4)]),
-        LootTable::Stash => (3, 0.6, &[(Cigarettes, 8), (OldWhisky, 4), (HandRadio, 5), (Rope, 3), (DuctTape, 4), (OldCoins, 5), (CodeBook, 2), (GeigerCounter, 2), (PowerCell, 1), (BarracksKey, 1), (CellKey, 1), (AmmoCase, 1), (KeyCase, 1), (Medal, 2)]),
-        LootTable::Military => (2, 0.45, &[(HandRadio, 7), (Jerky, 5), (Chocolate, 5), (CodeBook, 2), (FieldDiary, 4), (PowerCell, 2), (GeigerCounter, 2), (GuidanceUnit, 1), (BarracksKey, 2), (AmmoCase, 2), (WeaponCase, 1)]),
+        LootTable::Stash => (3, 0.6, &[(CourserPen, 2), (HawkPen, 1), (FieldGlasses, 2), (TripMine, 3), (Cigarettes, 8), (OldWhisky, 4), (HandRadio, 5), (Rope, 3), (DuctTape, 4), (OldCoins, 5), (CodeBook, 2), (GeigerCounter, 2), (PowerCell, 1), (BarracksKey, 1), (CellKey, 1), (AmmoCase, 1), (KeyCase, 1), (Medal, 2)]),
+        LootTable::Military => (2, 0.45, &[(ClotPen, 3), (HawkPen, 1), (FieldGlasses, 3), (TripMine, 3), (HandRadio, 7), (Jerky, 5), (Chocolate, 5), (CodeBook, 2), (FieldDiary, 4), (PowerCell, 2), (GeigerCounter, 2), (GuidanceUnit, 1), (BarracksKey, 2), (AmmoCase, 2), (WeaponCase, 1)]),
         LootTable::Safe => (3, 0.75, &[(GoldBar, 2), (RingBox, 5), (PocketWatch, 5), (Locket, 5), (OldCoins, 6), (HardDrive, 4), (CodeBook, 3), (BrassStag, 2), (StampAlbum, 3), (StrongBox, 1), (KeyCase, 2)]),
-        LootTable::Marked => (5, 0.9, &[(GoldBar, 5), (GraphicsCard, 7), (GuidanceUnit, 5), (SampleCase, 5), (PaintedSaint, 5), (BrassStag, 6), (CodeBook, 7), (PowerCell, 7), (RingBox, 5), (WeaponCase, 3), (StrongBox, 3), (AmmoCase, 4), (MedCase, 4), (KeyCase, 4), (CoffeeTin, 4), (LaptopComputer, 4)]),
+        LootTable::Marked => (5, 0.9, &[(MendPen, 5), (HawkPen, 5), (GoldBar, 5), (GraphicsCard, 7), (GuidanceUnit, 5), (SampleCase, 5), (PaintedSaint, 5), (BrassStag, 6), (CodeBook, 7), (PowerCell, 7), (RingBox, 5), (WeaponCase, 3), (StrongBox, 3), (AmmoCase, 4), (MedCase, 4), (KeyCase, 4), (CoffeeTin, 4), (LaptopComputer, 4)]),
         LootTable::Locked => (4, 0.8, &[(LaptopComputer, 6), (HardDrive, 7), (SilverCup, 5), (Candlestick, 4), (PocketWatch, 5), (MusicBox, 4), (OldWhisky, 5), (CoffeeTin, 4), (HandDrill, 4), (HandRadio, 5), (GraphicsCard, 2), (BrassStag, 1), (PaintedSaint, 1), (KeyCase, 2), (MedCase, 1), (AmmoCase, 1), (GoldBar, 1), (RingBox, 3)]),
         LootTable::Fuel => (0, 0.0, &[]),
     }

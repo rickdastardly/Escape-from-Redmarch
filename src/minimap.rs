@@ -457,7 +457,7 @@ fn contacts(
             if let Some((e, t, s)) = scavs.iter().filter(|(_, t, s)| !s.dead && t.translation.distance(g.pos) < 3.0).min_by(|a, b| a.1.translation.distance(g.pos).total_cmp(&b.1.translation.distance(g.pos)))
                 && off == 0.0
             {
-                let boss = s.role == Role::Sexton;
+                let boss = s.role == Role::Sexton || s.chief.is_some();
                 let c = known.known.entry(e).or_insert(Contact { at: t.translation, yaw: s.yaw, age: 0.0, boss, calm: calm(s), seen: false });
                 (c.at, c.age) = (t.translation, 0.0);
             }
@@ -488,7 +488,7 @@ fn contacts(
         let told = radio && s.raid || spotter && d < 70.0 || s.side == crate::factions::Side::Yours && d < SHOW_RANGE * 3.0 || radar && d < SHOW_RANGE * 1.8 || settings.map_scavs == 2 && d < SHOW_RANGE;
         let seen = || in_view(eye, ahead, at + Vec3::Y * 1.45, &colliders, &terrain);
         if told || settings.map_scavs > 0 && (d < 9.0 || d < SHOW_RANGE * (1.0 + player.ads * (player.zoom - 1.0).max(0.0)) && seen()) {
-            known.known.insert(e, Contact { at, yaw: s.yaw, age: 0.0, boss: s.role == Role::Sexton, calm: calm(s), seen: true });
+            known.known.insert(e, Contact { at, yaw: s.yaw, age: 0.0, boss: s.role == Role::Sexton || s.chief.is_some(), calm: calm(s), seen: true });
         }
     }
 }

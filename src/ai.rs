@@ -72,6 +72,8 @@ pub struct Scav {
     /// And a rig over their armour, a hat, a mask, glasses, a headset: nothing that stops much.
     pub also: Vec<ItemId>,
     pub role: Role,
+    /// One of the city chiefs (chiefs.rs).
+    pub chief: Option<u8>,
     /// Whose people they are, and seconds they'll go on holding what you did against you.
     pub side: Side,
     pub riled: f32,
@@ -279,6 +281,7 @@ impl Scav {
             pack: None,
             also: Vec::new(),
             role: Role::Scav,
+            chief: None,
             side: Side::Loose,
             riled: 0.0,
             stung: (0, 0.0),
@@ -1130,7 +1133,7 @@ fn think(
         // Whoever it is they're after.
         let (mark, yours) = foe.map_or((ptr.translation, true), |m| (m.at, false));
         let dist = tr.translation.distance(mark);
-        s.suppress = (s.suppress - dt * if s.role == Role::Sexton { 1.2 } else { 0.55 }).max(0.0);
+        s.suppress = (s.suppress - dt * if s.role == Role::Sexton || s.chief.is_some() { 1.2 } else { 0.55 }).max(0.0);
         // Footsteps: they turn and come looking once they've heard enough.
         let quiet = !minds || !yours || sheltered || (grace || in_safe_zone) && !s.raid;
         if alive && !quiet && !s.sees && dist < player.noise && s.mode != Mode::Engage {
@@ -1204,8 +1207,6 @@ fn act(
     // Filming the trailer, the camera can be away from the player: scavs aim at the player.
     let pcam = if crate::trailer::active() { ptr.translation + Vec3::Y * 1.6 } else { cam.single().map(|c| c.translation()).unwrap_or(ptr.translation + Vec3::Y * 1.6) };
     let rng = &mut rng.0;
-    // Where the gang's leader is, for those who keep close.
-    let boss = scavs.iter().find(|(_, _, s)| s.role == Role::Sexton && !s.dead).map(|(e, t, _)| (e, t.translation));
     let fighting = scavs.iter().filter(|(_, _, s)| !s.dead && s.mode == Mode::Engage).count() as i32;
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
@@ -1240,8 +1241,8 @@ fn act(
         let mut speed = 1.5;
         let mut face: Option<Vec3> = None;
         // Guards keep within a few steps of whoever they're guarding.
-        let ward = match (s.role, boss) {
-            (Role::Guard(who), Some((e, at))) if who == e && !crate::trailer::active() => Some(at),
+        let ward = match s.role {
+            Role::Guard(who) if !crate::trailer::active() => others.iter().find(|o| o.0 == who).map(|o| o.1),
             _ => None,
         };
         // And those with you keep to you: at a run if they've fallen behind.
@@ -1938,18 +1939,22 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
         items.push(Item::new(ItemId::Ammo545Ap, rng.random_range(20..45)));
         items.extend([ItemId::SafeKey, ItemId::IntelFolder, ItemId::GoldChain, ItemId::Medkit, ItemId::Adrenaline].map(|id| Item::new(id, 1)));
     }
+    if let Some(c) = s.chief {
+        items.extend(crate::chiefs::leaves(c));
+    }
     if s.side == Side::Garrison {
         items.push(Item::new(ItemId::DogTag, 1));
     }
     for _ in 0..s.frags {
         items.push(Item::new(ItemId::FragGrenade, 1));
     }
-    lie(commands, e, boss, LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, if boss || s.pack.is_some() { 9 } else { 7 }, items));
+    let big = boss || s.chief.is_some();
+    lie(commands, e, big.then_some(s.chief.map_or("the Sexton", |c| crate::chiefs::CHIEFS[c as usize].name)), LootBox::filled(if boss { "The Sexton" } else { s.chief.map_or("Scav body", |c| crate::chiefs::CHIEFS[c as usize].name) }, 8, if big { 11 } else if s.pack.is_some() { 9 } else { 7 }, items));
 }
 
 /// A body to search.
-pub fn lie(commands: &mut Commands, e: Entity, boss: bool, left: LootBox) {
-    commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: if boss { "Search the Sexton" } else { "Search body" }.into(), radius: 0.9 }));
+pub fn lie(commands: &mut Commands, e: Entity, boss: Option<&str>, left: LootBox) {
+    commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: boss.map_or("Search body".into(), |b| format!("Search {}", b.replacen("The ", "the ", 1))), radius: 0.9 }));
 }
 
 fn animate(

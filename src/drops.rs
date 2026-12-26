@@ -69,7 +69,7 @@ fn small(id: ItemId) -> Option<(&'static str, Vec3, f32)> {
         Splint => ("Splint", about_z, 0.039),
         Painkillers => ("Pills", up, 0.033),
         SalineDrip => ("Saline", about_x, 0.029),
-        Adrenaline => ("Pen", about_z, 0.015),
+        Adrenaline | CourserPen | OxPen | ClotPen | HawkPen | MendPen => ("Pen", about_z, 0.015),
         Water => ("Water", up, 0.095),
         PineTea => ("Tea", up, 0.095),
         CannedStew => ("Can", up, 0.054),

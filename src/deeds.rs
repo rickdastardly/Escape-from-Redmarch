@@ -29,6 +29,8 @@ pub enum Foe {
     Garrison,
     Guard,
     Sexton,
+    /// Whoever runs a city's streets (chiefs.rs).
+    Chief,
     /// The Red Tide's, and the Chapter's.
     Tide,
     Chapter,
@@ -132,6 +134,7 @@ struct Seen {
 
 pub(crate) fn foe(s: &Scav) -> Foe {
     match s.role {
+        _ if s.chief.is_some() => Foe::Chief,
         Role::Sexton => Foe::Sexton,
         Role::Guard(_) => Foe::Guard,
         _ if s.side == crate::factions::Side::Garrison => Foe::Garrison,
@@ -211,7 +214,7 @@ fn witness(
             };
             let drop = b.name == crate::airdrop::NAME;
             if new {
-                opened.write(Opened { at: g.translation(), drop, body: matches!(b.name.as_str(), "Scav body" | "The Sexton") });
+                opened.write(Opened { at: g.translation(), drop, body: matches!(b.name.as_str(), "Scav body" | "The Sexton") || crate::chiefs::CHIEFS.iter().any(|c| c.name == b.name) });
             }
             // (Nobody learns anything from an empty box.)
             if new && !b.grid.items.is_empty() {
