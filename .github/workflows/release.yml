@@ -72,6 +72,8 @@ jobs:
           git init -q source && cd source && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git config core.sparseCheckout true && printf 'tools/mac/\nPATCH_NOTES.md\n' > .git/info/sparse-checkout
           git fetch -q --depth 1 --filter=blob:none origin "${run#* }" && git checkout -q FETCH_HEAD
+          # (How it's packed is the newest way, whatever it was built from.)
+          git fetch -q --depth 1 --filter=blob:none origin HEAD && git checkout -q FETCH_HEAD -- tools/mac
           cd .. && git clone -q --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
           cat files/pieces/EscapeFromRedmarch-Windows.zip.* > game.zip && rm -r files/pieces files/.git
           (grep Windows.zip files/SHA256.txt | sed 's/EscapeFromRedmarch-Windows.zip/game.zip/') | shasum -a 256 -c -
@@ -80,6 +82,8 @@ jobs:
         run: |
           tag=$(cat files/release.txt)
           [[ "$tag" =~ ^demo-build-[0-9.]+$ ]] || { echo "not a release: $tag"; exit 1; }
+          # (The game is on the disk three times over by the end of this: make room, or it can run out.)
+          rm -rf ~/Library/Android; sudo rm -rf /Library/Developer/CoreSimulator; df -h .
           pip3 install --break-system-packages dmgbuild==1.6.7
           mkdir out && bash source/tools/mac/pack.sh built/holdout EscapeFromRedmarch out
           cd out && shasum -a 256 EscapeFromRedmarch-Mac.dmg | tee EscapeFromRedmarch-Mac.dmg.sha256

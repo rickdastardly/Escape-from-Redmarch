@@ -38,4 +38,9 @@ if [ "${4:-}" != "app" ]; then
   tiffutil -cathidpicheck "$here/disk.png" "$here/disk@2x.png" -out "$out/disk.tiff"
   APP="$app" BACK="$out/disk.tiff" ICON="$app/Contents/Resources/icon.icns" dmgbuild -s "$here/disk.py" "Escape from Redmarch" "$out/EscapeFromRedmarch-Mac.dmg"
   hdiutil verify "$out/EscapeFromRedmarch-Mac.dmg"
+  # (And everything has to have got onto it.)
+  mkdir -p "$out/look"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$out/look" "$out/EscapeFromRedmarch-Mac.dmg"
+  same=yes; diff -rq "$app" "$out/look/$(basename "$app")" || same=no
+  hdiutil detach -quiet "$out/look" || hdiutil detach -force "$out/look"
+  [ $same = yes ] || { echo "the disk image isn't the whole game"; exit 1; }
 fi
