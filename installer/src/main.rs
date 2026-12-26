@@ -16,11 +16,15 @@ const TOP: f32 = 44.0;
 /// Where the words start, and how wide they run.
 const LEFT: f32 = 48.0;
 const WIDE: f32 = 430.0;
-const BACK: Color32 = Color32::from_rgb(17, 17, 16);
-const GOLD: Color32 = Color32::from_rgb(203, 160, 76);
-const PALE: Color32 = Color32::from_rgb(234, 226, 205);
-const DIM: Color32 = Color32::from_rgb(176, 169, 152);
-const RED: Color32 = Color32::from_rgb(178, 62, 38);
+// The launcher's colours: soot, bone and rust, and the emblem's sunset.
+const BACK: Color32 = Color32::from_rgb(11, 10, 9);
+const LINE: Color32 = Color32::from_rgb(57, 50, 43);
+const RUST: Color32 = Color32::from_rgb(179, 58, 28);
+const HOT: Color32 = Color32::from_rgb(208, 78, 40);
+const SUN: Color32 = Color32::from_rgb(220, 171, 99);
+const ROAD: Color32 = Color32::from_rgb(221, 210, 189);
+const PALE: Color32 = Color32::from_rgb(239, 231, 216);
+const DIM: Color32 = Color32::from_rgb(179, 168, 149);
 
 /// What there is to look forward to.
 const INSIDE: [(&str, &str); 4] = [
@@ -45,8 +49,7 @@ const NOTES: [&str; 8] = [
 /// How long each picture stays up, and how long one takes to turn into the next.
 const STAY: f64 = 9.0;
 const TURN: f64 = 1.2;
-const VIEWS: [(&str, &[u8]); 6] = [
-    ("", include_bytes!("../art/banner.jpg")),
+const VIEWS: [(&str, &[u8]); 5] = [
     ("Saint Orrin, on its hill", include_bytes!("../art/view-orrin.jpg")),
     ("Every truck has room in the back", include_bytes!("../art/view-truck.jpg")),
     ("Queenswell's grand avenue", include_bytes!("../art/view-queenswell.jpg")),
@@ -98,22 +101,35 @@ struct Setup {
     newest: Arc<std::sync::Mutex<Option<String>>>,
     /// Places in the game, turning over while it downloads.
     views: Vec<egui::TextureHandle>,
+    /// The launcher's own picture: the street, and the three people in front of it.
+    far: egui::TextureHandle,
+    near: egui::TextureHandle,
     badge: egui::TextureHandle,
     since: Option<f64>,
 }
 
-fn cond(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("cond".into()))
+/// For the name of the game.
+fn black(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("black".into()))
 }
 
-fn semi(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("semi".into()))
+fn tall(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("tall".into()))
+}
+
+fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("bold".into()))
 }
 
 impl Setup {
     fn new(cc: &eframe::CreationContext, dir: PathBuf, off: bool) -> Self {
         let mut f = egui::FontDefinitions::empty();
-        for (n, b) in [("body", &include_bytes!("../art/Barlow-Regular.ttf")[..]), ("semi", &include_bytes!("../art/Barlow-SemiBold.ttf")[..]), ("cond", &include_bytes!("../art/BarlowCondensed-SemiBold.ttf")[..])] {
+        for (n, b) in [
+            ("body", &include_bytes!("../../launcher/art/Sofia-Regular.ttf")[..]),
+            ("bold", &include_bytes!("../../launcher/art/Sofia-Bold.ttf")[..]),
+            ("tall", &include_bytes!("../../launcher/art/Tall-Heavy.ttf")[..]),
+            ("black", &include_bytes!("../../launcher/art/Tall-Black.ttf")[..]),
+        ] {
             f.font_data.insert(n.into(), Arc::new(egui::FontData::from_static(b)));
             f.families.insert(FontFamily::Name(n.into()), vec![n.into()]);
         }
@@ -121,14 +137,15 @@ impl Setup {
         f.families.insert(FontFamily::Monospace, vec!["body".into()]);
         cc.egui_ctx.set_fonts(f);
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let views = VIEWS.iter().map(|(name, jpg)| {
-            let b = image::load_from_memory(jpg).unwrap().into_rgba8();
+        let open = |name: &str, file: &[u8]| {
+            let b = image::load_from_memory(file).unwrap().into_rgba8();
             let b = egui::ColorImage::from_rgba_unmultiplied([b.width() as usize, b.height() as usize], &b);
-            cc.egui_ctx.load_texture(*name, b, egui::TextureOptions::LINEAR)
-        });
-        let badge = image::load_from_memory(include_bytes!("../art/emblem.png")).unwrap().into_rgba8();
-        let badge = egui::ColorImage::from_rgba_unmultiplied([badge.width() as usize, badge.height() as usize], &badge);
-        let badge = cc.egui_ctx.load_texture("badge", badge, egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR });
+            cc.egui_ctx.load_texture(name, b, egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR })
+        };
+        let views = VIEWS.iter().map(|(name, jpg)| open(name, jpg)).collect();
+        let badge = open("badge", include_bytes!("../art/emblem.png"));
+        let far = open("far", include_bytes!("../../launcher/art/key-far.jpg"));
+        let near = open("near", include_bytes!("../../launcher/art/key-near.webp"));
         let newest = Arc::new(std::sync::Mutex::new(None));
         if !off {
             let (n, ctx) = (newest.clone(), cc.egui_ctx.clone());
@@ -145,7 +162,9 @@ impl Setup {
             keep: true,
             job: Default::default(),
             newest,
-            views: views.collect(),
+            views,
+            far,
+            near,
             badge,
             since: None,
         }
@@ -170,16 +189,21 @@ impl Setup {
     }
 }
 
-/// A button the way the game's menus have them. The main one is filled in.
+/// The same buttons as the launcher's. The main one is filled in.
 fn button(ui: &mut egui::Ui, at: Pos2, wide: f32, label: &str, main: bool) -> bool {
     let r = Rect::from_min_size(at, vec2(wide, 46.0));
     let res = ui.allocate_rect(r, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let hot = ui.ctx().animate_bool(res.id, res.hovered() || res.has_focus());
     let p = ui.painter();
-    let mix = |a: Color32, b: Color32| a.lerp_to_gamma(b, hot);
-    let (fill, text) = if main { (mix(GOLD, Color32::from_rgb(232, 194, 112)), BACK) } else { (mix(Color32::from_rgba_unmultiplied(20, 20, 18, 190), Color32::from_rgb(52, 50, 45)), PALE) };
-    p.rect(r, CornerRadius::same(2), fill, Stroke::new(1.0_f32, if main { fill } else { mix(Color32::from_rgb(84, 80, 70), GOLD) }), StrokeKind::Inside);
-    p.text(r.center(), Align2::CENTER_CENTER, label.to_uppercase(), cond(20.0), text);
+    if main {
+        p.rect_filled(r, CornerRadius::same(2), RUST.lerp_to_gamma(HOT, hot));
+    } else {
+        p.rect(r, CornerRadius::same(2), PALE.gamma_multiply(0.14 * hot), Stroke::new(1.5_f32, PALE.gamma_multiply(0.55 + 0.45 * hot)), StrokeKind::Inside);
+    }
+    if res.has_focus() {
+        p.rect_stroke(r.expand(3.0), CornerRadius::same(3), Stroke::new(1.5_f32, SUN), StrokeKind::Inside);
+    }
+    p.text(r.center(), Align2::CENTER_CENTER, label, if main { tall(25.0) } else { bold(15.5) }, PALE);
     res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     res.clicked()
 }
@@ -192,9 +216,9 @@ fn tick(ui: &mut egui::Ui, at: Pos2, on: &mut bool, label: &str) {
     }
     let p = ui.painter();
     let b = Rect::from_min_size(at + vec2(0.0, 3.0), vec2(18.0, 18.0));
-    p.rect(b, CornerRadius::same(2), if *on { GOLD } else { Color32::from_rgb(28, 28, 26) }, Stroke::new(1.0_f32, if *on || res.hovered() { GOLD } else { Color32::from_rgb(90, 86, 76) }), StrokeKind::Inside);
+    p.rect(b, CornerRadius::same(2), if *on { RUST } else { BACK }, Stroke::new(1.0_f32, if res.hovered() || res.has_focus() { SUN } else if *on { RUST } else { Color32::from_rgb(92, 85, 74) }), StrokeKind::Inside);
     if *on {
-        p.line(vec![b.min + vec2(4.0, 9.5), b.min + vec2(7.8, 13.2), b.min + vec2(14.2, 5.4)], Stroke::new(2.2_f32, BACK));
+        p.line(vec![b.min + vec2(4.0, 9.5), b.min + vec2(7.8, 13.2), b.min + vec2(14.2, 5.4)], Stroke::new(2.2_f32, PALE));
     }
     p.text(at + vec2(28.0, 12.0), Align2::LEFT_CENTER, label, FontId::proportional(16.0), PALE);
 }
@@ -223,6 +247,7 @@ impl Setup {
         let at = if self.page == Page::Working { time - *self.since.get_or_insert(time) } else { 0.0 };
         let (n, into) = ((at / STAY) as usize, ((at % STAY - (STAY - TURN)) / TURN).clamp(0.0, 1.0) as f32);
         let whole = Rect::from_min_size(Pos2::ZERO, SIZE);
+        let every = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
         let show = |n: usize, age: f32, alpha: f32| {
             let v = &self.views[n % self.views.len()];
             let [w, h] = v.size().map(|x| x as f32);
@@ -233,9 +258,15 @@ impl Setup {
             p.image(v.id(), whole, Rect::from_min_size(from, vec2(u, t)), Color32::from_gray(225).gamma_multiply(alpha));
         };
         let age = (at % STAY) as f32;
-        show(n, age, 1.0);
-        if into > 0.0 {
-            show(n + 1, age - STAY as f32, into);
+        if self.page == Page::Working {
+            show(n, age, 1.0);
+            if into > 0.0 {
+                show(n + 1, age - STAY as f32, into);
+            }
+        } else {
+            let wide = |x: f32, y: f32, w: f32| Rect::from_center_size(pos2(x, y), vec2(w, w * 1067.0 / 2000.0));
+            p.image(self.far.id(), wide(770.0, 290.0, 1560.0), every, Color32::WHITE);
+            p.image(self.near.id(), wide(806.0, 372.0, 1130.0), every, Color32::WHITE);
         }
         let dark = |a: u8| Color32::from_rgba_unmultiplied(BACK.r(), BACK.g(), BACK.b(), a);
         let mut shade = egui::Mesh::default();
@@ -248,22 +279,22 @@ impl Setup {
             shade.add_triangle(i + 1, i + 3, i + 2);
         };
         let mut across = |x0: f32, x1: f32, a0: u8, a1: u8| strip([(pos2(x0, 0.0), dark(a0)), (pos2(x1, 0.0), dark(a1)), (pos2(x0, SIZE.y), dark(a0)), (pos2(x1, SIZE.y), dark(a1))]);
-        across(0.0, 430.0, 246, 226);
-        across(430.0, 760.0, 226, 0);
+        across(0.0, 420.0, 250, 228);
+        across(420.0, 700.0, 228, 0);
         let mut down = |y0: f32, y1: f32, a0: u8, a1: u8| strip([(pos2(0.0, y0), dark(a0)), (pos2(SIZE.x, y0), dark(a0)), (pos2(0.0, y1), dark(a1)), (pos2(SIZE.x, y1), dark(a1))]);
         down(0.0, 90.0, 190, 0);
         down(SIZE.y - 130.0, SIZE.y, 0, 200);
         p.add(shade);
         // What you're looking at, and how far through the pictures it is.
         let (one, right) = (n % self.views.len(), SIZE.x - 34.0);
-        p.text(pos2(right, SIZE.y - 46.0), Align2::RIGHT_BOTTOM, VIEWS[one].0, semi(15.0), PALE.gamma_multiply(1.0 - into));
         if self.page == Page::Working {
+            p.text(pos2(right, SIZE.y - 46.0), Align2::RIGHT_BOTTOM, VIEWS[one].0, bold(15.0), PALE.gamma_multiply(1.0 - into));
             for i in 0..self.views.len() {
                 let x = right - 22.0 * (self.views.len() - i) as f32 + 4.0;
-                p.rect_filled(Rect::from_min_size(pos2(x, SIZE.y - 36.0), vec2(18.0, 3.0)), CornerRadius::ZERO, if i == one { GOLD } else { PALE.gamma_multiply(0.25) });
+                p.rect_filled(Rect::from_min_size(pos2(x, SIZE.y - 36.0), vec2(18.0, 3.0)), CornerRadius::ZERO, if i == one { HOT } else { PALE.gamma_multiply(0.25) });
             }
         }
-        p.rect_stroke(whole, CornerRadius::ZERO, Stroke::new(1.0_f32, Color32::from_rgb(74, 62, 38)), StrokeKind::Inside);
+        p.rect_stroke(whole, CornerRadius::ZERO, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
     }
 
     /// The strip along the top: it drags the window, and has the two buttons a window needs.
@@ -279,7 +310,7 @@ impl Setup {
             res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
             let p = ui.painter();
             if res.hovered() {
-                p.rect_filled(r, CornerRadius::ZERO, if i == 1 { RED } else { Color32::from_rgba_unmultiplied(255, 255, 255, 26) });
+                p.rect_filled(r, CornerRadius::ZERO, if i == 1 { RUST } else { Color32::from_rgba_unmultiplied(255, 255, 255, 26) });
             }
             let (c, pen) = (r.center(), Stroke::new(1.4_f32, PALE));
             if i == 0 {
@@ -300,10 +331,9 @@ impl Setup {
         let p = ui.painter().clone();
         let time = ui.input(|i| i.time);
         // The badge and the name.
-        p.image(self.badge.id(), Rect::from_min_size(pos2(LEFT, 62.0), vec2(92.0, 92.0)), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
-        p.text(pos2(LEFT + 112.0, 92.0), Align2::LEFT_BOTTOM, "ESCAPE FROM", cond(24.0), GOLD);
-        p.text(pos2(LEFT + 110.0, 156.0), Align2::LEFT_BOTTOM, "REDMARCH", cond(68.0), PALE);
-        p.rect_filled(Rect::from_min_size(pos2(LEFT, 176.0), vec2(64.0, 3.0)), CornerRadius::ZERO, RED);
+        p.image(self.badge.id(), Rect::from_min_size(pos2(LEFT, 14.0), vec2(30.0, 30.0)), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+        p.text(pos2(LEFT + 1.0, 58.0), Align2::LEFT_TOP, "Escape from", tall(23.0), ROAD);
+        p.text(pos2(LEFT - 3.0, 64.0), Align2::LEFT_TOP, "Redmarch", black(112.0), ROAD);
 
         let line = |y: f32, t: &str, f: FontId, c: Color32| {
             let g = p.layout(t.to_string(), f, c, WIDE);
@@ -311,7 +341,7 @@ impl Setup {
         };
         let body = || FontId::proportional(16.0);
         const HEAD: f32 = 194.0;
-        const SAY: f32 = 228.0;
+        const SAY: f32 = 231.0;
         const FOOT: f32 = SIZE.y - 46.0 - 40.0;
         match &self.page {
             Page::Start => {
@@ -327,15 +357,15 @@ impl Setup {
                 } else {
                     "Ready to install"
                 };
-                line(HEAD, head, semi(22.0), PALE);
+                line(HEAD, head, tall(28.0), PALE);
                 line(SAY, if latest { "It keeps the game up to date by itself. If something's wrong with it, you can put it in place again." } else { "This puts the launcher on your Start menu. The launcher downloads the game, about 2 GB, and keeps it up to date. Your saves stay as they are." }, body(), DIM);
                 for (i, (what, more)) in INSIDE.iter().enumerate() {
                     let y = 300.0 + 41.0 * i as f32;
-                    p.rect_filled(Rect::from_min_size(pos2(LEFT, y + 3.0), vec2(3.0, 32.0)), CornerRadius::ZERO, GOLD);
-                    p.text(pos2(LEFT + 14.0, y), Align2::LEFT_TOP, what.to_uppercase(), cond(17.0), PALE);
+                    p.rect_filled(Rect::from_min_size(pos2(LEFT, y + 3.0), vec2(3.0, 32.0)), CornerRadius::ZERO, HOT);
+                    p.text(pos2(LEFT + 14.0, y - 1.0), Align2::LEFT_TOP, *what, bold(15.5), PALE);
                     p.text(pos2(LEFT + 14.0, y + 20.0), Align2::LEFT_TOP, *more, FontId::proportional(14.0), DIM);
                 }
-                p.text(pos2(LEFT, 474.0), Align2::LEFT_TOP, "WHERE TO", cond(14.0), GOLD);
+                p.text(pos2(LEFT, 474.0), Align2::LEFT_TOP, "Where to", bold(14.0), SUN);
                 if self.changing {
                     let r = Rect::from_min_size(pos2(LEFT, 490.0), vec2(WIDE - 70.0, 30.0));
                     ui.put(r, egui::TextEdit::singleline(&mut self.dir).font(body()).margin(vec2(8.0, 6.0)));
@@ -354,7 +384,7 @@ impl Setup {
                 }
                 let r = Rect::from_min_size(pos2(LEFT + WIDE - 60.0, 490.0), vec2(60.0, 30.0));
                 let res = ui.allocate_rect(r, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                p.text(r.right_center(), Align2::RIGHT_CENTER, if self.changing { "Done" } else { "Change" }, semi(16.0), if res.hovered() { PALE } else { GOLD });
+                p.text(r.right_center(), Align2::RIGHT_CENTER, if self.changing { "Done" } else { "Change" }, bold(16.0), if res.hovered() || res.has_focus() { PALE } else { SUN });
                 if res.clicked() {
                     self.changing = !self.changing;
                 }
@@ -414,7 +444,7 @@ impl Setup {
                         say = "What's been downloaded so far is kept, so it carries on from there next time.".into();
                     }
                 }
-                line(HEAD, &head, semi(22.0), PALE);
+                line(HEAD, &head, tall(28.0), PALE);
                 let wrong = matches!(now, Stage::Failed(_) | Stage::Stopped);
                 let over = wrong || now == Stage::Done;
                 if over {
@@ -422,7 +452,7 @@ impl Setup {
                 } else {
                     // How far along, big enough to read from across the room.
                     let big = k.map_or(String::new(), |k| format!("{:.0}%", (k * 100.0).floor()));
-                    p.text(pos2(LEFT - 2.0, 230.0), Align2::LEFT_TOP, big, cond(64.0), PALE);
+                    p.text(pos2(LEFT - 2.0, 230.0), Align2::LEFT_TOP, big, tall(64.0), PALE);
                     let r = Rect::from_min_size(pos2(LEFT, 308.0), vec2(WIDE, 8.0));
                     p.rect_filled(r, CornerRadius::same(1), Color32::from_rgba_unmultiplied(255, 255, 255, 28));
                     let f = match k {
@@ -430,32 +460,32 @@ impl Setup {
                         // Nothing to count yet: a piece going to and fro.
                         None => Rect::from_min_size(r.min + vec2(((time as f32 * 1.4).sin() * 0.5 + 0.5) * r.width() * 0.8, 0.0), vec2(r.width() * 0.2, r.height())),
                     };
-                    p.rect_filled(f, CornerRadius::same(1), GOLD);
+                    p.rect_filled(f, CornerRadius::same(1), HOT);
                     line(326.0, &say, body(), DIM);
                 }
                 if !wrong {
                     // The road there, a stop at a time.
-                    let pen = |on: bool| Stroke::new(2.0_f32, if on { GOLD } else { PALE.gamma_multiply(0.22) });
+                    let pen = |on: bool| Stroke::new(2.0_f32, if on { HOT } else { PALE.gamma_multiply(0.22) });
                     for (i, name) in ["Find the newest launcher", "Download it", "Unpack it", "Put it in place"].into_iter().enumerate() {
                         let c = pos2(LEFT + 9.0, 382.0 + 31.0 * i as f32);
                         if i < 3 {
                             p.line_segment([c + vec2(0.0, 9.0), c + vec2(0.0, 22.0)], pen(i < done_with));
                         }
                         if i < done_with {
-                            p.circle_filled(c, 9.0, GOLD);
-                            p.line(vec![c + vec2(-4.2, 0.2), c + vec2(-1.2, 3.4), c + vec2(4.4, -3.4)], Stroke::new(2.0_f32, BACK));
+                            p.circle_filled(c, 9.0, RUST);
+                            p.line(vec![c + vec2(-4.2, 0.2), c + vec2(-1.2, 3.4), c + vec2(4.4, -3.4)], Stroke::new(2.0_f32, PALE));
                         } else {
                             p.circle_stroke(c, 8.0, pen(i == done_with));
                             if i == done_with {
-                                p.circle_filled(c, 2.6 + 0.9 * (time as f32 * 3.0).sin(), GOLD);
+                                p.circle_filled(c, 2.6 + 0.9 * (time as f32 * 3.0).sin(), HOT);
                             }
                         }
-                        p.text(c + vec2(22.0, 0.0), Align2::LEFT_CENTER, name, if i == done_with { semi(16.0) } else { body() }, if i <= done_with { PALE } else { DIM.gamma_multiply(0.6) });
+                        p.text(c + vec2(22.0, 0.0), Align2::LEFT_CENTER, name, if i == done_with { bold(16.0) } else { body() }, if i <= done_with { PALE } else { DIM.gamma_multiply(0.6) });
                     }
                     if !over {
                         let note = (time / 8.0) as usize % NOTES.len();
                         let seen = ((time % 8.0) / 0.6).min((8.0 - time % 8.0) / 0.6).clamp(0.0, 1.0) as f32;
-                        p.text(pos2(LEFT, 507.0), Align2::LEFT_TOP, "WORTH KNOWING", cond(14.0), GOLD.gamma_multiply(seen));
+                        p.text(pos2(LEFT, 507.0), Align2::LEFT_TOP, "Worth knowing", bold(14.0), SUN.gamma_multiply(seen));
                         line(525.0, NOTES[note], FontId::proportional(15.0), PALE.gamma_multiply(seen));
                     }
                 }
@@ -487,7 +517,7 @@ impl Setup {
                 }
             }
             Page::Remove => {
-                line(HEAD, "Remove Escape from Redmarch?", semi(22.0), PALE);
+                line(HEAD, "Remove Escape from Redmarch?", tall(28.0), PALE);
                 line(SAY, &format!("It'll be taken out of {}.", self.dir), body(), DIM);
                 tick(ui, pos2(LEFT, 524.0), &mut self.keep, "Keep my saves and settings");
                 if button(ui, pos2(LEFT, FOOT + 6.0), 170.0, "Remove", true) {
@@ -500,9 +530,9 @@ impl Setup {
             }
             Page::Removed(r) => {
                 match r {
-                    Ok(()) => line(HEAD, "It's been removed", semi(22.0), PALE),
+                    Ok(()) => line(HEAD, "It's been removed", tall(28.0), PALE),
                     Err(e) => {
-                        line(HEAD, "That didn't work", semi(22.0), PALE);
+                        line(HEAD, "That didn't work", tall(28.0), PALE);
                         line(SAY, e, body(), DIM);
                     }
                 }
