@@ -67,13 +67,13 @@ jobs:
     steps:
       - name: Fetch the build and what it was built from
         run: |
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
-          gh run download "${run% *}" --repo "$GITHUB_REPOSITORY" --name mac-game --dir built; chmod +x built/holdout
+          read -r run sha branch < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac.yml --status success --limit 1 --json databaseId,headSha,headBranch --jq '.[0]|"\(.databaseId) \(.headSha) \(.headBranch)"')
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name mac-game --dir built; chmod +x built/holdout
           git init -q source && cd source && git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git config core.sparseCheckout true && printf 'tools/mac/\nPATCH_NOTES.md\n' > .git/info/sparse-checkout
-          git fetch -q --depth 1 --filter=blob:none origin "${run#* }" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 --filter=blob:none origin "$sha" && git checkout -q FETCH_HEAD
           # (How it's packed is the newest way, whatever it was built from.)
-          git fetch -q --depth 1 --filter=blob:none origin HEAD && git checkout -q FETCH_HEAD -- tools/mac
+          git fetch -q --depth 1 --filter=blob:none origin "$branch" && git checkout -q FETCH_HEAD -- tools/mac
           cd .. && git clone -q --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
           cat files/pieces/EscapeFromRedmarch-Windows.zip.* > game.zip && rm -r files/pieces files/.git
           (grep Windows.zip files/SHA256.txt | sed 's/EscapeFromRedmarch-Windows.zip/game.zip/') | shasum -a 256 -c -
