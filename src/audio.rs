@@ -56,6 +56,8 @@ pub enum SfxKind {
     Hit(Surface),
     Swing,
     Build,
+    /// Somebody else's hammer.
+    Tap,
     Hurt,
     /// Rummaging through a container while searching it.
     Rummage,
@@ -153,6 +155,7 @@ impl Plugin for AudioPlugin {
             .init_resource::<Ears>()
             .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, hums, motors))
             .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps).after(listen))
+            .add_systems(Update, unheard)
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
     }
 }
@@ -406,6 +409,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 s.play(Play::new("impacts/metal", "", 0.25).pitch(1.25).at(e.at, 6.0));
                 Play::new("impacts/wood", "", 0.9)
             }
+            SfxKind::Tap => Play::new("impacts/wood", "plank", 0.55).pitch(1.3),
             SfxKind::Hurt => Play::new("impacts/flesh", "heavy", 1.0),
             SfxKind::Rummage => {
                 crate::trailer::log_shot("rummage");
@@ -583,9 +587,9 @@ fn footsteps(mut s: Speaker, q: Query<&Player>, inv: Res<Inventory>, mut gait: L
 }
 
 /// Scavs' footsteps, placed in the world, so you can hear someone coming through the trees.
-fn scav_footsteps(mut s: Speaker, players: Query<&Player>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
+fn scav_footsteps(mut s: Speaker, players: Query<&Player>, body: Res<crate::health::Body>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
     let Some(ear) = s.ear() else { return };
-    let hear = players.single().map_or(1.0, |p| p.knack.hear);
+    let hear = players.single().map_or(1.0, |p| p.knack.hear * if body.dosed(crate::items::ItemId::HawkPen) { 1.5 } else { 1.0 });
     for (e, tr, sc) in &scavs {
         if sc.dead {
             last.remove(&e);
@@ -746,6 +750,21 @@ fn motors(
             commands.spawn((Motor(e, part), AudioPlayer(voice), PlaybackSettings { spatial: true, ..PlaybackSettings::ONCE }, Placed { at, vol: 0.0, near, shut: 0.0, walls: 0.0, due: 0.0, knobs }, Transform::from_translation(towards(at, ear))));
         }
     }
+}
+
+/// With nothing to play them through (no speakers, or the headphones came out) sounds never start,
+/// so they never finish either. Any that have waited ten seconds are let go.
+fn unheard(mut commands: Commands, time: Res<Time<Real>>, mut wait: Local<f32>, mut stale: Local<bevy::platform::collections::HashSet<Entity>>, silent: Query<(Entity, &PlaybackSettings), (Without<AudioSink>, Without<SpatialAudioSink>)>) {
+    *wait += time.delta_secs();
+    if *wait < 10.0 {
+        return;
+    }
+    *wait = 0.0;
+    let now: bevy::platform::collections::HashSet<Entity> = silent.iter().filter(|(_, p)| matches!(p.mode, PlaybackMode::Despawn)).map(|(e, _)| e).collect();
+    for e in now.intersection(&stale) {
+        commands.entity(*e).try_despawn();
+    }
+    *stale = now;
 }
 
 #[cfg(test)]

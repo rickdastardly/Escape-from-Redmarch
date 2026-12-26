@@ -311,6 +311,17 @@ enum Page {
     Goods,
     Swaps,
     Jobs,
+    /// The notice board: only at a market (board.rs).
+    Board,
+}
+
+/// Something on it that you'd like, something of yours to put up or take back, and the money for what's gone.
+#[derive(Component, Clone, Copy)]
+enum Pin {
+    Have(u8),
+    Put(u32),
+    Back(u32),
+    Collect,
 }
 
 #[derive(Component)]
@@ -328,7 +339,7 @@ impl Deal {
 
     /// For looking at (devview.rs).
     pub fn turn_to(&mut self, page: usize) {
-        let page = [Page::Goods, Page::Swaps, Page::Jobs][page % 3];
+        let page = [Page::Goods, Page::Swaps, Page::Jobs, Page::Board][page % 4];
         self.dirty |= self.page != page;
         self.page = page;
     }
@@ -643,6 +654,69 @@ fn on_job(
 /// What a square meal costs.
 const MEAL: u32 = 15;
 
+#[allow(clippy::too_many_arguments)]
+fn on_pin(ev: On<PointerClick>, q: Query<&Pin>, (level, clock): (Res<crate::level::Level>, Res<DayClock>), mut ledger: ResMut<crate::ledger::Ledger>, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut rng: ResMut<crate::WorldRng>, (mut notify, mut deeds, mut sfx): (MessageWriter<Notify>, MessageWriter<Deed>, MessageWriter<crate::audio::Sfx>)) {
+    use crate::audio::{Sfx, SfxKind};
+    let Ok(pin) = q.get(ev.event_target()) else { return };
+    let mut say = |s: String| {
+        notify.write(Notify(s));
+    };
+    // On a copy, so that a full pack never costs you anything.
+    let mut after = inv.clone();
+    match *pin {
+        Pin::Have(n) => {
+            let all = crate::board::notices(clock.day);
+            let Some(note) = all.get(n as usize).filter(|_| !ledger.had.contains(&(clock.day, n))) else { return };
+            if inv.count(ItemId::Cash) < note.cost {
+                return say(format!("That's {} notes. You have {}.", note.cost, inv.count(ItemId::Cash)));
+            }
+            after.take(ItemId::Cash, note.cost);
+            if after.add(note.item.clone()).is_some() {
+                return say("No room for that".into());
+            }
+            ledger.had.retain(|h| h.0 == clock.day);
+            ledger.had.push((clock.day, n));
+            deeds.write(Deed::Traded(note.cost));
+            sfx.write(Sfx { kind: SfxKind::ItemPick, at: None });
+        }
+        Pin::Put(uid) => {
+            if ledger.pinned.len() >= crate::board::room(level.level()) {
+                return say(format!("You can have {} up at once. More as you level up.", crate::board::room(level.level())));
+            }
+            let Some(it) = inv.find(uid).cloned().filter(|i| crate::board::asking(i) > 0) else { return };
+            for r in [GridRef::Pockets, GridRef::Rig, GridRef::Backpack] {
+                if let Some(g) = after.grid_mut(r) {
+                    g.items.retain(|p| p.item.uid != uid);
+                }
+            }
+            ledger.pinned.push(crate::board::pin(it, clock.now(), &mut rng.0));
+            sfx.write(Sfx { kind: SfxKind::ItemPlace, at: None });
+        }
+        Pin::Back(uid) => {
+            let Some(n) = ledger.pinned.iter().position(|p| p.item.uid == uid) else { return };
+            if after.add(ledger.pinned[n].item.clone()).is_some() {
+                return say("No room for that".into());
+            }
+            ledger.pinned.remove(n);
+            sfx.write(Sfx { kind: SfxKind::ItemPick, at: None });
+        }
+        Pin::Collect => {
+            let left = pay(&mut after, None, ledger.owed);
+            let got = ledger.owed - left;
+            if got == 0 {
+                return say("No room for the money".into());
+            }
+            ledger.owed = left;
+            deeds.write(Deed::Sold(got));
+            say(format!("{got} notes{}", if left > 0 { ". No room for the rest yet" } else { "" }));
+            sfx.write(Sfx { kind: SfxKind::ItemPick, at: None });
+        }
+    }
+    *inv = after;
+    inv.dirty = true;
+    deal.dirty = true;
+}
+
 /// Does this go when you sell the load? Only what they deal in, and never a case with things in it.
 fn goes(who: usize, it: &Item, k: f32, day: u32) -> bool {
     it.id != ItemId::Cash && deals_in(who, it.id.def().cat) && it.inside.iter().all(|g| g.items.is_empty()) && offer_for(who, it, k, day) > 0
@@ -664,7 +738,7 @@ fn rebuild(
     binds: Res<crate::settings::Binds>,
     knack: Query<&crate::player::Player>,
     scrolls: Res<Scrolls>,
-    (clock, body, bags): (Res<DayClock>, Res<Body>, Mine),
+    (clock, body, bags, ledger): (Res<DayClock>, Res<Body>, Mine, Res<crate::ledger::Ledger>),
     boxes: Query<&LootBox, Or<(With<crate::drive::Bed>, With<crate::drive::Stow>)>>,
 ) {
     if *mode != UiMode::Trade || !(deal.dirty || inv.dirty) {
@@ -752,7 +826,7 @@ fn rebuild(
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), flex_direction: FlexDirection::Column, row_gap: px(12), ..default() }).with_children(|p| {
                 p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|h| {
                     h.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
-                        for (page, t) in [(Page::Goods, "BUY AND SELL"), (Page::Swaps, "SWAP"), (Page::Jobs, "SERVICES")] {
+                        for (page, t) in [(Page::Goods, "BUY AND SELL"), (Page::Swaps, "SWAP"), (Page::Jobs, "SERVICES"), (Page::Board, "NOTICE BOARD")].into_iter().take(if holder(who).is_some() { 4 } else { 3 }) {
                             let on = page == deal.page;
                             r.spawn((page, Node { padding: UiRect::axes(px(22), px(9)), border: UiRect::bottom(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if on { 0.07 } else { 0.015 })), BorderColor::all(if on { GOLD } else { Color::NONE })))
                                 .with_children(|b| {
@@ -908,6 +982,53 @@ fn rebuild(
                                         b.insert(Take(i)).observe(on_swap);
                                     }
                                 });
+                            }
+                        });
+                    }
+                    Page::Board => {
+                        panel(b, "PINNED UP TODAY", "From all over. One of each, first come.", 1, scrolls.0[1], |l| {
+                            for (n, note) in crate::board::notices(day).into_iter().enumerate() {
+                                let gone = ledger.had.contains(&(day, n as u8));
+                                let it = &note.item;
+                                let name = if it.count > 1 { format!("{}  x{}", it.id.def().name, it.count) } else { it.id.def().name.to_string() };
+                                let state = if it.condition < 0.995 { format!("condition {:.0}%  |  ", it.condition * 100.0) } else { String::new() };
+                                let less = note.cost as f32 / crate::board::worth(it).max(1) as f32;
+                                let deal = if gone { "taken" } else if less < 0.97 { "a bargain" } else if less > 1.55 { "they think a lot of it" } else { "" };
+                                let from = format!("{state}{}{}{deal}", note.by, if deal.is_empty() { "" } else { "  |  " });
+                                let mut c = card(l, it.id, name, from, note.cost, money >= note.cost && !gone, Pin::Have(n as u8));
+                                if gone {
+                                    c.insert(BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)));
+                                } else {
+                                    c.observe(on_pin);
+                                }
+                            }
+                        });
+                        let most = crate::board::room(level.level());
+                        panel(b, "YOURS", "Close to full price, but it takes a few hours or a day.", 2, scrolls.0[2], |l| {
+                            let line = |l: &mut ChildSpawnerCommands, t: String| {
+                                l.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8)), Node { width: percent(100), margin: UiRect::top(px(6)), ..default() }));
+                            };
+                            if ledger.owed > 0 {
+                                l.spawn((Pin::Collect, Node { width: percent(100), height: px(44), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(GOLD.with_alpha(0.9))))
+                                    .with_children(|b| {
+                                        b.spawn((Text::new(format!("COLLECT {} NOTES", ledger.owed)), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(1.5), TextColor(Color::srgb(0.06, 0.05, 0.03)), Pickable::IGNORE));
+                                    })
+                                    .observe(on_pin);
+                            }
+                            line(l, format!("UP NOW  {} OF {most}", ledger.pinned.len()));
+                            for p in &ledger.pinned {
+                                let name = if p.item.count > 1 { format!("{}  x{}", p.item.id.def().name, p.item.count) } else { p.item.id.def().name.to_string() };
+                                card(l, p.item.id, name, "click to take it back".into(), p.ask, true, Pin::Back(p.item.uid)).observe(on_pin);
+                            }
+                            line(l, "PIN SOMETHING UP".into());
+                            let mut mine: Vec<&Item> = [GridRef::Backpack, GridRef::Rig, GridRef::Pockets].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| crate::board::asking(i) > 0).collect();
+                            mine.sort_by_key(|i| std::cmp::Reverse(crate::board::asking(i)));
+                            if mine.is_empty() {
+                                l.spawn((Text::new("Nothing in your bags that anybody would come out for."), font(13.0), TextColor(DIM)));
+                            }
+                            for it in mine {
+                                let name = if it.count > 1 { format!("{}  x{}", it.id.def().name, it.count) } else { it.id.def().name.to_string() };
+                                card(l, it.id, name, format!("{} at this stall now", offer_for(who, it, k, day)), crate::board::asking(it), ledger.pinned.len() < most, Pin::Put(it.uid)).observe(on_pin);
                             }
                         });
                     }

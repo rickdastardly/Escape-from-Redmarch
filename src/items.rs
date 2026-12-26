@@ -213,6 +213,8 @@ pub enum ItemId {
     ShootingGlasses,
     BallisticGoggles,
     WeldGoggles,
+    // Added 26 Dec for build 33: injectors (pens.rs), and ways of seeing further (night.rs).
+    CourserPen, OxPen, ClotPen, HawkPen, MendPen, NightGoggles, FieldGlasses, TripMine,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

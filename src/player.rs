@@ -325,9 +325,9 @@ fn cursor_lock(mode: Res<UiMode>, showcase: Option<Res<crate::showcase::Showcase
     }
 }
 
-pub(crate) fn look(settings: Res<crate::settings::Settings>, binds: Res<crate::settings::Binds>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
+pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::night::Sight>, binds: Res<crate::settings::Binds>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
     let Ok(mut p) = q.single_mut() else { return };
-    let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8);
+    let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8) * sight.steadier();
     let dt = time.delta_secs();
     let turn = Vec2::new(-motion.delta.x, -motion.delta.y) * sens;
     if p.hold_glance || binds.pressed(&keys, crate::settings::Action::FreeLook) && p.ads < 0.1 {

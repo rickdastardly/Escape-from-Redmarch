@@ -878,6 +878,54 @@ def strongbox():
     cyl("dial", 0.11, 0.05, (0.0, -0.39, 0.30), (PI / 2, 0, 0), b); cyl("kn", 0.05, 0.09, (0, -0.41, 0.30), (PI / 2, 0, 0), STEEL(), 12); box("keyh", (0.05, 0.03, 0.09), (0.16, -0.375, 0.30), b, 0.01)
     tube([(-0.16, 0, 0.64), (-0.15, 0, 0.76), (0.15, 0, 0.76), (0.16, 0, 0.64)], 0.022, STEEL())
 
+def pen(col, word):
+    """An injector: a coloured barrel, a window with the stuff in it, a grey cap over the needle."""
+    def draw():
+        k = m("barrel", col, 0, 0.38, 0.18, 12)
+        g = m("grey", (0.30, 0.31, 0.32), 0, 0.5, 0.2)
+        lathe([(0.0, 0.0), (0.085, 0.0), (0.10, 0.02), (0.10, 0.30), (0.135, 0.33), (0.15, 0.36), (0.15, 1.08), (0.135, 1.12), (0.11, 1.13)], k)
+        lathe([(0.0, 0.0), (0.09, 0.0), (0.112, 0.02), (0.112, 0.27), (0.10, 0.29)], g, (0, 0, -0.01))
+        lathe([(0.115, 0.0), (0.115, 0.13), (0.09, 0.16), (0.0, 0.16)], BLACK(), (0, 0, 1.12))
+        for z in (0.40, 1.02):
+            ring(0.151, 0.008, BLACK(), (0, 0, z))
+        box("window", (0.10, 0.03, 0.26), (0, -0.142, 0.84), glow("stuff", tuple(min(1.0, c * 2.2 + 0.1) for c in col), 0.5), 0.012)
+        box("label", (0.17, 0.02, 0.24), (0, -0.146, 0.55), PAPER(), 0.006)
+        txt(word, 0.12, (0, -0.158, 0.55), (PI / 2, 0, 0))
+    return draw
+
+def fieldglasses():
+    r = m("rubber", (0.045, 0.055, 0.035), 0, 0.72, 0.3, 26, 0.35)
+    glass = mat("lens", (0.10, 0.03, 0.09), 0.9, 0.06)
+    for s in (-1, 1):
+        # Lying on their backs with the big ends towards you.
+        x = s * 0.36
+        lathe([(0.0, 0), (0.27, 0.0), (0.30, 0.02), (0.30, 0.16), (0.275, 0.20), (0.25, 0.44), (0.245, 0.74), (0.20, 0.80), (0.155, 0.84), (0.155, 0.98), (0.175, 1.0), (0.175, 1.10), (0.0, 1.10)], r, (x, -0.45, 0.31), (-PI / 2, 0, 0))
+        ring(0.265, 0.028, BLACK(), (x, -0.455, 0.31), (PI / 2, 0, 0))
+        ball(0.25, (x, -0.41, 0.31), glass, (1, 0.28, 1))
+        ring(0.285, 0.012, DARK(), (x, -0.24, 0.31), (PI / 2, 0, 0))
+        ring(0.162, 0.014, STEEL(), (x, 0.44, 0.31), (PI / 2, 0, 0))
+        tube([(x + s * 0.24, 0.2, 0.36), (x + s * 0.40, 0.1, 0.22), (x + s * 0.44, -0.3, 0.05), (x + s * 0.24, -0.62, 0.03), (0.0, -0.70, 0.03)], 0.022, BLACK())
+    box("bridge", (0.34, 0.34, 0.10), (0, 0.10, 0.38), r, 0.03)
+    cyl("hinge", 0.05, 0.52, (0, 0.10, 0.40), (PI / 2, 0, 0), DARK())
+    cyl("wheel", 0.085, 0.14, (0, 0.26, 0.42), (PI / 2, 0, 0), DARK(), verts=22)
+
+def tripmine():
+    w = WOOD()
+    k = m("body", (0.10, 0.12, 0.05), 0.2, 0.55, 0.4, 14, 0.25)
+    plate([(-0.05, 0), (0.05, 0), (0.05, 1.3), (-0.05, 1.3)], 0.08, w, (-0.20, 0.06, 0.02), (PI / 2, 0, 0))
+    ball(0.21, (0.06, -0.05, 0.66), k, (1, 1, 1.22))
+    for z in (0.52, 0.66, 0.80):
+        ring(0.205 if z == 0.66 else 0.178, 0.010, m("groove", (0.05, 0.06, 0.03), 0.1, 0.6), (0.06, -0.05, z))
+    cyl("neck", 0.075, 0.13, (0.06, -0.05, 0.96), m=STEEL())
+    box("lever", (0.07, 0.035, 0.42), (0.22, -0.05, 0.84), STEEL(), 0.008, (0, 0.24, 0))
+    ring(0.075, 0.012, STEEL(), (-0.06, -0.13, 1.0), (PI / 2, 0, 0.3))
+    for z in (0.56, 0.76):
+        ring(0.235, 0.022, m("tape", (0.24, 0.25, 0.26), 0, 0.45), (0.0, -0.02, z))
+    c = STEEL()
+    for i in range(6):
+        ring(0.22 + 0.012 * (i % 3), 0.010, c, (0.36, -0.30, 0.03 + i * 0.016), (0.03 * (i % 2), 0.02, 0))
+    tube([(-0.06, -0.13, 0.93), (-0.10, -0.35, 0.6), (0.08, -0.5, 0.2), (0.20, -0.46, 0.06)], 0.009, c)
+
 TQ, TOP, FR = dict(view="tq"), dict(view="top"), dict(view="front")
 def turned(v, a): return dict(v, turn=a)
 KEYV = dict(view="top", turn=-38, light=1.25)
@@ -904,7 +952,9 @@ GOODS = [
         ("markedpines", "steel", "round", (0.05, 0.16, 0.07)), ("markedcinder", "iron", "round", (0.50, 0.16, 0.02)), ("markedorrin", "silver", "round", (0.60, 0.56, 0.44)), ("markedmerrow", "brass", "round", (0.02, 0.14, 0.34)),
         ("markedvarn", "steel", "square", (0.55, 0.36, 0.02)), ("markedmarches", "gold", "square", (0.10, 0.12, 0.05)), ("markedfen", "iron", "square", (0.03, 0.22, 0.18)), ("markedwells", "silver", "square", (0.38, 0.08, 0.20)),
         ("markedbarrows", "brass", "square", (0.14, 0.11, 0.09)), ("markedharrock", "silver", "round", (0.32, 0.42, 0.50)), ("markedweald", "iron", "round", (0.40, 0.02, 0.02)), ("markedgrey", "gold", "round", (0.55, 0.42, 0.16))])
-] + [("keycase", (1, 1), keycase, TQ), ("ammocase", (2, 2), ammocase, TQ), ("medcase", (2, 2), medcase, TQ), ("weaponcase", (5, 2), weaponcase, FR), ("strongbox", (2, 2), strongbox, TQ)]
+] + [("keycase", (1, 1), keycase, TQ), ("ammocase", (2, 2), ammocase, TQ), ("medcase", (2, 2), medcase, TQ), ("weaponcase", (5, 2), weaponcase, FR), ("strongbox", (2, 2), strongbox, TQ)] + [
+    (k, (1, 1), pen(c, w), turned(FR, 0)) for k, c, w in (("courserpen", (0.50, 0.20, 0.02), "CR"), ("oxpen", (0.34, 0.03, 0.03), "OX"), ("clotpen", (0.42, 0.34, 0.04), "CL"), ("hawkpen", (0.03, 0.16, 0.40), "HK"), ("mendpen", (0.04, 0.26, 0.09), "MD"))
+] + [("fieldglasses", (2, 1), fieldglasses, TQ), ("tripmine", (1, 1), tripmine, FR)]
 
 os.makedirs(OUT, exist_ok=True)
 for item_id, cells, src_, opts in GOODS:

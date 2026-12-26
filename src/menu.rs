@@ -59,15 +59,16 @@ enum Side {
 
 /// The build people are playing, and the short list of what changed in it.
 pub const BUILD: &str = "32";
-const NEWS: [(&str, &str); 8] = [
+const NEWS: [(&str, &str); 9] = [
+    ("Sights and reloads put right", "Magazines and bolts move again, and a red dot shows where the next round goes."),
+    ("Many hands", "Everybody you recruit takes a job of their own, and builds about five times faster."),
+    ("Eleven names", "Every city has somebody it's afraid of. When they're about, you'll hear."),
+    ("Work every day", "Three jobs off the radio each morning, and a bigger one each week."),
+    ("Break up burnt out cars", "A pickaxe gets metal parts, screws and wire out of them."),
+    ("See in the dark", "Night goggles on O, field glasses on P, five injectors, and mines with a wire."),
+    ("Send somebody else", "Whoever lives with you will go out scavenging and fill your storage boxes."),
     ("52 new things to wear", "Rigs with real pouches, packs, armour, helmets, headsets, masks and glasses."),
     ("Somewhere safe to start", "Nobody attacks the starting area, ever. Chase or be chased, they stop at its edge."),
-    ("Neighbours", "Four people live near the shelter. Help them out and they'll come and build with you."),
-    ("Changed your mind?", "Take down anything you've built, whenever you like, and get it all back."),
-    ("Walls that last", "Upgrade walls and doors from timber to iron-bound, stone, steel and armour plate."),
-    ("Your bag waits for you", "It stays where you fell, however often you fall, with a skull on the map."),
-    ("Choose which wound", "Hold the number your medicine's on, and turn the wheel."),
-    ("The gunsmith's bench", "Every gun refinished, new sights and parts, and a screen that says what each one does."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.
@@ -663,6 +664,12 @@ impl Place<'_> {
 
     pub fn ready(&self, p: Vec2) -> bool {
         self.land.as_ref().is_none_or(|l| l.ready(p)) && self.ground.as_ref().is_none_or(|g| g.ready(p)) && self.town.ready(p)
+    }
+
+    /// Whether there's ground for somebody to stand on there. (Less than you'd want for yourself:
+    /// buildings on the far side of them from you mightn't be fitted out until you walk over.)
+    pub fn stands(&self, p: Vec2) -> bool {
+        self.land.as_ref().is_none_or(|l| l.firm(p)) && self.town.ready_within(p, 12.0)
     }
 
     /// The same, for everything that can be seen from there and not only what's near.

@@ -80,6 +80,9 @@ fn settle(
     (mut colliders, mut grid, mut ties): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, ResMut<crate::factions::Ties>),
     time: Res<Time>,
     mut since: Local<Option<f32>>,
+    mut said: Local<f32>,
+    scavs: Query<(&crate::ai::Scav, &Transform)>,
+    place: crate::menu::Place,
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let Some(want) = line.split_whitespace().find_map(|w| w.strip_prefix("settle=")) else { return };
@@ -100,8 +103,16 @@ fn settle(
         ties.rev += 1;
         time.elapsed_secs()
     });
-    ties.camp.rush = true;
-    ties.camp.work = if time.elapsed_secs() - began < long { 900.0 } else { 0.0 };
+    // (After that they're left to do it by hand.)
+    ties.camp.rush = time.elapsed_secs() - began < long;
+    ties.camp.work = if ties.camp.rush { 900.0 } else { 0.0 };
+    *said -= time.delta_secs();
+    if *said < 0.0 {
+        *said = 1.5;
+        let about: Vec<_> = scavs.iter().filter(|(s, _)| s.side == crate::factions::Side::Yours).map(|(s, t)| (t.translation.xz().as_ivec2(), s.mode, s.goal.xz().as_ivec2(), s.post.map(|p| p.act), s.posted, s.taps, s.foe.is_some(), (s.awareness * 100.0) as i32, s.afar.is_some())).collect();
+        let to_come = ties.base.map(|b| (place.stands(b.0.xz()), place.missing(b.0.xz())));
+        info!("standing room {to_come:?}, {} live here, base {:?}, ring {:?}, about: {about:?}", crate::settle::living_here(&ties), ties.base, ties.camp.ring);
+    }
 }
 
 /// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.
@@ -262,7 +273,7 @@ fn truck(
 fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: ResMut<Inventory>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
-    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::Digit4].into_iter().find(|k| format!("{k:?}") == w));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyO, KeyCode::KeyP, KeyCode::Digit4, KeyCode::Digit5].into_iter().find(|k| format!("{k:?}") == w));
     // (Once whatever else the line asks for is done.)
     if line != was.0 {
         *was = (line, 0);
@@ -274,9 +285,11 @@ fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: R
             keys.release(k);
         }
         if let Some(k) = want {
-            if k == KeyCode::Digit4 {
-                let id = crate::items::ItemId::Medkit;
-                quick.0[0] = Some(id);
+            if k == KeyCode::KeyO {
+                inv.slots[crate::items::Slot::Eyes.idx()] = Some(Item::new(crate::items::ItemId::NightGoggles, 1));
+            }
+            if let Some((n, id)) = [(KeyCode::Digit4, 0, crate::items::ItemId::Medkit), (KeyCode::Digit5, 1, crate::items::ItemId::TripMine), (KeyCode::KeyP, 2, crate::items::ItemId::FieldGlasses)].into_iter().find(|x| x.0 == k).map(|x| (x.1, x.2)) {
+                quick.0[n] = (n < 2).then_some(id);
                 if inv.count(id) == 0 {
                     let _ = inv.add(Item::new(id, 1));
                 }
@@ -301,8 +314,13 @@ fn who(file: Res<LookFile>, terrain: Option<Res<Terrain>>, mut scavs: Query<(Ent
     for (_, mut s, _) in &mut scavs {
         (s.awareness, s.last_seen) = (0.0, None);
     }
-    if was.1.is_none_or(|e| !scavs.contains(e)) {
-        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))) else { return };
+    if act == "Boss" {
+        // A city's own, or one of the guards: `n=` which.
+        let n = val("n=").and_then(|n| n.parse().ok()).unwrap_or(0);
+        let Some(chief) = scavs.iter().find(|(_, s, _)| s.chief.is_some()).map(|(e, ..)| e) else { return };
+        was.1 = std::iter::once(chief).chain(scavs.iter().filter(|(_, s, _)| s.role == crate::ai::Role::Guard(chief)).map(|(e, ..)| e)).nth(n);
+    } else if was.1.is_none_or(|e| !scavs.contains(e)) {
+        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))).or_else(|| (act == "Build").then_some(crate::campworks::Post { at: from, yaw: 0.0, act: crate::campworks::Act::Build })) else { return };
         let Some((e, mut s, mut t)) = scavs.iter_mut().filter(|(_, s, _)| !s.dead && s.afar.is_none() && s.perch.is_none()).min_by(|a, b| a.2.translation.xz().distance(from).total_cmp(&b.2.translation.xz().distance(from))) else { return };
         info!("devview: {act} at {} by somebody {:.0} m off", post.at, t.translation.xz().distance(from));
         t.translation = Vec3::new(post.at.x, terrain.height(post.at.x, post.at.y), post.at.y);

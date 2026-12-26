@@ -251,6 +251,9 @@ pub fn ailment_list(body: &Body, hydration: f32, energy: f32) -> Vec<(u8, Color,
     } else if body.crash > 0.0 {
         v.push((5, amber, "Drained".into()));
     }
+    for (p, good, left) in body.doses() {
+        v.push((5, if good { blue } else { amber }, if good { format!("{} {left:.0}s", p.on.0) } else { p.off.0.to_string() }));
+    }
     if body.relief > 0.0 {
         v.push((4, blue, format!("Painkillers {}:{:02}", body.relief as u32 / 60, body.relief as u32 % 60)));
     }

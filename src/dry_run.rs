@@ -66,6 +66,8 @@ pub struct DryRun {
     nearest: f32,
     tried: HashSet<Entity>,
     opened: u32,
+    /// Times it's been shot dead at this one.
+    killed: u32,
     out_of_reach: u32,
     /// Which cupboard was emptied, and where from.
     emptied: Option<(crate::mason::Stocked, Vec3)>,
@@ -75,7 +77,7 @@ pub struct DryRun {
 }
 
 pub fn plugin(app: &mut App, only: &str) {
-    app.insert_resource(DryRun { goals: Vec::new(), n: 0, stage: Stage::Go, t: 0.0, all: 0.0, before: 0, met: default(), nearest: f32::MAX, tried: default(), opened: 0, out_of_reach: 0, emptied: None, keys: Vec::new(), frame: 0, failed: Vec::new() })
+    app.insert_resource(DryRun { goals: Vec::new(), n: 0, stage: Stage::Go, t: 0.0, all: 0.0, before: 0, met: default(), nearest: f32::MAX, tried: default(), opened: 0, killed: 0, out_of_reach: 0, emptied: None, keys: Vec::new(), frame: 0, failed: Vec::new() })
         .insert_resource(Only(only.to_string()))
         .add_systems(First, go.after(bevy::ecs::message::MessageUpdateSystems));
 }
@@ -116,6 +118,13 @@ fn go(
     *vitals = default();
     if *mode == UiMode::Dead {
         *mode = UiMode::Play;
+        r.killed += 1;
+        // (A shot to the head does it, and whatever it was in the middle of has to be begun again.)
+        if matches!(r.stage, Stage::Key) {
+            r.keys.clear();
+            send.set(Held::Key(binds.key(Action::Interact)), false, w);
+            (r.stage, r.t) = (Stage::Beside(0), 0.0);
+        }
     }
     if r.goals.is_empty() {
         // (`tasks,2/3`: every third, from the third one on, to share them out between three runs.)
@@ -300,10 +309,10 @@ fn go(
             if finished {
                 done = Some(match &o {
                     Objective::Leave { item, count, .. } if r.before - crate::story::carried(&inv, *item) != *count => Err(format!("took {} of {}", r.before - crate::story::carried(&inv, *item), item.counted(*count))),
-                    _ => Ok(format!("key held {:.1} s of {secs}", r.t)),
+                    _ => Ok(format!("key held {:.1} s of {secs}, killed {} times on the way", r.t, r.killed)),
                 });
             } else if r.t > secs + 6.0 {
-                done = Some(Err(format!("held the key {:.0} s and nothing came of it ({:?}, busy: {:?})", r.t, *mode, errands.busy())));
+                done = Some(Err(format!("held the key {:.0} s and nothing came of it ({:?}, busy: {:?}, killed {} times)", r.t, *mode, errands.busy(), r.killed)));
             } else if r.keys.is_empty() {
                 press(Action::Interact, ((secs + 5.0) / STEP) as u32, &mut r.keys, &mut send);
             }
@@ -317,8 +326,8 @@ fn go(
             let secs = o.target() as f32;
             if finished {
                 done = Some(if r.met.is_empty() { Err("nobody came".into()) } else if r.nearest > 30.0 { Err(format!("{} came, but none nearer than {:.0} m", r.met.len(), r.nearest)) } else { Ok(format!("{} came, one as near as {:.0} m, in {:.0} s", r.met.len(), r.nearest, r.t)) });
-            } else if r.t > secs + 30.0 {
-                done = Some(Err(format!("held {:.0} s and only {} of {secs} counted", r.t, story.progress[g.0][g.1])));
+            } else if r.t > secs + 30.0 * (1 + r.killed) as f32 {
+                done = Some(Err(format!("held {:.0} s and only {} of {secs} counted, killed {} times", r.t, story.progress[g.0][g.1], r.killed)));
             }
         }
         Stage::Count => {
@@ -409,6 +418,7 @@ fn go(
     }
     r.n += 1;
     (r.t, r.all, r.nearest, r.opened, r.out_of_reach) = (0.0, 0.0, f32::MAX, 0, 0);
+    r.killed = 0;
     r.met.clear();
     r.tried.clear();
     r.stage = if r.n < r.goals.len() { Stage::Go } else { Stage::Save };

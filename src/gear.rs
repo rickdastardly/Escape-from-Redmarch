@@ -109,6 +109,7 @@ pub const WEAR: &[Wear] = &[
     w(ShootingGlasses, "Shooting glasses", "AMBER", (1, 1), EYES, U, 160, 0.04, "Keeps grit out: near misses rattle you less.", "Amber, so the grey mornings look like evening. They wrap right round.", Shields(0.7)),
     w(BallisticGoggles, "Ballistic goggles", "GOGGLES", (2, 1), EYES, R, 340, 0.15, "Sealed all round: near misses rattle you much less.", "Made to stop a pellet at five paces. There's a mark on the left side where they did.", Shields(0.45)),
     w(WeldGoggles, "Welding goggles", "WELD", (1, 1), EYES, C, 40, 0.12, "Brass and black glass: near misses rattle you a little less.", "Two round windows onto a much darker world.", Shields(0.85)),
+    w(NightGoggles, "Night goggles", "NODS", (2, 1), EYES, R, 900, 0.62, "Two image tubes on a head strap. Press O to look through them in the dark; they go soft and washed out in daylight.", "The whole night turns green, and you can see who is in it.", Shields(0.95)),
 ];
 
 pub fn find(id: ItemId) -> Option<&'static Wear> {
@@ -198,7 +199,7 @@ const LIES: &[(ItemId, f32)] = &[
     (FurHat, -0.095), (Beanie, -0.068), (Boonie, -0.102), (BallCap, -0.107), (PatrolHeadset, 0.016),
     (CrewHeadset, 0.015), (RaidHeadset, 0.016), (Balaclava, 0.042), (Shemagh, 0.070), (Bandana, 0.046),
     (Respirator, 0.045), (GasMask, 0.075), (FaceGuard, 0.046), (Sunglasses, -0.078), (ShootingGlasses, -0.076),
-    (BallisticGoggles, -0.058), (WeldGoggles, -0.079),
+    (BallisticGoggles, -0.058), (WeldGoggles, -0.079), (NightGoggles, -0.080),
 ];
 
 /// Whether something's worn on the head, rather than on the chest or the back.

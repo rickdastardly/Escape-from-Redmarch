@@ -204,7 +204,7 @@ fn find_parts(
     mut meshes: ResMut<Assets<Mesh>>,
     mut guns: Query<(Entity, Option<&mut Theirs>), Or<(With<PlayerGun>, With<Theirs>)>>,
     children: Query<&Children>,
-    drawn: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf), Without<Sorted>>,
+    drawn: Query<(&Mesh3d, crate::finish::MadeOf, &ChildOf), Without<Sorted>>,
     names: Query<&Name>,
     fitted: Query<&Fitted>,
     steel: Res<Steel>,
@@ -252,7 +252,7 @@ fn find_parts(
             let Some(Some((parts, rest))) = cut.get(&id) else { continue };
             commands.entity(e).insert(Mesh3d(rest.clone()));
             for (part, role) in parts {
-                let part = commands.spawn((Mesh3d(part.clone()), MeshMaterial3d(mat.0.clone()), Transform::default(), ChildOf(parent.parent()))).id();
+                let part = commands.spawn((Mesh3d(part.clone()), MeshMaterial3d(mat.plain()), Transform::default(), ChildOf(parent.parent()))).id();
                 if !scavs {
                     commands.entity(part).insert(NotShadowCaster);
                 }
@@ -993,6 +993,28 @@ pub fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// The bolt, the magazine and the rest are found whether they've been given their worn finish
+    /// first or not: which it is depends on the frame they loaded in.
+    #[test]
+    fn moving_parts_are_found_through_their_finish() {
+        let mut w = World::new();
+        w.insert_resource(Assets::<Mesh>::default());
+        w.insert_resource(Steel(default()));
+        for finished in [false, true] {
+            for (name, role) in NAMED {
+                let gun = w.spawn(PlayerGun).id();
+                let node = w.spawn((Name::new(name), ChildOf(gun))).id();
+                let piece = w.spawn((Mesh3d(default()), ChildOf(node))).id();
+                let mut e = w.entity_mut(piece);
+                if finished { e.insert(crate::finish::finished()) } else { e.insert(MeshMaterial3d::<StandardMaterial>(default())) };
+                w.run_system_once(find_parts).unwrap();
+                assert!(w.get::<Moving>(piece).is_some_and(|m| m.0 == role), "{name} never moves (finished: {finished})");
+            }
+        }
+    }
+
 
     const GUNS: [HandKind; 18] = [HandKind::L85, HandKind::No4, HandKind::M4, HandKind::Mp5, HandKind::Sterling, HandKind::M1911, HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
 

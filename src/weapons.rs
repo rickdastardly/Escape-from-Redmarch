@@ -639,13 +639,16 @@ pub fn hip_pose(kind: HandKind) -> Transform {
 fn ads_pose(kind: HandKind, held: Option<&Item>) -> Transform {
     let sight = held.and_then(|i| crate::guns::sight_line(i.id, &i.mods));
     if let Some(s) = sight {
-        // The eye rises to look through the sight, at the same distance down the gun.
+        // The eye rises to look through the sight, and the gun comes back until the glass is close.
+        let away = held.and_then(|i| crate::guns::optic(&i.mods)).map_or(0.4, crate::guns::eye_relief);
+        // (Your hand's over the top of a shotgun's stock, so that stays further off.)
+        let away = if kind == HandKind::Mr133 { away + 0.09 } else { away };
         if kind == HandKind::Rifle {
-            return Transform::from_translation(-Vec3::new(s.x, s.y, 0.0) + Vec3::Z * (-0.46 - crate::guns::AK_NOTCH_Z));
+            return Transform::from_translation(-s - Vec3::Z * (away + crate::guns::AK_NOTCH_Z));
         }
         if let Some(m) = crate::arsenal::model(kind) {
-            let (g, p) = (m.grip(), m.ads_pose());
-            return Transform::from_xyz(-(g.x + s.x), -(g.y + s.y), p.translation.z);
+            let g = m.grip();
+            return Transform::from_translation(-(g + s) - Vec3::Z * away);
         }
     }
     match kind {
@@ -891,7 +894,7 @@ pub(crate) fn aim_and_fire(
     mut players: Query<&mut Player>,
     (cam, mut proj): (Query<&GlobalTransform, With<PlayerCamera>>, Query<&mut Projection, With<PlayerCamera>>),
     (muzzles, vms): (Query<(&GlobalTransform, &ChildOf), With<Muzzle>>, Query<&ViewModel>),
-    build: Res<crate::building::BuildState>,
+    (build, sight): (Res<crate::building::BuildState>, Res<crate::night::Sight>),
     (fx, exposure, binds, settings, colliders): (Res<FxAssets>, Res<ExposureState>, Res<crate::settings::Binds>, Res<crate::settings::Settings>, Res<Colliders>),
     mut rng: ResMut<WorldRng>,
     (mut shots, mut notify, mut sfx, mut empties, mut deeds): (MessageWriter<Gunshot>, MessageWriter<Notify>, MessageWriter<Sfx>, MessageWriter<crate::gunfeel::Ejected>, MessageWriter<Deed>),
@@ -916,7 +919,7 @@ pub(crate) fn aim_and_fire(
     if !settings.toggle_aim || !kind.is_gun() || player.sprinting || hands.reload.is_some() {
         hands.sights_on = false;
     }
-    let ads_want = kind.is_gun() && (if settings.toggle_aim { hands.sights_on } else { mouse.pressed(MouseButton::Right) } || hands.force_ads) && free && !player.sprinting && hands.run < 0.5 && hands.wall < 0.5 && !build.active;
+    let ads_want = kind.is_gun() && (if settings.toggle_aim { hands.sights_on } else { mouse.pressed(MouseButton::Right) } || hands.force_ads) && free && !player.sprinting && hands.run < 0.5 && hands.wall < 0.5 && !build.active && !sight.busy();
     // How fast they come up is the gun's ergonomics (rig.rs).
     hands.aiming = ads_want;
     hands.ads = hands.rig.aim.x;
@@ -928,6 +931,7 @@ pub(crate) fn aim_and_fire(
             // Holding your breath narrows your focus a touch.
             let focus = if player.breath { 0.93 } else { 1.0 };
             let target = match &stats {
+                _ if let Some(near) = sight.fov() => near,
                 Some(_) if hands.scoped() => crate::optics::scope_fov(hands.zoom),
                 Some(s) => base + (s.ads_fov.min(base) * focus - base) * hands.ads,
                 None => base,
@@ -937,7 +941,7 @@ pub(crate) fn aim_and_fire(
         }
     }
     let Some(stats) = stats else { return };
-    if build.active {
+    if build.active || sight.busy() {
         return;
     }
     let Some(uid) = inv.hands else { return };
@@ -1387,7 +1391,7 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx, mut locks, mut chopped, mut hewn): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>, MessageWriter<crate::building::Hewn>),
+    (mut notify, mut sfx, mut locks, mut chopped, mut hewn, mut hacked): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>, MessageWriter<crate::building::Hewn>, MessageWriter<crate::salvage::Hacked>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
@@ -1446,6 +1450,7 @@ fn melee(
                             let mut heard = 0.0;
                             // Something you've built and thought better of (building.rs).
                             hewn.write(crate::building::Hewn(e));
+                            hacked.write(crate::salvage::Hacked { car: e, at: h.point, normal: h.normal, dir: d, tool });
                             if let Ok(mut l) = locks.get_mut(e) {
                                 heard = crate::locks::CLATTER;
                                 if let Some(say) = crate::locks::strike(&mut l, tool) {

@@ -145,7 +145,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             let work = ramp(u, 0.40, 0.46) * (1.0 - ramp(u, 0.80, 0.84));
             a.right = hand(RIGHT_REST, round.lerp(twist, ramp(u, 0.32, 0.42)) + away(k), from_right, 0.9 * ((u - 0.42) * 30.0).sin() * work);
         }
-        Adrenaline => {
+        Adrenaline | CourserPen | OxPen | ClotPen | HawkPen | MendPen => {
             let k = ramp(u, 0.0, 0.20) * (1.0 - ramp(u, 0.80, 0.96));
             let jab = ramp(u, 0.34, 0.40) * (1.0 - ramp(u, 0.74, 0.80));
             a.grip = Grip::Thin;
@@ -385,7 +385,7 @@ mod tests {
     use super::*;
     use ItemId::*;
 
-    const JOBS: [ItemId; 15] = [Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
+    const JOBS: [ItemId; 20] = [CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
 
     /// Hands come from out of sight, move without jumping while you can see them, and leave again.
     #[test]

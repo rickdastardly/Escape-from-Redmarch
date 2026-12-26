@@ -35,6 +35,7 @@ struct UseButton(ItemId);
 pub fn state(body: &Body, v: &Vitals) -> Vec<i32> {
     let mut s: Vec<i32> = body.parts.iter().flat_map(|w| [w.hp.ceil() as i32, w.bleed as i32, w.broken as i32, (w.worn * 50.0) as i32]).collect();
     s.extend([body.blood as i32, (body.pain / 5.0) as i32, (body.relief / 10.0).ceil() as i32, (body.rush / 5.0).ceil() as i32, (body.crash / 5.0).ceil() as i32, v.energy as i32, v.hydration as i32]);
+    s.extend(body.doses.map(|d| (d / 5.0).ceil() as i32));
     s
 }
 
@@ -89,6 +90,10 @@ pub fn effects(body: &Body, v: &Vitals) -> Vec<(u8, Color, String, String)> {
         add(5, BLUE, "Adrenaline", format!("{:.0} s left. You could run for ever.", body.rush));
     } else if body.crash > 0.0 {
         add(5, AMBER, "Drained", "Paying for the adrenaline: your breath comes back at half the pace.".into());
+    }
+    for (p, good, left) in body.doses() {
+        let (name, says) = if good { p.on } else { p.off };
+        add(5, if good { BLUE } else { AMBER }, name, format!("{left:.0} s left. {says}"));
     }
     if v.hydration < 25.0 {
         add(6, if v.hydration < 8.0 { RED } else { AMBER }, "Thirsty", "You won't mend until you drink.".into());
@@ -170,7 +175,7 @@ pub fn show(p: &mut ChildSpawnerCommands, body: &Body, v: &Vitals, inv: &Invento
     }, |c| {
         use ItemId::*;
         let mut none = true;
-        for id in [Bandage, Tourniquet, ClottingGauze, Splint, Medkit, SurgicalKit, SalineDrip, Painkillers, Adrenaline] {
+        for id in [Bandage, Tourniquet, ClottingGauze, Splint, Medkit, SurgicalKit, SalineDrip, Painkillers, Adrenaline, ClotPen, MendPen, CourserPen, OxPen, HawkPen] {
             let n = inv.count(id);
             if n == 0 {
                 continue;

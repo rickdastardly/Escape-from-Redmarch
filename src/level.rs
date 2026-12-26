@@ -98,7 +98,7 @@ pub fn trusted_with(id: ItemId) -> u32 {
     use ItemId::*;
     match id {
         FieldRucksack | ArmorCarrier | AssaultHelmet | SurgicalKit | AssaultCarrier | SiegeArmour | BunkerHelmet | FramePack => 20,
-        RaiderCarrier | SlickPlates | HighCutHelmet | RaidHeadset | MountainPack | AssaultRig | Vss | M4 | L85 | No4 | No4Mag | Ammo303 | M4Mag | Ammo556 | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | LongScope | VssMag20 | Adrenaline => 13,
+        RaiderCarrier | SlickPlates | HighCutHelmet | RaidHeadset | MountainPack | AssaultRig | Vss | M4 | L85 | No4 | No4Mag | Ammo303 | M4Mag | Ammo556 | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | LongScope | VssMag20 | Adrenaline | HawkPen | MendPen | NightGoggles => 13,
         MilitiaCarrier | PoliceVest | AirborneHelmet | PatrolHeadset | ScoutRaid | RollTop | PatrolPack | MedicPack | MarksmanRig | BreacherRig | BallisticGoggles | Slr | Ak74m | Saiga12 | SaigaMag | PlateCarrier | CompositeHelmet | RaidPack | Suppressor762 | Suppressor545 | SuppressorPistol | Mag762x45 | Mag545x45 | SlrMag30 | RailHandguard | Ammo9x39 | VssMag10 | FragGrenade => 8,
         SoftVest | FlakVest | RiotHelmet | ReconRig | ScoutVest | BeltKit | MicroRig | TacSling | TrapperPack | GasMask | FaceGuard | ShootingGlasses | CrewHeadset | Boonie | Rifle | Aks74u | Mp5 | Mp5Mag | Sterling | SterlingMag | M1911 | M1911Mag | Ammo45 | Vityaz | VityazMag | Stechkin | StechkinMag | Mr133 | TacticalVest | AssaultPack | DuffelBag | SteelHelmet | RedDot | HoloSight | Brake556 | Bipod | Foregrip | FoldingStock | LaserSight | WeaponLight | MuzzleBrake | RailCover | BlackFurniture | Ammo762x51 | SlrMag20 | Ammo12gSlug | SalineDrip | ShellTube => 4,
         _ => 1,
@@ -144,6 +144,7 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
                 Foe::Chapter => (300, "Chapter warden down"),
                 Foe::Guard => (400, "Guard down"),
                 Foe::Sexton => (1200, "The Sexton is down"),
+                Foe::Chief => (1500, "A city chief is down"),
             };
             let far = if matches!(with, Blow::Gun(_)) && dist > 30.0 { dist.round() as u32 } else { 0 };
             let mut s = name.to_string();

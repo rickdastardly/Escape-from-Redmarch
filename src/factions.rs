@@ -740,7 +740,7 @@ fn poles(
         }
     }
     let Some(c) = claims().filter(|c| c.frame.at.distance(me) < 300.0 && !up.iter().any(|(_, p, _)| p.site == c.name)).min_by(|a, b| a.frame.at.distance(me).total_cmp(&b.frame.at.distance(me))) else { return };
-    if c.frame.at.distance(me) > 90.0 && !place.ready(c.frame.at) {
+    if c.frame.at.distance(me) > 90.0 && !place.stands(c.frame.at) {
         return;
     }
     // Somewhere clear near the middle of it.
@@ -909,7 +909,7 @@ fn watch(
             out.insert(c.name, alive);
         } else if was == 0 && (!friends.falls_to_you(c.frame.at.extend(0.0).xzy(), me.extend(0.0).xzy()) || scavs.iter().any(|(s, t)| s.afar.is_some() && !s.dead && s.side == h.by && t.translation.xz().distance(c.frame.at) < 40.0)) {
             // A friend's game sees to this one.
-        } else if alive < h.guards && far < 200.0 && place.ready(c.frame.at) {
+        } else if alive < h.guards && far < 200.0 && place.stands(c.frame.at) {
             let reach = c.half.min_element().clamp(5.0, 14.0);
             if let Some(at) = crate::homes::room(c.frame.at, reach, me, &terrain, &colliders, &mut rng.0) {
                 let e = spawn_for(&mut commands, &assets, &terrain, at, at, false, Role::Scav, h.by, None, None, &mut rng.0);
@@ -1010,7 +1010,7 @@ fn mind_sites(
                 settle(&mut ties, &mut notify, held, 1);
             }
         } else if now >= a.due {
-            if far < 190.0 && place.ready(c.frame.at) {
+            if far < 190.0 && place.stands(c.frame.at) {
                 // From the side away from you.
                 let from = (c.frame.at - me).normalize_or(Vec2::X);
                 let mut came = 0;
@@ -1066,6 +1066,8 @@ pub enum Pick {
     Home,
     /// Move in at your base.
     Settle,
+    /// Go out scavenging, and which kind (forays.rs).
+    Forage(usize),
 }
 
 #[derive(Resource, Default)]
@@ -1209,7 +1211,7 @@ fn answer(
                 parley.asked += 1;
             }
             parley.said = Some(said);
-            if matches!(pick, Pick::Come | Pick::Home | Pick::Wait | Pick::Settle) {
+            if matches!(pick, Pick::Come | Pick::Home | Pick::Wait | Pick::Settle | Pick::Forage(_)) {
                 parley.shut = true;
             }
         }

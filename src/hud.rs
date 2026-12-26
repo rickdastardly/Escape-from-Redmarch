@@ -581,6 +581,8 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (k(A::FireMode), "Single or automatic"),
             (two(A::ZeroUp, A::ZeroDown), "Set sights for distance"),
             (k(A::Light), "Light or laser"),
+            (k(A::Goggles), "Night goggles, up or down"),
+            (k(A::Glasses), "Look through field glasses (hold)"),
         ]),
         ("GEAR AND WOUNDS", vec![
             (k(A::Inventory), "Inventory, magazines, health"),

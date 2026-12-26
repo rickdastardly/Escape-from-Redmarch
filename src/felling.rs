@@ -10,7 +10,6 @@ use crate::{
     fire::FireMaterial,
     grenade::{Puff, card},
     health::Part,
-    player::Player,
     sky::DayClock,
     terrain::Terrain,
     world::{NodeKind, WorldAssets},
@@ -101,6 +100,11 @@ impl Falling {
 /// How long it stands and creaks after the last blow.
 const CREAK: f32 = 1.15;
 
+/// Seconds it lies there, how many it takes to go after that, and how far down it's gone by then.
+const LIES: f32 = 4.0;
+const GOES: f32 = 1.6;
+const SINKS: f32 = 1.7;
+
 /// Rocking from a blow.
 #[derive(Component)]
 struct Shudder {
@@ -118,14 +122,20 @@ struct Chipped {
     now: f32,
 }
 
-/// A piece of rock or a splinter in the air.
+/// A piece of rock, a splinter or a bit of a car in the air.
 #[derive(Component)]
-struct Chip {
+pub struct Chip {
     vel: Vec3,
     spin: Vec3,
     size: Vec3,
     age: f32,
     life: f32,
+}
+
+impl Chip {
+    pub fn new(vel: Vec3, spin: Vec3, size: Vec3, life: f32) -> Self {
+        Self { vel, spin, size, age: 0.0, life }
+    }
 }
 
 #[derive(Resource)]
@@ -376,12 +386,10 @@ fn fall(
     (terrain, world, clock): (Res<Terrain>, Res<WorldAssets>, Res<DayClock>),
     mut fires: ResMut<Assets<FireMaterial>>,
     mut q: Query<(Entity, &mut Falling, &mut Transform)>,
-    me: Query<&GlobalTransform, With<Player>>,
     mut scavs: Query<(&mut Scav, &Transform), Without<Falling>>,
     mut rng: ResMut<WorldRng>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    let me = me.single().map_or(Vec3::ZERO, |t| t.translation());
     let rng = &mut rng.0;
     for (e, mut f, mut t) in &mut q {
         // (A long frame doesn't send it through the ground.)
@@ -416,8 +424,11 @@ fn fall(
                 }
             }
         }
-        // It lies there while you're about, and is gone once you've turned your back on it a while.
-        if f.lying > 45.0 && me.distance(foot + along * f.tall * 0.4) > 34.0 || f.lying > 420.0 {
+        // It lies there long enough to be looked at, then goes down into the ground.
+        if f.lying > LIES {
+            t.translation.y -= time.delta_secs() * SINKS * ((f.lying - LIES) / GOES).min(1.0) * 2.0 / GOES;
+        }
+        if f.lying > LIES + GOES {
             commands.entity(e).despawn();
         }
     }

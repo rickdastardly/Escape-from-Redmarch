@@ -241,6 +241,8 @@ pub struct Bond {
     pub laid_up: f32,
     /// The last day they had something for you.
     pub gave: u32,
+    /// Out scavenging: which kind, and when they're due (forays.rs).
+    pub out: Option<(u8, f32)>,
 }
 
 /// Which of `PEOPLE` this is.
@@ -350,6 +352,7 @@ pub fn picks(t: &Ties, i: usize, inv: &Inventory) -> Vec<(Pick, String, bool)> {
         let say = if !crate::settle::ready(t) { "Come and live at my base   (build a bit more of one first)" } else if !room { "Come and live at my base   (it's full)" } else { "Come and live at my base, and help build it" };
         out.push((Pick::Settle, say.into(), room && crate::settle::ready(t)));
     }
+    out.extend(crate::forays::asks(&b, inv).into_iter().map(|(k, say, can)| (Pick::Forage(k), say, can)));
     if b.along || b.post.is_some() {
         out.push((Pick::Home, "Head home, I'll find you there".into(), true));
     }
@@ -390,6 +393,13 @@ pub fn choose(t: &mut Ties, i: usize, pick: Pick, inv: &mut Inventory, spill: &m
         Pick::Settle => {
             (b.along, b.waits, b.post) = (false, None, Some(crate::settle::HERE.into()));
             ["A roof and something to do all day? I'll fetch my things.", "I'll make a start on the fence. You can't live with your back to an open field.", "Right. First a gate, then something growing. I'll see you there."][i % 3].into()
+        }
+        Pick::Forage(k) => {
+            let said = crate::forays::send(b, k, inv, spill, clock.now());
+            if b.out.is_some() {
+                notify.write(Notify(format!("{}: \"{said}\"", p.name)));
+            }
+            said
         }
         Pick::Wait => "I'll be here.".into(),
         Pick::Home => {
@@ -436,7 +446,7 @@ fn about(
         let b = ties.folk.get(p.id).cloned().unwrap_or_default();
         let follows = b.along && b.waits.is_none();
         // Where they should be: nowhere, if they're in the truck with you.
-        let at = if b.laid_up > now {
+        let at = if b.laid_up > now || b.out.is_some() {
             None
         } else if follows {
             driving.truck.is_none().then_some(me)
@@ -466,12 +476,13 @@ fn about(
             continue;
         }
         let Some(at) = at.filter(|a| a.distance(me) < NEAR) else { continue };
-        if !place.ready(at) {
+        if !place.stands(at) {
             continue;
         }
         // Behind you, if they're catching up.
         let (at, reach, clear) = if follows { (me - Vec2::new(-player.yaw.sin(), -player.yaw.cos()) * 7.0, 4.0, Vec2::splat(1e6)) } else { (at, 4.0, Vec2::splat(1e6)) };
-        let Some(at) = crate::homes::room(at, reach, clear, &terrain, &colliders, &mut rng.0) else { continue };
+        // (The middle of a base can be a wall, or a tree nobody's cut down.)
+        let Some(at) = [reach, 10.0, 18.0].into_iter().find_map(|r| crate::homes::room(at, r, clear, &terrain, &colliders, &mut rng.0)) else { continue };
         let e = spawn_for(&mut commands, &assets, &terrain, at, at, false, Role::Scav, Side::Yours, Some(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{}.glb", p.face)))), Some(p.gun), &mut rng.0);
         let label = if ties.folk.get(p.id).is_some_and(|b| b.friend) { format!("Talk to {}", p.name) } else { format!("Talk to {} ({})", p.name, p.was.to_lowercase()) };
         let tough = p.knack == Knack::Tough;

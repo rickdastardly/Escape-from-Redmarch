@@ -85,6 +85,8 @@ pub enum Act {
     Cook,
     /// Gun in hand, looking out.
     Guard,
+    /// Down on one knee with a hammer, putting something up (settle.rs).
+    Build,
 }
 
 /// Somewhere to be in a camp: where to stand, which way to face, and what for.

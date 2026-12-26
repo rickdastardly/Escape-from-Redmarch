@@ -50,6 +50,7 @@ fn grenade(id: ItemId) -> bool {
 /// Whether something can go on a number.
 pub fn fits(id: ItemId) -> bool {
     match id.def().cat {
+        _ if id == ItemId::TripMine => true,
         Category::Medical => true,
         Category::Food => crate::inventory_ui::effects(id).is_some(),
         _ => grenade(id) || tool(id).is_some(),
@@ -108,7 +109,7 @@ fn press(
                 notify.write(Notify(format!("No {name} left")));
                 return;
             };
-            if id.def().cat == Category::Food {
+            if id.def().cat == Category::Food || (id == ItemId::TripMine && medic.job.is_none()) {
                 medic.request = Some((uid, None));
             } else if medic.job.take_if(|j| j.id == id).is_some() {
                 notify.write(Notify("Stopped".into()));
