@@ -141,6 +141,8 @@ All spoken lines (intro narration, Mara, Corwin, Kestrel on the radio, scav call
 
 Barlow and Barlow Condensed by Jeremy Tribby, [SIL Open Font Licence 1.1](https://openfontlicense.org) (licence text in `assets/fonts/OFL.txt`).
 
+The launcher and the website use Sofia Sans and Sofia Sans Extra Condensed by Lettersoup, [SIL Open Font Licence 1.1](https://openfontlicense.org) (licence text in `licenses/SofiaSans-OFL.txt`). The launcher's pictures are all renders of the game itself.
+
 ## Survivors (`assets/characters/`)
 
 Microsoft Rocketbox (MIT, "Copyright (c) 2020 Microsoft"): `Female_Adult_08` (mara.glb) and `Male_Adult_05` (corwin.glb), each with the `idle_neutral_01` motion capture, converted by `tools/rocketbox_to_glb.py`.
