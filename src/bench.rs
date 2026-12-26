@@ -125,7 +125,7 @@ fn show_backdrop(bench: Res<Bench>, exposure: Res<crate::sky::ExposureState>, mu
         v.set_if_neq(if bench.open { Visibility::Inherited } else { Visibility::Hidden });
         if let (true, Some(k), Some(mut l)) = (bench.open, lamp, light) {
             // As bright as the rest of the picture, day or night.
-            l.intensity = k.0 * SMALL * SMALL * 2f32.powf(exposure.ev100);
+            l.intensity = k.0 * 0.62 * SMALL * SMALL * 2f32.powf(exposure.ev100);
         }
     }
 }

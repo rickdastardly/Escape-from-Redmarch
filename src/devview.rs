@@ -376,7 +376,7 @@ fn look(
     clock.t = hour / 24.0;
     let has = |w: &str| words.contains(&w);
     let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
-    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
+    if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("health") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
         for (e, v) in hidden.drain(..) {
             if let Ok((_, mut u)) = ui.get_mut(e) {
                 *u = v;
@@ -531,7 +531,8 @@ fn look(
     if val("inspect").is_none() {
         hands.inspect = None;
     }
-    *mode = if has("inv") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if val("train").is_some() { crate::UiMode::Workout } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
+    inv_ui.bypass_change_detection().health = has("health");
+    *mode = if has("inv") || has("health") { crate::UiMode::Inventory } else if val("bench").is_some() { crate::UiMode::Bench } else if val("trade").is_some() { crate::UiMode::Trade } else if val("train").is_some() { crate::UiMode::Workout } else if has("ask") && *mode == crate::UiMode::Talk { crate::UiMode::Talk } else if (has("factions") || has("skills") || has("map") || val("map").is_some()) && *mode == crate::UiMode::Journal { crate::UiMode::Journal } else { crate::UiMode::Play };
     inv_ui.dirty = true;
     for id in val("give").into_iter().flat_map(|g| g.split('+')).filter_map(item) {
         inv.stow(Item::new(id, (id.def().stack / 2).max(1)));

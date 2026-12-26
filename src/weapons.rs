@@ -1589,7 +1589,9 @@ fn swing_pose(kind: HandKind, t: f32, bite: bool, vary: f32) -> (Vec3, Quat) {
             let give = ramp(0.21, 0.26, u) * (1.0 - ramp(0.27, 0.40, u));
             let (mut p, mut q) = mix(hit, still, ramp(0.22, rest, u));
             q += Vec3::new(ring - 0.13 * lever + 0.12 * give, 0.03 * lever, ring * 0.5 + 0.09 * lever * (1.0 + vary));
-            p += Vec3::new(0.0, -0.022 * lever + 0.018 * give, -0.012 * lever + 0.035 * give);
+            // It swings back low, past your knees, so the arms never fill the view.
+            let low = (std::f32::consts::PI * ((u - 0.22) / (rest - 0.22)).clamp(0.0, 1.0)).sin();
+            p += Vec3::new(0.0, -0.022 * lever + 0.018 * give - 0.13 * low, -0.012 * lever + 0.035 * give);
             (p, q)
         } else if bite {
             // Stuck: it shudders, then has to be worked loose before it comes back.

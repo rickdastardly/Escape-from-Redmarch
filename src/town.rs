@@ -457,6 +457,7 @@ fn landmark(b: &mut Builder, extras: &mut Vec<Extra>, build: &Build, o: &Spot, t
         Build::Gateway { wide, made } => outposts::gateway(b, o, wide, made, rng),
         Build::Watchtower => outposts::watchtower(b, o, rng, loot),
         Build::Hut => outposts::hut(b, o, rng, loot),
+        Build::Life(what) => crate::campworks::build(b, o, what, rng, loot),
         Build::Stall(line) => crate::market::stall(b, o, line, rng),
         _ => {}
     }

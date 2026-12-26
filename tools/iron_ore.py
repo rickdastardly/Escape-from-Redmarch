@@ -33,8 +33,8 @@ def main(out):
     # Moss reads as greener than it is red or blue.
     green = step(diff[..., 1] - np.maximum(diff[..., 0], diff[..., 2]) * 0.98, -0.01, 0.035)[..., None]
     light = diff.mean(2, keepdims=True)
-    stone = light * np.array([0.92, 0.88, 0.86]) * 0.82
-    base = diff * 0.72 * (1 - green) + stone * green
+    stone = light * np.array([0.92, 0.88, 0.86]) * 1.05
+    base = diff * 0.95 * (1 - green) + stone * green
     warp = 0.6 * cloud(9) + 0.35 * cloud(24) + 0.16 * cloud(70)
     # Bands of red where the lumps cross zero, and thin veins down the middle of some of them.
     band = np.exp(-(((warp + 0.12 * cloud(120)) / 0.62) ** 2))
@@ -46,8 +46,8 @@ def main(out):
     rust = np.clip(band * (0.86 + 0.14 * cloud(160)), 0, 1)[..., None]
     detail = np.clip(light / np.maximum(np.asarray(Image.fromarray((light[..., 0] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(14)), np.float32)[..., None] / 255, 0.06), 0.55, 1.6)
     tone = step(cloud(48), -1, 1)[..., None]
-    red = np.array([0.235, 0.115, 0.078]) * (1 - tone) + np.array([0.37, 0.205, 0.115]) * tone
-    metal = np.array([0.40, 0.385, 0.385])
+    red = np.array([0.40, 0.175, 0.095]) * (1 - tone) + np.array([0.60, 0.31, 0.15]) * tone
+    metal = np.array([0.66, 0.64, 0.63])
     c = base * (1 - 0.84 * rust) + red * detail * 0.84 * rust
     c = c * (1 - ore) + metal * detail * ore
     rough = arm[..., 1:2] * (1 - ore) + (0.34 + 0.18 * tone) * ore

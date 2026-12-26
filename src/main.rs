@@ -21,6 +21,7 @@ mod building;
 mod carpentry;
 mod calm_shaders;
 mod camp;
+mod campworks;
 mod carto;
 mod cinema;
 mod coop;
@@ -36,6 +37,7 @@ mod errands;
 mod factions;
 mod felling;
 mod figure;
+mod finish;
 mod flag;
 mod fire;
 mod folk;
@@ -52,6 +54,7 @@ mod arsenal;
 mod guns;
 mod haven;
 mod health;
+mod health_page;
 mod hearing;
 mod holes;
 mod homes;
@@ -363,7 +366,7 @@ fn main() {
         .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, market::MarketPlugin), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
-        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, scans::ScansPlugin, devview::DevViewPlugin))
+        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, finish::FinishPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
         .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, steady::SteadyPlugin, monkey::MonkeyPlugin, coop::CoopPlugin, share::SharePlugin));
     smooth::fewer_handovers(&mut app);

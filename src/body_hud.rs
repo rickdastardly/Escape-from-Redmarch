@@ -21,7 +21,7 @@ macro_rules! png {
 const PIECES: [&[u8]; 7] = [png!("body/head"), png!("body/chest"), png!("body/belly"), png!("body/leftarm"), png!("body/rightarm"), png!("body/leftleg"), png!("body/rightleg")];
 /// Where on that canvas (0 to 1) each part's marks go. The figure faces you, so its left is on
 /// your right.
-const CENTRES: [(f32, f32); 7] = [(0.5, 0.1), (0.5, 0.27), (0.5, 0.44), (0.82, 0.4), (0.18, 0.4), (0.62, 0.74), (0.38, 0.74)];
+pub const CENTRES: [(f32, f32); 7] = [(0.5, 0.1), (0.5, 0.27), (0.5, 0.44), (0.82, 0.4), (0.18, 0.4), (0.62, 0.74), (0.38, 0.74)];
 
 #[derive(Resource)]
 pub struct BodyArt {
@@ -34,6 +34,13 @@ pub struct BodyArt {
     pulse: Handle<Image>,
     blood: Handle<Image>,
     stances: [Handle<Image>; 3],
+}
+
+impl BodyArt {
+    /// The picture for an ailment, by its number in `ailment_list`.
+    pub fn icon(&self, i: u8) -> Handle<Image> {
+        [&self.bleed, &self.bleed_heavy, &self.bone, &self.pain, &self.pill, &self.pulse, &self.blood][i as usize].clone()
+    }
 }
 
 /// One piece of a figure, tinted by the state of that part.
@@ -269,7 +276,7 @@ fn ailments(mut commands: Commands, body: Res<Body>, vitals: Res<Vitals>, mode: 
 
 /// A small dark tag with a picture and a word.
 pub fn chip(r: &mut ChildSpawnerCommands, art: &BodyArt, icon: u8, col: Color, text: &str) {
-    let img = [&art.bleed, &art.bleed_heavy, &art.bone, &art.pain, &art.pill, &art.pulse, &art.blood][icon as usize].clone();
+    let img = art.icon(icon);
     r.spawn((
         Node { align_items: AlignItems::Center, column_gap: px(5), padding: UiRect::axes(px(7), px(4)), border_radius: BorderRadius::all(px(5)), ..default() },
         BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.62)),

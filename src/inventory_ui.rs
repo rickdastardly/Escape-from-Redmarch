@@ -35,6 +35,8 @@ pub struct InvUi {
     held_slot: Option<GearSlot>,
     /// The right-click menu, open on an equipped item.
     slot_menu: Option<(GearSlot, Vec2)>,
+    /// Showing your health rather than your bags.
+    pub health: bool,
     /// Which recipes the crafting panel lists.
     pub group: CraftGroup,
     /// Magazines asked to be filled or emptied (mags.rs does the pressing).
@@ -304,16 +306,22 @@ fn rebuild(
     stations: Stations,
     changed_loot: Query<(), Changed<LootBox>>,
     (fresh, built): (Res<FreshFind>, Query<&crate::building::Structure>),
-    portrait: Option<Res<crate::figure::Portrait>>,
+    (portrait, mut shown): (Option<Res<crate::figure::Portrait>>, Local<Vec<i32>>),
     (binds, quick, level): (Res<crate::settings::Binds>, Res<crate::quick::Quick>, Res<crate::level::Level>),
 ) {
     if *mode != UiMode::Inventory {
         return;
     }
     let loot_changed = looting.0.is_some_and(|e| changed_loot.get(e).is_ok());
-    if ui.root.is_some() && !ui.dirty && !inv.dirty && !loot_changed && !quick.is_changed() {
+    // What's found in a box is looked at with your bags open.
+    if looting.0.is_some() {
+        ui.bypass_change_detection().health = false;
+    }
+    let state = if ui.health { crate::health_page::state(&body, &vitals) } else { Vec::new() };
+    if ui.root.is_some() && !ui.dirty && !inv.dirty && !loot_changed && !quick.is_changed() && *shown == state {
         return;
     }
+    *shown = state;
     ui.dirty = false;
     inv.dirty = false;
     if let Some(r) = ui.root.take() {
@@ -331,8 +339,12 @@ fn rebuild(
         ))
         .id();
     commands.entity(root).with_children(|p| {
-        header(p, &binds, &vitals, &load, level.level());
+        header(p, &binds, &vitals, &load, level.level(), ui.health);
         p.spawn(Node { flex_grow: 1.0, min_height: px(0), padding: UiRect::axes(px(22), px(16)), column_gap: px(16), ..default() }).with_children(|p| {
+            if ui.health {
+                crate::health_page::show(p, &body, &vitals, &inv, &art);
+                return;
+            }
             // The character: a picture of you with your equipment slots beside it, and your health.
             column(p, "CHARACTER", px(506), 0.0, |_| {}, |c| {
                 use crate::settings::Action;
@@ -434,7 +446,8 @@ fn rebuild(
         });
         // The bottom line: what the mouse does.
         p.spawn((Node { height: px(30), padding: UiRect::horizontal(px(24)), column_gap: px(26), align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)))).with_children(|f| {
-            for (k, what) in [("Click or drag", "move"), ("Ctrl-click", "quick move"), ("Alt-click", "equip"), ("R", "rotate"), ("Right-click", "examine, use, load, modify"), ("Point, 4 to 8", "put it on that number"), ("Click a body part", "treat it"), ("Shift-click a recipe", "make five")] {
+            let hints: &[(&str, &str)] = if ui.health { &[("Click a body part", "treat it with the best you have"), ("Click a medicine", "use it where it's needed most")] } else { &[("Click or drag", "move"), ("Ctrl-click", "quick move"), ("Alt-click", "equip"), ("R", "rotate"), ("Right-click", "examine, use, load, modify"), ("Point, 4 to 8", "put it on that number"), ("Click a body part", "treat it"), ("Shift-click a recipe", "make five")] };
+            for (k, what) in hints.iter().copied() {
                 f.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
                     r.spawn((Text::new(k), font(11.0), TextColor(TEXT)));
                     r.spawn((Text::new(what), font(11.0), TextColor(MUTED)));
@@ -522,12 +535,13 @@ fn key_name(binds: &crate::settings::Binds, a: crate::settings::Action) -> Optio
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Tab {
     Here,
+    Health,
     Modify,
     Journal(crate::journal::Tab),
 }
 
 /// The top line: the screens you can go to, and how you and your load are doing.
-fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: &Vitals, load: &crate::items::Load, level: u32) {
+fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: &Vitals, load: &crate::items::Load, level: u32, health: bool) {
     use crate::settings::Action;
     p.spawn((
         Node { height: px(54), padding: UiRect::horizontal(px(22)), align_items: AlignItems::Stretch, border: UiRect::bottom(px(1)), ..default() },
@@ -536,12 +550,14 @@ fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: 
     ))
     .with_children(|h| {
         for (tab, name, act) in [
-            (Tab::Here, "INVENTORY", Action::Inventory),
-            (Tab::Modify, "MODIFY GUN", Action::ModRifle),
-            (Tab::Journal(crate::journal::Tab::Tasks), "TASKS", Action::Tasks),
-            (Tab::Journal(crate::journal::Tab::Map), "MAP", Action::Map),
+            (Tab::Here, "GEAR", Some(Action::Inventory)),
+            (Tab::Health, "HEALTH", None),
+            (Tab::Journal(crate::journal::Tab::Skills), "SKILLS", None),
+            (Tab::Journal(crate::journal::Tab::Map), "MAP", Some(Action::Map)),
+            (Tab::Journal(crate::journal::Tab::Tasks), "TASKS", Some(Action::Tasks)),
+            (Tab::Modify, "MODIFY GUN", Some(Action::ModRifle)),
         ] {
-            let on = tab == Tab::Here;
+            let on = tab == if health { Tab::Health } else { Tab::Here };
             h.spawn((
                 tab,
                 Node { padding: UiRect::horizontal(px(18)), column_gap: px(8), align_items: AlignItems::Center, border: UiRect::bottom(px(3)), ..default() },
@@ -550,18 +566,18 @@ fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: 
             ))
             .observe(on_tab)
             .observe(|ev: On<PointerOver>, mut q: Query<(&Tab, &mut BackgroundColor)>| {
-                if let Ok((t, mut b)) = q.get_mut(ev.event_target()) {
-                    b.0 = Color::srgba(1.0, 1.0, 1.0, if *t == Tab::Here { 0.05 } else { 0.08 });
+                if let Ok((_, mut b)) = q.get_mut(ev.event_target()) {
+                    b.0 = Color::srgba(1.0, 1.0, 1.0, 0.08);
                 }
             })
-            .observe(|ev: On<PointerOut>, mut q: Query<(&Tab, &mut BackgroundColor)>| {
+            .observe(move |ev: On<PointerOut>, mut q: Query<(&Tab, &mut BackgroundColor)>| {
                 if let Ok((t, mut b)) = q.get_mut(ev.event_target()) {
-                    b.0 = if *t == Tab::Here { Color::srgba(1.0, 1.0, 1.0, 0.05) } else { Color::NONE };
+                    b.0 = if (*t == Tab::Health && health) || (*t == Tab::Here && !health) { Color::srgba(1.0, 1.0, 1.0, 0.05) } else { Color::NONE };
                 }
             })
             .with_children(|t| {
                 t.spawn((Text::new(name), font(15.0), TextColor(if on { TEXT } else { MUTED }), Pickable::IGNORE));
-                if let Some(k) = key_name(binds, act) {
+                if let Some(k) = act.and_then(|a| key_name(binds, a)) {
                     t.spawn((Text::new(k), font(10.0), TextColor(MUTED.with_alpha(0.7)), Pickable::IGNORE));
                 }
             });
@@ -606,8 +622,12 @@ fn readout(h: &mut ChildSpawnerCommands, name: &str, v: String, col: Color, w: f
     });
 }
 
-fn on_tab(ev: On<PointerClick>, tabs: Query<&Tab>, mut mode: ResMut<UiMode>, mut journal: ResMut<crate::journal::Journal>, inv: Res<Inventory>, mut notify: MessageWriter<Notify>) {
+fn on_tab(ev: On<PointerClick>, tabs: Query<&Tab>, mut mode: ResMut<UiMode>, mut ui: ResMut<InvUi>, mut journal: ResMut<crate::journal::Journal>, inv: Res<Inventory>, mut notify: MessageWriter<Notify>) {
     match tabs.get(ev.event_target()) {
+        Ok(t @ (Tab::Here | Tab::Health)) if ui.held.is_none() => {
+            (ui.health, ui.dirty) = (*t == Tab::Health, true);
+            (ui.menu, ui.slot_menu, ui.hover, ui.hover_gear) = (None, None, None, None);
+        }
         Ok(Tab::Modify) if inv.hand_item().is_some_and(|g| !crate::guns::slots(g.id).is_empty()) => *mode = UiMode::Bench,
         Ok(Tab::Modify) => {
             notify.write(Notify("Hold the gun you want to work on".into()));
@@ -621,7 +641,7 @@ fn on_tab(ev: On<PointerClick>, tabs: Query<&Tab>, mut mode: ResMut<UiMode>, mut
 }
 
 /// A panel with a heading; `extra` goes at the right of the heading.
-fn column(p: &mut ChildSpawnerCommands, title: &str, width: Val, grow: f32, extra: impl FnOnce(&mut ChildSpawnerCommands), body: impl FnOnce(&mut ChildSpawnerCommands)) {
+pub fn column(p: &mut ChildSpawnerCommands, title: &str, width: Val, grow: f32, extra: impl FnOnce(&mut ChildSpawnerCommands), body: impl FnOnce(&mut ChildSpawnerCommands)) {
     p.spawn((
         Node { flex_direction: FlexDirection::Column, width, flex_grow: grow, flex_shrink: if grow > 0.0 { 1.0 } else { 0.0 }, min_width: px(0), padding: UiRect::axes(px(14), px(10)), row_gap: px(6), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
         BackgroundColor(PANEL),
@@ -863,7 +883,7 @@ fn on_repair(ev: On<PointerClick>, buttons: Query<&RepairButton>, mut inv: ResMu
 
 /// Clicking a body part's row treats it.
 #[derive(Component)]
-struct PartRow(Part);
+pub struct PartRow(pub Part);
 
 /// Your body part by part: the figure, a row for each part, and what ails you.
 fn condition(c: &mut ChildSpawnerCommands, body: &Body, art: &crate::body_hud::BodyArt, inv: &Inventory) {
@@ -924,7 +944,7 @@ fn condition(c: &mut ChildSpawnerCommands, body: &Body, art: &crate::body_hud::B
 
 /// Start on a body part with the best thing you have for it; the work happens once the inventory
 /// is closed, so this closes it.
-fn on_part(ev: On<PointerClick>, rows: Query<&PartRow>, body: Res<Body>, inv: Res<Inventory>, mut medic: ResMut<Medic>, mut mode: ResMut<UiMode>, mut notify: MessageWriter<Notify>) {
+pub fn on_part(ev: On<PointerClick>, rows: Query<&PartRow>, body: Res<Body>, inv: Res<Inventory>, mut medic: ResMut<Medic>, mut mode: ResMut<UiMode>, mut notify: MessageWriter<Notify>) {
     let Ok(r) = rows.get(ev.event_target()) else { return };
     match crate::health::remedy(&body, &inv, r.0).and_then(|id| inv.packed(id)) {
         Some(uid) => {

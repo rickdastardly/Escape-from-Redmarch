@@ -135,7 +135,7 @@ The other downloads (more guns, pistols, tools) are listed with their licences i
 
 ## Voices (`assets/voices/`)
 
-All spoken lines (intro narration, Mara, Corwin, Kestrel on the radio, scav callouts) are synthesised offline with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through `kokoro-onnx` (MIT), by `tools/make_voices.py`. Voice presets: bm_george (narrator), bf_emma (Mara), am_michael (Corwin), af_heart (Kestrel), am_fenrir, am_onyx and bm_daniel (scavs). No noise or crackle is added; the radio voice is only band-limited.
+All spoken lines (narration, everyone you meet, the radio, what fighters shout) are synthesised offline by `tools/make_voices.py`. [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through `kokoro-onnx` (MIT) sets what each of the cast sounds like, every one a blend of its presets. [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) by Kyutai (model CC-BY-4.0, code MIT) through `sherpa-onnx` (Apache 2.0) performs the lines, and Moonshine (MIT) checks every word is there. No real person's voice was copied. No noise or crackle is added; the radio voice is only band-limited.
 
 ## Type (`assets/fonts/`)
 
