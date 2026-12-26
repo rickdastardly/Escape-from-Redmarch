@@ -58,16 +58,16 @@ enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "31";
+pub const BUILD: &str = "32";
 const NEWS: [(&str, &str); 8] = [
-    ("Sixteen kilometres of it", "Twelve territories and eight cities, with villages all the way between them."),
-    ("Markets", "Twenty-four, with prices that move. Fill a truck and sell straight out of the back."),
-    ("Ten more guns", "American, British and German among them, each with magazines of its own."),
-    ("Locked rooms", "The best of everything is behind a marked door, and somebody's got the key."),
-    ("They build round you", "People you've won over put up fences, cabins and vegetable plots beside your base."),
-    ("Sleep, and work out", "A bed takes you to morning. A bench, a bar and a bag make you stronger."),
-    ("Sixty-eight more tasks", "From four new people, each with a story to tell."),
-    ("Weather, and better roads", "Drifting clouds, clear days and grey ones, and flat tarmac with holes to steer round."),
+    ("Somewhere safe to start", "Nobody attacks the starting area, ever. Chase or be chased, they stop at its edge."),
+    ("Neighbours", "Four people live near the shelter. Help them out and they'll come and build with you."),
+    ("Changed your mind?", "Take down anything you've built, whenever you like, and get it all back."),
+    ("Walls that last", "Upgrade walls and doors from timber to iron-bound, stone, steel and armour plate."),
+    ("Your bag waits for you", "It stays where you fell, however often you fall, with a skull on the map."),
+    ("Choose which wound", "Hold the number your medicine's on, and turn the wheel."),
+    ("The gunsmith's bench", "Every gun refinished, new sights and parts, and a screen that says what each one does."),
+    ("Camps people live in", "They sit by the fire, cook, grow cabbages and guard the gate."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.
