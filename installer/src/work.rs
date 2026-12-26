@@ -323,6 +323,22 @@ pub fn newest() -> Option<String> {
     build_in(&at)
 }
 
+/// Which launcher is on the newest release: a plain number in a file of its own, so that a new one can
+/// go out without anybody having to fetch the whole game again.
+#[allow(dead_code)]
+pub fn newest_launcher() -> Option<u32> {
+    let slip = Goods { file: "launcher.txt", ..THE_LAUNCHER };
+    launcher_at(&slip.url())
+}
+
+fn launcher_at(url: &str) -> Option<u32> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(12))).user_agent("game-setup/1.0").http_status_as_error(false).build().into();
+    let a = agent.get(url).call().ok().filter(|a| a.status().as_u16() == 200)?;
+    let mut t = String::new();
+    a.into_body().into_reader().take(12).read_to_string(&mut t).ok()?;
+    t.trim().parse().ok()
+}
+
 fn newest_at(url: &str) -> Option<String> {
     build_in(&sent_to(url)?)
 }

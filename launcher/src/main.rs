@@ -52,6 +52,8 @@ struct Known {
     notes: Vec<net::Build>,
     news: Vec<net::News>,
     newest: Option<String>,
+    /// The newest launcher, by its number.
+    launcher: Option<u32>,
     pass: Option<Pass>,
     /// Which face they picked on the website, if they have.
     look: u32,
@@ -87,12 +89,17 @@ struct Launcher {
     /// Whether it fetches a new build by itself, and the last one it did that for.
     by_itself: bool,
     tried: Option<String>,
+    tried_me: u32,
     /// Whether it shrinks out of the way while the game's on.
     aside: bool,
     /// How much room the game takes, once it's been counted.
     size: Arc<AtomicU64>,
+    /// It's only the launcher that's being fetched.
+    only_me: bool,
     /// A newer launcher has been put in this one's place.
     fresh: Arc<AtomicBool>,
+    /// That one's been started, and this one's on its way out.
+    leaving: bool,
     /// Which build's notes are open.
     build: usize,
     name: String,
@@ -141,7 +148,10 @@ impl Launcher {
             aside: !flagged("stay-in-view"),
             size: Default::default(),
             tried: None,
+            tried_me: 0,
+            only_me: false,
             fresh: Default::default(),
+            leaving: false,
             build: 0,
             name: String::new(),
             password: String::new(),
@@ -199,9 +209,30 @@ impl Launcher {
         THE_GAME.build_here(&self.dir).filter(|h| *h != newest).map(|_| newest)
     }
 
+    /// Whether there's a newer launcher than this. One that was put in place and still isn't the
+    /// newer one can't have been packed right, and isn't fetched over and over.
+    fn newer_me(&self) -> Option<u32> {
+        look(&self.known).launcher.filter(|n| *n > edition() && *n > had())
+    }
+
     /// Fetch what's new without being asked, once for each build. Whoever stopped it meant it.
     fn keep_up(&mut self, ctx: &egui::Context) {
-        if !self.by_itself || self.game.is_some() || self.working() || look(&self.known).newest == self.tried {
+        if !self.by_itself || self.game.is_some() || self.working() {
+            return;
+        }
+        // Itself first: it's small, and it knows best how to fetch the rest. (Not under somebody's
+        // hands, though: it has to close and open again.)
+        let typing = [&self.name, &self.password, &self.friend, &self.title].iter().any(|t| !t.is_empty());
+        if let Some(n) = self.newer_me()
+            && self.tried_me != n
+            && !typing
+            && self.film.is_none()
+        {
+            self.tried_me = n;
+            self.update_me(ctx, n);
+            return;
+        }
+        if look(&self.known).newest == self.tried {
             return;
         }
         if let Some(n) = self.newer() {
@@ -210,7 +241,23 @@ impl Launcher {
         }
     }
 
+    /// Only the launcher. It opens again by itself once the new one's in place.
+    fn update_me(&mut self, ctx: &egui::Context, n: u32) {
+        (self.film, self.ended, self.only_me) = (None, None, true);
+        let job = Arc::new(Job::default());
+        self.job = Some(job.clone());
+        let (dir, ctx, fresh) = (self.dir.clone(), ctx.clone(), self.fresh.clone());
+        std::thread::spawn(move || {
+            if job.install(&THE_LAUNCHER, &dir, pc::free) {
+                _ = std::fs::create_dir_all(pc::mine()).and_then(|()| std::fs::write(pc::mine().join("launcher-had"), n.to_string()));
+                fresh.store(true, Ordering::Relaxed);
+            }
+            ctx.request_repaint();
+        });
+    }
+
     fn update_game(&mut self, ctx: &egui::Context) {
+        self.only_me = false;
         // (Its file can't be moved while it's being read.)
         self.film = None;
         self.ended = None;
@@ -221,7 +268,11 @@ impl Launcher {
             // Itself first, if there's a newer one. (Windows lets a running program be moved aside, and
             // the new one takes over when it's all done.)
             let mine = THE_LAUNCHER.build_here(&dir);
-            let old = mine.is_some() && work::newest().is_some_and(|n| Some(n) != mine);
+            let old = match work::newest_launcher() {
+                Some(n) => n > edition(),
+                // (A release from before they were numbered.)
+                None => mine.is_some() && work::newest().is_some_and(|n| Some(n) != mine),
+            };
             if old {
                 if !job.install(&THE_LAUNCHER, &dir, pc::free) {
                     ctx.request_repaint();
@@ -305,6 +356,17 @@ impl Launcher {
     }
 }
 
+/// Which launcher this is. The number goes up with every one that's released, and the same file goes
+/// on the release as `launcher.txt`.
+fn edition() -> u32 {
+    include_str!("../edition.txt").trim().parse().unwrap_or(0)
+}
+
+/// The last one that was put in place on its own.
+fn had() -> u32 {
+    std::fs::read_to_string(pc::mine().join("launcher-had")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)
+}
+
 fn kept() -> PathBuf {
     pc::mine().join("pass")
 }
@@ -335,7 +397,11 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
             let n = work::newest();
             let known = n.is_some();
             if known {
-                look(&k).newest = n;
+                let me = work::newest_launcher();
+                {
+                    let mut k = look(&k);
+                    (k.newest, k.launcher) = (n, me);
+                }
                 c.request_repaint();
             }
             std::thread::sleep(Duration::from_secs(60 * if known { 20 } else { 3 }));
@@ -451,10 +517,14 @@ impl eframe::App for Launcher {
         if self.fresh.load(Ordering::Relaxed) && self.game.is_none() && self.job.as_ref().is_some_and(|j| j.now() == Stage::Done) {
             self.fresh.store(false, Ordering::Relaxed);
             if std::process::Command::new(self.dir.join(work::LAUNCHER)).current_dir(&self.dir).spawn().is_ok() {
+                self.leaving = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
-        self.keep_up(ctx);
+        // (What's left to fetch is the new one's to do, or they'd both be at it.)
+        if !self.leaving {
+            self.keep_up(ctx);
+        }
         if self.working() {
             ctx.request_repaint_after(Duration::from_millis(60));
         }
@@ -1165,6 +1235,11 @@ impl Launcher {
         if button(ui, Rect::from_min_size(pos2(at.x, y), vec2(160.0, 40.0)), "Open the folder", false, self.dir.is_dir()) {
             pc::show(&self.dir);
         }
+        if let Some(n) = self.newer_me().filter(|_| self.game.is_none() && !self.working())
+            && button(ui, Rect::from_min_size(pos2(at.x, y + 52.0), vec2(200.0, 40.0)), "Update the launcher", true, true)
+        {
+            self.update_me(&ctx, n);
+        }
         let crash = self.dir.join("logs").join("crash.txt");
         if crash.is_file() && button(ui, Rect::from_min_size(pos2(at.x + 170.0, y), vec2(170.0, 40.0)), "Open the crash report", false, true) {
             pc::show(&crash);
@@ -1206,7 +1281,7 @@ impl Launcher {
             let (a, b, k) = match n {
                 Stage::Fetching { done, total, a_second } => {
                     let left = if *a_second > 1.0 { format!(", {} to go", work::wait(total.saturating_sub(*done) as f64 / a_second)) } else { String::new() };
-                    (if old { "Downloading the update" } else if there { "Downloading the game again" } else { "Downloading the game" }, format!("{} of {} at {:.1} MB a second{left}", work::size(*done), work::size(*total), a_second / 1e6), *done as f32 / (*total).max(1) as f32)
+                    (if self.only_me { "Updating the launcher" } else if old { "Downloading the update" } else if there { "Downloading the game again" } else { "Downloading the game" }, format!("{} of {} at {:.1} MB a second{left}", work::size(*done), work::size(*total), a_second / 1e6), *done as f32 / (*total).max(1) as f32)
                 }
                 Stage::Unpacking { done, total } => ("Unpacking it", format!("{} of {}", work::size(*done), work::size(*total)), *done as f32 / (*total).max(1) as f32),
                 Stage::Placing => ("Putting it in place", "Your saves and settings stay as they are.".into(), 1.0),
