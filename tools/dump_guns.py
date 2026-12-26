@@ -20,7 +20,7 @@ G={
  'makarov':('guns/makarov.glb',T(*PG),None),
  'pistol':('models/service_pistol/model.gltf',P,lambda n:n.endswith('_a') or n.endswith('magazine_loaded')),
  'hatchet':('models/hatchet/model.gltf',T(0,.004,0)@RY(math.pi)@S(1.35),None),
- 'pickaxe':('models/picke_dirty_01/model.gltf',T(0,.15,0)@RY(math.pi/2)@S(.65),None),
+ 'pickaxe':('models/miners_pick/model.gltf',T(0,0,0),None),
 }
 import sys
 only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else list(G)

@@ -77,7 +77,7 @@ Models (1k glTF in `assets/models/`): `CashRegister_01` (tills; its glass part i
 
 ## Item pictures (`assets/icons/`, overnight run 2)
 
-Rendered with `tools/render_icons.py` (Blender 4.0, Eevee) from Poly Haven models (CC0): `stone_01`, `rock_09` (iron ore, recoloured), `hatchet`, `picke_dirty_01`, `medical_tape` (bandage), `medical_box`, `long_life_food` (stew), `plastic_bottle_gallon` (water), `life_jacket` (chest rig, recoloured), `digital_wrist_watch`, `circuit_board`, `binder_notebook` (intel folder). The rifle and pistol use the game's own gun models. Logs, fibre, cloth, metal parts, ammunition, crackers, packs, banknotes, gold chain and batteries are modelled in the script.
+Rendered with `tools/render_icons.py` (Blender 4.0, Eevee) from Poly Haven models (CC0): `stone_01`, `rock_09` (iron ore, recoloured), `hatchet`, `medical_tape` (bandage), `medical_box`, `long_life_food` (stew), `plastic_bottle_gallon` (water), `life_jacket` (chest rig, recoloured), `digital_wrist_watch`, `circuit_board`, `binder_notebook` (intel folder). The rifle and pistol use the game's own gun models. Logs, fibre, cloth, metal parts, ammunition, crackers, packs, banknotes, gold chain and batteries are modelled in the script.
 
 ## Street dressing (overnight run 4)
 
@@ -105,7 +105,7 @@ The rain-streak and ground-dirt stains in `assets/textures/weather/` are generat
 
 ## Tools, pistol, packs and rigs (20 Dec, afternoon)
 
-Poly Haven models (CC0): `hatchet` (Hatchet, by James Ray Cock and Ulan Cabanilla), `picke_dirty_01` (Picke Dirty 01, by Dennis Halbeck) and `service_pistol` (Service Pistol, by Mateusz Sadek). These are the hatchet, pickaxe and pistol you hold.
+Poly Haven models (CC0): `hatchet` (Hatchet, by James Ray Cock and Ulan Cabanilla) and `service_pistol` (Service Pistol, by Mateusz Sadek). These are the hatchet and pistol you hold. The pickaxe is ours, made by `tools/make_pickaxe.py`.
 
 Sketchfab models, licensed [CC Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) unless marked. They are used for the item pictures and the gear on the character; the files are kept in `Game Project/incoming/sketchfab/`.
 

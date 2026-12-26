@@ -36,6 +36,7 @@ mod errands;
 mod factions;
 mod felling;
 mod figure;
+mod flag;
 mod fire;
 mod folk;
 mod fonts;

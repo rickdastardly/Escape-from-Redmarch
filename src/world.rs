@@ -311,9 +311,9 @@ pub fn harvest_hit(
     use crate::items::ItemId::*;
     let (dmg, yields): (f32, Vec<(crate::items::ItemId, u16)>) = match (node.kind, tool) {
         (NodeKind::Tree, Hatchet) => (20.0, vec![(Wood, rng.random_range(5..9))]),
-        (NodeKind::Tree, Pickaxe) => (8.0, vec![(Wood, rng.random_range(1..3))]),
-        (NodeKind::Rock, Pickaxe) => (20.0, vec![(Stone, rng.random_range(5..9))]),
-        (NodeKind::Ore, Pickaxe) => (20.0, vec![(IronOre, rng.random_range(2..4)), (Stone, 1)]),
+        (NodeKind::Tree, Pickaxe) => (11.0, vec![(Wood, rng.random_range(1..3))]),
+        (NodeKind::Rock, Pickaxe) => (28.0, vec![(Stone, rng.random_range(7..13))]),
+        (NodeKind::Ore, Pickaxe) => (28.0, vec![(IronOre, rng.random_range(3..6)), (Stone, 2)]),
         (NodeKind::Rock | NodeKind::Ore, Hatchet) => return Err("You need a pickaxe for rock"),
         _ => return Err(""),
     };

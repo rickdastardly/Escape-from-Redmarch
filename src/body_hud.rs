@@ -62,7 +62,7 @@ pub struct BodyHudPlugin;
 
 impl Plugin for BodyHudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (load, setup).chain().in_set(crate::StartupSet::Player)).add_systems(Update, (figures, ailments, stance, working, faint));
+        app.add_systems(Startup, (load, setup).chain().in_set(crate::StartupSet::Player)).add_systems(Update, (figures, ailments, stance, working, faint, choosing));
     }
 }
 
@@ -157,6 +157,8 @@ fn setup(mut commands: Commands, art: Res<BodyArt>) {
             c.spawn((Node { width: px(260), height: px(6), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55))))
                 .with_child((WorkBar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(Color::srgb(0.90, 0.78, 0.42))));
         });
+    // What could be seen to, while you hold the key down.
+    commands.spawn((Choices, Node { position_type: PositionType::Absolute, right: px(60), top: percent(26), width: px(330), flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }, Visibility::Hidden, Pickable::IGNORE, GlobalZIndex(4)));
     // Blood loss: the edges of your sight go dark, then the rest.
     commands.spawn((
         Faint,
@@ -297,6 +299,68 @@ fn working(medic: Res<Medic>, hands: Res<Hands>, errands: Res<crate::errands::Er
     for mut n in &mut bar {
         n.width = percent(k.clamp(0.0, 1.0) * 100.0);
     }
+}
+
+#[derive(Component)]
+struct Choices;
+
+/// The list while the healing key's held: what's hurt, how badly, and what you'd use.
+fn choosing(mut commands: Commands, medic: Res<Medic>, body: Res<Body>, inv: Res<crate::items::Inventory>, art: Res<BodyArt>, mut panel: Query<(Entity, &mut Visibility), With<Choices>>, mut last: Local<Option<(usize, Vec<(crate::items::ItemId, Option<Part>)>)>>) {
+    let Ok((e, mut vis)) = panel.single_mut() else { return };
+    let now = medic.choosing().map(|i| (i, crate::health::choices(&body, &inv))).filter(|n| !n.1.is_empty());
+    if *last == now {
+        return;
+    }
+    vis.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    commands.entity(e).despawn_related::<Children>();
+    if let Some((line, all)) = &now {
+        let gold = Color::srgb(0.90, 0.78, 0.42);
+        commands.entity(e).with_children(|c| {
+            for (i, (id, part)) in all.iter().enumerate() {
+                let on = i == *line;
+                c.spawn((
+                    Node { height: px(54), align_items: AlignItems::Center, column_gap: px(11), padding: UiRect::axes(px(9), px(4)), border: UiRect::left(px(3)), ..default() },
+                    BackgroundColor(Color::srgba(0.02, 0.025, 0.02, if on { 0.90 } else { 0.62 })),
+                    BorderColor::all(if on { gold } else { Color::NONE }),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|r| {
+                    let d = id.def();
+                    let k = (46.0 / d.w as f32).min(42.0 / d.h as f32);
+                    r.spawn((Node { width: px(48), height: px(44), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, BackgroundColor(id.tile_color()), Pickable::IGNORE)).with_children(|f| {
+                        if let Some(img) = crate::icons::icon(*id) {
+                            f.spawn((ImageNode::new(img), Node { width: px(d.w as f32 * k), height: px(d.h as f32 * k), ..default() }, Pickable::IGNORE));
+                        }
+                    });
+                    r.spawn((Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: px(3), ..default() }, Pickable::IGNORE)).with_children(|t| {
+                        let bright = Color::srgba(0.93, 0.92, 0.88, if on { 1.0 } else { 0.7 });
+                        t.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, Pickable::IGNORE)).with_children(|t| {
+                            t.spawn((Text::new(part.map_or(d.name, |p| p.label())), font(14.0), TextColor(bright), Pickable::IGNORE));
+                            let n = part.map_or_else(|| if *id == crate::items::ItemId::SalineDrip { format!("blood {:.0}%", body.blood) } else { String::new() }, |p| format!("{:.0}/{:.0}", body.part(p).hp, body.best(p)));
+                            t.spawn((Text::new(n), font(13.0), TextColor(bright), Pickable::IGNORE));
+                        });
+                        if let Some(p) = part {
+                            let f = body.frac(*p);
+                            t.spawn((Node { height: px(3), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.10)), Pickable::IGNORE)).with_child((Node { width: percent(f * 100.0), height: percent(100), ..default() }, BackgroundColor(part_colour(f)), Pickable::IGNORE));
+                        }
+                        let secs = crate::health::use_time(*id).unwrap_or(0.0) * body.clumsy();
+                        t.spawn((Text::new(format!("{}  {secs:.0} s", part.map_or("", |_| d.name))), font(11.0), TextColor(gold.with_alpha(if on { 1.0 } else { 0.55 })), Pickable::IGNORE));
+                    });
+                    // What's wrong with it.
+                    if let Some(w) = part.map(|p| body.part(p)) {
+                        let red = Color::srgb(0.95, 0.30, 0.22);
+                        for (is, img) in [(w.bleed == Bleed::Heavy, &art.bleed_heavy), (w.bleed == Bleed::Light, &art.bleed), (w.broken, &art.bone)] {
+                            if is {
+                                r.spawn((ImageNode::new(img.clone()).with_color(red), Node { width: px(20), height: px(20), flex_shrink: 0.0, ..default() }, Pickable::IGNORE));
+                            }
+                        }
+                    }
+                });
+            }
+            c.spawn((Text::new("Wheel to choose, let go to start"), font(12.0), TextColor(Color::srgba(0.93, 0.92, 0.88, 0.6)), Pickable::IGNORE, Node { margin: UiRect::top(px(4)), align_self: AlignSelf::End, ..default() }));
+        });
+    }
+    *last = now;
 }
 
 fn faint(body: Res<Body>, mode: Res<UiMode>, mut q: Query<&mut BackgroundGradient, With<Faint>>) {

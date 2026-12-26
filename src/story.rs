@@ -314,7 +314,7 @@ pub struct Person {
     pub name: &'static str,
     /// Their camp fire.
     pub at: Vec2,
-    model: &'static str,
+    pub model: &'static str,
     /// Whose side they're on, and what the map calls them.
     pub side: Side,
     pub label: &'static str,

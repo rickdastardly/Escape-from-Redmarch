@@ -47,6 +47,8 @@ macro_rules! model {
 
 pub const ROCK_MOSS_1: ModelSrc = model!("rock_moss_set_01");
 pub const ROCK_MOSS_2: ModelSrc = model!("rock_moss_set_02");
+/// The same rocks with iron in them (tools/iron_ore.py).
+pub const IRON_ORE: ModelSrc = ModelSrc { tex: TexBytes { at: "models/iron_ore/", cutout: false }, ..ROCK_MOSS_2 };
 pub const FERN: ModelSrc = model!("fern_02", alpha);
 pub const GRASS: ModelSrc = model!("grass_medium_01", alpha);
 pub const STUMP: ModelSrc = model!("tree_stump_01");
@@ -99,7 +101,8 @@ pub const GAS_BOTTLE: ModelSrc = model!("small_lpg_tank");
 pub const STEPLADDER: ModelSrc = model!("wooden_ladder_02");
 /// Hand tools and the sidearm, photo-scanned (Poly Haven, CC0).
 pub const HATCHET: ModelSrc = model!("hatchet");
-pub const PICKAXE: ModelSrc = model!("picke_dirty_01");
+/// Made by `tools/make_pickaxe.py`: a forged head, point and chisel, wedged on a corded handle.
+pub const PICKAXE: ModelSrc = model!("miners_pick");
 /// A wartime 9 mm service pistol with a separate slide, hammer, trigger and magazine
 /// (`service_pistol`, the `_a` set).
 pub const SERVICE_PISTOL: ModelSrc = model!("service_pistol");
@@ -318,7 +321,7 @@ mod tests {
             let leaves = dir.join("alpha.jpg").exists();
             let mut told = [0; 3];
             // What you hold up to your face stays as it was scanned, near enough.
-            let held = ["hatchet", "picke_dirty_01", "service_pistol", "long_life_food", "medical_box", "can_rusted"].contains(&&*name);
+            let held = ["hatchet", "miners_pick", "service_pistol", "long_life_food", "medical_box", "can_rusted"].contains(&&*name);
             let (fine, care) = if held { (0.0012, 0.35) } else { (0.0035, 0.12) };
             for mesh in doc.meshes() {
                 for prim in mesh.primitives() {

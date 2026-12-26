@@ -63,7 +63,7 @@ pub struct Soul {
 }
 
 use ItemId::*;
-pub static PEOPLE: [Soul; 32] = [
+pub static PEOPLE: [Soul; 36] = [
     // Hollow Pines.
     Soul { id: "tobin", name: "Tobin Ash", was: "Forester", near: "Hagg Sawmill", face: "folk_wood", gun: Mr133, knack: Knack::Brings(Wood, 15), want: (CannedStew, 2),
         hello: "Mind the stump. I've been up here since the mill stopped, and I've eaten nothing but mushrooms for nine days. Two tins of stew and I'd follow you into the lake.",
@@ -204,7 +204,28 @@ pub static PEOPLE: [Soul; 32] = [
         hello: "What am I bid, what am I bid? Sorry. Habit. I sold a man his own horse, and he's worked it out, and he'd like something shiny by way of apology. One gold chain, do I hear one?",
         joins: "Sold! To the gentleman with the grudge. We're square, he's gone home, and he still thinks it's a different horse. Shall we go and spend somebody's money?",
         tells: ["Never look at what you want. Look at the thing next to it, and sigh.", "I once sold a bull over the telephone to the man standing beside it.", "Going once is patience. Going twice is nerve. Gone is arithmetic."] },
+    // Round the old shelter (`ROUND_THE_SHELTER`): who you meet first, and what you can find for
+    // them in your first morning.
+    Soul { id: "jory", name: "Jory Finn", was: "Carpenter", near: "the shelter's woodpile", face: "folk_denim", gun: Mr133, knack: Knack::Brings(Wood, 20), want: (Wood, 20),
+        hello: "Oh, good, you've a hatchet. I've a saw, a hammer and forty years of knowing where to put a nail, and not one stick of dry timber. Twenty lengths, and I'll show you what a wall's meant to look like.",
+        joins: "That's proper stuff, that. Straight as you like. Right, I'm yours. Pick us a bit of flat ground somewhere and I'll have a gate up before you've got the kettle on.",
+        tells: ["Timber first, then iron straps, then stone. People go straight for the stone and wonder why the door's still made of twigs.", "Put a thing up wrong, take it down again. There's no shame in it. The shame's in living with it.", "They don't come down here, you know. Not past the big firs. I couldn't tell you why. I don't ask."] },
+    Soul { id: "peg", name: "Peg Larkin", was: "District nurse", near: "the lake path", face: "folk_townswoman", gun: Makarov, knack: Knack::Medic, want: (Cloth, 3),
+        hello: "Let me see your hands. Hm. You'll do. I had a bag full of dressings on Monday and three lads with holes in them on Tuesday. Have you got any cloth? Three pieces, clean as you can.",
+        joins: "Lovely. I'll boil these. Well, don't just stand there bleeding, you'll need somebody with you who knows which end of a bandage is which.",
+        tells: ["Stop the bleeding, then the bone, then the pain. Everybody wants to do it the other way round.", "I did forty years of house calls round here. Mrs Pettifer's cat had better manners than the Garrison.", "If you can still complain about it, it isn't serious."] },
+    Soul { id: "dov", name: "Dov Marsh", was: "Stonemason", near: "the north track", face: "scav_worker", gun: Rifle, knack: Knack::Brings(Stone, 15), want: (CannedStew, 1),
+        hello: "Shh. Listen. Hear that? That's my stomach. I've been cracking rock since first light on half a biscuit. Find me one tin of stew and I'll crack rock for you instead.",
+        joins: "I'm not crying, it's the steam. All right. You want walls? Not planks. Walls. I'll bring the stone.",
+        tells: ["See the red in that boulder? That's iron. Hit it on the stripe, not beside it.", "My father built the church at Wrenhollow. Took him nine years. It took them one afternoon.", "A fella with a crowbar gets through timber in half a minute. Stone, he sits down for a rest."] },
+    Soul { id: "kit", name: "Kit Amory", was: "Cadet", near: "the old fire road", face: "folk_runner", gun: Pistol, knack: Knack::Lookout, want: (Water, 1),
+        hello: "Friend! Friend. Don't shoot. I've been up that tree since yesterday, watching the Row, and I drank the last of my water at breakfast. You haven't got a bottle, have you?",
+        joins: "Oh, that's the best thing I've ever tasted. I counted nine of them on Market Row, and I know which windows. I'll spot, you do the other bit.",
+        tells: ["There's a bloke on the Row they all step off the pavement for. Long coat. Don't let him see you first.", "I did two years of cadets. Mostly it was marching. Nobody's asked me to march once.", "If the birds go quiet all at once, get down. I learnt that one the hard way."] },
 ];
+
+/// Where those last ones are: inside the country nobody hostile sets foot in (haven.rs).
+const ROUND_THE_SHELTER: [(&str, Vec2); 4] = [("jory", Vec2::new(-24.0, 14.0)), ("peg", Vec2::new(36.0, -14.0)), ("dov", Vec2::new(-22.0, -36.0)), ("kit", Vec2::new(-34.0, 50.0))];
 
 /// How you and somebody stand.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -256,12 +277,20 @@ pub fn post(t: &mut Ties, i: usize, site: &str) {
     }
 }
 
+/// One of those you meet first.
+pub fn by_the_shelter(id: &str) -> bool {
+    ROUND_THE_SHELTER.iter().any(|r| r.0 == id)
+}
+
 /// Where they're to be found when they're not with you or holding something.
 pub fn home(i: usize) -> Vec2 {
     static AT: std::sync::LazyLock<Vec<Vec2>> = std::sync::LazyLock::new(|| {
         PEOPLE
             .iter()
             .map(|p| {
+                if let Some((_, at)) = ROUND_THE_SHELTER.iter().find(|r| r.0 == p.id) {
+                    return *at;
+                }
                 REGION.places.iter().find(|q| q.name == p.near).map_or(Vec2::ZERO, |q| {
                     // Outside it, on the side towards the middle of that country.
                     let to = (REGION.lands[REGION.land_at(q.frame.at)].at - q.frame.at).normalize_or(Vec2::Y);
@@ -532,7 +561,9 @@ mod tests {
     #[test]
     fn everybody_is_somewhere_of_their_own() {
         for (i, p) in PEOPLE.iter().enumerate() {
-            assert!(REGION.places.iter().any(|q| q.name == p.near), "{}: no {}", p.name, p.near);
+            let round_here = ROUND_THE_SHELTER.iter().any(|r| r.0 == p.id);
+            assert!(round_here || REGION.places.iter().any(|q| q.name == p.near), "{}: no {}", p.name, p.near);
+            assert_eq!(round_here, crate::haven::Haven::default().holds(home(i), 0.0), "{} at {}", p.name, home(i));
             assert!(PEOPLE.iter().take(i).all(|q| q.id != p.id && q.near != p.near && q.name != p.name), "{} twice", p.name);
             assert!(std::path::Path::new(&format!("assets/characters/{}.glb", p.face)).exists(), "{} has no body", p.name);
             assert!(p.gun.magazine().is_some(), "{}'s gun", p.name);

@@ -576,7 +576,8 @@ fn gather(
         marks.all.push(still(Icon::Flag, c.frame.at, tint, size, size > 20.0, c.name));
     }
     for (i, p) in crate::folk::PEOPLE.iter().enumerate() {
-        if ties.folk.get(p.id).is_some_and(|b| !b.along && b.post.is_none()) {
+        // (The ones round the shelter are on it from the start: you can see their smoke.)
+        if ties.folk.get(p.id).map_or(crate::folk::by_the_shelter(p.id), |b| !b.along && b.post.is_none()) {
             marks.all.push(still(Icon::Person, crate::folk::home(i), GREEN, 15.0, false, p.name));
         }
     }

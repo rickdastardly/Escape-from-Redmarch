@@ -70,7 +70,7 @@ pub struct Holder {
     pub line: Line,
     /// Which market, by its place in `markets()`.
     pub market: usize,
-    face: &'static str,
+    pub face: &'static str,
     at: Vec2,
     yaw: f32,
 }

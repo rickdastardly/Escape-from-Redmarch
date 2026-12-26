@@ -9,7 +9,7 @@
 //! - `prone`, `crouch`, `lean=<-1..1>`, `wounds` (hurt in several places), `dead`, `glance=<radians>`
 //!   (head turned, gun not)
 //! - `give=<Item+Item>` puts things in your bags, `calm` keeps scavs away
-//! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>`,
+//! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>` (`page=1` swaps, `2` services),
 //!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
 //!   `skills` the journal's Skills tab with some practice put in
 //! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
@@ -256,19 +256,20 @@ fn truck(
 }
 
 /// `bynode=` and `chop`.
-fn chop(file: Res<LookFile>, nodes: Query<(&crate::world::ResourceNode, &Transform), Without<Player>>, terrain: Option<Res<Terrain>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, u32)>) {
+fn chop(file: Res<LookFile>, nodes: Query<(&crate::world::ResourceNode, &Transform), Without<Player>>, terrain: Option<Res<Terrain>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, u32)>, mut there: Local<bool>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let (Ok((mut p, mut tr)), Some(terrain)) = (player.single_mut(), terrain) else { return };
     let has = |w: &str| line.split_whitespace().any(|x| x == w);
     if line != was.0 {
-        *was = (line.clone(), 0);
+        (*was, *there) = ((line.clone(), 0), false);
     }
     was.1 += 1;
     let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
-    if let (3, Some(kind), &[x, z, yaw, ..]) = (was.1, line.split_whitespace().find_map(|w| w.strip_prefix("bynode=")), v.as_slice()) {
+    if let (false, Some(kind), &[x, z, yaw, ..]) = (*there || was.1 % 10 != 3, line.split_whitespace().find_map(|w| w.strip_prefix("bynode=")), v.as_slice()) {
         let from = Vec2::new(x, z);
         if let Some((n, t)) = nodes.iter().filter(|(n, _)| format!("{:?}", n.kind) == kind).min_by(|a, b| a.1.translation.xz().distance(from).total_cmp(&b.1.translation.xz().distance(from))) {
             let off = if n.kind == crate::world::NodeKind::Tree { 1.3 } else { 1.0 + 0.9 * t.scale.x };
+            *there = true;
             let at = t.translation.xz() - crate::drive::ahead(yaw) * off;
             tr.translation = Vec3::new(at.x, terrain.height(at.x, at.y) + 0.05, at.y);
             (p.yaw, p.pitch) = (yaw, if n.kind == crate::world::NodeKind::Tree { p.pitch } else { -0.5 });
@@ -426,7 +427,7 @@ fn look(
         (hands.raise, hands.away) = (v, None);
     }
     if let Some(v) = val("swing").and_then(|v| v.parse::<f32>().ok()) {
-        (hands.swing, hands.bite) = (Some((v, true)), has("bite"));
+        (hands.swing, hands.bite) = (Some(((v - vtime.delta_secs()).max(0.0), true)), has("bite"));
     }
     if let Some(v) = val("inspect").and_then(|v| v.parse::<f32>().ok()) {
         hands.inspect = Some(v);
@@ -519,6 +520,7 @@ fn look(
     if let Some(who) = val("trade") {
         // A number: anybody, the people on the stalls included.
         deal.with(who.parse().unwrap_or((who == "corwin") as usize));
+        deal.turn_to(val("page").and_then(|p| p.parse().ok()).unwrap_or(0));
     }
     p.want_prone = has("prone");
     p.prone = has("prone") as u8 as f32;

@@ -656,7 +656,7 @@ ITEMS = [
     ("rifle", (5, 2), "ak_kit", dict(view="side")),
     ("pistol", (2, 1), ("service_pistol", "_a"), dict(view="side")),
     ("hatchet", (2, 1), "hatchet", dict(view="side")),
-    ("pickaxe", (3, 1), "picke_dirty_01", dict(view="side")),
+    ("pickaxe", (3, 1), "miners_pick", dict(view="side")),
     ("bandage", (1, 1), "medical_tape", dict(view="tq")),
     ("medkit", (1, 2), "medical_box", dict(view="top", turn=90)),
     ("tourniquet", (1, 1), proc_tourniquet, dict(view="tq")),

@@ -138,6 +138,11 @@ pub fn fall(commands: &mut Commands, inv: &mut Inventory, at: Vec3) {
     }
 }
 
+/// Somebody's been out for it: down in front of you, and still yours.
+pub fn brought(at: Vec3, grid: Grid) -> impl Bundle {
+    (bag(GEAR, at, grid), Yours)
+}
+
 /// The key that slips your pack off your shoulders.
 fn put_down(
     (keys, binds, mode): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<UiMode>),

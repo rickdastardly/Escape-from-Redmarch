@@ -523,7 +523,7 @@ fn movement(
     // height, and stay there when you let go; another tap stands you up. (With a toggle, the wheel
     // still wants the key held.)
     let on_key = held(Action::Crouch) || settings.ctrl_crouch && keys.pressed(KeyCode::ControlLeft);
-    let wheel = if build.active { 0.0 } else { scroll.delta.y };
+    let wheel = if build.active || medic.pick.is_some() { 0.0 } else { scroll.delta.y };
     let (was_held, turned) = p.crouch_key;
     if crouching {
         p.crouch_key = (true, was_held && turned || wheel != 0.0 && on_key);

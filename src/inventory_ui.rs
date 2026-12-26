@@ -895,12 +895,15 @@ fn condition(c: &mut ChildSpawnerCommands, body: &Body, art: &crate::body_hud::B
                     if w.broken {
                         state.push("broken");
                     }
+                    if w.worn > 0.02 {
+                        state.push("healing");
+                    }
                     b.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, Pickable::IGNORE)).with_children(|t| {
                         t.spawn((Text::new(p.label()), font(11.5), TextColor(TEXT), Pickable::IGNORE));
                         t.spawn((Text::new(state.join(", ")), font(10.5), TextColor(Color::srgb(0.95, 0.45, 0.30)), Pickable::IGNORE));
                         t.spawn((Text::new(match &fix {
-                            Some(id) => format!("{}  {:.0}/{:.0}", id.def().short, w.hp, p.max()),
-                            None => format!("{:.0}/{:.0}", w.hp, p.max()),
+                            Some(id) => format!("{}  {:.0}/{:.0}", id.def().short, w.hp, body.best(p)),
+                            None => format!("{:.0}/{:.0}", w.hp, body.best(p)),
                         }), font(11.0), TextColor(if fix.is_some() { ACCENT } else { MUTED }), Pickable::IGNORE));
                     });
                     b.spawn((Node { height: px(3), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)), Pickable::IGNORE))

@@ -165,7 +165,7 @@ impl Action {
             Action::Smoke => "Smoke grenade (hold)",
             Action::Prone => "Go prone",
             Action::Quiet => "Silent / loud walk (hold + wheel)",
-            Action::Treat => "Treat worst wound",
+            Action::Treat => "Treat worst wound (hold to choose)",
             Action::CheckMag => "Check magazine / clear jam",
             Action::CheckChamber => "Check chamber",
             Action::Inspect => "Look over your gun",
