@@ -6,7 +6,7 @@ use crate::{
     building::{BaseInfo, StructureDamage},
     factions::{Side, Ties},
     health::Part,
-    items::{Item, ItemId, LootBox, LootTable, roll_loot},
+    items::{Category, Item, ItemId, LootBox, LootTable, Rarity, roll_loot},
     limbs::{Cue, Hold, Limbs},
     physics::{ColKind, Colliders},
     player::{Player, PlayerCamera},
@@ -14,7 +14,7 @@ use crate::{
     terrain::Terrain,
     weapons::{FxAssets, Gunshot, HandKind, gun, spawn_flash_light, spawn_muzzle_flash},
 };
-use bevy::prelude::*;
+use bevy::{camera::visibility::VisibilityRange, prelude::*};
 use rand::{Rng, rngs::StdRng};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,6 +69,8 @@ pub struct Scav {
     pub helmet: Option<(ItemId, f32)>,
     /// A backpack, with what they've picked up in it.
     pub pack: Option<ItemId>,
+    /// And a rig over their armour, a hat, a mask, glasses, a headset: nothing that stops much.
+    pub also: Vec<ItemId>,
     pub role: Role,
     /// Whose people they are, and seconds they'll go on holding what you did against you.
     pub side: Side,
@@ -233,6 +235,11 @@ impl Role {
 const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
 
 impl Scav {
+    /// Everything they've got on that shows.
+    pub fn wearing(&self) -> Vec<ItemId> {
+        self.vest.map(|v| v.0).into_iter().chain(self.helmet.map(|h| h.0)).chain(self.pack).chain(self.also.iter().copied()).collect()
+    }
+
     pub(crate) fn new(home: Vec3, weapon: ItemId, raid: bool) -> Self {
         Self {
             hp: 100.0,
@@ -268,6 +275,7 @@ impl Scav {
             vest: None,
             helmet: None,
             pack: None,
+            also: Vec::new(),
             role: Role::Scav,
             side: Side::Loose,
             riled: 0.0,
@@ -505,7 +513,7 @@ pub struct ScavAssets {
     others: Vec<(ItemId, Handle<WorldAsset>)>,
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
-    pub worn: Handle<Gltf>,
+    pub worn: [Handle<Gltf>; 2],
     server: AssetServer,
 }
 
@@ -622,8 +630,8 @@ impl Plugin for AiPlugin {
 
 impl ScavAssets {
     /// The vests, packs and helmets they wear.
-    pub fn worn(&self) -> &Handle<Gltf> {
-        &self.worn
+    pub fn worn<'a>(&self, all: &'a Assets<Gltf>) -> Option<[&'a Gltf; 2]> {
+        Some([all.get(&self.worn[0])?, all.get(&self.worn[1])?])
     }
 
     /// A soldier, with the helmet and the vest as part of the model.
@@ -689,7 +697,7 @@ fn setup_assets(
         rifle,
         others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
-        worn: server.load(WORN),
+        worn: WORN.map(|f| server.load(f)),
         server: server.clone(),
     });
 }
@@ -793,15 +801,55 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
         s.frags = (rng.random::<f32>() < if raid { 0.6 } else { 0.35 }) as u8;
     }
     (s.role, s.side) = (role, side);
+    if !kitted {
+        attire(&mut s, raid || shown.is_some(), CAPS.contains(&which), rng);
+    }
     if role == Role::Sexton {
         // The best of what comes through the Row, and all of it can be yours.
         s.hp = 150.0;
-        s.vest = Some((ItemId::ArmorCarrier, 1.0));
-        s.helmet = Some((ItemId::AssaultHelmet, 0.95));
+        s.vest = Some((ItemId::AssaultCarrier, 1.0));
+        s.helmet = Some((ItemId::BunkerHelmet, 0.95));
+        s.also = vec![ItemId::RaidHeadset];
         s.mods = vec![ItemId::Suppressor545, ItemId::Mag545x45];
         (s.frags, s.pack) = (2, None);
     }
     embody(commands, a, s, Vec3::new(at.x, y, at.z), kitted)
+}
+
+/// The rest of what they've got on, each dressed out of whatever came their way: better things on
+/// those who came for a fight.
+fn attire(s: &mut Scav, raid: bool, cap: bool, rng: &mut impl Rng) {
+    use crate::gear::{any, issue};
+    let mut chance = |p: f32| rng.random::<f32>() < p;
+    let (new_vest, new_hat, hat, rig, pack) = (chance(0.6), chance(0.6), !cap && chance(0.5), chance(if raid { 0.85 } else { 0.55 }), chance(0.75));
+    let (mask, glasses, ears) = (chance(if raid { 0.6 } else { 0.35 }), chance(0.14), chance(if raid { 0.25 } else { 0.08 }));
+    if s.vest.is_some() && new_vest {
+        // (Nobody walks about in siege armour.)
+        if let Some(id) = any(rng, |w| w.id.armour().is_some() && w.id != ItemId::SiegeArmour) {
+            s.vest = s.vest.map(|(_, c)| (id, c));
+        }
+    }
+    if s.helmet.is_some() && new_hat {
+        if let Some(id) = any(rng, |w| w.id.helmet().is_some() && w.id.def().cat == Category::Helmet && w.id != ItemId::BunkerHelmet) {
+            s.helmet = s.helmet.map(|(_, c)| (id, c));
+        }
+    } else if s.helmet.is_none() && hat {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Helmet && w.id.helmet().is_none()));
+    }
+    if s.vest.is_none_or(|v| v.0.def().cat == Category::Armour) && rig {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Rig && w.id.armour().is_none() && (raid || !issue(w.id) || w.rarity() != Rarity::Rare)));
+    }
+    if s.pack.is_some() && pack {
+        s.pack = any(rng, |w| w.id.def().cat == Category::Backpack && w.id != ItemId::FramePack);
+    }
+    let covered = if mask { any(rng, |w| w.id.def().cat == Category::Mask) } else { None };
+    s.also.extend(covered);
+    if glasses && covered != Some(ItemId::GasMask) {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Glasses));
+    }
+    if ears {
+        s.also.extend(any(rng, |w| w.id.def().cat == Category::Headset));
+    }
 }
 
 /// Somebody with their mind made up already: a body, a gun in its hands and, unless it's part of
@@ -884,11 +932,12 @@ fn attach_guns(mut commands: Commands, bands: Option<Res<crate::factions::Bands>
     }
 }
 
-const WORN: &str = "characters/worn.glb";
+const WORN: [&str; 2] = ["characters/worn.glb", "characters/gear.glb"];
 
 /// What a vest, a helmet or a pack is made of, in the space of the bone it rides on.
-pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
-    let Some(m) = crate::icons::worn_layer(id).and_then(|n| g.named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
+pub fn worn_parts(id: ItemId, files: [&Gltf; 2], meshes: &Assets<bevy::gltf::GltfMesh>, server: &AssetServer) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
+    let which = crate::gear::find(id).is_some() as usize;
+    let Some(m) = crate::icons::model(id).and_then(|n| files[which].named_meshes.get(n)).and_then(|m| meshes.get(m)) else { return Vec::new() };
     // Three bags have the same pictures on your back as on the ground (tools/more_gear.py).
     let ground: &[u8] = match id {
         ItemId::DuffelBag => &[0],
@@ -899,7 +948,7 @@ pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, s
     let part = |(i, p): (usize, &bevy::gltf::GltfPrimitive)| {
         let mat = match ground.get(i) {
             Some(n) => format!("{}#Material{n}/std", crate::drops::BAGS),
-            None => format!("{WORN}#{}/std", p.material.as_ref()?.path()?.label()?),
+            None => format!("{}#{}/std", WORN[which], p.material.as_ref()?.path()?.label()?),
         };
         Some((p.mesh.clone(), server.load(mat)))
     };
@@ -908,16 +957,21 @@ pub fn worn_parts(id: ItemId, g: &Gltf, meshes: &Assets<bevy::gltf::GltfMesh>, s
 
 /// Put a scav's vest, helmet and pack on them, once both the skeleton and the gear are in.
 fn dress(mut commands: Commands, a: Res<ScavAssets>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, scavs: Query<(Entity, &Scav, &HeldGun), With<Undressed>>, had: Query<(Entity, &Worn)>) {
-    let Some(g) = gltfs.get(&a.worn) else { return };
+    let Some(g) = a.worn(&gltfs) else { return };
     for (e, s, h) in &scavs {
         let (Some(chest), Some(head)) = (h.chest, h.head) else { continue };
         // (A friend's changed what they've got on.)
         for (old, _) in had.iter().filter(|w| w.1.scav == e) {
             commands.entity(old).despawn();
         }
-        for (bone, id) in [(chest, s.vest.map(|v| v.0)), (head, s.helmet.map(|h| h.0)), (chest, s.pack)].into_iter().filter_map(|(b, id)| Some((b, id?))) {
+        for id in s.wearing() {
+            let bone = if crate::gear::on_head(id) { head } else { chest };
             for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
-                commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
+                let mut w = commands.spawn((Worn { scav: e, id }, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone)));
+                if matches!(id.def().cat, Category::Mask | Category::Glasses | Category::Headset) {
+                    // Too small to make out from far off.
+                    w.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: 90.0..90.0, use_aabb: false });
+                }
             }
         }
         commands.entity(e).remove::<Undressed>();
@@ -1084,7 +1138,7 @@ fn think(
             }
         }
         if s.sees {
-            let gain = (2.2 - dist / 45.0).max(0.4) * skill.eyes;
+            let gain = (2.2 - dist / 45.0).max(0.4) * skill.eyes * if yours { player.knack.seen } else { 1.0 };
             s.awareness = (s.awareness + gain * dt).min(1.0);
             if s.awareness >= 1.0 {
                 if s.mode != Mode::Engage {
@@ -1852,6 +1906,13 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
         v.condition = c;
         items.push(v);
     }
+    for id in &s.also {
+        let mut v = Item::new(*id, 1);
+        if v.id.is_armour() {
+            v.condition = rng.random_range(0.4..0.9);
+        }
+        items.push(v);
+    }
     if let Some(id) = s.pack {
         items.push(Item::new(id, 1));
         items.extend(roll_loot(LootTable::Civilian, rng).into_iter().take(4));
@@ -2066,13 +2127,13 @@ mod tests {
     /// Everything a scav can be dressed in has a model to show.
     #[test]
     fn worn_gear_has_models() {
-        let d = std::fs::read(format!("assets/{WORN}")).unwrap();
+        let d = std::fs::read(format!("assets/{}", WORN[0])).unwrap();
         let n = u32::from_le_bytes(d[12..16].try_into().unwrap()) as usize;
         let json = String::from_utf8_lossy(&d[20..20 + n]).into_owned();
         use ItemId::*;
         for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, ChestRig, HikingPack, AssaultPack, RaidPack, FieldRucksack, DuffelBag] {
             let name = crate::icons::worn_layer(id).unwrap();
-            assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {WORN}");
+            assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {}", WORN[0]);
         }
     }
 

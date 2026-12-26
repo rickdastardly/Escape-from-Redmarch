@@ -559,7 +559,8 @@ fn look(
         let far = val("parade").and_then(|v| v.parse::<f32>().ok()).unwrap_or(5.5);
         // The Sexton and the guards first, if they're about (`HOLDOUT_GANG`). The two soldiers with
         // their kit built in come last: there's least to see on them.
-        let mut who: Vec<_> = scavs.iter_mut().filter(|(s, _)| !s.dead).collect();
+        let mut who: Vec<_> = scavs.iter_mut().filter(|(s, _)| !s.dead && s.afar.is_none()).collect();
+        who.sort_by(|a, b| a.1.translation.distance(Vec3::new(x, a.1.translation.y, z)).total_cmp(&b.1.translation.distance(Vec3::new(x, b.1.translation.y, z))));
         who.sort_by_key(|(s, _)| match s.role {
             crate::ai::Role::Guard(_) => 0,
             crate::ai::Role::Sexton => 1,
@@ -619,8 +620,10 @@ fn look(
             inv.open = Some(uid);
         }
     }
-    if let Some(id) = val("wear").and_then(item) {
-        let _ = inv.equip(crate::items::Slot::Head, Item::new(id, 1));
+    for id in val("wear").into_iter().flat_map(|w| w.split('+')).filter_map(item) {
+        if let Some(s) = crate::items::Slot::ALL.into_iter().find(|s| s.accepts(id)) {
+            let _ = inv.equip(s, Item::new(id, 1));
+        }
     }
     (settings.weather, settings.overcast) = (false, !has("clear"));
     settings.ambient_occlusion = !has("nossao");

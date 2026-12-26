@@ -8,9 +8,10 @@
 use crate::{
     UiMode,
     ai::{ScavAssets, worn_parts},
+    gear::{Outfit, on_head, outfit},
     drive::{Driving, Truck},
     gun_anim::Doing,
-    items::{Inventory, ItemId, Slot},
+    items::Inventory,
     limbs::{self, Cue, HEAD, Hold, Motion, N, SPINE2, Skeleton},
     physics::Colliders,
     player::{Player, PlayerCamera},
@@ -46,7 +47,7 @@ pub struct OwnBody {
     shade: bool,
     bones: Option<([Entity; N], Skeleton)>,
     /// What it has on: vest, pack and helmet.
-    worn: [Option<ItemId>; 3],
+    worn: Outfit,
 }
 
 /// A piece of what it has on.
@@ -60,7 +61,7 @@ struct Outline;
 fn spawn(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     for (shade, scene) in [(false, "characters/own_body.glb"), (true, "characters/soldier_05.glb")] {
         commands
-            .spawn((Name::new("Own body"), OwnBody { shade, bones: None, worn: [None; 3] }, Transform::default(), Visibility::Hidden))
+            .spawn((Name::new("Own body"), OwnBody { shade, bones: None, worn: Outfit::default() }, Transform::default(), Visibility::Hidden))
             // The models face +Z.
             .with_child((WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(scene))), Transform::from_rotation(Quat::from_rotation_y(PI))));
     }
@@ -105,16 +106,21 @@ fn find_bones(mut commands: Commands, mut bodies: Query<(Entity, &mut OwnBody)>,
 
 /// The vest you have on, and for the shade your pack and helmet too.
 fn put_on(mut commands: Commands, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, mut bodies: Query<&mut OwnBody>, children: Query<&Children>, on: Query<(), With<On>>) {
-    let Some(g) = a.as_ref().and_then(|a| gltfs.get(a.worn())) else { return };
+    let Some(g) = a.as_ref().and_then(|a| a.worn(&gltfs)) else { return };
     for mut b in &mut bodies {
-        let now = [inv.rig.as_ref().map(|r| r.0.id), inv.backpack.as_ref().filter(|_| b.shade).map(|r| r.0.id), inv.slot(Slot::Head).filter(|_| b.shade).map(|i| i.id)];
+        let mut now = outfit(&inv);
+        if !b.shade {
+            // All you see of it yourself is what's on your chest.
+            now = [now[0], None, None, now[3], None, None, None];
+        }
         let Some((bones, _)) = b.bones.as_ref().filter(|_| b.worn != now) else { continue };
         let (chest, head) = (bones[SPINE2], bones[HEAD]);
         for old in children.iter_descendants(chest).filter(|c| on.contains(*c)) {
             commands.entity(old).despawn();
         }
-        for (bone, id) in [chest, chest, head].into_iter().zip(now) {
-            for (mesh, mat) in id.map(|id| worn_parts(id, g, &meshes, &server)).unwrap_or_default() {
+        for id in now.into_iter().flatten() {
+            let bone = if on_head(id) { head } else { chest };
+            for (mesh, mat) in worn_parts(id, g, &meshes, &server) {
                 let mut e = commands.spawn((On, Mesh3d(mesh), MeshMaterial3d(mat), Transform::default(), ChildOf(bone), NoFrustumCulling));
                 if b.shade {
                     e.insert(RenderLayers::layer(SHADE));

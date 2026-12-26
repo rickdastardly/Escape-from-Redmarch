@@ -27,11 +27,19 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **New parts:** a holographic sight, a 6x scope, a muzzle brake for the 5.56 rifles, a folding bipod that halves the kick when you lie down, and a hand stop.
 - **Sights go on more guns.** There are mounts for the L85, the MP5, the Sterling and the No 4.
 
+**What you wear**
+
+- **52 new things to put on.** Thirteen chest rigs and plate carriers, twelve packs, five kinds of body armour, helmets and hats, headsets, masks, scarves and glasses. You see them on yourself, on other people and lying on the ground.
+- **Rigs and packs have real pouches.** Each has its own layout, and a thing has to fit inside one pouch.
+- **Body armour of its own.** Wear it under an unarmoured rig, or wear a plate carrier instead.
+- **Slots for your ears, eyes and face.** A headset brings up quiet sounds and softens gunfire. Goggles steady you when rounds pass close. A scarf or a balaclava makes you a little harder to notice.
+- **The character page is built round you,** with a slot for each thing you wear on either side and your guns underneath.
+- **Everybody else has it too.** Scavs and soldiers dress out of the same wardrobe, traders sell it, and wardrobes, crates and marked rooms have it. A dozen can be sewn or made at a bench.
+
 **Staying alive**
 
 - **Choose which wound to treat.** Hold the number your medicine's on and roll the wheel, then let go. A tap still sees to the worst of it.
 - **Surgery has a price.** A limb that's been operated on is weaker until it heals.
-- **The gear page is laid out afresh,** with your rig and your pack each beside what's in it.
 - **A health page beside your gear.** It shows your body with every part on it, what each injury is doing to you, and the medicine you have for it.
 
 **People**

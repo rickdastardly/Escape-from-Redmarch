@@ -345,20 +345,23 @@ fn rebuild(
                 crate::health_page::show(p, &body, &vitals, &inv, &art);
                 return;
             }
-            // The character: a picture of you with your equipment slots beside it, and your health.
-            column(p, "GEAR", px(430), 0.0, |_| {}, |c| {
+            // The character: you in the middle, with a slot for every place you can wear something
+            // round you, and what you fight with underneath.
+            column(p, "EQUIPMENT", px(486), 0.0, |_| {}, |c| {
                 use crate::settings::Action;
                 let key = |a: Action| key_name(&binds, a);
-                // What you wear and work with down one side, and you beside it. What you fight with is
-                // underneath, and your bags are with what's in them.
-                c.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
-                    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
-                        gear_slot(col, GearSlot::Weapon(Slot::Head), 92.0, 110.0, &inv, None);
-                        gear_slot(col, GearSlot::Weapon(Slot::Axe), 92.0, 122.0, &inv, key(Action::Hatchet));
-                        gear_slot(col, GearSlot::Weapon(Slot::Pick), 92.0, 122.0, &inv, key(Action::Pickaxe));
+                const SIDE: f32 = 98.0;
+                let side = |row: &mut ChildSpawnerCommands, slots: [(Slot, f32, Option<Action>); 4]| {
+                    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|col| {
+                        for (s, high, k) in slots {
+                            gear_slot(col, GearSlot::Weapon(s), SIDE, high, &inv, k.and_then(key));
+                        }
                     });
+                };
+                c.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
+                    side(row, [(Slot::Ears, 84.0, None), (Slot::Eyes, 84.0, None), (Slot::Body, 118.0, None), (Slot::Axe, 80.0, Some(Action::Hatchet))]);
                     row.spawn((
-                        Node { flex_grow: 1.0, height: px(370), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
+                        Node { flex_grow: 1.0, height: px(384), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
                         BackgroundGradient(vec![
                             LinearGradient::to_bottom(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 78.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.55), 100.0)]).into(),
                             RadialGradient {
@@ -372,30 +375,37 @@ fn rebuild(
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                     ))
                     .with_children(|f| crate::figure::show(f, portrait.as_deref()));
+                    side(row, [(Slot::Head, 84.0, None), (Slot::Face, 84.0, None), (Slot::Sidearm, 118.0, Some(Action::Pistol)), (Slot::Pick, 80.0, Some(Action::Pickaxe))]);
                 });
                 c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(2)), ..default() }).with_children(|row| {
-                    gear_slot(row, GearSlot::Weapon(Slot::Primary), 146.0, 88.0, &inv, key(Action::Rifle));
-                    gear_slot(row, GearSlot::Weapon(Slot::Secondary), 146.0, 88.0, &inv, key(Action::Secondary));
-                    gear_slot(row, GearSlot::Weapon(Slot::Sidearm), 92.0, 88.0, &inv, key(Action::Pistol));
+                    gear_slot(row, GearSlot::Weapon(Slot::Primary), 224.0, 88.0, &inv, key(Action::Rifle));
+                    gear_slot(row, GearSlot::Weapon(Slot::Secondary), 224.0, 88.0, &inv, key(Action::Secondary));
                 });
-                c.spawn(Node { height: px(4), ..default() });
+                protection(c, &inv);
                 condition(c, &body, &art, &inv);
             });
-            // What you're carrying.
-            column(p, "CARRIED", px(530), 0.0, |_| {}, |c| {
-                c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| container(c, "POCKETS", &inv.pockets, GridRef::Pockets));
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| crate::quick::row(c, &quick, &inv, &binds));
-                });
-                // Your rig, and the pouch beside it.
-                c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() }).with_children(|r| {
-                    worn(r, GearSlot::Rig, inv.rig.as_ref(), GridRef::Rig, "Nothing on your chest. A chest rig can be sewn from cloth.", &inv);
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(146), ..default() }).with_children(|c| {
-                        container(c, "PRISON POCKET", &inv.pouch, GridRef::Pouch);
-                        c.spawn((Text::new("Whatever's in here is still yours if you're killed"), font(11.0), TextColor(MUTED)));
+            // What you're carrying: each thing you carry it in, with what's in it.
+            column(p, "CARRIED", px(566), 0.0, |_| {}, |c| {
+                // (A big rig and a big pack together are taller than the page: it rolls.)
+                c.spawn((
+                    Scroller(3),
+                    ScrollPosition(Vec2::new(0.0, scrolls.0[3])),
+                    Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), flex_direction: FlexDirection::Column, row_gap: px(6), overflow: Overflow::scroll_y(), ..default() },
+                ))
+                .with_children(|c| {
+                    worn(c, GearSlot::Rig, inv.rig.as_ref(), GridRef::Rig, "Nothing on your chest. A chest rig can be sewn from cloth.", &inv);
+                    c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() }).with_children(|r| {
+                        r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| {
+                            container(c, "POCKETS", &inv.pockets, GridRef::Pockets);
+                            crate::quick::row(c, &quick, &inv, &binds);
+                        });
+                        r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(152), ..default() }).with_children(|c| {
+                            container(c, "PRISON POCKET", &inv.pouch, GridRef::Pouch);
+                            c.spawn((Text::new("Still yours if you're killed"), font(11.0), TextColor(MUTED)));
+                        });
                     });
+                    worn(c, GearSlot::Backpack, inv.backpack.as_ref(), GridRef::Backpack, "No backpack. Scavs carry them, and you can sew a hiking pack from cloth.", &inv);
                 });
-                worn(c, GearSlot::Backpack, inv.backpack.as_ref(), GridRef::Backpack, "No backpack. Scavs carry them, and you can sew a hiking pack from cloth.", &inv);
             });
             // Loot or crafting.
             if let Some(lb) = lootbox {
@@ -679,11 +689,11 @@ fn section(c: &mut ChildSpawnerCommands, title: &str) {
 fn worn(p: &mut ChildSpawnerCommands, slot: GearSlot, bag: Option<&(Item, Grid)>, r: GridRef, none: &str, inv: &Inventory) {
     p.spawn(Node { column_gap: px(8), align_items: AlignItems::FlexStart, ..default() }).with_children(|row| {
         // Level with the top of the cells.
-        row.spawn(Node { margin: UiRect::top(px(35)), flex_shrink: 0.0, ..default() }).with_children(|t| gear_slot(t, slot, 86.0, 98.0, inv, None));
+        row.spawn(Node { margin: UiRect::top(px(8)), flex_shrink: 0.0, ..default() }).with_children(|t| gear_slot(t, slot, 104.0, if slot == GearSlot::Rig { 112.0 } else { 134.0 }, inv, None));
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| match bag {
             Some((it, g)) => container(c, it.id.def().name, g, r),
             None => {
-                c.spawn((Text::new(none), font(12.0), TextColor(MUTED), Node { margin: UiRect::top(px(42)), max_width: px(230), ..default() }));
+                c.spawn((Text::new(none), font(12.0), TextColor(MUTED), Node { margin: UiRect::top(px(20)), max_width: px(260), ..default() }));
             }
         });
     });
@@ -750,10 +760,10 @@ struct RepairButton(u32);
 #[derive(Component)]
 pub struct Scroller(pub usize);
 
-/// How far down each list has been rolled (0 crafting, 1 a trader's goods, 2 yours for sale), so
+/// How far down each list has been rolled (0 crafting, 1 a trader's goods, 2 yours for sale, 3 what you carry), so
 /// it stays put when it's rebuilt.
 #[derive(Resource, Default)]
-pub struct Scrolls(pub [f32; 3]);
+pub struct Scrolls(pub [f32; 4]);
 
 /// The crafting panel: headings to pick from, then a card per recipe, or per worn thing to mend.
 fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f32, near: Near) {
@@ -890,49 +900,47 @@ pub struct PartRow(pub Part);
 /// Your body part by part: the figure, a row for each part, and what ails you.
 fn condition(c: &mut ChildSpawnerCommands, body: &Body, art: &crate::body_hud::BodyArt, inv: &Inventory) {
     section(c, "CONDITION");
-    c.spawn(Node { column_gap: px(14), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-        crate::body_hud::figure(r, art, body, 206.0);
-        r.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: px(3), ..default() }).with_children(|col| {
-            for p in Part::ALL {
-                let w = body.part(p);
-                let f = body.frac(p);
-                let fix = crate::health::remedy(body, inv, p);
-                col.spawn((
-                    PartRow(p),
-                    Node { flex_direction: FlexDirection::Column, row_gap: px(2), padding: UiRect::axes(px(7), px(3)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
-                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if fix.is_some() { 0.06 } else { 0.02 })),
-                    BorderColor::all(if fix.is_some() { ACCENT.with_alpha(0.5) } else { Color::NONE }),
-                ))
-                .observe(on_part)
-                .with_children(|b| {
-                    let mut state = Vec::new();
-                    if w.hp <= 0.0 {
-                        state.push("ruined");
-                    }
-                    match w.bleed {
-                        crate::health::Bleed::Heavy => state.push("heavy bleeding"),
-                        crate::health::Bleed::Light => state.push("bleeding"),
-                        _ => {}
-                    }
-                    if w.broken {
-                        state.push("broken");
-                    }
-                    if w.worn > 0.02 {
-                        state.push("healing");
-                    }
-                    b.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, Pickable::IGNORE)).with_children(|t| {
-                        t.spawn((Text::new(p.label()), font(11.5), TextColor(TEXT), Pickable::IGNORE));
-                        t.spawn((Text::new(state.join(", ")), font(10.5), TextColor(Color::srgb(0.95, 0.45, 0.30)), Pickable::IGNORE));
-                        t.spawn((Text::new(match &fix {
-                            Some(id) => format!("{}  {:.0}/{:.0}", id.def().short, w.hp, body.best(p)),
-                            None => format!("{:.0}/{:.0}", w.hp, body.best(p)),
-                        }), font(11.0), TextColor(if fix.is_some() { ACCENT } else { MUTED }), Pickable::IGNORE));
-                    });
-                    b.spawn((Node { height: px(3), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)), Pickable::IGNORE))
-                        .with_child((Node { width: percent(f * 100.0), height: percent(100), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(crate::body_hud::part_colour(f)), Pickable::IGNORE));
+    // (Two abreast. The Health page has you drawn full length.)
+    c.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(8), row_gap: px(4), ..default() }).with_children(|col| {
+        for p in Part::ALL {
+            let w = body.part(p);
+            let f = body.frac(p);
+            let fix = crate::health::remedy(body, inv, p);
+            col.spawn((
+                PartRow(p),
+                Node { width: px(if p == Part::ALL[0] { 452.0 } else { 222.0 }), flex_direction: FlexDirection::Column, row_gap: px(2), padding: UiRect::axes(px(7), px(3)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if fix.is_some() { 0.06 } else { 0.02 })),
+                BorderColor::all(if fix.is_some() { ACCENT.with_alpha(0.5) } else { Color::NONE }),
+            ))
+            .observe(on_part)
+            .with_children(|b| {
+                let mut state = Vec::new();
+                if w.hp <= 0.0 {
+                    state.push("ruined");
+                }
+                match w.bleed {
+                    crate::health::Bleed::Heavy => state.push("heavy bleeding"),
+                    crate::health::Bleed::Light => state.push("bleeding"),
+                    _ => {}
+                }
+                if w.broken {
+                    state.push("broken");
+                }
+                if w.worn > 0.02 {
+                    state.push("healing");
+                }
+                b.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, Pickable::IGNORE)).with_children(|t| {
+                    t.spawn((Text::new(p.label()), font(11.5), TextColor(TEXT), Pickable::IGNORE));
+                    t.spawn((Text::new(state.join(", ")), font(10.5), TextColor(Color::srgb(0.95, 0.45, 0.30)), Pickable::IGNORE));
+                    t.spawn((Text::new(match &fix {
+                        Some(id) => format!("{}  {:.0}/{:.0}", id.def().short, w.hp, body.best(p)),
+                        None => format!("{:.0}/{:.0}", w.hp, body.best(p)),
+                    }), font(11.0), TextColor(if fix.is_some() { ACCENT } else { MUTED }), Pickable::IGNORE));
                 });
-            }
-        });
+                b.spawn((Node { height: px(3), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)), Pickable::IGNORE))
+                    .with_child((Node { width: percent(f * 100.0), height: percent(100), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(crate::body_hud::part_colour(f)), Pickable::IGNORE));
+            });
+        }
     });
     let ails = crate::body_hud::ailment_list(body, 100.0, 100.0);
     if !ails.is_empty() {
@@ -959,12 +967,89 @@ pub fn on_part(ev: On<PointerClick>, rows: Query<&PartRow>, body: Res<Body>, inv
     }
 }
 
+/// As big as it goes in there without changing shape.
+fn fit((w, h): (u8, u8), room: (f32, f32)) -> (f32, f32) {
+    let k = (room.0 / w as f32).min(room.1 / h as f32);
+    (w as f32 * k, h as f32 * k)
+}
+
+/// What to draw the outline of in an empty slot.
+fn hint(g: GearSlot) -> Option<ItemId> {
+    Some(match g {
+        GearSlot::Rig => ItemId::ReconRig,
+        GearSlot::Backpack => ItemId::PatrolPack,
+        GearSlot::Weapon(s) => match s {
+            Slot::Primary => ItemId::Rifle,
+            Slot::Secondary => ItemId::Mr133,
+            Slot::Sidearm => ItemId::Makarov,
+            Slot::Axe => ItemId::Hatchet,
+            Slot::Pick => ItemId::Pickaxe,
+            Slot::Head => ItemId::HighCutHelmet,
+            Slot::Body => ItemId::SlickPlates,
+            Slot::Ears => ItemId::PatrolHeadset,
+            Slot::Face => ItemId::GasMask,
+            Slot::Eyes => ItemId::BallisticGoggles,
+        },
+    })
+}
+
+/// What you're wearing that stops anything, in a line: how much, how worn, and what else it does.
+fn protection(c: &mut ChildSpawnerCommands, inv: &Inventory) {
+    use crate::gear::Good;
+    let best = |head: bool| {
+        let on = |s: Slot| inv.slot(s);
+        let all = if head { [on(Slot::Head), on(Slot::Face)] } else { [inv.rig.as_ref().map(|r| &r.0), on(Slot::Body)] };
+        all.into_iter().flatten().filter_map(|i| Some((i, if head { i.id.helmet()? } else { i.id.armour()?.0 }))).max_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let rounds = |rating: f32, cond: f32| {
+        let n = AMMO.into_iter().filter(|a| crate::ballistics::pen_chance(crate::ballistics::round(*a).pen, rating, cond) < 0.35).count();
+        match n {
+            0 => "stops splinters",
+            n if n < AMMO.len() / 3 => "stops pistols",
+            n if n < AMMO.len() * 3 / 4 => "stops some rifles",
+            _ => "stops most rifles",
+        }
+    };
+    let mut lines: Vec<(&str, String, f32)> = Vec::new();
+    for (name, head) in [("HEAD", true), ("BODY", false)] {
+        lines.push(match best(head) {
+            Some((i, r)) => (name, format!("{r:.0}  {}", rounds(r, i.condition)), i.condition),
+            None => (name, "nothing on it".into(), 0.0),
+        });
+    }
+    let does: Vec<String> = inv.slots.iter().flatten().filter_map(|i| match crate::gear::find(i.id)?.good {
+        Good::Hears(by) => Some(format!("hear {:.0}% more", by * 100.0)),
+        Good::Shields(left) => Some(format!("rattled {:.0}% less", (1.0 - left) * 100.0)),
+        Good::Hides(by) => Some(format!("noticed {:.0}% slower", by * 100.0)),
+        _ => None,
+    }).collect();
+    c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(2)), ..default() }).with_children(|r| {
+        for (name, what, cond) in lines {
+            r.spawn((
+                Node { flex_grow: 1.0, flex_basis: px(0), flex_direction: FlexDirection::Column, row_gap: px(4), padding: UiRect::axes(px(8), px(5)), ..default() },
+                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.035)),
+                Pickable::IGNORE,
+            ))
+            .with_children(|b| {
+                b.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|t| {
+                    t.spawn((Text::new(name), font(10.0), TextColor(MUTED)));
+                    t.spawn((Text::new(what), font(11.0), TextColor(if cond > 0.0 { TEXT } else { MUTED.with_alpha(0.6) })));
+                });
+                b.spawn((Node { height: px(3), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)))).with_child((Node { width: percent(cond * 100.0), height: percent(100), ..default() }, BackgroundColor(crate::body_hud::part_colour(cond))));
+            });
+        }
+    });
+    if !does.is_empty() {
+        c.spawn((Text::new(does.join("   ")), font(11.0), TextColor(ACCENT.with_alpha(0.85))));
+    }
+}
+
 /// One character slot, `w` x `h` px: its name (and key), the item's picture scaled to fit, its
 /// name and rounds or grid size, and a gold edge on whatever is in your hands.
 fn gear_slot(c: &mut ChildSpawnerCommands, g: GearSlot, w: f32, h: f32, inv: &Inventory, key: Option<String>) {
     let (label, extra) = match g {
         GearSlot::Weapon(s) => (s.label(), None),
-        GearSlot::Rig => ("RIG", inv.rig.as_ref().map(|(_, g)| format!("{}x{}", g.w, g.h))),
+        GearSlot::Rig => ("CHEST RIG", inv.rig.as_ref().map(|(_, g)| format!("{}x{}", g.w, g.h))),
         GearSlot::Backpack => ("BACKPACK", inv.backpack.as_ref().map(|(_, g)| format!("{}x{}", g.w, g.h))),
     };
     let item = gear_item(inv, g);
@@ -996,15 +1081,17 @@ fn gear_slot(c: &mut ChildSpawnerCommands, g: GearSlot, w: f32, h: f32, inv: &In
         };
         t.spawn((Text::new(title), font(9.0), TextColor(MUTED), Node { position_type: PositionType::Absolute, left: px(5), top: px(3), ..default() }, Pickable::IGNORE));
         let Some(it) = item else {
-            t.spawn((Text::new("EMPTY"), font(10.0), TextColor(MUTED.with_alpha(0.35)), Node { position_type: PositionType::Absolute, left: px(5), bottom: px(4), ..default() }, Pickable::IGNORE));
+            // The shape of what goes there, very faint.
+            if let Some((img, d)) = hint(g).and_then(|id| Some((crate::icons::icon(id)?, id.def()))) {
+                let (iw, ih) = fit((d.w, d.h), (w - 26.0, h - 42.0));
+                t.spawn((ImageNode { image: img, color: Color::srgba(0.0, 0.0, 0.0, 0.42), ..default() }, Node { position_type: PositionType::Absolute, left: px((w - 2.0 - iw) * 0.5), top: px(17.0 + (h - 34.0 - ih) * 0.5), width: px(iw), height: px(ih), ..default() }, Pickable::IGNORE));
+            }
             return;
         };
         if let Some(img) = crate::icons::icon(it.id) {
             let d = it.id.def();
-            let (cw, ch) = (d.w as f32, d.h as f32);
-            let (aw, ah) = (w - 14.0, h - 32.0);
-            let k = (aw / cw).min(ah / ch);
-            let (iw, ih) = (cw * k, ch * k);
+            let ah = h - 32.0;
+            let (iw, ih) = fit((d.w, d.h), (w - 14.0, ah));
             t.spawn((ImageNode::new(img), Node { position_type: PositionType::Absolute, left: px((w - 2.0 - iw) * 0.5), top: px(15.0 + (ah - ih) * 0.5), width: px(iw), height: px(ih), ..default() }, Pickable::IGNORE));
         }
         let shadow = TextShadow { offset: Vec2::splat(1.0), color: Color::srgba(0.0, 0.0, 0.0, 0.9) };
@@ -1176,6 +1263,15 @@ fn grid_node_hidden(c: &mut ChildSpawnerCommands, g: &Grid, r: GridRef, hidden: 
                         }
                     });
                 }
+            }
+            // Each pouch by itself: a seam all round it.
+            for (x, y, w, h) in g.split().map(crate::gear::boxes).unwrap_or_default() {
+                gn.spawn((
+                    Node { position_type: PositionType::Absolute, left: px(x as f32 * CPX - 2.0), top: px(y as f32 * CPX - 2.0), width: px(w as f32 * CPX + 2.0), height: px(h as f32 * CPX + 2.0), border: UiRect::all(px(2)), ..default() },
+                    BorderColor::all(Color::srgb(0.47, 0.47, 0.39)),
+                    BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.8), px(0), px(0), px(1), px(3)),
+                    Pickable::IGNORE,
+                ));
             }
             for p in &g.items {
                 if hidden.contains(&p.item.uid) {
@@ -1867,7 +1963,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
             v.push((MenuAct::LoadAll, "Load every magazine"));
             v.push((MenuAct::Insert, "Reload with this"));
         }
-        Category::Weapon | Category::Tool | Category::Helmet if !in_loot => v.push((MenuAct::Equip, "Equip")),
+        Category::Weapon | Category::Tool | Category::Helmet | Category::Armour | Category::Headset | Category::Mask | Category::Glasses if !in_loot => v.push((MenuAct::Equip, "Equip")),
         Category::Backpack | Category::Rig => v.extend([(MenuAct::Open, "Open"), (MenuAct::Use, "Equip")]),
         Category::Case => v.push((MenuAct::Open, "Open")),
         _ => {}
@@ -1890,7 +1986,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
 
 /// What the right-click menu offers for an equipped weapon or tool.
 fn slot_actions(it: &Item, in_hands: bool) -> Vec<(MenuAct, &'static str)> {
-    if it.id.helmet().is_some() {
+    if matches!(it.id.def().cat, Category::Helmet | Category::Armour | Category::Headset | Category::Mask | Category::Glasses) {
         return vec![(MenuAct::Examine, "Examine"), (MenuAct::Unequip, "Take off"), (MenuAct::Discard, "Discard")];
     }
     if it.id.grid().is_some() {
@@ -1933,6 +2029,9 @@ fn equip_from(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, not
             notify.write(Notify(format!("Equipped {} ({})", id.def().name.to_lowercase(), s.label().to_lowercase())));
         }
         Err(it) => {
+            if let Some(why) = inv.clash(it.id) {
+                notify.write(Notify(why.into()));
+            }
             if let Some(g) = inv.grid_mut(r) {
                 g.items.push(crate::items::Placed { item: it, x: placed.x, y: placed.y });
             }
@@ -2058,10 +2157,11 @@ fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut l
                     notify.write(Notify(format!("Equipped {}", it.id.def().name.to_lowercase())));
                 }
                 Err(back) => {
+                    let why = inv.clash(back.id).unwrap_or("Your gear won't fit in that");
                     if let Some(g) = grid_in(r, inv, lb.as_deref_mut()) {
                         g.items.push(crate::items::Placed { item: back, x: placed.x, y: placed.y });
                     }
-                    notify.write(Notify("Your gear won't fit in that".into()));
+                    notify.write(Notify(why.into()));
                 }
             }
         }
@@ -2450,7 +2550,21 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
         }
     }
     if let Some((gw, gh)) = it.id.grid() {
-        v.push(("STORAGE".into(), format!("{gw} x {gh}  ({} cells)", gw as u16 * gh as u16)));
+        v.push(("STORAGE".into(), format!("{} spaces", gw as u16 * gh as u16)));
+        let mut kinds: Vec<((u8, u8), u32)> = Vec::new();
+        for (_, _, w, h) in crate::gear::boxes(it.id) {
+            match kinds.iter_mut().find(|k| k.0 == (w, h)) {
+                Some(k) => k.1 += 1,
+                None => kinds.push(((w, h), 1)),
+            }
+        }
+        if !kinds.is_empty() {
+            v.push(("POUCHES".into(), kinds.iter().map(|((w, h), n)| if *n > 1 { format!("{n} of {w}x{h}") } else { format!("{w}x{h}") }).collect::<Vec<_>>().join(", ")));
+        }
+        let kg = it.id.load_bearing();
+        if kg > 0.0 {
+            v.push(("TAKES THE WEIGHT OF".into(), format!("{kg:.0} kg")));
+        }
     }
     match it.id {
         ItemId::Hatchet => v.push(("GATHERS".into(), "Wood, from trees".into())),
@@ -2508,13 +2622,16 @@ fn drop_on_gear(g: GearSlot, ui: &mut InvUi, inv: &mut Inventory, notify: &mut M
         }
     }
     let res = match g {
-        GearSlot::Weapon(s) => inv.equip(s, item).map_err(|it| (it, format!("That doesn't go in the {} slot", s.label().to_lowercase()))),
+        GearSlot::Weapon(s) => inv.equip(s, item).map_err(|it| (it.clone(), inv.clash(it.id).filter(|_| s.accepts(it.id)).map_or_else(|| format!("That doesn't go in the {} slot", s.label().to_lowercase()), String::from))),
         GearSlot::Rig | GearSlot::Backpack => {
             let want = if g == GearSlot::Rig { Category::Rig } else { Category::Backpack };
             if item.id.def().cat != want {
                 Err((item, if g == GearSlot::Rig { "That's not a rig".to_string() } else { "That's not a backpack".to_string() }))
             } else {
-                inv.equip_container(item).map_err(|it| (it, "Your gear won't fit in that".to_string()))
+                inv.equip_container(item).map_err(|it| {
+                    let why = inv.clash(it.id).unwrap_or("Your gear won't fit in that").to_string();
+                    (it, why)
+                })
             }
         }
     };

@@ -196,7 +196,7 @@ pub fn takes(case: ItemId, it: ItemId) -> bool {
         WeaponCase => matches!(cat, Category::Weapon | Category::Part | Category::Magazine),
         StrongBox => matches!(cat, Category::Valuable | Category::Electronics | Category::Key) || it == KeyCase,
         // Off your back they still hold things, but no pack goes in a pack, nor anything worn in a vest.
-        _ if case.grid().is_some() => cat != Category::Backpack && (cat != Category::Rig || case.def().cat == Category::Backpack),
+        _ if case.grid().is_some() => cat != Category::Backpack && (!matches!(cat, Category::Rig | Category::Armour) || case.def().cat == Category::Backpack),
         _ => false,
     }
 }

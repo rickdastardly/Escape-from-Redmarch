@@ -160,6 +160,59 @@ pub enum ItemId {
     No4,
     No4Mag,
     Ammo303,
+    // --- things to wear (gear.rs)
+    Bandolier,
+    FishingVest,
+    MilitiaRig,
+    BeltKit,
+    MicroRig,
+    ScoutVest,
+    ReconRig,
+    BreacherRig,
+    MarksmanRig,
+    AssaultRig,
+    MilitiaCarrier,
+    RaiderCarrier,
+    AssaultCarrier,
+    SoftVest,
+    PoliceVest,
+    FlakVest,
+    SlickPlates,
+    SiegeArmour,
+    Drawstring,
+    DayPack,
+    SchoolBag,
+    TacSling,
+    Satchel,
+    PatrolPack,
+    MedicPack,
+    MountainPack,
+    ScoutRaid,
+    FramePack,
+    TrapperPack,
+    RollTop,
+    TankerCap,
+    RiotHelmet,
+    AirborneHelmet,
+    HighCutHelmet,
+    BunkerHelmet,
+    FurHat,
+    Beanie,
+    Boonie,
+    BallCap,
+    PatrolHeadset,
+    CrewHeadset,
+    RaidHeadset,
+    Balaclava,
+    Shemagh,
+    Bandana,
+    Respirator,
+    GasMask,
+    FaceGuard,
+    Sunglasses,
+    ShootingGlasses,
+    BallisticGoggles,
+    WeldGoggles,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -180,6 +233,11 @@ pub enum Category {
     Backpack,
     Rig,
     Helmet,
+    /// Body armour by itself, to go under a rig.
+    Armour,
+    Headset,
+    Mask,
+    Glasses,
     Valuable,
     Electronics,
     Part,
@@ -327,7 +385,7 @@ impl ItemId {
             SafeKey => d("Iron safe key", "SAFE", 1, 1, 1, Key, "Rare. Opens the iron safes behind shop counters."),
             DogTag => d("Garrison tag", "TAG", 1, 1, 10, Valuable, "A soldier's name, number and blood group."),
             IntelFolder => d("Intel folder", "INTEL", 2, 1, 1, Valuable, "Scav orders and maps. Someone will pay for these."),
-            other => crate::goods::find(other).def(),
+            other => crate::gear::find(other).map_or_else(|| crate::goods::find(other).def(), |w| w.def()),
         }
     }
 
@@ -457,7 +515,7 @@ impl ItemId {
             SafeKey => "A heavy iron key as long as your finger. Shopkeepers locked their takings away with it when the town emptied. Whoever runs Market Row usually has it on them.",
             DogTag => "Two stamped steel plates on a ball chain, off a Garrison soldier. Someone might want to know who they were. Someone else might pay to know how many you have.",
             IntelFolder => "Scav orders, patrol routes and hand-drawn maps in a battered folder. Someone will pay well for what's in here.",
-            other => crate::goods::find(other).lore(),
+            other => crate::gear::find(other).map_or_else(|| crate::goods::find(other).lore(), |w| w.lore()),
         }
     }
 
@@ -500,7 +558,7 @@ impl ItemId {
         match self {
             GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | M4 | L85 | No4 | Ammo303 | Ammo556 | Rpk74 | Saiga12 | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | LongScope | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
             Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | M1911 | Mp5 | Sterling | M4Mag | No4Mag | M1911Mag | Mp5Mag | SterlingMag | Ammo45 | Vityaz | Stechkin | SaigaMag | VityazMag | StechkinMag | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | HoloSight | Brake556 | Bipod | HandStop | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
-            other => if crate::goods::GOODS.iter().any(|g| g.id == other) { crate::goods::find(other).rarity() } else { Rarity::Common },
+            other => if let Some(w) = crate::gear::find(other) { w.rarity() } else if crate::goods::GOODS.iter().any(|g| g.id == other) { crate::goods::find(other).rarity() } else { Rarity::Common },
         }
     }
 
@@ -616,7 +674,7 @@ impl ItemId {
             ChemistKey => 180,
             CrateKey => 240,
             SafeKey => 650,
-            other => crate::goods::find(other).value(),
+            other => crate::gear::find(other).map_or_else(|| crate::goods::find(other).value(), |w| w.value()),
         }
     }
 
@@ -633,7 +691,7 @@ impl ItemId {
             ItemId::TacticalVest => Some((5, 2)),
             ItemId::PlateCarrier => Some((5, 3)),
             ItemId::ArmorCarrier => Some((4, 2)),
-            _ => None,
+            _ => crate::gear::pouches(self).map(|r| (r[0].len() as u8, r.len() as u8)),
         }
     }
 
@@ -646,7 +704,7 @@ impl ItemId {
             Category::Tool => Color::srgb(0.19, 0.16, 0.13),
             Category::Medical => Color::srgb(0.30, 0.11, 0.11),
             Category::Food => Color::srgb(0.15, 0.21, 0.13),
-            Category::Backpack | Category::Rig | Category::Helmet => Color::srgb(0.17, 0.19, 0.13),
+            Category::Backpack | Category::Rig | Category::Helmet | Category::Armour | Category::Headset | Category::Mask | Category::Glasses => Color::srgb(0.17, 0.19, 0.13),
             Category::Valuable => Color::srgb(0.30, 0.25, 0.10),
             Category::Electronics => Color::srgb(0.10, 0.18, 0.24),
             Category::Part => Color::srgb(0.17, 0.17, 0.19),
@@ -783,7 +841,7 @@ impl ItemId {
             FuelCan => 4.4,
             ChemistKey | CrateKey => 0.03,
             SafeKey => 0.08,
-            other => crate::goods::find(other).weight(),
+            other => crate::gear::find(other).map_or_else(|| crate::goods::find(other).weight(), |w| w.weight()),
         }
     }
 
@@ -972,6 +1030,9 @@ pub struct Grid {
     /// The case this is the inside of, which only takes what it's for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<ItemId>,
+    /// The rig or the pack this is, on you: how it's split into pouches (gear.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<ItemId>,
 }
 
 impl Grid {
@@ -983,7 +1044,26 @@ impl Grid {
         self
     }
     pub fn new(w: u8, h: u8) -> Self {
-        Self { w, h, items: Vec::new(), only: None }
+        Self { w, h, items: Vec::new(), only: None, of: None }
+    }
+
+    /// The inside of a rig or a pack that somebody's wearing.
+    pub fn worn(id: ItemId) -> Option<Self> {
+        id.grid().map(|(w, h)| Self { of: Some(id), ..Self::new(w, h) })
+    }
+
+    /// Whose pouches it has.
+    pub fn split(&self) -> Option<ItemId> {
+        self.of.or(self.only).filter(|id| crate::gear::pouches(*id).is_some())
+    }
+
+    /// Put anything that lies across two pouches where it'll go, if there's room for it all. (In a
+    /// game from before they had any.)
+    pub fn settle(&mut self) {
+        let Some(id) = self.split() else { return };
+        if self.items.iter().any(|p| !crate::gear::in_one(id, p.x, p.y, p.item.size().0, p.item.size().1)) {
+            self.tidy();
+        }
     }
 
     /// Whether this is somewhere `id` can go at all.
@@ -1000,6 +1080,9 @@ impl Grid {
 
     pub fn fits(&self, w: u8, h: u8, x: u8, y: u8) -> bool {
         if x as u16 + w as u16 > self.w as u16 || y as u16 + h as u16 > self.h as u16 {
+            return false;
+        }
+        if self.split().is_some_and(|id| !crate::gear::in_one(id, x, y, w, h)) {
             return false;
         }
         !self.items.iter().any(|p| {
@@ -1182,19 +1265,29 @@ pub enum Slot {
     Axe,
     Pick,
     Head,
+    /// Armour by itself. Not with a carrier, which has its own.
+    Body,
+    Ears,
+    Face,
+    Eyes,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 6] = [Slot::Primary, Slot::Secondary, Slot::Sidearm, Slot::Axe, Slot::Pick, Slot::Head];
+    pub const COUNT: usize = 10;
+    pub const ALL: [Slot; Self::COUNT] = [Slot::Primary, Slot::Secondary, Slot::Sidearm, Slot::Axe, Slot::Pick, Slot::Head, Slot::Body, Slot::Ears, Slot::Face, Slot::Eyes];
 
     pub fn label(self) -> &'static str {
         match self {
-            Slot::Primary => "PRIMARY WEAPON",
-            Slot::Secondary => "SECONDARY WEAPON",
-            Slot::Sidearm => "SIDEARM",
+            Slot::Primary => "ON SLING",
+            Slot::Secondary => "ON BACK",
+            Slot::Sidearm => "HOLSTER",
             Slot::Axe => "HATCHET",
             Slot::Pick => "PICKAXE",
-            Slot::Head => "HEAD",
+            Slot::Head => "HEADWEAR",
+            Slot::Body => "BODY ARMOUR",
+            Slot::Ears => "EARPIECE",
+            Slot::Face => "FACE COVER",
+            Slot::Eyes => "EYEWEAR",
         }
     }
 
@@ -1206,7 +1299,11 @@ impl Slot {
             Slot::Sidearm => id.is_handgun(),
             Slot::Axe => id == ItemId::Hatchet,
             Slot::Pick => id == ItemId::Pickaxe,
-            Slot::Head => id.helmet().is_some(),
+            Slot::Head => id.def().cat == Category::Helmet,
+            Slot::Body => id.def().cat == Category::Armour,
+            Slot::Ears => id.def().cat == Category::Headset,
+            Slot::Face => id.def().cat == Category::Mask,
+            Slot::Eyes => id.def().cat == Category::Glasses,
         }
     }
 
@@ -1226,7 +1323,7 @@ pub struct Inventory {
     /// Weapons and tools equipped on the character, indexed by `Slot`. (Older saves have none:
     /// their weapons sit in the grids, and a number key equips them.)
     #[serde(default, deserialize_with = "some_slots")]
-    pub slots: [Option<Item>; 6],
+    pub slots: [Option<Item>; Slot::COUNT],
     /// uid of the item in the player's hands.
     pub hands: Option<u32>,
     #[serde(skip)]
@@ -1245,12 +1342,12 @@ pub fn pouch() -> Grid {
 }
 
 /// Saves from before a slot was added have fewer of them; the rest are empty.
-fn some_slots<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Option<Item>; 6], D::Error> {
+fn some_slots<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Option<Item>; Slot::COUNT], D::Error> {
     struct Few;
     impl<'de> serde::de::Visitor<'de> for Few {
-        type Value = [Option<Item>; 6];
+        type Value = [Option<Item>; Slot::COUNT];
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("up to six equipped items")
+            f.write_str("up to ten equipped items")
         }
         fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
             let mut out: Self::Value = Default::default();
@@ -1263,7 +1360,7 @@ fn some_slots<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Option<Item>; 6
             Ok(out)
         }
     }
-    d.deserialize_tuple(6, Few)
+    d.deserialize_tuple(Slot::COUNT, Few)
 }
 
 /// How heavy your load is and where the limits sit. Gentler than Tarkov's: nothing happens until
@@ -1349,7 +1446,10 @@ impl ItemId {
             TacticalVest => 5.0,
             PlateCarrier => 7.0,
             ArmorCarrier => 7.0,
-            _ => 0.0,
+            _ => match crate::gear::find(self).map(|w| w.good) {
+                Some(crate::gear::Good::Carry(kg, _)) => kg,
+                _ => 0.0,
+            },
         }
     }
 
@@ -1361,17 +1461,26 @@ impl ItemId {
             TacticalVest => Some((22.0, true)),
             PlateCarrier => Some((38.0, false)),
             ArmorCarrier => Some((46.0, true)),
-            _ => None,
+            MilitiaCarrier => Some((30.0, false)),
+            RaiderCarrier => Some((40.0, false)),
+            AssaultCarrier => Some((50.0, true)),
+            _ => match crate::gear::find(self)?.good {
+                crate::gear::Good::Plates(stops, belly) => Some((stops, belly)),
+                _ => None,
+            },
         }
     }
 
-    /// How much penetration a helmet stops when new.
+    /// How much penetration a helmet or a face guard stops when new.
     pub fn helmet(self) -> Option<f32> {
         match self {
             ItemId::SteelHelmet => Some(17.0),
             ItemId::CompositeHelmet => Some(28.0),
             ItemId::AssaultHelmet => Some(42.0),
-            _ => None,
+            _ => match crate::gear::find(self)?.good {
+                crate::gear::Good::Shell(stops) => Some(stops),
+                _ => None,
+            },
         }
     }
 
@@ -1382,6 +1491,14 @@ impl ItemId {
 }
 
 impl Inventory {
+    /// A game from before rigs had pouches: give them theirs, and put what's in them where it'll go.
+    pub fn settle(&mut self) {
+        for (it, g) in [&mut self.rig, &mut self.backpack].into_iter().flatten() {
+            g.of = Some(it.id);
+            g.settle();
+        }
+    }
+
     /// The weight carried and the limits that apply with the backpack and rig worn now.
     pub fn load(&self) -> Load {
         let bonus: f32 = [&self.rig, &self.backpack].into_iter().flatten().map(|(it, _)| it.id.load_bearing()).sum();
@@ -1446,7 +1563,7 @@ impl Inventory {
             pockets: Grid::new(4, 1),
             pouch: pouch(),
             rig: None,
-            backpack: Some((Item::new(ItemId::SlingBag, 1), Grid::new(4, 3))),
+            backpack: Some((Item::new(ItemId::SlingBag, 1), Grid { of: Some(ItemId::SlingBag), ..Grid::new(4, 3) })),
             slots: Default::default(),
             hands: None,
             dirty: true,
@@ -1510,7 +1627,7 @@ impl Inventory {
     /// Add an item: weapons and tools go straight into an empty equipment slot that takes them,
     /// anything else anywhere it fits in the grids. Returns what did not fit.
     pub fn add(&mut self, item: Item) -> Option<Item> {
-        if let Some(s) = Slot::ALL.into_iter().find(|s| s.accepts(item.id) && self.slots[s.idx()].is_none()) {
+        if let Some(s) = Slot::ALL.into_iter().find(|s| s.accepts(item.id) && self.slots[s.idx()].is_none() && self.clash(item.id).is_none()) {
             self.slots[s.idx()] = Some(item);
             self.dirty = true;
             return None;
@@ -1639,7 +1756,7 @@ impl Inventory {
     /// Put `item` in slot `s`, handing back what was there. Refused (item returned) if the slot
     /// doesn't take it. Whatever was in your hands from that slot is put away.
     pub fn equip(&mut self, s: Slot, item: Item) -> Result<Option<Item>, Item> {
-        if !s.accepts(item.id) {
+        if !s.accepts(item.id) || self.clash(item.id).is_some() {
             return Err(item);
         }
         let old = self.slots[s.idx()].replace(item);
@@ -1650,6 +1767,15 @@ impl Inventory {
         }
         self.dirty = true;
         Ok(old)
+    }
+
+    /// Why `id` can't go on over what you're wearing: it's armour, and so is something else.
+    pub fn clash(&self, id: ItemId) -> Option<&'static str> {
+        match id.def().cat {
+            Category::Armour if self.rig.as_ref().is_some_and(|r| r.0.id.armour().is_some()) => Some("Your carrier has its own plates: take it off first"),
+            Category::Rig if id.armour().is_some() && self.slot(Slot::Body).is_some() => Some("That has its own plates: take your body armour off first"),
+            _ => None,
+        }
     }
 
     /// Take the item out of slot `s` (putting it away if it was in your hands).
@@ -1703,10 +1829,11 @@ impl Inventory {
     /// Swap in a new backpack or rig. What was in the old one moves across if the new one's empty
     /// and has room for it all; if not, each keeps what's in it. Returns the old one.
     pub fn equip_container(&mut self, mut item: Item) -> Result<Option<Item>, Item> {
-        let Some((w, h)) = item.id.grid() else { return Err(item) };
+        let Some(empty) = Grid::worn(item.id).filter(|_| self.clash(item.id).is_none()) else { return Err(item) };
         let is_rig = item.id.def().cat == Category::Rig;
         let slot = if is_rig { &mut self.rig } else { &mut self.backpack };
-        let mut grid = Grid { items: item.inside.take().map(|g| g.items).unwrap_or_default(), ..Grid::new(w, h) };
+        let mut grid = Grid { items: item.inside.take().map(|g| g.items).unwrap_or_default(), ..empty };
+        grid.settle();
         if let Some((_, old)) = slot.as_mut().filter(|_| grid.items.is_empty()) {
             let mut all = grid.clone();
             if old.items.iter().all(|p| all.insert(p.item.clone()).is_none()) {
@@ -1722,7 +1849,7 @@ impl Inventory {
 
 /// A vest or a pack that's come off, with what's in it.
 fn filled(mut it: Item, grid: Grid) -> Item {
-    it.inside = Some(Box::new(Grid { only: Some(it.id), ..grid }));
+    it.inside = Some(Box::new(Grid { only: Some(it.id), of: None, ..grid }));
     it
 }
 
@@ -1783,6 +1910,18 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: MuzzleBrake, qty: 1, needs: &[(MetalParts, 6)], station: Station::Workbench },
     Recipe { out: ShellTube, qty: 1, needs: &[(MetalParts, 8)], station: Station::Workbench },
     Recipe { out: RaidPack, qty: 1, needs: &[(Cloth, 16), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: Drawstring, qty: 1, needs: &[(Cloth, 3), (Fiber, 2)], station: Station::Hand },
+    Recipe { out: Bandana, qty: 1, needs: &[(Cloth, 1)], station: Station::Hand },
+    Recipe { out: Shemagh, qty: 1, needs: &[(Cloth, 3)], station: Station::Hand },
+    Recipe { out: Balaclava, qty: 1, needs: &[(Cloth, 2)], station: Station::Hand },
+    Recipe { out: Bandolier, qty: 1, needs: &[(Cloth, 4), (Fiber, 2)], station: Station::Hand },
+    Recipe { out: Satchel, qty: 1, needs: &[(Cloth, 7), (Fiber, 4)], station: Station::Hand },
+    Recipe { out: MilitiaRig, qty: 1, needs: &[(Cloth, 9), (Fiber, 4), (MetalParts, 1)], station: Station::Workbench },
+    Recipe { out: BeltKit, qty: 1, needs: &[(Cloth, 12), (Fiber, 6), (MetalParts, 3)], station: Station::Workbench },
+    Recipe { out: TrapperPack, qty: 1, needs: &[(Cloth, 16), (Fiber, 10), (MetalParts, 2)], station: Station::Workbench },
+    Recipe { out: SoftVest, qty: 1, needs: &[(Cloth, 18), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: MilitiaCarrier, qty: 1, needs: &[(Cloth, 14), (MetalParts, 24)], station: Station::Workbench },
+    Recipe { out: FaceGuard, qty: 1, needs: &[(MetalParts, 12), (Cloth, 1)], station: Station::Workbench },
     Recipe { out: Pistol, qty: 1, needs: &[(MetalParts, 12), (Wood, 4)], station: Station::Workbench },
     Recipe { out: Rifle, qty: 1, needs: &[(MetalParts, 25), (Wood, 10)], station: Station::Workbench },
 ];
@@ -2137,6 +2276,7 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
         p *= 0.45;
     }
     out.extend(crate::goods::more(kind, land, rng));
+    out.extend(crate::gear::found(kind, rng).map(|id| Item::new(id, 1)));
     for it in &mut out {
         it.mods = crate::guns::random_parts(it.id, 0.3, rng);
     }

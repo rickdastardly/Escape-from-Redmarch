@@ -1,7 +1,7 @@
 //! Pictures of every item for the inventory grid, rendered from 3D models by
 //! `tools/render_icons.py` (Blender, Eevee) at 96 px per grid cell and embedded in the binary.
 
-use crate::items::ItemId;
+use crate::items::{Category, ItemId};
 use bevy::{
     asset::RenderAssetUsages,
     image::{CompressedImageFormats, ImageSampler, ImageType},
@@ -12,6 +12,15 @@ use std::{collections::HashMap, sync::OnceLock};
 macro_rules! icons {
     ($($id:ident => $file:literal),* $(,)?) => {
         const ICON_PNGS: &[(ItemId, &[u8])] = &[$((ItemId::$id, include_bytes!(concat!("../assets/icons/", $file, ".png")))),*];
+
+        /// What an item's picture is called, and its model if it's something you wear.
+        pub fn file(id: ItemId) -> Option<&'static str> {
+            #[allow(unreachable_patterns)]
+            match id {
+                $(ItemId::$id => Some($file),)*
+                _ => None,
+            }
+        }
     };
 }
 
@@ -62,6 +71,8 @@ icons! {
     MarkedWeald => "markedweald", MarkedGrey => "markedgrey", KeyCase => "keycase", AmmoCase => "ammocase", MedCase => "medcase",
     WeaponCase => "weaponcase", StrongBox => "strongbox", Cabbage => "cabbage", Beetroot => "beetroot",
     Ammo762Ap => "ammo762ap", Ammo545Ap => "ammo545ap", Ammo12gSlug => "ammo12gslug",
+    // tools/make_gear.py
+    Bandolier => "bandolier", FishingVest => "fishingvest", MilitiaRig => "militiarig", BeltKit => "beltkit", MicroRig => "microrig", ScoutVest => "scoutvest", ReconRig => "reconrig", BreacherRig => "breacherrig", MarksmanRig => "marksmanrig", AssaultRig => "assaultrig", MilitiaCarrier => "militiacarrier", RaiderCarrier => "raidercarrier", AssaultCarrier => "assaultcarrier", SoftVest => "softvest", PoliceVest => "policevest", FlakVest => "flakvest", SlickPlates => "slickplates", SiegeArmour => "siegearmour", Drawstring => "drawstring", DayPack => "daypack", SchoolBag => "schoolbag", TacSling => "tacsling", Satchel => "satchel", PatrolPack => "patrolpack", MedicPack => "medicpack", MountainPack => "mountainpack", ScoutRaid => "scoutraid", FramePack => "framepack", TrapperPack => "trapperpack", RollTop => "rolltop", TankerCap => "tankercap", RiotHelmet => "riothelmet", AirborneHelmet => "airbornehelmet", HighCutHelmet => "highcuthelmet", BunkerHelmet => "bunkerhelmet", FurHat => "furhat", Beanie => "beanie", Boonie => "boonie", BallCap => "ballcap", PatrolHeadset => "patrolheadset", CrewHeadset => "crewheadset", RaidHeadset => "raidheadset", Balaclava => "balaclava", Shemagh => "shemagh", Bandana => "bandana", Respirator => "respirator", GasMask => "gasmask", FaceGuard => "faceguard", Sunglasses => "sunglasses", ShootingGlasses => "shootingglasses", BallisticGoggles => "ballisticgoggles", WeldGoggles => "weldgoggles",
 }
 
 /// Layers for the character view, rendered by `tools/render_loadout.py` at 320x680 with the
@@ -113,8 +124,19 @@ pub fn worn_layer(id: ItemId) -> Option<&'static str> {
         ItemId::SteelHelmet => "steelhelmet",
         ItemId::CompositeHelmet => "compositehelmet",
         ItemId::AssaultHelmet => "assaulthelmet",
-        _ => return None,
+        // (The small picture by a saved game only has these: whatever's most like it.)
+        _ => match crate::gear::find(id)?.def() {
+            d if d.cat == Category::Backpack => if d.h > 3 { "raidpack" } else { "assaultpack" },
+            d if d.cat == Category::Rig => if id.armour().is_some() { "platecarrier" } else { "chestrig" },
+            d if d.cat == Category::Helmet && id.helmet().is_some() => "steelhelmet",
+            _ => return None,
+        },
     })
+}
+
+/// What it's called in the models of things people wear (`ai::worn_parts`), if it's one of them.
+pub fn model(id: ItemId) -> Option<&'static str> {
+    if crate::gear::find(id).is_some() { file(id) } else { worn_layer(id) }
 }
 
 /// The picture of a skill or a badge, by name.

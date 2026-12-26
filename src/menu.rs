@@ -60,6 +60,7 @@ enum Side {
 /// The build people are playing, and the short list of what changed in it.
 pub const BUILD: &str = "32";
 const NEWS: [(&str, &str); 8] = [
+    ("52 new things to wear", "Rigs with real pouches, packs, armour, helmets, headsets, masks and glasses."),
     ("Somewhere safe to start", "Nobody attacks the starting area, ever. Chase or be chased, they stop at its edge."),
     ("Neighbours", "Four people live near the shelter. Help them out and they'll come and build with you."),
     ("Changed your mind?", "Take down anything you've built, whenever you like, and get it all back."),
@@ -67,7 +68,6 @@ const NEWS: [(&str, &str); 8] = [
     ("Your bag waits for you", "It stays where you fell, however often you fall, with a skull on the map."),
     ("Choose which wound", "Hold the number your medicine's on, and turn the wheel."),
     ("The gunsmith's bench", "Every gun refinished, new sights and parts, and a screen that says what each one does."),
-    ("Camps people live in", "They sit by the fire, cook, grow cabbages and guard the gate."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.

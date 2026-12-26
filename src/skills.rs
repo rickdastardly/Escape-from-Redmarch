@@ -442,6 +442,9 @@ pub struct Knack {
     pub appetite: f32,
     pub feed: f32,
     pub hear: f32,
+    /// How soon people notice you, and whether you've something over your ears (gear.rs).
+    pub seen: f32,
+    pub muffs: bool,
     pub throw: f32,
     pub blow: f32,
     pub swing: f32,
@@ -515,6 +518,8 @@ impl Skills {
             appetite: less(Metabolism, METABOLISM),
             feed: more(Metabolism, METABOLISM),
             hear: more(Awareness, AWARENESS),
+            seen: 1.0,
+            muffs: false,
             throw: more(Throwing, THROWING),
             blow: more(Melee, MELEE),
             swing: less(Melee, MELEE),
@@ -715,7 +720,8 @@ fn apply(skills: Res<Skills>, mut ties: ResMut<Ties>, hands: Res<Hands>, mut pla
     if ties.lead != lead {
         ties.lead = lead;
     }
-    let k = skills.knack(hands.kind);
+    let mut k = skills.knack(hands.kind);
+    crate::gear::helps(&inv, &mut k);
     let hardy = Hardy { bleed: k.bleed, mend: k.mend, shaken: k.shaken, appetite: k.appetite, cuts: k.top.cuts, no_crash: k.top.no_crash };
     if body.hardy != hardy {
         body.hardy = hardy;

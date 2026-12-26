@@ -39,7 +39,7 @@ impl Line {
         match self {
             Line::Guns => matches!(c, Weapon | Ammo | Magazine | Part),
             Line::Food => matches!(c, Food | Backpack | Resource),
-            Line::Medicine => matches!(c, Medical | Helmet | Rig),
+            Line::Medicine => matches!(c, Medical | Helmet | Rig | Armour | Headset | Mask | Glasses),
             Line::Scrap => matches!(c, Resource | Tool | Electronics | Part),
             Line::Curios => matches!(c, Valuable | Key | Case | Electronics),
         }
@@ -142,6 +142,10 @@ pub fn called(c: Category) -> &'static str {
         Food => "food",
         Helmet => "helmets",
         Rig => "vests",
+        Armour => "body armour",
+        Headset => "headsets",
+        Mask => "masks and scarves",
+        Glasses => "eyewear",
         Backpack => "packs",
         Tool => "tools",
         Electronics => "electronics",

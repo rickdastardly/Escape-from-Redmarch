@@ -274,7 +274,7 @@ fn look(b: &LootBox, pack: Option<&Pack>) -> Look {
     match &b.grid.items[..] {
         [one] => match one.item.id {
             id if id == ItemId::Rifle || crate::arsenal::model(HandKind::from_item(id)).is_some() => Look::Gun(id, one.item.mods.clone()),
-            id if crate::icons::worn_layer(id).is_some() => Look::Worn(id),
+            id if crate::icons::model(id).is_some() => Look::Worn(id),
             ItemId::FuelCan => Look::Prop("jerrycan"),
             id => match (small(id), id.def().cat) {
                 (Some((name, ..)), _) => Look::Aid(name),
@@ -335,7 +335,7 @@ fn show(
                 } else {
                     // One that's worn is in the chest's or head's space: centimetres, up along +X, out
                     // in front along +Y. Packs and helmets stand, a vest lies on its back with nobody in it.
-                    let Some(g) = scavs.as_ref().and_then(|s| gltfs.get(&s.worn)) else { continue };
+                    let Some(g) = scavs.as_ref().and_then(|s| s.worn(&gltfs)) else { continue };
                     let stands = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_Z, Vec3::NEG_X));
                     let flat = Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X));
                     let (y, rotation) = match id {
@@ -346,7 +346,11 @@ fn show(
                         ItemId::AssaultHelmet => (-0.02, stands),
                         ItemId::PlateCarrier => (0.194, flat),
                         ItemId::ArmorCarrier => (0.245, flat),
-                        _ => (0.273, flat),
+                        _ => match crate::gear::lies(*id) {
+                            Some((low, false)) => (low, stands),
+                            Some((back, true)) => (back, flat),
+                            None => (0.273, flat),
+                        },
                     };
                     let slump = if rotation == flat { 0.55 } else { 1.0 };
                     (crate::ai::worn_parts(*id, g, &meshes, &server), Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
@@ -514,7 +518,7 @@ mod tests {
             let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
             String::from_utf8_lossy(&b[20..20 + n]).into_owned()
         };
-        let (bags, aid, worn) = (names(BAGS), names(AID), names("characters/worn.glb"));
+        let (bags, aid, worn) = (names(BAGS), names(AID), format!("{} {}", names("characters/worn.glb"), names("characters/gear.glb")));
         let has = |text: &str, name: &str| assert!(text.contains(&format!("\"name\":\"{name}\"")), "no {name}");
         for name in ["Duffel", "RaidPack", "FieldRucksack"] {
             has(&bags, name);
@@ -523,7 +527,7 @@ mod tests {
             let b = LootBox { name: String::new(), grid: hold_all(vec![Item::new(id, 1)]), hidden: Vec::new(), search_t: 0.0 };
             match look(&b, None) {
                 Look::Aid(name) => has(&aid, name),
-                Look::Worn(id) => has(&worn, crate::icons::worn_layer(id).unwrap()),
+                Look::Worn(id) => has(&worn, crate::icons::model(id).unwrap()),
                 _ => {}
             }
         }

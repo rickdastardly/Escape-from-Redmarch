@@ -69,19 +69,19 @@ fn deals_in(who: usize, cat: Category) -> bool {
         return h.line.deals_in(cat);
     }
     match PEOPLE[who].id {
-        "mara" => matches!(cat, Key | Medical | Food | Resource | Backpack | Rig | Valuable),
+        "mara" => matches!(cat, Key | Medical | Food | Resource | Backpack | Rig | Glasses | Valuable),
         // What a quartermaster walked off with.
-        "varley" => matches!(cat, Case | Ammo | Magazine | Helmet | Rig | Part | Medical | Valuable),
+        "varley" => matches!(cat, Case | Ammo | Magazine | Helmet | Armour | Headset | Mask | Rig | Part | Medical | Valuable),
         "magda" => matches!(cat, Key | Tool | Resource | Food | Medical | Valuable),
         "tallow" => matches!(cat, Case | Weapon | Ammo | Magazine | Part | Valuable),
-        "hester" => matches!(cat, Food | Rig | Backpack | Resource | Medical | Valuable),
+        "hester" => matches!(cat, Food | Rig | Mask | Glasses | Backpack | Resource | Medical | Valuable),
         "quill" => matches!(cat, Key | Electronics | Valuable | Part | Weapon),
-        "lammas" => matches!(cat, Medical | Helmet | Rig | Ammo | Valuable),
+        "lammas" => matches!(cat, Medical | Helmet | Armour | Headset | Mask | Rig | Ammo | Valuable),
         "imre" => matches!(cat, Tool | Resource | Food | Magazine | Valuable),
         "sedge" => matches!(cat, Key | Food | Medical | Resource | Backpack | Valuable),
         "crispin" => matches!(cat, Key | Case | Tool | Electronics | Valuable | Part),
-        "strand" => matches!(cat, Case | Weapon | Ammo | Magazine | Helmet | Rig | Valuable),
-        "dessa" => matches!(cat, Ammo | Magazine | Part | Medical | Rig | Valuable),
+        "strand" => matches!(cat, Case | Weapon | Ammo | Magazine | Helmet | Armour | Headset | Mask | Rig | Valuable),
+        "dessa" => matches!(cat, Ammo | Magazine | Part | Medical | Rig | Armour | Headset | Glasses | Valuable),
         "isolde" => matches!(cat, Case | Medical | Food | Resource | Valuable),
         "barnaby" => matches!(cat, Key | Case | Tool | Valuable | Backpack | Food),
         "katya" => matches!(cat, Key | Electronics | Tool | Resource | Part | Valuable),
@@ -90,7 +90,7 @@ fn deals_in(who: usize, cat: Category) -> bool {
         "rowan" => matches!(cat, Tool | Weapon | Ammo | Key | Backpack | Valuable),
         "posy" => matches!(cat, Food | Medical | Resource | Case | Valuable),
         "dez" => matches!(cat, Key | Case | Electronics | Valuable | Food | Magazine),
-        _ => matches!(cat, Key | Case | Weapon | Ammo | Magazine | Part | Tool | Helmet | Electronics | Valuable),
+        _ => matches!(cat, Key | Case | Weapon | Ammo | Magazine | Part | Tool | Helmet | Mask | Glasses | Electronics | Valuable),
     }
 }
 
@@ -120,7 +120,7 @@ pub fn stock(who: usize, day: u32) -> Vec<Offer> {
     let mut out: Vec<Offer> = Vec::new();
     for id in all {
         // There's a lot of odds and ends in the world, and only so much of it on one table.
-        let odd = if holder(who).is_some() { 1.3 } else if crate::goods::GOODS.iter().any(|g| g.id == id) { 0.45 } else { 1.0 };
+        let odd = if holder(who).is_some() { 1.3 } else if crate::goods::GOODS.iter().any(|g| g.id == id) || crate::gear::find(id).is_some() { 0.45 } else { 1.0 };
         let (chance, most) = match id.rarity() {
             Rarity::Common => (0.85, 6),
             Rarity::Uncommon => (0.5, 3),

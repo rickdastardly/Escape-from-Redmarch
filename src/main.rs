@@ -42,6 +42,7 @@ mod flag;
 mod fire;
 mod folk;
 mod fonts;
+mod gear;
 mod goods;
 mod gym;
 mod grass;
