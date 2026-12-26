@@ -66,7 +66,11 @@ impl Plugin for MonkeyPlugin {
             .add_systems(Last, forget_pictures);
         match &dry {
             Some((how, only)) if how == "tasks" => crate::dry_run::plugin(app, only),
-            Some((how, secs)) if how == "drive" => crate::dry_run::drive(app, secs.parse().unwrap_or(40.0)),
+            Some((how, secs)) if how == "drive" => {
+                // drive,<seconds each>/<the first pickup>
+                let (secs, first) = secs.split_once('/').unwrap_or((secs, "0"));
+                crate::dry_run::drive(app, secs.parse().unwrap_or(40.0), first.parse().unwrap_or(0))
+            },
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
             Some((how, _)) if how == "beds" => crate::dry_run::beds(app),
             Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),

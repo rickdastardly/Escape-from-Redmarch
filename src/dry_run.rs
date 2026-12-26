@@ -513,10 +513,12 @@ struct Drive {
     failed: Vec<String>,
     /// Where it was saved.
     saved: Option<Vec2>,
+    /// How long since you were last up and about.
+    idle: f32,
 }
 
-pub fn drive(app: &mut App, secs: f32) {
-    app.insert_resource(Drive { secs, way: 1.0, ..default() }).add_systems(First, motor.after(bevy::ecs::message::MessageUpdateSystems));
+pub fn drive(app: &mut App, secs: f32, first: usize) {
+    app.insert_resource(Drive { secs, n: first, way: 1.0, ..default() }).add_systems(First, motor.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
 /// Whether something as long, as wide and as slow to turn as a pickup can get 60 m from here, going
@@ -562,7 +564,7 @@ fn motor(
     mut send: Send,
     window: Query<Entity, With<PrimaryWindow>>,
     mut player: Query<(&mut Player, &mut Transform)>,
-    (binds, mode, driving, focus): (Res<Binds>, Res<UiMode>, Res<crate::drive::Driving>, Res<Focus>),
+    (binds, mut mode, driving, focus): (Res<Binds>, ResMut<UiMode>, Res<crate::drive::Driving>, Res<Focus>),
     (mut body, mut vitals): (ResMut<crate::health::Body>, ResMut<Vitals>),
     mut trucks: ParamSet<(Query<(Entity, &crate::drive::Truck, &Children)>, Query<&mut crate::drive::Truck>)>,
     (things, place, colliders, terrain): (Query<&Interactable>, crate::menu::Place, Res<Colliders>, Res<Terrain>),
@@ -571,8 +573,21 @@ fn motor(
     let (Ok(w), Ok((mut p, mut tr))) = (window.single(), player.single_mut()) else { return };
     let d = &mut *d;
     let all = crate::drive::doors(&trucks.p0(), &things);
-    if all.is_empty() || (*mode != UiMode::Play && d.n < all.len()) {
+    if all.is_empty() {
         return;
+    }
+    if *mode != UiMode::Play && d.n < all.len() {
+        // Shot at the wheel, most likely: say so, get up and go on to the next.
+        d.idle += STEP;
+        if d.idle > 5.0 && d.t > 0.0 {
+            info!("DRIVE pickup {} stopped after {:.0} m at {:.0}, by {:?}: {:?}", d.n, d.far, d.last, *mode, body.parts.iter().map(|w| w.hp.round()).collect::<Vec<_>>());
+            *mode = UiMode::Play;
+            (d.n, d.t, d.top, d.far, d.jams, d.back, d.stuck, d.idle) = (d.n + 1, 0.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0);
+        }
+        return;
+    }
+    if d.t < 1.0 {
+        d.idle = 0.0;
     }
     *body = default();
     *vitals = default();
@@ -646,6 +661,10 @@ fn motor(
             }
         } else if d.t < d.secs + 9.0 {
             want.push(Action::Jump);
+            // The door only opens once it's slowed right down.
+            if d.t > d.secs + 8.5 && speed > 3.0 && d.idle < 15.0 {
+                (d.t, d.idle) = (d.t - STEP, d.idle + STEP);
+            }
         } else if d.t < d.secs + 9.2 {
             want.push(Action::Interact);
         }
