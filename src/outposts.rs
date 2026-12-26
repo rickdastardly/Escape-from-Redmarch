@@ -270,18 +270,27 @@ fn trunk(b: &mut Builder, at: Vec3, along: Vec3, r: f32, long: f32) {
 
 /// What there is about a campfire that people use: logs to sit on, a pot hung over it on three
 /// poles, and wood cut for the night. The side towards the way in is left open.
+/// Which way round a fire its logs are, in the fire's own turn: always one facing the way in, and
+/// usually one either side. (campworks.rs sits people on them.)
+pub fn logs(at: Vec2) -> impl Iterator<Item = f32> {
+    let mut dice = StdRng::seed_from_u64((at.x.to_bits() as u64) << 32 ^ at.y.to_bits() as u64 ^ 0x5ea7);
+    [0.0f32, PI * 0.5, -PI * 0.5].into_iter().enumerate().filter_map(move |(i, a)| {
+        let (gone, a) = (dice.random_bool(0.2), a + dice.random_range(-0.18..0.18));
+        (i == 0 || !gone).then_some(a)
+    })
+}
+
+/// How far a log is from the middle of the fire.
+pub const LOG: f32 = 1.78;
+
 pub fn round_the_fire(b: &mut Builder, o: &Spot, ground: &dyn Fn(f32, f32) -> Vec3) {
     if b.shell {
         return;
     }
     let dice = &mut StdRng::seed_from_u64((o.origin.x.to_bits() as u64) << 32 ^ o.origin.z.to_bits() as u64 ^ 0xf1e);
     let wood = timber(b);
-    for (i, a) in [0.0f32, PI * 0.5, -PI * 0.5].into_iter().enumerate() {
-        if i > 0 && dice.random_bool(0.25) {
-            continue;
-        }
-        let a = a + dice.random_range(-0.18..0.18);
-        let (x, z) = (a.sin() * 1.78, a.cos() * 1.78);
+    for a in logs(o.origin.xz()) {
+        let (x, z) = (a.sin() * LOG, a.cos() * LOG);
         let (r, long) = (dice.random_range(0.17..0.21), dice.random_range(1.15..1.5f32));
         let across = Vec3::new(a.cos(), 0.0, -a.sin()) * long * 0.4;
         let (p, q) = (ground(x - across.x, z - across.z), ground(x + across.x, z + across.z));

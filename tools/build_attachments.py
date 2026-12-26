@@ -1,5 +1,6 @@
 """Gun attachments, modelled from scratch: suppressors, a muzzle brake, a choke, a shell tube
-extension, side mounts, a 4x prism sight, a weapon light, a laser and a 20-round VSS magazine.
+extension, sight mounts, a 4x prism sight, a holographic sight, a 6x scope, a bipod, a hand stop, a
+weapon light, a laser and a 20-round VSS magazine.
 The frag and smoke grenades are here too: they stand upright, with their origin in the middle.
 
     blender -b --python tools/build_attachments.py -- OUT.glb [preview.png]
@@ -429,6 +430,153 @@ def rail_cover():
     return out
 
 
+def holo_sight():
+    """A holographic sight: a hooded square window on a flat battery box. The ring and dot are added
+    in the game, `HOLO_AXIS` above the rail."""
+    ax = 0.0340
+    out = [
+        # The box, sloped at the front, and the hood round the window.
+        prism([(-0.047, 0.001), (0.047, 0.001), (0.049, 0.006), (0.044, 0.0165), (0.006, 0.0190), (-0.043, 0.0190), (-0.047, 0.015)], "x", -0.0155, 0.0155, "anodised", 0.0016),
+    ]
+    hood = prism([(-0.0200, 0.0165), (0.0200, 0.0165), (0.0215, 0.0190), (0.0215, 0.0480), (0.0165, 0.0530), (-0.0165, 0.0530), (-0.0215, 0.0480), (-0.0215, 0.0190)], "y", -0.004, 0.034, "anodised", 0.0014)
+    cut(hood, prism([(-0.0160, 0.0205), (0.0160, 0.0205), (0.0178, 0.0225), (0.0178, 0.0458), (0.0140, 0.0494), (-0.0140, 0.0494), (-0.0178, 0.0458), (-0.0178, 0.0225)], "y", -0.02, 0.05, "anodised", 0.0))
+    out.append(hood)
+    # The pane, at the front.
+    out.append(box((0.0350, 0.0009, 0.0285), (0, 0.0275, 0.0350), "clear", 0.0))
+    # Slots in the hood's cheeks, brightness keys at the back, a battery cap and the clamp.
+    for sx in (-1, 1):
+        for y in (0.006, 0.015, 0.024):
+            out.append(box((0.0012, 0.0045, 0.0150), (sx * 0.0214, y, 0.0340), "bore", 0.0004))
+    for x in (-0.0072, 0.0, 0.0072):
+        out.append(box((0.0056, 0.0022, 0.0048), (x, -0.0470, 0.0100), "rubber", 0.0007))
+    out.append(rod(0.0074, (0.0150, 0.028, 0.0095), (0.0192, 0.028, 0.0095), "polymer", 36, 0.0008))
+    out.append(box((0.0008, 0.0090, 0.0014), (0.0193, 0.028, 0.0095), "mark", 0.0))
+    for sx in (-1, 1):
+        out.append(box((0.0042, 0.062, 0.0100), (sx * 0.0126, -0.004, -0.0010), "anodised", 0.0010))
+    out.append(rod(0.0060, (0.0140, -0.022, -0.0010), (0.0190, -0.022, -0.0010), "steel", 32, 0.0008))
+    out.append(box((0.0034, 0.030, 0.0068), (0.0192, -0.010, -0.0010), "steel", 0.0012))
+    out += [hexbolt((0.0155, y, 0.0125), (1, 0, 0), r=0.0024, h=0.0016) for y in (-0.030, 0.004)]
+    return out
+
+
+def long_scope():
+    """A six-power rifle scope on two rings: a slim tube, a wide front bell and capped turrets."""
+    ax = 0.036
+    out = [
+        lathe([(-0.112, 0.0166), (-0.112, 0.0198), (-0.108, 0.0204), (-0.078, 0.0198), (-0.068, 0.0186), (-0.056, 0.0132), (-0.050, 0.0127), (0.078, 0.0127), (0.092, 0.0142), (0.128, 0.0222), (0.140, 0.0232), (0.176, 0.0232), (0.180, 0.0224), (0.180, 0.0206), (0.150, 0.0198), (0.150, 0.0)], "anodised", 72, (0, 0, ax), bevel=0.0006),
+        lathe([(-0.112, 0.0168), (-0.092, 0.0158), (-0.092, 0.0)], "bore", 48, (0, 0, ax)),
+        lathe([(0.1535, 0.0), (0.1520, 0.0196)], "lens", 56, (0, 0, ax)),
+        lathe([(-0.0960, 0.0158), (-0.0975, 0.0)], "lens", 56, (0, 0, ax)),
+        # The saddle the turrets stand on.
+        lathe([(-0.018, 0.0124), (-0.016, 0.0152), (0.016, 0.0152), (0.018, 0.0124)], "anodised", 64, (0, 0, ax), bevel=0.0006),
+    ]
+    # A ribbed focus ring on the eyepiece.
+    for i in range(30):
+        a = math.tau * i / 30
+        c = Vector((0.0200 * math.cos(a), 0, ax + 0.0200 * math.sin(a)))
+        out.append(rod(0.0009, c + Vector((0, -0.101, 0)), c + Vector((0, -0.086, 0)), "rubber", 8, 0))
+    for d in (Vector((0, 0, 1)), Vector((1, 0, 0))):
+        b = Vector((0, 0, ax)) + d * 0.0140
+        out.append(rod(0.0112, b, b + d * 0.0052, "anodised", 48, 0.0006))
+        out.append(rod(0.0100, b + d * 0.0052, b + d * 0.0180, "anodised", 48, 0.0010))
+        side, other = Vector((0, 1, 0)), d.cross(Vector((0, 1, 0)))
+        for i in range(28):
+            a = math.tau * i / 28
+            c = b + d * 0.0122 + (side * math.cos(a) + other * math.sin(a)) * 0.0100
+            out.append(rod(0.0006, c - d * 0.0042, c + d * 0.0042, "anodised", 8, 0))
+        for i in range(0, 12):
+            a = math.tau * i / 12
+            c = b + d * 0.0030 + (side * math.cos(a) + other * math.sin(a)) * 0.0113
+            out.append(rod(0.00045, c - d * 0.0012, c + d * 0.0012, "mark", 6, 0))
+    # Two rings, split across the middle, on a one-piece base.
+    out.append(prism([(-0.0125, 0.0), (0.0125, 0.0), (0.0110, 0.0085), (-0.0110, 0.0085)], "y", -0.046, 0.058, "anodised", 0.0011))
+    for y in (-0.036, 0.048):
+        out.append(lathe([(y - 0.0095, 0.0124), (y - 0.0095, 0.0162), (y + 0.0095, 0.0162), (y + 0.0095, 0.0124)], "anodised", 56, (0, 0, ax), bevel=0.0007))
+        out.append(prism([(-0.0095, 0.006), (0.0095, 0.006), (0.0085, ax - 0.012), (-0.0085, ax - 0.012)], "y", y - 0.0095, y + 0.0095, "anodised", 0.0010))
+        for sx in (-1, 1):
+            out.append(box((0.0070, 0.0186, 0.0085), (sx * 0.0178, y, ax), "anodised", 0.0011))
+            out += [hexbolt((sx * 0.0178, y + e, ax + 0.0040), (0, 0, 1), r=0.0023, h=0.0018) for e in (-0.0048, 0.0048)]
+        out.append(box((0.0046, 0.018, 0.0100), (0.0128, y, -0.0012), "anodised", 0.0010))
+        out.append(box((0.0046, 0.018, 0.0100), (-0.0128, y, -0.0012), "anodised", 0.0010))
+        out.append(hexbolt((0.0150, y, -0.0010), (1, 0, 0), r=0.0044, h=0.0042))
+    return out
+
+
+def brake556():
+    """A three-chamber brake for the 5.56 rifles, slanted ports each side. Slides over the thread."""
+    p = [(-0.004, 0.0088), (-0.004, 0.0112), (0.010, 0.0112), (0.0115, 0.0104), (0.0145, 0.0104), (0.016, 0.0122), (0.060, 0.0122), (0.064, 0.0106), (0.064, 0.0040), (0.0, 0.0040)]
+    body = lathe(p, "parkerised", 56, bevel=0.0005)
+    ports = [box((0.05, 0.0072, 0.0140), (0, y, 0.0004), "steel", 0.0, (0.30, 0, 0)) for y in (0.0245, 0.0375, 0.0505)]
+    vents = [rod(0.0017, (0, y, 0.004), (0, y, 0.02), "steel", 16, 0) for y in (0.0310, 0.0440)]
+    cut(body, *ports, *vents)
+    out = [body]
+    # Two flats for a spanner.
+    out += [box((0.0150, 0.0085, 0.0012), (0, 0.004, z * 0.0109), "parkerised", 0.0003) for z in (-1, 1)]
+    return out
+
+
+def bipod():
+    """Clamps under the barrel, legs folded forward along it."""
+    out = [
+        lathe([(-0.012, 0.0098), (-0.012, 0.0134), (0.012, 0.0134), (0.012, 0.0098), (-0.012, 0.0098)], "anodised", 48, bevel=0.0006),
+        box((0.026, 0.026, 0.0110), (0, 0, -0.0175), "anodised", 0.0014),
+        rod(0.0050, (-0.0215, 0.002, -0.0225), (0.0215, 0.002, -0.0225), "steel", 28, 0.0006),
+        hexbolt((0.0128, -0.006, -0.0165), (1, 0, 0), r=0.0030, h=0.0028),
+    ]
+    for sx in (-1, 1):
+        x, z = sx * 0.0165, -0.0250
+        out += [
+            box((0.0085, 0.022, 0.0130), (x, 0.006, z + 0.0015), "anodised", 0.0016),
+            rod(0.0056, (x, 0.012, z), (x, 0.098, z - 0.0035), "anodised", 32, 0.0006),
+            lathe([(0.090, 0.0060), (0.090, 0.0074), (0.102, 0.0074), (0.102, 0.0060)], "steel", 32, (x, 0, z - 0.0034), bevel=0.0005),
+            rod(0.0040, (x, 0.098, z - 0.0035), (x, 0.148, z - 0.0055), "bright", 28, 0.0004),
+            rod(0.0066, (x, 0.146, z - 0.0055), (x, 0.162, z - 0.0060), "rubber", 28, 0.0016),
+        ]
+        # Notches the leg locks in, and the coil that throws it down.
+        out += [rod(0.0043, (x, y, z - 0.0036 - (y - 0.098) * 0.04), (x, y + 0.0016, z - 0.0036 - (y - 0.098) * 0.04), "steel", 24, 0) for y in (0.110, 0.120, 0.130, 0.140)]
+        out += [rod(0.0009, (x + sx * 0.0050, y, z + 0.0050), (x - sx * 0.0050, y + 0.0014, z + 0.0050), "steel", 8, 0) for y in (0.014, 0.017, 0.020, 0.023)]
+    return out
+
+
+def hand_stop():
+    """A short raked stop for the front hand, its flat top against the underside of the handguard."""
+    out = [
+        prism([(-0.030, 0.0005), (0.022, 0.0005), (0.022, -0.0060), (0.017, -0.0120), (0.013, -0.0330), (0.007, -0.0365), (0.001, -0.0345), (-0.004, -0.0180), (-0.013, -0.0095), (-0.030, -0.0060)], "x", -0.0105, 0.0105, "polymer", 0.0030),
+        box((0.0225, 0.040, 0.0052), (0, -0.004, 0.0010), "anodised", 0.0010),
+    ]
+    for i in range(5):
+        z = -0.0145 - i * 0.0040
+        out.append(box((0.0175, 0.0014, 0.0016), (0, -0.0035 + i * 0.0009, z), "rubber", 0.0004))
+    out += [hexbolt((0.0108, y, 0.0004), (1, 0, 0), r=0.0024, h=0.0016) for y in (-0.018, 0.010)]
+    return out
+
+
+def top_mount(top, y0, y1, under, half, x=0.0):
+    """A rail on two saddles, for a gun with no dovetail: `under` is the top of what it sits on and
+    `half` how wide that is, either side."""
+    out = rail(y0, y1, top, x=x)
+    for y in (y0 + 0.011, y1 - 0.011):
+        out.append(prism([(x - half - 0.0035, under - 0.0120), (x - half - 0.0002, under - 0.0120), (x - half - 0.0002, under + 0.0002), (x + half + 0.0002, under + 0.0002), (x + half + 0.0002, under - 0.0120), (x + half + 0.0035, under - 0.0120), (x + half + 0.0035, under + 0.0010), (x + 0.0085, top - 0.0088), (x - 0.0085, top - 0.0088), (x - half - 0.0035, under + 0.0010)], "y", y - 0.009, y + 0.009, "anodised", 0.0006))
+        out += [hexbolt((x + s * (half + 0.0034), y, under - 0.0066), (s, 0, 0), r=0.0032, h=0.0028) for s in (-1, 1)]
+    return out
+
+
+def no4_mount():
+    """The scoped rifle's bracket: a plate on the left of the receiver, two thumbscrews, a rail."""
+    top = 0.078
+    out = rail(0.004, 0.128, top)
+    plate = prism([(-0.0235, 0.016), (-0.0185, 0.016), (-0.0185, 0.056), (-0.0085, 0.0665), (0.0075, 0.0665), (0.0075, top - 0.0088), (-0.0090, top - 0.0088), (-0.0235, 0.060)], "y", 0.010, 0.122, "parkerised", 0.0010)
+    cut(plate, *[box((0.02, 0.026, 0.020), (-0.021, y, 0.0420), "steel", 0.0) for y in (0.046, 0.086)])
+    out.append(plate)
+    for y in (0.022, 0.110):
+        out.append(rod(0.0088, (-0.0232, y, 0.027), (-0.0310, y, 0.027), "steel", 36, 0.0009))
+        out.append(rod(0.0040, (-0.0310, y, 0.027), (-0.0330, y, 0.027), "bright", 24, 0.0006))
+        for i in range(18):
+            a = math.tau * i / 18
+            out.append(rod(0.0006, (-0.0240, y + 0.0088 * math.cos(a), 0.027 + 0.0088 * math.sin(a)), (-0.0302, y + 0.0088 * math.cos(a), 0.027 + 0.0088 * math.sin(a)), "steel", 6, 0))
+    return out
+
+
 def stand(*objs):
     """Things turned along the barrel, stood on end."""
     for o in objs:
@@ -493,6 +641,16 @@ PARTS = {
     "LaserSight": laser,
     "VssMag20": vss_mag,
     "RailCover": rail_cover,
+    "HoloSight": holo_sight,
+    "LongScope": long_scope,
+    "Brake556": brake556,
+    "Bipod": bipod,
+    "HandStop": hand_stop,
+    # Over the carrying handle of the L85, on the MP5's receiver, and on the Sterling's tube.
+    "SideRail@L85": lambda: top_mount(0.1120, 0.004, 0.098, 0.1005, 0.0092),
+    "SideRail@Mp5": lambda: top_mount(0.0640, 0.020, 0.150, 0.0480, 0.0165),
+    "SideRail@Sterling": lambda: top_mount(0.0640, 0.030, 0.140, 0.0505, 0.0180),
+    "SideRail@No4": no4_mount,
     "FragGrenade": frag,
     "SmokeGrenade": smoke_can,
 }
@@ -614,11 +772,11 @@ if PREVIEW:
         o.location = Vector(((i // 4) * 0.0, 0, 0)) - c + Vector((0, (i % 4) * 0.24, -(i // 4) * 0.14))
     cd = bpy.data.cameras.new("c")
     cd.type = "ORTHO"
-    cd.ortho_scale = 1.0
+    cd.ortho_scale = 1.25
     co = bpy.data.objects.new("c", cd)
     scene.collection.objects.link(co)
     d = Vector((-1, 0.35, 0.45)).normalized()
-    co.location = Vector((0, 0.36, -0.14)) + d * 3
+    co.location = Vector((0, 0.36, -0.42)) + d * 3
     co.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
     scene.camera = co
     ld = bpy.data.lights.new("l", "SUN")
@@ -627,6 +785,6 @@ if PREVIEW:
     lo_ = bpy.data.objects.new("l", ld)
     lo_.rotation_euler = Vector((-0.6, -0.3, 1)).to_track_quat("Z", "Y").to_euler()
     scene.collection.objects.link(lo_)
-    scene.render.resolution_x, scene.render.resolution_y = 1600, 780
+    scene.render.resolution_x, scene.render.resolution_y = 1600, 1500
     scene.render.filepath = PREVIEW
     bpy.ops.render.render(write_still=True)

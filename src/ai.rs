@@ -135,6 +135,12 @@ pub struct Scav {
     pub hand: Vec3,
     /// The middle of the head as drawn, from the feet.
     pub skull: Vec3,
+    /// Where they're going to pass the time, or are passing it (campworks.rs), and whether they've
+    /// got there.
+    pub post: Option<crate::campworks::Post>,
+    pub posted: bool,
+    /// The floor of the watchtower they're up, which they stay on.
+    pub perch: Option<Vec3>,
     /// Somebody in a friend's game, not ours to move (coop.rs).
     pub afar: Option<Afar>,
     /// What's landed on somebody of a friend's, to be passed on.
@@ -175,6 +181,8 @@ pub struct Pose {
     /// Seconds of a reload still to go, and how long it takes altogether.
     pub reload: [f32; 2],
     pub shots: u32,
+    /// Sat down, or busy with something.
+    pub rest: Option<crate::campworks::Act>,
 }
 
 impl Pose {
@@ -297,6 +305,9 @@ impl Scav {
             look: Vec2::ZERO,
             muzzle: None,
             skull: Vec3::Y * 1.66,
+            post: None,
+            posted: false,
+            perch: None,
             afar: None,
             wounds: Vec::new(),
             by_friend: None,
@@ -317,6 +328,8 @@ impl Scav {
             Hold::Reload
         } else if self.aiming || self.raised {
             Hold::Aim
+        } else if let Some(act) = self.at_rest() {
+            Hold::Rest(act)
         } else if self.weapon.is_long_gun() || matches!(self.mode, Mode::Engage | Mode::Search) {
             Hold::Carry
         } else {
@@ -329,7 +342,7 @@ impl Scav {
             dt,
             pos,
             yaw: self.yaw,
-            step: self.aiming,
+            step: self.aiming || matches!(hold, Hold::Rest(_)),
             crouch: self.crouch,
             hold,
             gun,
@@ -1132,6 +1145,8 @@ fn act(
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
     let taken: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(e, _, s)| s.cover.map(|c| (e, c.at))).chain(others.iter().copied()).collect();
+    // The seats and jobs that are taken.
+    let mut busy: Vec<Vec2> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(_, _, s)| s.post.map(|p| p.at)).collect();
     let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
     let you = Mark { who: None, side: Side::Yours, at: ptr.translation, eye: pcam, vel: player.vel, moving: player.moving, crouch: player.crouch, prone: player.prone, lean: player.lean, roused: false };
     for (e, mut tr, mut s) in &mut scavs {
@@ -1190,17 +1205,46 @@ fn act(
         if s.follows {
             speed = late;
         }
+        // Whatever they were at, this comes first.
+        if s.post.is_some() && (!matches!(s.mode, Mode::Idle | Mode::Patrol) || s.follows || s.stung.1 > 0.0) {
+            (s.post, s.posted) = (None, false);
+        }
         match s.mode {
+            Mode::Idle if s.posted && s.idle_t > dt => {
+                (s.aiming, s.crouch) = (false, false);
+                s.idle_t -= dt;
+                if let Some(p) = s.post {
+                    let off = Vec3::new(p.at.x - pos.x, 0.0, p.at.y - pos.z);
+                    (want, speed) = (off.clamp_length_max(0.3) / 0.3, 0.5);
+                    if off.length() < 0.04 {
+                        want = Vec3::ZERO;
+                    }
+                    face = Some(Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z);
+                }
+            }
+            Mode::Idle if s.posted => {
+                // Up again, and a moment to do it in.
+                (s.post, s.posted, s.idle_t) = (None, false, 0.9);
+            }
             Mode::Idle => {
                 (s.aiming, s.crouch) = (false, false);
                 s.idle_t -= dt;
                 if s.idle_t <= 0.0 {
                     let a = rng.random_range(0.0..6.28f32);
-                    let (near, r) = if ward.is_some() || s.follows { (1.8, 4.5) } else if s.raid { (3.0, 8.0) } else { (3.0, 22.0) };
+                    let (near, r) = if ward.is_some() || s.follows { (1.8, 4.5) } else if s.raid || s.side == Side::Yours { (3.0, 8.0) } else { (3.0, 22.0) };
                     s.goal = s.home + Vec3::new(a.cos(), 0.0, a.sin()) * rng.random_range(near..r);
                     if s.role == Role::Sexton {
                         // Up and down the middle of the road.
                         s.goal = ROW + Vec3::new(rng.random_range(-34.0..34.0), 0.0, rng.random_range(-2.5..2.5));
+                    } else if ward.is_none() && !s.follows && !s.raid && rng.random::<f32>() < 0.72 {
+                        // More often than not there's something to do, or somewhere to sit.
+                        let home = s.home.xz();
+                        let free: Vec<_> = crate::region::REGION.sites_near(home).filter(|p| p.at.distance(home) < 26.0).flat_map(crate::campworks::posts).filter(|p| busy.iter().all(|t| t.distance(p.at) > 0.8)).collect();
+                        if !free.is_empty() {
+                            let p = free[rng.random_range(0..free.len())];
+                            busy.push(p.at);
+                            (s.post, s.goal) = (Some(p), Vec3::new(p.at.x, pos.y, p.at.y));
+                        }
                     }
                     s.mode = Mode::Patrol;
                 }
@@ -1208,9 +1252,15 @@ fn act(
             Mode::Patrol => {
                 (s.aiming, s.crouch) = (false, false);
                 let d = (s.goal - pos).with_y(0.0);
-                if d.length() < 1.0 {
+                if d.length() < if s.post.is_some() { 0.45 } else { 1.0 } {
                     s.mode = Mode::Idle;
                     s.idle_t = rng.random_range(2.0..7.0);
+                    if let Some(p) = s.post {
+                        (s.posted, s.idle_t) = (true, if p.act == crate::campworks::Act::Guard { rng.random_range(12.0..35.0) } else { rng.random_range(25.0..80.0) });
+                    }
+                } else if s.post.is_some() && s.stuck > 0.7 {
+                    // Can't get at it.
+                    (s.post, s.mode, s.idle_t) = (None, Mode::Idle, 1.0);
                 } else {
                     (want, going) = (d.normalize(), Some(s.goal));
                 }
@@ -1524,6 +1574,10 @@ fn act(
                 want = (want + push).clamp_length_max(1.0);
             }
         }
+        // Up a tower, that's where they stay: they've the best of it from there.
+        if s.perch.is_some() {
+            (want, s.cover) = (Vec3::ZERO, None);
+        }
         // Move.
         let step = want * speed * (1.0 - s.lame) * (1.0 - 0.8 * s.flinch) * dt;
         let mut next = pos + step;
@@ -1552,6 +1606,9 @@ fn act(
         next.y = terrain.height(next.x, next.z);
         if let Some(top) = colliders.floor_under(next, 0.3, 0.5) {
             next.y = next.y.max(top);
+        }
+        if let Some(p) = s.perch {
+            next = p;
         }
         let moved = (next - pos).with_y(0.0).length();
         if turned_back {
@@ -1622,14 +1679,24 @@ fn barrel(s: &Scav, pos: Vec3, colliders: &Colliders) -> Vec3 {
 }
 
 impl Scav {
+    /// What they're passing the time with, if they're at it: sat down, or their hands full.
+    pub fn at_rest(&self) -> Option<crate::campworks::Act> {
+        use crate::campworks::Act;
+        let calm = self.posted && !self.aiming && !self.crouch && matches!(self.mode, Mode::Idle);
+        // (A gun won't go over a shoulder with a pack on it.)
+        self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (*a == Act::Sit || self.pack.is_none()))
+    }
+
     pub fn pose(&self, at: Vec3) -> Pose {
-        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots }
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, rest: self.at_rest() }
     }
 
     pub fn stand(&mut self, p: &Pose) {
         (self.yaw, self.pitch, self.look, self.speed) = (p.yaw, p.pitch, Vec2::from_array(p.look), p.speed);
         (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
         [self.reload_t, self.reload_all] = p.reload;
+        self.posted = p.rest.is_some();
+        self.post = p.rest.map(|act| crate::campworks::Post { at: Vec2::ZERO, yaw: p.yaw, act });
     }
 
     /// In and out from behind cover `c`, once they're at it.

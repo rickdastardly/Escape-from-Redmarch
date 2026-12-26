@@ -795,6 +795,16 @@ impl Region {
             r.lands.push(Land { name: leak(&f.name), about: leak(&f.about), at: f.at, places: first..r.places.len(), lakes: wet..wet + f.lakes.len() });
             wet += f.lakes.len();
         }
+        // A fire and a tent for each of those you meet first, facing the shelter.
+        for (i, (_, at)) in crate::folk::ROUND_THE_SHELTER.iter().enumerate() {
+            let f = Frame { at: *at, turn: at.to_angle() - std::f32::consts::FRAC_PI_2 };
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            r.shelves.push(Shelf { frame: f, half: Vec2::new(4.5, 4.0), fade: 9.0, lift: 0.0, base: Base::Own, bay: None });
+            for (build, l, turn) in [(Build::Fire, Vec2::ZERO, 0.0), (Build::Tent, Vec2::new(-3.6 * side, 2.8), -0.9 * side)] {
+                let n = r.sites.len() as u64;
+                r.sites.push(Site { build, at: f.out(l), yaw: f.yaw() + turn, seed: 0xf01c << 32 | n });
+            }
+        }
         r.index();
         r
     }
@@ -1542,6 +1552,24 @@ mod tests {
             });
             println!("CAMP {name} {found:?}");
         }
+    }
+
+    /// Two of each kind of walled camp, as places to stand over the gate and look in.
+    #[test]
+    #[ignore]
+    fn camps_by_trade() {
+        let mut seen = std::collections::HashMap::new();
+        for s in REGION.sites.iter() {
+            let Build::Life(w) = s.build else { continue };
+            let name = format!("{w:?}");
+            let kind = name.split([' ', '{']).next().unwrap_or_default().to_string();
+            let n = seen.entry(kind.clone()).or_insert(0);
+            *n += 1;
+            if *n <= 3 {
+                println!("LIFE {kind} {:.1} {:.1} yaw {:.2}", s.at.x, s.at.y, s.yaw);
+            }
+        }
+        println!("LIFE {seen:?}");
     }
 
     use crate::cities::overlap;

@@ -16,6 +16,7 @@
 
 use crate::{
     ai::{HeldGun, Scav},
+    campworks::Act,
     health::Part,
     items::LootBox,
     physics::Colliders,
@@ -206,6 +207,8 @@ pub enum Hold {
     Heal,
     /// In the left hand, while the right throws.
     Throw,
+    /// Across the knees or over the shoulder, with the hands on something else.
+    Rest(Act),
 }
 
 /// What the brain wants of the body this frame.
@@ -302,6 +305,8 @@ pub struct Motion {
     side: f32,
     low: Spring<f32>,
     kneel: f32,
+    /// Sat down.
+    sit: f32,
     /// The gun: angles (left, up, rolled left) and metres.
     lag: Spring<Vec3>,
     shift: Spring<Vec3>,
@@ -315,6 +320,11 @@ pub struct Motion {
     since: f32,
     from: Bone,
     gun: Bone,
+    /// Where the hands were when that changed, and are.
+    let_go: [Bone; 2],
+    palms: [Bone; 2],
+    /// Seconds this change takes: longer to put a gun down than to shift it.
+    over: f32,
     /// How much of each arm is worked out from the gun.
     arms: f32,
     clock: f32,
@@ -335,6 +345,7 @@ impl Default for Motion {
             side: 0.0,
             low: default(),
             kneel: 0.0,
+            sit: 0.0,
             lag: default(),
             shift: default(),
             bend: default(),
@@ -346,6 +357,9 @@ impl Default for Motion {
             since: 9.0,
             from: (Quat::IDENTITY, Vec3::Y),
             gun: (Quat::IDENTITY, Vec3::Y),
+            let_go: [(Quat::IDENTITY, Vec3::Y); 2],
+            palms: [(Quat::IDENTITY, Vec3::Y); 2],
+            over: CHANGE,
             arms: 0.0,
             clock: 0.0,
         }
@@ -493,6 +507,55 @@ impl Motion {
     }
 }
 
+/// How high the hips are sat on a log, and how far behind the feet.
+const SEAT: (f32, f32) = (0.455, 0.46);
+
+/// A gun turned so that its muzzle points along `f` and its top is towards `up`.
+fn laid(f: Vec3, up: Vec3) -> Quat {
+    let z = -f.normalize();
+    let x = up.cross(z).normalize_or(Vec3::X);
+    Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z))
+}
+
+/// Where a hand is while its owner passes the time: which way it's turned, and the wrist.
+/// `on_gun` is where it'd be holding the gun.
+fn idle_hand(act: Act, i: usize, t: f32, sk: &Skeleton, on_gun: Bone, handgun: bool) -> Bone {
+    let s = if i == 0 { -1.0 } else { 1.0 };
+    // Now and again, for a few seconds at a time.
+    let spell = |every: f32, late: f32| ramp((t * TAU / every + late).sin(), 0.35, 0.75);
+    match act {
+        Act::Sit => {
+            // One on the gun, one on the knee; and out to the fire when it's cold.
+            let knee = sk.pos(LEG[i] + 1);
+            let on_knee = (hand(Vec3::new(-0.25 * s, -0.42, -0.87), Vec3::new(0.0, -0.9, 0.42)), knee + Vec3::new(0.01 * s, 0.075, 0.075));
+            let still = if i == 1 && !handgun { on_gun } else { on_knee };
+            let out = spell(17.0, 0.4) * if i == 1 && !handgun { 0.0 } else { 1.0 };
+            let warm = (hand(Vec3::new(-0.1 * s, 0.62, -0.78), Vec3::new(0.0, -0.78, -0.62)), knee + Vec3::new(-0.05 * s, 0.17 + 0.012 * (t * 1.3).sin(), -0.12));
+            (still.0.slerp(warm.0, out), still.1.lerp(warm.1, out))
+        }
+        Act::Warm => {
+            // Palms to it, and then rubbed together.
+            let rub = spell(9.0, 0.0);
+            let to_and_fro = (t * 13.0).sin() * 0.022 * s * rub;
+            let open = (hand(Vec3::new(-0.15 * s, 0.66, -0.74), Vec3::new(0.0, -0.74, -0.66)), Vec3::new(0.15 * s, 1.08 + 0.01 * (t * 1.1 + s).sin(), -0.36));
+            let shut = (hand(Vec3::new(-0.28 * s, 0.50, -0.82), Vec3::new(-s, -0.05, 0.0)), Vec3::new(0.052 * s, 1.10 + to_and_fro * 0.5, -0.27 - to_and_fro));
+            (open.0.slerp(shut.0, rub), open.1.lerp(shut.1, rub))
+        }
+        Act::Cook if i == 1 => {
+            // Round and round, and a rest.
+            let (go, a) = (1.0 - spell(14.0, 2.0), t * 4.2);
+            (hand(Vec3::new(-0.35, -0.42, -0.84), Vec3::new(-0.90, 0.30, 0.10)), Vec3::new(0.10 + 0.055 * a.cos() * go, 1.13, -0.40 + 0.055 * a.sin() * go))
+        }
+        Act::Cook => (hand(Vec3::new(0.30, -0.45, -0.84), Vec3::new(0.15, -0.85, 0.45)), Vec3::new(-0.22, 1.00, -0.32)),
+        _ => {
+            // At something small on the bench: one hand holds it, the other does the work.
+            let (go, a) = (spell(6.0, 1.0), t * 7.0);
+            let busy = if i == 1 { Vec3::new(0.030 * a.sin(), 0.012 * (a * 0.5).cos(), 0.024 * (a * 0.73).cos()) * go } else { Vec3::new(0.0, 0.0, 0.012 * (t * 0.9).sin()) };
+            (hand(Vec3::new(-0.55 * s, -0.30, -0.78), Vec3::new(-0.45 * s, -0.80, 0.30)), Vec3::new(0.135 * s, 1.04, -0.36) + busy)
+        }
+    }
+}
+
 /// Move a body, from what its clip has it doing (`sk`) to what `c` asks. Hands back where the gun's
 /// grip is and how it's turned, in the scav's space.
 pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -> f32) -> Bone {
@@ -535,6 +598,10 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     m.kneel = (m.kneel + if down { dt / 0.42 } else { -dt / 0.24 }).clamp(0.0, 1.0);
     let kneel = ramp(m.kneel, 0.0, 1.0) * (1.0 - m.walk);
     let low = m.low.x.clamp(0.0, 1.1);
+    let rest = if let Hold::Rest(act) = c.hold { Some(act) } else { None };
+    m.sit = (m.sit + if rest == Some(Act::Sit) { dt / 1.05 } else { -dt / 0.55 }).clamp(0.0, 1.0);
+    // Back over the log first, and then down on to it.
+    let (back, sat) = (ramp(m.sit, 0.0, 0.75), ramp(m.sit, 0.12, 1.0));
 
     // ---- Knocks ----
     if let Some((dir, hard, part)) = c.hit {
@@ -591,6 +658,8 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
         mid.z.clamp(-0.12, 0.16) * 0.45 + 0.03 * (1.0 - m.walk),
     );
     m.dip.step(0.0, 1.8, 0.7, dt);
+    hip.z += SEAT.1 * back;
+    hip.y += (SEAT.0 - hip.y) * sat;
     // The clips turn the hips too, while they're running one way and still coming round to face it.
     let round = hips * w + (off.clamp(-0.9, 0.9) * m.walk) * (1.0 - w);
     let feet_yaw = wrap((m.feet[0].yaw + m.feet[1].yaw) * 0.5 - c.yaw) * 0.5 * (1.0 - m.walk) * w;
@@ -644,8 +713,13 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
         Hold::Heal => 0.28,
         Hold::Reload => 0.10,
         Hold::Throw => -0.22 * wound + 0.34 * thrown,
+        Hold::Rest(Act::Sit) => 0.10 + 0.05 * (t * 0.21).sin(),
+        Hold::Rest(Act::Warm) => -0.10 + 0.04 * (t * 0.33).sin(),
+        Hold::Rest(_) => 0.06 + 0.03 * (t * 0.4).sin(),
         _ => 0.0,
     };
+    // (Getting up or down, the shoulders go forward to keep the feet under you.)
+    fold += 0.55 * (PI * sat).sin();
     let breath = 0.012 * (t * 1.75).sin() * (1.0 + 1.5 * m.walk + c.shaken);
     let tip = m.pitch * 0.55 - fold + breath;
     let side = m.bend.x.y - m.lean.x.x - 0.26 * c.lean * w;
@@ -657,6 +731,10 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     let gaze = match c.hold {
         Hold::Heal => Vec2::new(-0.15, -0.50),
         Hold::Reload => Vec2::new(0.10, -0.32) * ramp(c.reload, 0.05, 0.2) * (1.0 - ramp(c.reload, 0.7, 0.9)),
+        // Into the fire, mostly.
+        Hold::Rest(Act::Sit) => Vec2::new(0.5 * m.look.x, -0.30 + 0.12 * (t * 0.27).sin()),
+        Hold::Rest(Act::Warm) => Vec2::new(0.6 * m.look.x, -0.34),
+        Hold::Rest(_) => Vec2::new(0.25 * m.look.x * ramp((t * 0.19).sin(), 0.5, 0.9), -0.52 + 0.35 * ramp((t * 0.19).sin(), 0.5, 0.9)),
         _ => m.look,
     };
     let nod = (0.10 * m.bend.x.x - 0.5 * m.bend.x.x).clamp(-0.4, 0.4);
@@ -692,15 +770,29 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             (sway * about(0.22, 0.42, 0.38), chest.1 + at)
         }
         Hold::Heal => (sway * about(0.75, -0.55, 0.2), chest.1 + Vec3::new(0.17, -0.33, -0.24)),
+        // On the thigh whatever they're at.
+        Hold::Rest(_) if handgun => (moved * Quat::from_rotation_x(-1.45), sk.pos(PELVIS) + Vec3::new(0.19, -0.10, 0.03)),
+        // Flat across the knees, muzzle to the left.
+        Hold::Rest(Act::Sit) => {
+            let f = Vec3::new(-0.97, 0.03, -0.16).normalize();
+            (laid(f, Vec3::new(0.0, 0.10, 1.0)), sk.pos(PELVIS) + Vec3::new(0.13, 0.155, -0.27))
+        }
+        // On its sling, muzzle down, flat against the back.
+        Hold::Rest(_) => (moved * laid(Vec3::new(-0.42, -0.90, 0.05), Vec3::new(0.9, -0.42, 0.0)), chest.1 + moved * Vec3::new(0.13, 0.03, 0.185)),
         Hold::Throw => (sway * about(-0.25, 0.75, 0.0), chest.1 + Quat::from_rotation_y(twist * 0.5) * Vec3::new(-0.02, -0.28, -0.20)),
     };
-    let pos = pos + if c.hold == Hold::Holster { Vec3::ZERO } else { m.shift.x };
+    let pos = pos + if matches!(c.hold, Hold::Holster | Hold::Rest(_)) { Vec3::ZERO } else { m.shift.x };
     if c.hold != m.hold {
+        let slow = matches!(c.hold, Hold::Rest(_)) || (matches!(m.hold, Hold::Rest(_)) && c.hold == Hold::Carry);
+        m.over = if slow { 0.75 } else if matches!(m.hold, Hold::Rest(_)) { 0.42 } else { CHANGE };
+        m.let_go = m.palms;
         (m.from, m.hold, m.since) = (m.gun, c.hold, 0.0);
     }
     m.since += dt;
-    let u = ramp(m.since / CHANGE, 0.0, 1.0);
-    m.gun = (m.from.0.slerp(rot, u), m.from.1.lerp(pos, u));
+    let u = ramp(m.since / m.over, 0.0, 1.0);
+    // Round the right side of them, to and from the back.
+    let round = Vec3::X * 0.62 * u * (1.0 - u) * 4.0 * ((m.from.1.z - pos.z).abs() / 0.5).min(1.0);
+    m.gun = (m.from.0.slerp(rot, u), m.from.1.lerp(pos, u) + if m.over > CHANGE { round * 0.5 } else { Vec3::ZERO });
     let mut gun = m.gun;
     if c.hold == Hold::Aim {
         // Never further out than the left arm goes: in tighter to the shoulder.
@@ -758,8 +850,14 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
                     let on = a * (1.0 - ramp(c.throw, 0.80, 1.0));
                     to = (to.0.slerp(r, on), to.1.lerp(at, on));
                 }
+                (_, Hold::Rest(act)) => to = idle_hand(act, i, t, sk, to, handgun),
                 _ => {}
             }
+            if m.over > CHANGE && u < 1.0 {
+                let b = m.let_go[i];
+                to = (b.0.slerp(to.0, u), b.1.lerp(to.1, u));
+            }
+            m.palms[i] = to;
             let a = ARM[i];
             let (r, p) = sk.at[a + 2];
             let pole = sk.at[a].0 * Vec3::Y;
@@ -1146,6 +1244,43 @@ mod tests {
         }
     }
 
+    /// Everything they pass the time with, one after another.
+    fn at_ease() -> Vec<Bit> {
+        let rest = |act| Cue { step: true, hold: Hold::Rest(act), ..default() };
+        let still = |secs, cue| Bit { cue, ..bit(secs, Vec2::ZERO) };
+        let bits = [bit(1.0, Vec2::ZERO), still(12.0, rest(Act::Sit)), bit(1.5, Vec2::ZERO), still(9.0, rest(Act::Warm)), still(9.0, rest(Act::Work)), still(9.0, rest(Act::Cook)), bit(1.0, Vec2::ZERO)];
+        bits.into()
+    }
+
+    /// Down on to a log and up again without a jolt; feet out in front, hands somewhere sensible.
+    #[test]
+    fn they_sit_down_and_find_something_to_do() {
+        let (mut was, mut seat, mut quick): (Option<[Vec3; N]>, f32, f32) = (None, 0.0, 0.0);
+        play(&at_ease(), 60.0, |c, m, sk, _, _| {
+            let now: [Vec3; N] = std::array::from_fn(|i| sk.pos(i));
+            if let Some(b) = was {
+                quick = (0..N).map(|i| b[i].distance(now[i]) * 60.0).fold(quick, f32::max);
+            }
+            was = Some(now);
+            if m.sit >= 1.0 {
+                seat = seat.max((sk.pos(PELVIS).y - SEAT.0).abs());
+                for l in LEG {
+                    assert!(now[l + 1].y > 0.36 && now[l + 1].z < now[PELVIS].z - 0.2, "a knee at {}", now[l + 1]);
+                    assert!(now[l + 2].y < 0.2, "a foot at {}", now[l + 2]);
+                }
+            }
+            if matches!(c.hold, Hold::Rest(_)) && m.since > 1.5 {
+                for a in ARM {
+                    let h = now[a + 2];
+                    assert!((0.3..1.35).contains(&h.y) && h.z < now[PELVIS].z, "a hand at {h} in {:?}", c.hold);
+                }
+            }
+        });
+        assert!(seat < 0.06, "the seat is {seat:.2} m out");
+        // That's the hands, snatching the gun back round for a fight.
+        assert!(quick < 6.5, "something moves at {quick:.1} m/s");
+    }
+
     /// They really do step: both feet leave the ground in turn, in every direction.
     #[test]
     fn they_step_whichever_way_they_go() {
@@ -1168,7 +1303,8 @@ mod tests {
     fn it_writes_the_drill() {
         let Ok(path) = std::env::var("HOLDOUT_MOVES") else { return };
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-        play(&drill(), 24.0, |c, _, sk, gun, _| {
+        let which = if std::env::var("HOLDOUT_AT_EASE").is_ok() { at_ease() } else { drill() };
+        play(&which, 24.0, |c, _, sk, gun, _| {
             let turn = Quat::from_rotation_y(c.yaw);
             let mut row = vec![format!("{:?}", c.hold)];
             for (r, p) in sk.at.iter().copied().chain([gun]) {

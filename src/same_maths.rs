@@ -78,6 +78,6 @@ mod tests {
         let sites = tally(r.sites.iter().flat_map(|s| [s.at.x, s.at.y, s.yaw]));
         let roads = tally(r.roads.iter().flat_map(|r| r.points.iter().flat_map(|p| [p.x, p.y])));
         let hills = tally((0..250_000).map(|i| ground.height((i % 500) as f32 * 32.7 - 8170.0, (i / 500) as f32 * 32.7 - 8170.0)));
-        assert_eq!([sites, roads, hills], [9675420006599669833, 6534026491415868754, 9104005569286487416], "sites, roads, hills");
+        assert_eq!([sites, roads, hills], [18060466018031434739, 6534026491415868754, 7926511838579581728], "sites, roads, hills");
     }
 }

@@ -225,7 +225,7 @@ pub static PEOPLE: [Soul; 36] = [
 ];
 
 /// Where those last ones are: inside the country nobody hostile sets foot in (haven.rs).
-const ROUND_THE_SHELTER: [(&str, Vec2); 4] = [("jory", Vec2::new(-24.0, 14.0)), ("peg", Vec2::new(36.0, -14.0)), ("dov", Vec2::new(-22.0, -36.0)), ("kit", Vec2::new(-34.0, 50.0))];
+pub const ROUND_THE_SHELTER: [(&str, Vec2); 4] = [("jory", Vec2::new(-24.0, 14.0)), ("peg", Vec2::new(36.0, -14.0)), ("dov", Vec2::new(-22.0, -36.0)), ("kit", Vec2::new(-34.0, 50.0))];
 
 /// How you and somebody stand.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -470,7 +470,7 @@ fn about(
             continue;
         }
         // Behind you, if they're catching up.
-        let (at, reach, clear) = if follows { (me - Vec2::new(-player.yaw.sin(), -player.yaw.cos()) * 7.0, 4.0, Vec2::splat(1e6)) } else { (at, 4.5, Vec2::splat(1e6)) };
+        let (at, reach, clear) = if follows { (me - Vec2::new(-player.yaw.sin(), -player.yaw.cos()) * 7.0, 4.0, Vec2::splat(1e6)) } else { (at, 4.0, Vec2::splat(1e6)) };
         let Some(at) = crate::homes::room(at, reach, clear, &terrain, &colliders, &mut rng.0) else { continue };
         let e = spawn_for(&mut commands, &assets, &terrain, at, at, false, Role::Scav, Side::Yours, Some(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{}.glb", p.face)))), Some(p.gun), &mut rng.0);
         let label = if ties.folk.get(p.id).is_some_and(|b| b.friend) { format!("Talk to {}", p.name) } else { format!("Talk to {} ({})", p.name, p.was.to_lowercase()) };

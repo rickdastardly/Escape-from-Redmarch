@@ -164,7 +164,7 @@ const DEEP: f32 = 3.4;
 const WIDE: f32 = 4.2;
 
 /// A sheet of cloth: `at` gives where each point of it hangs, from nought to one along and across.
-fn cloth(along: usize, across: usize, repeat: Vec2, both: bool, at: impl Fn(f32, f32) -> Vec3) -> Mesh {
+pub(crate) fn cloth(along: usize, across: usize, repeat: Vec2, both: bool, at: impl Fn(f32, f32) -> Vec3) -> Mesh {
     let (mut pos, mut nrm, mut tan, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for j in 0..=across {
         for i in 0..=along {

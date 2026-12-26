@@ -733,6 +733,15 @@ pub fn spawn_street(
     wares.push(mats.add(StandardMaterial { base_color: Color::srgb(0.62, 0.45, 0.2), metallic: 0.85, perceptual_roughness: 0.38, ..default() }));
     wares.push(flat(Color::srgb(0.17, 0.09, 0.05), 0.55, &mut mats));
     wares.push(flat(Color::srgb(0.07, 0.075, 0.08), 0.7, &mut mats));
+    // Dug earth, and the leaves of what's grown in it: cabbage, potato and bean, and onion.
+    wares.push({
+        let mut m = interior(&tx::FOREST_GROUND, 1.0, true, &mut images);
+        m.base_color = Color::linear_rgb(0.40, 0.30, 0.24);
+        mats.add(m)
+    });
+    for c in [[0.20, 0.28, 0.20], [0.16, 0.235, 0.085], [0.24, 0.31, 0.15]] {
+        wares.push(mats.add(StandardMaterial { base_color: Color::srgb_from_array(c), perceptual_roughness: 0.75, reflectance: 0.2, cull_mode: None, double_sided: true, ..default() }));
+    }
     let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, papers };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;

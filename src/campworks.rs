@@ -71,6 +71,70 @@ impl Works {
     }
 }
 
+/// What somebody does when they've got to where they do it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Act {
+    /// On a log by the fire, gun across their knees.
+    #[default]
+    Sit,
+    /// Hands out to it.
+    Warm,
+    /// Something on a bench or a table in front of them.
+    Work,
+    /// Stirring what's on the stove.
+    Cook,
+    /// Gun in hand, looking out.
+    Guard,
+}
+
+/// Somewhere to be in a camp: where to stand, which way to face, and what for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Post {
+    pub at: Vec2,
+    pub yaw: f32,
+    pub act: Act,
+}
+
+/// The posts at a fire: sat on each of its logs, and stood warming their hands in the gaps.
+fn by_fire(at: Vec2) -> Vec<Post> {
+    let mut all: Vec<Post> = crate::outposts::logs(at)
+        .map(|a| Post { at: Vec2::new(a.sin(), a.cos()) * (crate::outposts::LOG - 0.50), yaw: a, act: Act::Sit })
+        .collect();
+    all.extend([PI * 0.25, -PI * 0.25, PI].map(|a| Post { at: Vec2::new(a.sin(), a.cos()) * 1.38, yaw: a, act: Act::Warm }));
+    all
+}
+
+/// Where people can be at a place in a camp, in the world.
+pub fn posts(site: &crate::region::Site) -> Vec<Post> {
+    use crate::region::Build;
+    // (Facing away from the front of a place is a half turn.)
+    let one = |x: f32, z: f32, yaw: f32, act| vec![Post { at: Vec2::new(x, z), yaw, act }];
+    let mut all = match site.build {
+        Build::Fire => by_fire(site.at),
+        Build::Gateway { .. } => one(1.35, 1.7, 0.0, Act::Guard).into_iter().chain(one(-1.35, 1.7, 0.0, Act::Guard)).collect(),
+        Build::Life(Works::Ops) => one(0.35, 0.62, PI, Act::Work),
+        Build::Life(Works::Armourer) => one(0.1, 0.72, PI, Act::Work),
+        Build::Life(Works::Cookhouse) => one(1.5, 2.28, PI, Act::Cook),
+        Build::Life(Works::Range { .. }) => one(0.3, -0.75, PI, Act::Guard),
+        Build::Life(Works::Cage) => one(-0.6, -0.8, 0.0, Act::Guard),
+        _ => vec![],
+    };
+    let turn = Quat::from_rotation_y(site.yaw);
+    for p in &mut all {
+        p.at = site.at + (turn * Vec3::new(p.at.x, 0.0, p.at.y)).xz();
+        p.yaw += site.yaw;
+    }
+    all
+}
+
+/// The floor of a watchtower standing within `reach` of `at`, and which way it looks.
+pub fn lookout(at: Vec2, reach: f32) -> Option<(Vec2, f32)> {
+    crate::region::REGION.sites_near(at).find(|s| matches!(s.build, crate::region::Build::Watchtower) && s.at.distance(at) < reach).map(|s| (s.at - (Quat::from_rotation_y(s.yaw) * Vec3::Z).xz() * 0.55, s.yaw))
+}
+
+/// How high that floor is above the ground.
+pub const LOOKOUT: f32 = 4.33;
+
 fn timber(b: &Builder) -> Finish {
     (b.kit.boards.clone(), 1.8)
 }
@@ -359,9 +423,95 @@ fn scrap(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
     b.place("tool_chest", o.at(0.25, 0.0, 0.5), o.yaw + rng.random_range(-0.2..0.2), Some(("Stripped parts", 5, 3, LootTable::Industrial, 0.7)), loot);
 }
 
+/// Where dug earth and leaves are among `Kit::wares`.
+const SOIL: usize = 11;
+const LEAVES: usize = 12;
+
+/// What's in a bed.
+#[derive(Clone, Copy, PartialEq)]
+enum Crop {
+    Cabbage,
+    Potato,
+    Onion,
+    Bean,
+}
+
+impl Crop {
+    fn leaf(self) -> usize {
+        LEAVES + match self {
+            Crop::Cabbage => 0,
+            Crop::Potato | Crop::Bean => 1,
+            Crop::Onion => 2,
+        }
+    }
+}
+
+/// One leaf: out from `from` at `turn`, starting `rise` radians up and dropping by `sag` as it goes,
+/// `long` by `wide`, with its sides folded up by `fold`.
+fn leaf(from: Vec3, turn: f32, rise: f32, sag: f32, long: f32, wide: f32, fold: f32) -> Mesh {
+    let (steps, out) = (3, Vec3::new(turn.sin(), 0.0, turn.cos()));
+    let side = Vec3::Y.cross(out);
+    crate::market::cloth(steps, 2, Vec2::ONE, false, |u, v| {
+        let (mut p, n) = (from, (u * 12.0) as usize);
+        for i in 0..=n {
+            let step = if i == n { u - n as f32 / 12.0 } else { 1.0 / 12.0 };
+            let a = rise - sag * i as f32 / 12.0;
+            p += (out * a.cos() + Vec3::Y * a.sin()) * long * step;
+        }
+        // Widest past the middle, and never quite to nothing.
+        let w = wide * 0.5 * (0.16 + 0.84 * (u.powf(0.8) * PI).sin().max(0.0));
+        let s = v * 2.0 - 1.0;
+        p + side * s * w + Vec3::Y * s.abs() * w * fold
+    })
+}
+
+/// A whole plant, standing on the ground.
+fn plant(crop: Crop, rng: &mut StdRng) -> Mesh {
+    let mut leaves = Vec::new();
+    let mut spin = rng.random_range(0.0..TAU);
+    match crop {
+        Crop::Cabbage => {
+            for (n, rise, sag, long, wide) in [(6, 0.35, 0.75, 0.21, 0.20), (5, 0.95, 0.35, 0.17, 0.18), (4, 1.45, -0.55, 0.14, 0.16), (3, 1.7, -0.9, 0.12, 0.13)] {
+                for _ in 0..n {
+                    spin += TAU / n as f32 + rng.random_range(-0.15..0.15);
+                    leaves.push(leaf(Vec3::Y * 0.015, spin, rise + rng.random_range(-0.1..0.1), sag, long * rng.random_range(0.88..1.1), wide, 0.35));
+                }
+                spin += 0.5;
+            }
+        }
+        Crop::Potato => {
+            for i in 0..18 {
+                // Up a few stalks, the young ones at the top.
+                let up = i as f32 / 18.0;
+                spin += 2.4;
+                let from = Vec3::new(spin.sin() * 0.05 * up, 0.03 + 0.24 * up, spin.cos() * 0.05 * up);
+                leaves.push(leaf(from, spin, rng.random_range(0.35..0.75), 1.0, rng.random_range(0.13..0.20) * (1.15 - 0.5 * up), 0.085, 0.25));
+            }
+        }
+        Crop::Onion => {
+            for _ in 0..7 {
+                spin += 2.4;
+                leaves.push(leaf(Vec3::ZERO, spin, rng.random_range(1.15..1.5), rng.random_range(0.3..1.3), rng.random_range(0.26..0.40), 0.022, 0.9));
+            }
+        }
+        Crop::Bean => {
+            for i in 0..5 {
+                spin += 2.4;
+                leaves.push(leaf(Vec3::Y * (i as f32 - 2.0) * 0.07, spin, 0.5, 1.1, rng.random_range(0.09..0.14), 0.085, 0.15));
+            }
+        }
+    }
+    let mut all = leaves.pop().unwrap();
+    for l in &leaves {
+        all.merge(l).unwrap();
+    }
+    all
+}
+
 fn garden(b: &mut Builder, o: &Spot, w: f32, d: f32, rng: &mut StdRng) {
     let (wood, sack) = (timber(b), canvas(b));
-    let soil: Finish = (b.kit.wares[3].clone(), 1.0);
+    let soil: Finish = (b.kit.wares[SOIL].clone(), 1.6);
+    let grown = [Crop::Cabbage, Crop::Potato, Crop::Onion, Crop::Bean].map(|c| (c, b.kit.wares[c.leaf()].clone(), std::array::from_fn::<Mesh, 3, _>(|_| plant(c, rng))));
     // Beds with a path between each, boarded round.
     let n = (w / 1.75).floor().max(1.0) as usize;
     let step = w / n as f32;
@@ -387,25 +537,28 @@ fn garden(b: &mut Builder, o: &Spot, w: f32, d: f32, rng: &mut StdRng) {
                 for s in [-1.0f32, 1.0] {
                     pole(b, o, Vec3::new(x + s * half * 0.75, 0.1, z), Vec3::new(x - s * 0.06, 1.75, z + rng.random_range(-0.03..0.03)), 0.012);
                 }
-                for y in 0..4 {
-                    let (weed, mat) = (b.kit.weeds[rng.random_range(0..b.kit.weeds.len())].clone(), b.kit.weed_mat.clone());
+                for y in 0..10 {
+                    let (_, mat, looks) = &grown[3];
                     let s = if y % 2 == 0 { 1.0 } else { -1.0 };
-                    let up = 0.22 + y as f32 * 0.36;
-                    b.piece(&weed, Transform::from_translation(o.at(x + s * half * 0.75 * (1.0 - up / 1.8), up, z)).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU))).with_scale(Vec3::splat(rng.random_range(1.1..1.5))), mat, false);
+                    let up = 0.24 + (y / 2) as f32 * 0.33 + rng.random_range(-0.06..0.06);
+                    b.piece(&looks[y % 3], Transform::from_translation(o.at(x + s * half * 0.75 * (1.0 - up / 1.8), up, z)).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU))).with_scale(Vec3::splat(rng.random_range(1.0..1.5))), mat.clone(), true);
                 }
             }
             bar(b, o, Vec3::new(x, 1.7, z0 + 0.3), Vec3::new(x, 1.7, z1 - 0.3), 0.02, &wood);
         } else {
-            // Rows of whatever comes up.
-            let (rows, along) = (((half * 2.0) / 0.32).max(1.0) as usize, ((z1 - z0) / 0.34) as usize);
+            // Rows along the ridges, a gap here and there where one's been pulled.
+            let (_, mat, looks) = &grown[[0, 1, 2][i % 3 * 2 % 3]];
+            let apart = if i % 3 == 0 { 0.42 } else { 0.32 };
+            let (rows, along) = (((half * 2.0) / apart).max(1.0) as usize, ((z1 - z0 - 0.3) / apart) as usize);
             for r in 0..rows {
+                let rx = x - half + (r as f32 + 0.5) * half * 2.0 / rows as f32;
+                tilted(b, o, [rx, 0.17, (z0 + z1) * 0.5], Quat::from_rotation_z(PI * 0.25), [0.12, 0.12, z1 - z0 - 0.1], &soil);
                 for k in 0..along {
                     if rng.random_bool(0.12) {
                         continue;
                     }
-                    let (weed, mat) = (b.kit.weeds[(i + r) % b.kit.weeds.len()].clone(), b.kit.weed_mat.clone());
-                    let at = o.at(x - half + (r as f32 + 0.5) * half * 2.0 / rows as f32 + rng.random_range(-0.03..0.03), 0.18, z0 + 0.2 + k as f32 * 0.34 + rng.random_range(-0.03..0.03));
-                    b.piece(&weed, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU))).with_scale(Vec3::splat(rng.random_range(0.75..1.2))), mat, false);
+                    let at = o.at(rx + rng.random_range(-0.03..0.03), 0.235, z0 + 0.25 + k as f32 * apart + rng.random_range(-0.03..0.03));
+                    b.piece(&looks[(r + k) % 3], Transform::from_translation(at).with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU))).with_scale(Vec3::splat(rng.random_range(0.8..1.2))), mat.clone(), true);
                 }
             }
         }

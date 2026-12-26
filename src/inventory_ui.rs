@@ -346,16 +346,16 @@ fn rebuild(
                 return;
             }
             // The character: a picture of you with your equipment slots beside it, and your health.
-            column(p, "CHARACTER", px(506), 0.0, |_| {}, |c| {
+            column(p, "GEAR", px(430), 0.0, |_| {}, |c| {
                 use crate::settings::Action;
                 let key = |a: Action| key_name(&binds, a);
-                // What you wear down one side, you in the middle, and what you carry to work or fight
-                // with down the other.
+                // What you wear and work with down one side, and you beside it. What you fight with is
+                // underneath, and your bags are with what's in them.
                 c.spawn(Node { column_gap: px(8), ..default() }).with_children(|row| {
                     row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
                         gear_slot(col, GearSlot::Weapon(Slot::Head), 92.0, 110.0, &inv, None);
-                        gear_slot(col, GearSlot::Rig, 92.0, 122.0, &inv, None);
-                        gear_slot(col, GearSlot::Backpack, 92.0, 122.0, &inv, None);
+                        gear_slot(col, GearSlot::Weapon(Slot::Axe), 92.0, 122.0, &inv, key(Action::Hatchet));
+                        gear_slot(col, GearSlot::Weapon(Slot::Pick), 92.0, 122.0, &inv, key(Action::Pickaxe));
                     });
                     row.spawn((
                         Node { flex_grow: 1.0, height: px(370), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), overflow: Overflow::clip(), justify_content: JustifyContent::Center, ..default() },
@@ -372,42 +372,30 @@ fn rebuild(
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                     ))
                     .with_children(|f| crate::figure::show(f, portrait.as_deref()));
-                    row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), ..default() }).with_children(|col| {
-                        gear_slot(col, GearSlot::Weapon(Slot::Sidearm), 92.0, 110.0, &inv, key(Action::Pistol));
-                        gear_slot(col, GearSlot::Weapon(Slot::Axe), 92.0, 122.0, &inv, key(Action::Hatchet));
-                        gear_slot(col, GearSlot::Weapon(Slot::Pick), 92.0, 122.0, &inv, key(Action::Pickaxe));
-                    });
                 });
                 c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(2)), ..default() }).with_children(|row| {
-                    gear_slot(row, GearSlot::Weapon(Slot::Primary), 234.0, 88.0, &inv, key(Action::Rifle));
-                    gear_slot(row, GearSlot::Weapon(Slot::Secondary), 234.0, 88.0, &inv, key(Action::Secondary));
+                    gear_slot(row, GearSlot::Weapon(Slot::Primary), 146.0, 88.0, &inv, key(Action::Rifle));
+                    gear_slot(row, GearSlot::Weapon(Slot::Secondary), 146.0, 88.0, &inv, key(Action::Secondary));
+                    gear_slot(row, GearSlot::Weapon(Slot::Sidearm), 92.0, 88.0, &inv, key(Action::Pistol));
                 });
                 c.spawn(Node { height: px(4), ..default() });
                 condition(c, &body, &art, &inv);
             });
             // What you're carrying.
-            column(p, "CARRIED", px(450), 0.0, |_| {}, |c| {
+            column(p, "CARRIED", px(530), 0.0, |_| {}, |c| {
                 c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| container(c, "POCKETS", &inv.pockets, GridRef::Pockets));
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| crate::quick::row(c, &quick, &inv, &binds));
                 });
                 // Your rig, and the pouch beside it.
                 c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() }).with_children(|r| {
-                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| {
-                        if let Some((it, g)) = &inv.rig {
-                            container(c, it.id.def().name, g, GridRef::Rig);
-                        }
-                    });
+                    worn(r, GearSlot::Rig, inv.rig.as_ref(), GridRef::Rig, "Nothing on your chest. A chest rig can be sewn from cloth.", &inv);
                     r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), max_width: px(146), ..default() }).with_children(|c| {
                         container(c, "PRISON POCKET", &inv.pouch, GridRef::Pouch);
                         c.spawn((Text::new("Whatever's in here is still yours if you're killed"), font(11.0), TextColor(MUTED)));
                     });
                 });
-                if let Some((it, g)) = &inv.backpack {
-                    container(c, it.id.def().name, g, GridRef::Backpack);
-                } else {
-                    c.spawn((Text::new("No backpack. Scavs carry them, and you can sew a hiking pack from cloth."), font(12.0), TextColor(MUTED), Node { margin: UiRect::top(px(14)), ..default() }));
-                }
+                worn(c, GearSlot::Backpack, inv.backpack.as_ref(), GridRef::Backpack, "No backpack. Scavs carry them, and you can sew a hiking pack from cloth.", &inv);
             });
             // Loot or crafting.
             if let Some(lb) = lootbox {
@@ -687,10 +675,24 @@ fn section(c: &mut ChildSpawnerCommands, title: &str) {
     c.spawn((Text::new(title), font(11.0), TextColor(MUTED), Node { margin: UiRect::top(px(6)), ..default() }));
 }
 
+/// A bag you're wearing, with its own slot beside what's in it.
+fn worn(p: &mut ChildSpawnerCommands, slot: GearSlot, bag: Option<&(Item, Grid)>, r: GridRef, none: &str, inv: &Inventory) {
+    p.spawn(Node { column_gap: px(8), align_items: AlignItems::FlexStart, ..default() }).with_children(|row| {
+        // Level with the top of the cells.
+        row.spawn(Node { margin: UiRect::top(px(35)), flex_shrink: 0.0, ..default() }).with_children(|t| gear_slot(t, slot, 86.0, 98.0, inv, None));
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|c| match bag {
+            Some((it, g)) => container(c, it.id.def().name, g, r),
+            None => {
+                c.spawn((Text::new(none), font(12.0), TextColor(MUTED), Node { margin: UiRect::top(px(42)), max_width: px(230), ..default() }));
+            }
+        });
+    });
+}
+
 /// Something you're carrying things in: its name, how full it is, a sort button and its cells.
 fn container(c: &mut ChildSpawnerCommands, name: &str, g: &Grid, r: GridRef) {
     let (used, all) = g.used();
-    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Case => 290.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), ..default() }).with_children(|t| {
+    c.spawn(Node { width: px((g.w as f32 * CPX).max(match r { GridRef::Pouch => 0.0, GridRef::Case => 290.0, GridRef::Pockets => 200.0, _ => 230.0 })), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::top(px(if r == GridRef::Pockets { 0.0 } else { 8.0 })), padding: UiRect::new(px(7), px(3), px(2), px(2)), border: UiRect::left(px(2)), min_height: px(21), ..default() }).insert((BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.045)), BorderColor::all(ACCENT.with_alpha(0.55)))).with_children(|t| {
         t.spawn((Text::new(name.to_uppercase()), font(11.0), TextColor(TEXT.with_alpha(0.8))));
         t.spawn(Node { column_gap: px(10), align_items: AlignItems::Center, ..default() }).with_children(|t| {
             t.spawn((Text::new(format!("{used} / {all}")), font(11.0), TextColor(if used == all { Color::srgb(0.95, 0.55, 0.25) } else { MUTED })));
@@ -813,7 +815,7 @@ fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f
 fn card<'a>(l: &'a mut ChildSpawnerCommands, inv: &Inventory, id: ItemId, name: String, note: &str, needs: &[(ItemId, u16)], ok: bool, mark: impl Bundle) -> EntityCommands<'a> {
     let mut e = l.spawn((
         mark,
-        Node { width: px(250), flex_grow: 1.0, max_width: px(330), min_height: px(62), column_gap: px(10), align_items: AlignItems::Center, padding: UiRect::all(px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
+        Node { width: px(222), flex_grow: 1.0, max_width: px(330), min_height: px(62), column_gap: px(10), align_items: AlignItems::Center, padding: UiRect::all(px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
         BackgroundColor(if ok { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.025) }),
         BorderColor::all(if ok { ACCENT.with_alpha(0.8) } else { Color::srgba(1.0, 1.0, 1.0, 0.07) }),
     ));
@@ -2420,6 +2422,9 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
         }
         if f.zoom > 1.0 {
             v.push(("MAGNIFIES".into(), format!("{:.0}x", f.zoom)));
+        }
+        if f.rested < 1.0 {
+            v.push(("KICK LYING DOWN".into(), format!("{:+.0}%", (f.rested - 1.0) * 100.0)));
         }
         if f.length > 0.0 {
             v.push(("LENGTH".into(), format!("+{:.0} cm", f.length * 100.0)));

@@ -1,11 +1,13 @@
 //! The modding screen (K with a gun in hand, or Modify in the inventory): the gun side-on in
 //! front of you, its slots down the left, what it does on the right, and the parts that fit the
-//! chosen slot along the bottom. Hover a part to see what it would change, click to fit it.
+//! chosen slot along the bottom. Hover a part to see what it would change, click to fit it. Pins on
+//! the gun show where each slot is, and the builds along the top fit the best of what you're
+//! carrying in one go.
 
 use crate::{
     Notify, UiMode,
     audio::{Sfx, SfxKind},
-    guns::{in_slot, slots},
+    guns::{GunKit, Goal, PlayerGun, anchor, in_slot, is_magazine, slots, suggest},
     hud::font,
     items::{GridRef, Inventory, Item, ItemId},
     settings::{Action, Binds},
@@ -26,8 +28,13 @@ pub struct Bench {
     pub open: bool,
     /// The chosen slot.
     slot: usize,
-    /// The part under the mouse: `Some(None)` is the factory one.
-    hover: Option<Option<ItemId>>,
+    /// The parts the gun would have on it with whatever is under the mouse.
+    trial: Option<Vec<ItemId>>,
+    /// How far in you've rolled the wheel, 1 is the whole gun, and where the gun's middle has moved
+    /// to for it.
+    zoom: f32,
+    zoom_to: f32,
+    near: f32,
     /// How far the gun has been turned by dragging (yaw, pitch).
     pub spin: Vec2,
     /// Turning by itself towards this, to show the chosen slot.
@@ -46,18 +53,30 @@ impl Bench {
         }
     }
 
+    /// How far in for a screenshot.
+    pub fn close_in(&mut self, zoom: f32) {
+        self.zoom_to = zoom.clamp(1.0, CLOSEST);
+    }
+
     /// Where the gun's view model goes: side-on, its middle in front of you, muzzle right.
     /// `mid` is the middle of the gun in view-model space and `len` its length.
     pub fn pose(&self, mid: Vec3, len: f32) -> Transform {
         let turn = Quat::from_rotation_x(self.spin.y) * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 + self.spin.x);
+        let zoom = self.zoom.clamp(1.0, CLOSEST);
+        // Closer in, it's the chosen slot in the middle, not the gun.
+        let mid = mid + Vec3::Z * (self.near - mid.z) * ((zoom - 1.0) / (CLOSEST - 1.0)) * 0.85;
         let far = (len * 0.84).max(0.34);
         // Turned, its near end looks longer than its far one: move it over so it stays between the
         // panels.
         let (near, across) = (len * 0.5 * self.spin.x.sin(), len * 0.5 * self.spin.x.cos());
-        let over = far * 0.5 * (across / (far - near) - across / (far + near));
+        let over = far * 0.5 * (across / (far - near) - across / (far + near)) / zoom;
+        let far = far / zoom;
         Transform { translation: (Vec3::new(over, far * 0.055, -far) - turn * mid) * SMALL, rotation: turn, scale: Vec3::splat(SMALL) }
     }
 }
+
+/// The furthest the wheel brings it.
+const CLOSEST: f32 = 1.6;
 
 /// How far to turn the gun to show a slot: lights are on its left, muzzle devices show best a
 /// little from the front, stocks from behind.
@@ -81,13 +100,42 @@ fn turn(time: Res<Time>, mut bench: ResMut<Bench>) {
     }
 }
 
+/// Roll the wheel to look closer at the chosen slot.
+fn wheel(time: Res<Time>, mut rolls: MessageReader<bevy::input::mouse::MouseWheel>, mut bench: ResMut<Bench>, inv: Res<Inventory>) {
+    let rolled: f32 = rolls.read().map(|w| w.y.signum()).sum();
+    if !bench.open {
+        return;
+    }
+    if rolled != 0.0 {
+        bench.zoom_to = (bench.zoom_to + rolled * 0.12).clamp(1.0, CLOSEST);
+    }
+    let ease = 1.0 - (-9.0 * time.delta_secs()).exp();
+    if let Some((id, s)) = inv.hand_item().and_then(|i| Some((i.id, slots(i.id).get(bench.slot)?))) {
+        let to = anchor(id, s).z + shift(id).z;
+        if (to - bench.near).abs() > 0.0005 {
+            bench.near += (to - bench.near) * ease;
+        }
+    }
+    if (bench.zoom_to - bench.zoom).abs() > 0.001 {
+        bench.zoom += (bench.zoom_to - bench.zoom) * ease;
+    }
+}
+
+/// From a gun model's own space to its view model's.
+fn shift(gun: ItemId) -> Vec3 {
+    match gun {
+        ItemId::Rifle => Vec3::Z * crate::guns::AK_NOTCH_Z,
+        g => crate::arsenal::model(crate::weapons::HandKind::from_item(g)).map_or(Vec3::ZERO, |m| m.grip()),
+    }
+}
+
 pub struct BenchPlugin;
 
 impl Plugin for BenchPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Bench>()
             .add_systems(Startup, backdrop.after(crate::StartupSet::Player).in_set(crate::StartupSet::Late))
-            .add_systems(Update, (toggle, turn, rebuild, stat_bars, show_backdrop).chain());
+            .add_systems(Update, (toggle, turn, wheel, rebuild, stat_bars, pins, show_backdrop).chain());
     }
 }
 
@@ -108,7 +156,7 @@ fn backdrop(mut commands: Commands, cam: Query<Entity, With<crate::player::Playe
         c.spawn((
             Backdrop,
             Mesh3d(meshes.add(Rectangle::new(9.0, 6.0))),
-            MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::srgb(0.085, 0.09, 0.092), unlit: true, ..default() })),
+            MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::srgb(0.125, 0.132, 0.135), unlit: true, ..default() })),
             Transform::from_xyz(0.0, 0.0, -1.55 * SMALL).with_scale(Vec3::splat(SMALL)),
             Visibility::Hidden,
             NotShadowCaster,
@@ -148,8 +196,9 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<U
     if open != bench.open {
         bench.open = open;
         bench.dirty = open;
-        bench.hover = None;
+        bench.trial = None;
         bench.slot = 0;
+        (bench.zoom, bench.zoom_to) = (1.0, 1.0);
         (bench.spin, bench.aim) = (Vec2::ZERO, None);
         if open {
             // Hands off whatever they were doing.
@@ -198,8 +247,8 @@ fn figures(it: &Item) -> Vec<Figure> {
     v
 }
 
-/// The gun as it would be with `part` (or the factory part) in slot `i`.
-fn with_part(it: &Item, i: usize, part: Option<ItemId>) -> Item {
+/// What would be on the gun with `part` (or the factory part) in slot `i`.
+fn with_part(it: &Item, i: usize, part: Option<ItemId>) -> Vec<ItemId> {
     let mut t = it.clone();
     if let Some(old) = in_slot(&t, i) {
         crate::guns::detach(&mut t, old);
@@ -207,7 +256,7 @@ fn with_part(it: &Item, i: usize, part: Option<ItemId>) -> Item {
     if let Some(p) = part {
         let _ = crate::guns::attach(&mut t, p);
     }
-    t
+    t.mods
 }
 
 #[derive(Component)]
@@ -224,7 +273,7 @@ fn stat_bars(bench: Res<Bench>, inv: Res<Inventory>, mut bars: Query<(&FigureBar
     }
     let Some(it) = inv.hand_item() else { return };
     let now = figures(it);
-    let then = bench.hover.map(|p| figures(&with_part(it, bench.slot, p)));
+    let then = bench.trial.as_ref().map(|m| figures(&Item { mods: m.clone(), ..it.clone() }));
     let look = |i: usize| -> Option<(&Figure, Color)> {
         let n = now.get(i)?;
         let Some(t) = then.as_ref().and_then(|t| t.get(i)) else { return Some((n, TEXT)) };
@@ -264,6 +313,122 @@ struct SlotButton(usize);
 #[derive(Component)]
 struct PartButton(Option<ItemId>);
 
+/// One of the ready-made builds along the top.
+#[derive(Component)]
+struct BuildButton(Goal);
+
+/// The line under the builds that says what the one under the mouse is for.
+#[derive(Component)]
+struct BuildNote;
+
+/// A slot's pin on the gun, and the line from the chosen one to its row.
+#[derive(Component)]
+struct Pin(usize);
+
+#[derive(Component)]
+struct Lead;
+
+const ROW: f32 = 54.0;
+const ROW_GAP: f32 = 6.0;
+const TOP: f32 = 150.0;
+const LEFT: f32 = 44.0;
+const WIDE: f32 = 300.0;
+const PIN: f32 = 13.0;
+
+/// Keeps the pins on their places as the gun turns.
+#[allow(clippy::type_complexity)]
+fn pins(
+    bench: Res<Bench>,
+    inv: Res<Inventory>,
+    (view, ui): (Res<crate::smooth::ViewScale>, Res<UiScale>),
+    cam: Query<(&Camera, &GlobalTransform), With<crate::player::PlayerCamera>>,
+    guns: Query<(&GunKit, &GlobalTransform), With<PlayerGun>>,
+    mut pins: Query<(&Pin, &mut Node, &mut Visibility), Without<Lead>>,
+    mut lead: Query<(&mut Node, &mut UiTransform, &mut Visibility), With<Lead>>,
+) {
+    if !bench.open {
+        return;
+    }
+    let (Some(it), Ok((camera, eye))) = (inv.hand_item(), cam.single()) else { return };
+    let Some((_, gun)) = guns.iter().find(|(k, _)| k.gun == it.id) else { return };
+    let list = slots(it.id);
+    let on_screen = |i: usize| list.get(i).and_then(|s| camera.world_to_viewport(eye, gun.transform_point(anchor(it.id, s))).ok()).map(|p| p / (view.0 * ui.0));
+    for (p, mut n, mut v) in &mut pins {
+        let Some(at) = on_screen(p.0) else {
+            v.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        (n.left, n.top) = (px(at.x - PIN * 0.5), px(at.y - PIN * 0.5));
+        v.set_if_neq(Visibility::Inherited);
+    }
+    let Ok((mut n, mut t, mut v)) = lead.single_mut() else { return };
+    let sel = bench.slot.min(list.len().saturating_sub(1));
+    let Some(to) = on_screen(sel) else {
+        v.set_if_neq(Visibility::Hidden);
+        return;
+    };
+    let from = Vec2::new(LEFT + WIDE, TOP + sel as f32 * (ROW + ROW_GAP) + ROW * 0.5);
+    let d = to - from;
+    let long = (d.length() - PIN * 0.5).max(0.0);
+    let mid = from + d.normalize_or_zero() * long * 0.5;
+    (n.left, n.top, n.width) = (px(mid.x - long * 0.5), px(mid.y - 0.5), px(long));
+    t.rotation = Rot2::radians(d.y.atan2(d.x));
+    v.set_if_neq(Visibility::Inherited);
+}
+
+/// Choose a slot, from its row or its pin.
+fn choose(bench: &mut Bench, inv: &Inventory, slot: usize) {
+    bench.slot = slot;
+    // Back to where a whole turn by hand would leave it, the short way round.
+    let full = std::f32::consts::TAU;
+    bench.spin.x -= ((bench.spin.x + 1.3) / full).round() * full;
+    bench.aim = inv.hand_item().and_then(|i| slots(i.id).get(slot)).map(|s| facing(s.label));
+    bench.trial = None;
+    bench.dirty = true;
+}
+
+/// Put a ready-made build on: what isn't in it goes back in your bags, what is comes out of them.
+#[allow(clippy::too_many_arguments)]
+fn on_build(ev: On<PointerClick>, b: Query<&BuildButton>, mut bench: ResMut<Bench>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, (mut sfx, mut deeds): (MessageWriter<Sfx>, MessageWriter<crate::deeds::Deed>), player: Query<&Transform, With<crate::player::Player>>, mut commands: Commands) {
+    let (Ok(&BuildButton(goal)), Some(uid)) = (b.get(ev.event_target()), inv.hands) else { return };
+    let Some(want) = inv.find(uid).map(|it| suggest(it, goal, |p| inv.count(p) > 0)) else { return };
+    let had = inv.find(uid).map(|it| it.mods.clone()).unwrap_or_default();
+    let mut off = Vec::new();
+    let Some(gun) = inv.find_mut(uid) else { return };
+    for old in had.iter().filter(|m| !want.contains(m)) {
+        off.extend(crate::guns::detach(gun, *old));
+    }
+    // (Taking a mount off brings the sight with it, which may be wanted on the next one.)
+    let mut left: Vec<Item> = off.into_iter().filter_map(|o| inv.add(o)).collect();
+    let mut fitted = 0;
+    for p in want {
+        if inv.find(uid).is_none_or(|g| g.mods.contains(&p)) || inv.count(p) == 0 {
+            continue;
+        }
+        let Some(Ok(more)) = inv.find_mut(uid).map(|g| crate::guns::attach(g, p)) else { continue };
+        inv.take(p, 1);
+        fitted += 1;
+        left.extend(more.into_iter().filter_map(|o| inv.add(o)));
+    }
+    let same = inv.find(uid).is_some_and(|g| g.mods.len() == had.len() && had.iter().all(|m| g.mods.contains(m)));
+    if same {
+        notify.write(Notify(if goal == Goal::Bare { "There's nothing on it to take off".into() } else { "That's the best of what you're carrying for it".into() }));
+        return;
+    }
+    if !left.is_empty() {
+        let at = player.single().map(|t| t.translation).unwrap_or_default();
+        notify.write(Notify("No room in your bags: it's on the ground".into()));
+        crate::inventory_ui::drop_at(&mut commands, at, left);
+    }
+    if fitted > 0 {
+        deeds.write(crate::deeds::Deed::Fitted);
+    }
+    inv.dirty = true;
+    bench.trial = None;
+    bench.dirty = true;
+    sfx.write(Sfx { kind: SfxKind::ItemPlace, at: None });
+}
+
 fn icon_box(p: &mut ChildSpawnerCommands, id: Option<ItemId>, size: f32, dim: bool) {
     p.spawn((Node { width: px(size), height: px(size), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(0.16, 0.17, 0.18, 0.9)), BorderColor::all(EDGE), Pickable::IGNORE)).with_children(|b| {
         if let Some((id, img)) = id.and_then(|i| crate::icons::icon(i).map(|h| (i, h))) {
@@ -273,6 +438,8 @@ fn icon_box(p: &mut ChildSpawnerCommands, id: Option<ItemId>, size: f32, dim: bo
         }
     });
 }
+
+const BUILDS: &str = "Builds: the best of the parts you're carrying, fitted in one go";
 
 fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>, binds: Res<Binds>) {
     if !bench.open || !bench.dirty {
@@ -301,27 +468,86 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                 let round = it.round().map(|r| r.def().name.trim_end_matches(" rounds").to_string()).unwrap_or_default();
                 t.spawn((Text::new(format!("{round}   |   condition {:.0}%", it.condition * 100.0)), font(14.0), TextColor(MUTED), Pickable::IGNORE));
             });
+            // The line and the pins, under everything else.
+            p.spawn((Lead, abs(Node { height: px(1), ..default() }), UiTransform::default(), BackgroundColor(ACCENT.with_alpha(0.55)), Visibility::Hidden, Pickable::IGNORE));
+            for (i, s) in list.iter().enumerate() {
+                let (on, chosen) = (in_slot(it, i).is_some(), i == sel);
+                p.spawn((
+                    Pin(i),
+                    abs(Node { width: px(PIN), height: px(PIN), border: UiRect::all(px(if chosen { 2.0 } else { 1.0 })), border_radius: BorderRadius::MAX, ..default() }),
+                    BackgroundColor(if on { ACCENT.with_alpha(if chosen { 1.0 } else { 0.7 }) } else { Color::srgba(0.03, 0.03, 0.03, 0.75) }),
+                    BorderColor::all(if chosen { TEXT } else { TEXT.with_alpha(0.45) }),
+                    Visibility::Hidden,
+                ))
+                .observe(|ev: On<PointerClick>, b: Query<&Pin>, inv: Res<Inventory>, mut bench: ResMut<Bench>| {
+                    if let Ok(b) = b.get(ev.event_target()) {
+                        choose(&mut bench, &inv, b.0);
+                    }
+                })
+                .with_children(|t| {
+                    if chosen {
+                        t.spawn((Text::new(s.label.to_uppercase()), font(11.0), TextColor(TEXT), abs(Node { left: px(PIN + 5.0), top: px(-3), ..default() }), Pickable::IGNORE));
+                    }
+                });
+            }
+            // Ready-made builds, along the top.
+            p.spawn((abs(Node { right: px(LEFT), top: px(36), flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: px(6), ..default() }), Pickable::IGNORE)).with_children(|c| {
+                c.spawn((Node { column_gap: px(6), ..default() }, Pickable::IGNORE)).with_children(|r| {
+                    let parts = |m: &[ItemId]| m.iter().filter(|m| !list.iter().any(|s| is_magazine(s) && s.takes.contains(m))).count();
+                    for goal in Goal::ALL {
+                        let want = suggest(it, goal, |p| inv.count(p) > 0);
+                        let n = parts(&want);
+                        let worn = (n > 0 || goal == Goal::Bare) && want.len() == it.mods.len() && want.iter().all(|m| it.mods.contains(m));
+                        r.spawn((
+                            BuildButton(goal),
+                            Node { width: px(118), height: px(50), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::axes(px(10), px(4)), row_gap: px(1), border: UiRect { top: px(2), ..UiRect::all(px(1)) }, ..default() },
+                            BackgroundColor(if worn { Color::srgba(0.17, 0.155, 0.11, 0.95) } else { PANEL }),
+                            BorderColor::all(if worn { ACCENT } else { EDGE }),
+                        ))
+                        .observe(|ev: On<PointerOver>, b: Query<&BuildButton>, inv: Res<Inventory>, mut bench: ResMut<Bench>, mut note: Query<&mut Text, With<BuildNote>>| {
+                            let (Ok(b), Some(it)) = (b.get(ev.event_target()), inv.hand_item()) else { return };
+                            bench.trial = Some(suggest(it, b.0, |p| inv.count(p) > 0));
+                            for mut t in &mut note {
+                                t.0 = b.0.note().into();
+                            }
+                        })
+                        .observe(|_: On<PointerOut>, mut bench: ResMut<Bench>, mut note: Query<&mut Text, With<BuildNote>>| {
+                            bench.trial = None;
+                            for mut t in &mut note {
+                                t.0 = BUILDS.into();
+                            }
+                        })
+                        .observe(on_build)
+                        .with_children(|t| {
+                            t.spawn((Text::new(goal.name()), crate::fonts::bold(13.0), TextColor(if worn { ACCENT } else { TEXT }), Pickable::IGNORE));
+                            let what = match (goal, n) {
+                                _ if worn => "as it is now".to_string(),
+                                (Goal::Bare, _) => "strip it".to_string(),
+                                (_, 0) => "no parts for it".to_string(),
+                                (_, 1) => "1 part".to_string(),
+                                (_, n) => format!("{n} parts"),
+                            };
+                            t.spawn((Text::new(what), font(12.0), TextColor(MUTED), Pickable::IGNORE));
+                        });
+                    }
+                });
+                c.spawn((BuildNote, Text::new(BUILDS), font(13.0), TextColor(MUTED), Pickable::IGNORE));
+            });
             // Slots, down the left.
-            p.spawn(abs(Node { left: px(44), top: px(150), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(6), ..default() })).with_children(|c| {
+            p.spawn(abs(Node { left: px(LEFT), top: px(TOP), width: px(WIDE), flex_direction: FlexDirection::Column, row_gap: px(ROW_GAP), ..default() })).with_children(|c| {
                 for (i, s) in list.iter().enumerate() {
                     let on = in_slot(it, i);
                     let locked = s.needs.filter(|n| !it.mods.contains(n));
                     let chosen = i == sel;
                     c.spawn((
                         SlotButton(i),
-                        Node { height: px(56), align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(5), px(4)), border: UiRect { left: px(3), ..UiRect::all(px(1)) }, ..default() },
+                        Node { height: px(ROW), align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(5), px(4)), border: UiRect { left: px(3), ..UiRect::all(px(1)) }, ..default() },
                         BackgroundColor(if chosen { Color::srgba(0.17, 0.155, 0.11, 0.95) } else { PANEL }),
                         BorderColor::all(if chosen { ACCENT } else { EDGE }),
                     ))
                     .observe(|ev: On<PointerClick>, b: Query<&SlotButton>, inv: Res<Inventory>, mut bench: ResMut<Bench>| {
                         if let Ok(b) = b.get(ev.event_target()) {
-                            bench.slot = b.0;
-                            // Back to where a whole turn by hand would leave it, the short way round.
-                            let full = std::f32::consts::TAU;
-                            bench.spin.x -= ((bench.spin.x + 1.3) / full).round() * full;
-                            bench.aim = inv.hand_item().and_then(|i| slots(i.id).get(b.0)).map(|s| facing(s.label));
-                            bench.hover = None;
-                            bench.dirty = true;
+                            choose(&mut bench, &inv, b.0);
                         }
                     })
                     .with_children(|r| {
@@ -338,7 +564,8 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                     });
                 }
             });
-            // Figures, down the right.
+            // Figures, down the right, each with a tick where the gun was when it left the factory.
+            let stock = figures(&Item { mods: suggest(it, Goal::Bare, |_| false), ..it.clone() });
             p.spawn((abs(Node { right: px(44), top: px(150), width: px(310), flex_direction: FlexDirection::Column, row_gap: px(11), padding: UiRect::all(px(18)), border: UiRect::all(px(1)), ..default() }), BackgroundColor(PANEL), BorderColor::all(EDGE), Pickable::IGNORE)).with_children(|c| {
                 for (i, f) in figures(it).into_iter().enumerate() {
                     c.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }, Pickable::IGNORE)).with_children(|r| {
@@ -348,9 +575,13 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                         });
                         r.spawn((Node { height: px(4), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)), Pickable::IGNORE)).with_children(|b| {
                             b.spawn((FigureBar(i), Node { width: percent(f.bar * 100.0), height: percent(100), ..default() }, BackgroundColor(ACCENT.with_alpha(0.75)), Pickable::IGNORE));
+                            if let Some(s) = stock.get(i) {
+                                b.spawn((abs(Node { left: percent(s.bar * 100.0), top: px(-3), width: px(2), height: px(10), ..default() }), BackgroundColor(TEXT.with_alpha(0.6)), Pickable::IGNORE));
+                            }
                         });
                     });
                 }
+                c.spawn((Text::new("|  as it left the factory"), font(11.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
             });
             // Parts for the chosen slot, along the bottom.
             let Some(s) = list.get(sel) else { return };
@@ -360,26 +591,26 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                 c.spawn((Node { column_gap: px(8), ..default() }, Pickable::IGNORE)).with_children(|r| {
                     for part in std::iter::once(None).chain(s.takes.iter().map(|p| Some(*p))) {
                         // (The magazine it was made with is a thing you have or haven't, like the rest.)
-                        let mag = s.label == "Magazine";
+                        let mag = is_magazine(s);
                         let have = part.or(crate::mags::factory(it.id).filter(|_| mag)).map_or(1, |p| inv.count(p));
                         let fitted = on == part;
                         let usable = fitted || have > 0;
                         r.spawn((
                             PartButton(part),
-                            Node { width: px(214), height: px(84), align_items: AlignItems::Center, column_gap: px(10), padding: UiRect::all(px(6)), border: UiRect::all(px(1)), ..default() },
+                            Node { width: px(244), height: px(92), align_items: AlignItems::Center, column_gap: px(10), padding: UiRect::all(px(6)), border: UiRect::all(px(1)), ..default() },
                             BackgroundColor(if fitted { Color::srgba(0.17, 0.155, 0.11, 0.95) } else { PANEL }),
                             BorderColor::all(if fitted { ACCENT } else { EDGE }),
                         ))
-                        .observe(|ev: On<PointerOver>, b: Query<&PartButton>, mut bench: ResMut<Bench>| {
-                            if let Ok(b) = b.get(ev.event_target()) {
-                                bench.hover = Some(b.0);
+                        .observe(|ev: On<PointerOver>, b: Query<&PartButton>, inv: Res<Inventory>, mut bench: ResMut<Bench>| {
+                            if let (Ok(b), Some(it)) = (b.get(ev.event_target()), inv.hand_item()) {
+                                bench.trial = Some(with_part(it, bench.slot, b.0));
                             }
                         })
-                        .observe(|_: On<PointerOut>, mut bench: ResMut<Bench>| bench.hover = None)
+                        .observe(|_: On<PointerOut>, mut bench: ResMut<Bench>| bench.trial = None)
                         .observe(on_part)
                         .with_children(|t| {
                             icon_box(t, part, 70.0, !usable);
-                            t.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(3), width: px(118), ..default() }, Pickable::IGNORE)).with_children(|x| {
+                            t.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(2), width: px(148), ..default() }, Pickable::IGNORE)).with_children(|x| {
                                 x.spawn((Text::new(part.map_or(s.factory.to_string(), |p| p.def().name.to_string())), font(14.0), TextColor(if usable { TEXT } else { MUTED }), Pickable::IGNORE));
                                 let (note, col) = if fitted {
                                     ("fitted".to_string(), ACCENT)
@@ -390,12 +621,15 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                                 } else {
                                     ("not found yet".to_string(), MUTED.with_alpha(0.7))
                                 };
+                                if let Some(p) = part.filter(|_| !mag) {
+                                    x.spawn((Text::new(crate::guns::in_short(p)), font(11.0), TextColor(TEXT.with_alpha(0.62)), Pickable::IGNORE));
+                                }
                                 x.spawn((Text::new(note), font(12.0), TextColor(col), Pickable::IGNORE));
                             });
                         });
                     }
                 });
-                c.spawn((Text::new(format!("Drag to turn the gun   |   click a part to fit it   |   {} or Esc closes", crate::settings::key_name(binds.key(Action::ModRifle)))), font(12.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
+                c.spawn((Text::new(format!("Drag to turn the gun   |   wheel to look closer   |   click a part to fit it   |   {} or Esc closes", crate::settings::key_name(binds.key(Action::ModRifle)))), font(12.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
             });
         })
         .id();
@@ -412,7 +646,7 @@ fn on_part(ev: On<PointerClick>, b: Query<&PartButton>, mut bench: ResMut<Bench>
         return;
     }
     // A magazine is changed for another you're carrying, rounds and all: the fullest of that kind.
-    if crate::guns::slots(gun_id).get(i).is_some_and(|s| s.label == "Magazine") {
+    if crate::guns::slots(gun_id).get(i).is_some_and(is_magazine) {
         let Some(want) = part.or(crate::mags::factory(gun_id)) else { return };
         let best = [GridRef::Rig, GridRef::Pockets, GridRef::Backpack].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|m| m.id == want).max_by_key(|m| m.loaded).map(|m| m.uid);
         let Some(mag) = best else {
@@ -426,7 +660,7 @@ fn on_part(ev: On<PointerClick>, b: Query<&PartButton>, mut bench: ResMut<Bench>
             crate::inventory_ui::drop_at(&mut commands, at, left);
         }
         deeds.write(crate::deeds::Deed::Fitted);
-        bench.hover = None;
+        bench.trial = None;
         bench.dirty = true;
         sfx.write(Sfx { kind: SfxKind::ItemPlace, at: None });
         return;
@@ -457,7 +691,7 @@ fn on_part(ev: On<PointerClick>, b: Query<&PartButton>, mut bench: ResMut<Bench>
         crate::inventory_ui::drop_at(&mut commands, at, left);
     }
     inv.dirty = true;
-    bench.hover = None;
+    bench.trial = None;
     bench.dirty = true;
     sfx.write(Sfx { kind: SfxKind::ItemPlace, at: None });
 }

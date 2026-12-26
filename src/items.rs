@@ -85,6 +85,12 @@ pub enum ItemId {
     ShellTube,
     WeaponLight,
     LaserSight,
+    // Added 26 Dec.
+    HoloSight,
+    LongScope,
+    Brake556,
+    Bipod,
+    HandStop,
     // Added 22 Dec (grenade.rs).
     FragGrenade,
     SmokeGrenade,
@@ -265,9 +271,9 @@ impl ItemId {
             Choke => d("Full choke", "CHOKE", 1, 1, 1, Part, "For the MR-133. Keeps the pattern tight: buckshot reaches half as far again."),
             RailHandguard => d("Railed handguard", "RAILS", 2, 1, 1, Part, "For the AKM. Aluminium, with rails for a foregrip."),
             Foregrip => d("Vertical foregrip", "GRIP", 1, 1, 1, Part, "For the AKM's railed handguard. Less climb, quicker to swing."),
-            SideRail => d("Side-mount rail", "MOUNT", 2, 1, 1, Part, "Clamps to the receiver of the AKM, AK-74M or VSS. Sights go on it."),
-            RedDot => d("Micro red dot", "RED DOT", 1, 1, 1, Part, "Quick to pick up. Needs a side-mount rail on a rifle; fits the MR-133 as it is."),
-            PrismSight => d("4x prism sight", "4x", 2, 1, 1, Part, "Four times magnification with drop marks. Needs a side-mount rail."),
+            SideRail => d("Sight mount", "MOUNT", 2, 1, 1, Part, "A rail that clamps to the receiver of most rifles and submachine guns. Sights go on it."),
+            RedDot => d("Micro red dot", "RED DOT", 1, 1, 1, Part, "Quick to pick up. Needs a sight mount on most guns; fits the M4 and MR-133 as they are."),
+            PrismSight => d("4x prism sight", "4x", 2, 1, 1, Part, "Four times magnification with drop marks. Needs a sight mount on most guns."),
             RubberGrip => d("Rubber pistol grip", "R-GRIP", 1, 1, 1, Part, "For the AKM. Quicker to bring up."),
             FoldingStock => d("Folding metal stock", "STOCK", 2, 1, 1, Part, "For the AKM. Straighter recoil, and a little lighter to handle."),
             PolymerMag => d("7.62 polymer magazine", "PMAG", 1, 2, 1, Magazine, "30 rounds for the AKM. Lighter, and quicker to change."),
@@ -284,6 +290,11 @@ impl ItemId {
             WeaponLight => d("Weapon light", "LIGHT", 1, 1, 1, Part, "Fits any rifle or shotgun. L switches it on, and everyone can see it."),
             FragGrenade => d("Frag grenade", "FRAG", 1, 1, 1, Ammo, "Hold V, let go to throw. 3.6 s fuse, deadly to 5 m, dangerous to 15."),
             SmokeGrenade => d("Smoke grenade", "SMOKE", 1, 1, 1, Ammo, "Hold N, let go to throw. Hides a street's width for 25 seconds."),
+            HoloSight => d("Holographic sight", "HOLO", 1, 1, 1, Part, "A ring and a dot in a wide window. Settles quicker than the irons, and holds steadier than the red dot."),
+            LongScope => d("6x rifle scope", "6x", 3, 1, 1, Part, "Six times magnification with drop marks. Slow to bring up, and at its best lying down."),
+            Brake556 => d("5.56 muzzle brake", "BRAKE", 1, 1, 1, Part, "For the M4 and the L85. A fifth less climb, but louder."),
+            Bipod => d("Folding bipod", "BIPOD", 2, 1, 1, Part, "Clamps under the barrel. Halves the kick when you're lying down or resting the gun on something."),
+            HandStop => d("Hand stop", "STOP", 1, 1, 1, Part, "Under the handguard. Something for the front hand to pull against: less climb and quicker to swing."),
             LaserSight => d("Laser sight", "LASER", 1, 1, 1, Part, "Fits any rifle or shotgun. Tighter shooting from the hip."),
             CannedStew => d("Canned stew", "STEW", 1, 1, 1, Food, "+45 energy."),
             EmptyBottle => d("Empty bottle", "BOTTLE", 1, 2, 1, Resource, "Fill it at the lake."),
@@ -409,6 +420,11 @@ impl ItemId {
             WeaponLight => "A thousand lumens in a hard aluminium body, clamped by the barrel. Rooms and cellars stop being a problem. Being seen becomes one.",
             FragGrenade => "A smooth steel egg with a notched wire coil inside. Get behind something solid: the pieces fly further than you can throw it.",
             SmokeGrenade => "A grey can that pours out thick smoke. Cross a road behind it, or break off a fight that's going badly.",
+            HoloSight => "Battery box, hood and two panes of glass. The ring is easy to find with your heart going, and the dot in the middle of it does the rest.",
+            LongScope => "A hunting scope from before, with somebody's tape still on the bell. Everything past two hundred metres gets a good deal closer, and everything nearer than fifty is a blur.",
+            Brake556 => "Three slanted chambers cut in a steel sleeve. It holds a small rifle almost flat, and whoever's beside you will hate it.",
+            Bipod => "Two sprung legs that fold along the barrel. Get down behind it and let the ground take the kick.",
+            HandStop => "A short raked hook in hard polymer. It tells your hand where to be in the dark, and stops it sliding forward.",
             LaserSight => "A visible red laser in a tan housing, clamped by the barrel. Puts a dot where the gun points, so you needn't get the sights up in a doorway.",
             CannedStew => "Beef stew in a dented tin, years past its date and still the best meal you'll find out here.",
             EmptyBottle => "A plastic bottle with its cap still on. You'd never have kept one before the war.",
@@ -482,8 +498,8 @@ impl ItemId {
     pub fn rarity(self) -> Rarity {
         use ItemId::*;
         match self {
-            GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | M4 | L85 | No4 | Ammo303 | Ammo556 | Rpk74 | Saiga12 | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
-            Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | M1911 | Mp5 | Sterling | M4Mag | No4Mag | M1911Mag | Mp5Mag | SterlingMag | Ammo45 | Vityaz | Stechkin | SaigaMag | VityazMag | StechkinMag | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
+            GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | M4 | L85 | No4 | Ammo303 | Ammo556 | Rpk74 | Saiga12 | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | LongScope | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
+            Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | M1911 | Mp5 | Sterling | M4Mag | No4Mag | M1911Mag | Mp5Mag | SterlingMag | Ammo45 | Vityaz | Stechkin | SaigaMag | VityazMag | StechkinMag | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | HoloSight | Brake556 | Bipod | HandStop | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
             other => if crate::goods::GOODS.iter().any(|g| g.id == other) { crate::goods::find(other).rarity() } else { Rarity::Common },
         }
     }
@@ -555,6 +571,11 @@ impl ItemId {
             WeaponLight => 180,
             SuppressorPistol => 200,
             LaserSight => 210,
+            HoloSight => 310,
+            LongScope => 620,
+            Brake556 => 140,
+            Bipod => 160,
+            HandStop => 70,
             FragGrenade => 85,
             SmokeGrenade => 55,
             RedDot | Mag762x45 | Mag545x45 | SlrMag30 => 240,
@@ -725,6 +746,11 @@ impl ItemId {
             ShellTube => 0.24,
             WeaponLight => 0.14,
             LaserSight => 0.1,
+            HoloSight => 0.28,
+            LongScope => 0.62,
+            Brake556 => 0.1,
+            Bipod => 0.34,
+            HandStop => 0.05,
             FragGrenade => 0.38,
             SmokeGrenade => 0.5,
             CannedStew => 0.45,
@@ -2118,9 +2144,10 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
 }
 
 /// Every gun part, for loot.
-pub const PARTS: [ItemId; 22] = [
+pub const PARTS: [ItemId; 27] = [
     Suppressor762, Suppressor545, SuppressorPistol, MuzzleBrake, Choke, RailHandguard, Foregrip, SideRail, RedDot, PrismSight, RubberGrip, FoldingStock, PolymerMag, Mag762x45,
     Mag545x45, VssMag20, ShellTube, WeaponLight, LaserSight, RailCover, SlrMag30, BlackFurniture,
+    HoloSight, LongScope, Brake556, Bipod, HandStop,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

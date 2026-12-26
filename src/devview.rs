@@ -34,6 +34,9 @@
 //!   whichever pole is) nearest, `factions` opens that page, `friends=<n>` has that many with you,
 //!   and `clash=<side>/<side>` stands three of each across from one another
 //! - `bynode=<Tree|Rock|Ore>` stands you an arm's length from the nearest one, and `chop` swings at it
+//! - `who=<Sit|Warm|Work|Cook|Guard>` puts the nearest person at the nearest place to do that, and you
+//!   in front of them, `round=<radians>` further round
+//! - `press=<KeyF>` holds a key down
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
@@ -61,7 +64,7 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes)).add_systems(PreUpdate, (truck, chop).chain().after(bevy::input::InputSystems));
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -253,6 +256,52 @@ fn truck(
             }
         }
     }
+}
+
+/// `press=`.
+fn press(file: Res<LookFile>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX].into_iter().find(|k| format!("{k:?}") == w));
+    if *down != want {
+        if let Some(k) = down.take() {
+            keys.release(k);
+        }
+        if let Some(k) = want {
+            keys.press(k);
+        }
+        *down = want;
+    }
+}
+
+/// `who=`: somebody passing the time, from close by.
+fn who(file: Res<LookFile>, terrain: Option<Res<Terrain>>, mut scavs: Query<(Entity, &mut crate::ai::Scav, &mut Transform), Without<Player>>, mut player: Query<(&mut Player, &mut Transform)>, mut was: Local<(String, Option<Entity>)>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    if line != was.0 {
+        *was = (line.clone(), None);
+    }
+    let val = |w: &str| line.split_whitespace().find_map(|x| x.strip_prefix(w));
+    let (Some(act), Ok((mut p, mut me)), Some(terrain)) = (val("who="), player.single_mut(), terrain) else { return };
+    let v: Vec<f32> = line.split_whitespace().next().unwrap_or_default().split(',').filter_map(|s| s.parse().ok()).collect();
+    let &[x, z, ..] = v.as_slice() else { return };
+    let from = Vec2::new(x, z);
+    for (_, mut s, _) in &mut scavs {
+        (s.awareness, s.last_seen) = (0.0, None);
+    }
+    if was.1.is_none_or(|e| !scavs.contains(e)) {
+        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))) else { return };
+        let Some((e, mut s, mut t)) = scavs.iter_mut().filter(|(_, s, _)| !s.dead && s.afar.is_none() && s.perch.is_none()).min_by(|a, b| a.2.translation.xz().distance(from).total_cmp(&b.2.translation.xz().distance(from))) else { return };
+        info!("devview: {act} at {} by somebody {:.0} m off", post.at, t.translation.xz().distance(from));
+        t.translation = Vec3::new(post.at.x, terrain.height(post.at.x, post.at.y), post.at.y);
+        (s.goal, s.home, s.mode, s.idle_t) = (t.translation, t.translation, crate::ai::Mode::Idle, 600.0);
+        (s.post, s.posted) = (Some(post), true);
+        was.1 = Some(e);
+    }
+    let Some((_, s, t)) = was.1.and_then(|e| scavs.get(e).ok()) else { return };
+    let round = s.yaw + 0.5 + val("round=").and_then(|r| r.parse().ok()).unwrap_or(0.0);
+    let at = t.translation.xz() + crate::drive::ahead(round) * 2.3;
+    me.translation = Vec3::new(at.x, terrain.height(at.x, at.y).max(t.translation.y - 0.3) + 0.05, at.y);
+    (p.yaw, p.pitch) = (round + std::f32::consts::PI, -0.28);
 }
 
 /// `bynode=` and `chop`.
@@ -475,6 +524,9 @@ fn look(
     }
     if let (Some(slot), Some(it), true) = (val("bench"), inv.hand_item(), bench.open) {
         bench.choose(it.id, &slot.replace('_', " "));
+        if let Some(z) = val("closer").and_then(|z| z.parse().ok()) {
+            bench.close_in(z);
+        }
     }
     if *last == line {
         if stop.is_some() && !vtime.is_paused() {

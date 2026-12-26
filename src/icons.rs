@@ -37,6 +37,7 @@ icons! {
     Rpk74 => "rpk74", Saiga12 => "saiga12", Vityaz => "vityaz", M4 => "m4", L85 => "l85", No4 => "no4", No4Mag => "magno4", Ammo303 => "ammo303", M1911 => "m1911", Mp5 => "mp5", Sterling => "sterling", M4Mag => "magm4", M1911Mag => "magm1911", Mp5Mag => "magmp5", SterlingMag => "magsterling", Ammo556 => "ammo556", Ammo45 => "ammo45", Stechkin => "stechkin", SaigaMag => "magsaiga", VityazMag => "magvityaz", StechkinMag => "magaps",
     MagAkm => "magakm", Mag545x30 => "mag545", VssMag10 => "vssmag10", SlrMag20 => "slrmag20", PistolMag => "magp38", MakarovMag => "magpm",
     VssMag20 => "vssmag20", ShellTube => "shelltube", WeaponLight => "weaponlight", LaserSight => "lasersight",
+    HoloSight => "holosight", LongScope => "longscope", Brake556 => "brake556", Bipod => "bipod", HandStop => "handstop",
     FragGrenade => "fraggrenade", SmokeGrenade => "smokegrenade",
     FuelCan => "fuelcan", ChemistKey => "chemistkey", CrateKey => "cratekey", SafeKey => "safekey",
     EmptyBottle => "emptybottle", LakeWater => "lakewater", HotStew => "hotstew", PineTea => "pinetea",

@@ -7,6 +7,7 @@ use crate::{
     WorldRng,
     ai::{Mode, Role, Scav, ScavAssets, spawn_for},
     factions::{Side, Ties},
+    items::ItemId,
     physics::Colliders,
     player::Player,
     region::REGION,
@@ -241,7 +242,25 @@ fn rouse(
         let h = &mut homes.all[i];
         let role = if h.side == Side::Garrison { Role::Garrison } else { Role::Scav };
         let reach = if h.at.distance(p) < CLEAR + 8.0 { 40.0 } else { 6.0 };
-        for _ in 0..n {
+        for k in 0..n {
+            // One of a camp with a tower is up it.
+            let up = crate::campworks::lookout(h.at, 22.0).filter(|_| k == 0 && n > 1);
+            if let Some((at, yaw)) = up {
+                let at = Vec3::new(at.x, terrain.height(at.x, at.y), at.y);
+                let floor = at + Vec3::Y * crate::campworks::LOOKOUT;
+                let e = spawn_for(&mut commands, &assets, &terrain, at, at, false, role, h.side, None, Some(ItemId::Ak74m), rng);
+                commands.entity(e).queue(move |mut who: EntityWorldMut| {
+                    if let Some(mut s) = who.get_mut::<Scav>() {
+                        (s.perch, s.yaw, s.goal, s.home) = (Some(floor), yaw, floor, floor);
+                    }
+                    if let Some(mut t) = who.get_mut::<Transform>() {
+                        t.translation = floor;
+                    }
+                });
+                h.here.push(e);
+                alive += 1;
+                continue;
+            }
             if let Some(at) = room(h.at, reach, p, &terrain, &colliders, rng) {
                 h.here.push(spawn_for(&mut commands, &assets, &terrain, at, at, false, role, h.side, None, None, rng));
                 alive += 1;

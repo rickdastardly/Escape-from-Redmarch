@@ -875,6 +875,7 @@ fn tell(
             raised: ready,
             reload: [hands.reload.unwrap_or(0.0), hands.reload_total],
             shots: *shots,
+            rest: None,
         },
         gun: held.map(|i| i.id),
         mods: gun.map(|i| i.mods.clone()).unwrap_or_default(),
@@ -1060,7 +1061,7 @@ fn names(
     mut commands: Commands,
     friends: Res<Friends>,
     mode: Res<UiMode>,
-    (cam, view): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>),
+    (cam, view, ui): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>, Res<UiScale>),
     bodies: Query<(&Transform, &Scav)>,
     mut tags: Query<(Entity, &NameTag, &mut Node, &mut Visibility, &mut TextColor)>,
 ) {
@@ -1078,7 +1079,7 @@ fn names(
         let body = friends.body(tag.0).and_then(|b| bodies.get(b).ok());
         let down = body.is_some_and(|b| b.1.dead);
         let at = body.map(|(t, s)| t.translation + if s.dead { Vec3::Y * 0.7 } else { s.skull + Vec3::Y * 0.32 });
-        let on = at.filter(|_| *mode == UiMode::Play).and_then(|p| Some((camera.world_to_viewport(eye, p).ok()? / view.0, p.distance(eye.translation()))));
+        let on = at.filter(|_| *mode == UiMode::Play).and_then(|p| Some((camera.world_to_viewport(eye, p).ok()? / (view.0 * ui.0), p.distance(eye.translation()))));
         vis.set_if_neq(if on.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((s, far)) = on {
             let wide = friends.them[&tag.0].name.chars().count() as f32 * 7.4;
@@ -1320,7 +1321,7 @@ mod tests {
     use super::*;
 
     fn pose(x: f32) -> Pose {
-        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0 }
+        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0, rest: None }
     }
 
     /// Words late by up to 80 ms, a fifth of them lost and some out of order: a friend running
@@ -1403,7 +1404,7 @@ mod tests {
                 shots += 1;
                 say(&line, &Word::Shot(Shot { who: 0, from: [spot[0], spot[1] + 1.45, spot[2] - 0.8], ways: vec![[0.0, 5.0, -850.0]], round: ItemId::Ammo545, gun: ItemId::Ak74m, loud: 150.0 }), false);
             }
-            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots };
+            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots, rest: None };
             say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![ItemId::WeaponLight], down: false, seat, asleep: false, worn: [Some(ItemId::AssaultHelmet), Some(ItemId::PlateCarrier), Some(ItemId::RaidPack)], light: true }), true);
             std::thread::sleep(std::time::Duration::from_millis(50));
         }

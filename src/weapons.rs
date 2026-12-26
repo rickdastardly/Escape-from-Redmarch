@@ -928,7 +928,7 @@ pub(crate) fn aim_and_fire(
             // Holding your breath narrows your focus a touch.
             let focus = if player.breath { 0.93 } else { 1.0 };
             let target = match &stats {
-                Some(_) if hands.scoped() => crate::optics::SCOPE_FOV,
+                Some(_) if hands.scoped() => crate::optics::scope_fov(hands.zoom),
                 Some(s) => base + (s.ads_fov.min(base) * focus - base) * hands.ads,
                 None => base,
             };
@@ -1230,6 +1230,8 @@ pub(crate) fn aim_and_fire(
     player.since_shot = 0.0;
     let stance = 1.0 - 0.18 * player.crouch;
     let stance = (stance + (0.55 - stance) * player.prone) * (1.0 - 0.38 * player.rest);
+    let legs = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).rested);
+    let stance = stance * (1.0 + (legs - 1.0) * player.prone.max(player.rest));
     let tired = 1.0 + 0.35 * (1.0 - vitals.arms / 100.0);
     let hold = stance * tired * player.knack.kick * round.kick * (0.8 + 0.2 * body.shakes().min(2.5)) * if hands.ads > 0.5 { 0.8 } else { 1.0 };
     let climb = (stats.rise * hold * match n { 0 => 1.0, 1..=3 => 1.15, 4..=9 => 0.72, _ => 0.45 }).to_radians();

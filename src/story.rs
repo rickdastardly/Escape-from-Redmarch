@@ -1255,7 +1255,7 @@ fn markers(
     clock: Res<DayClock>,
     mode: Res<UiMode>,
     npcs: Query<(&Npc, &GlobalTransform)>,
-    (cam, view): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>),
+    (cam, view, ui): (Query<(&Camera, &GlobalTransform), With<PlayerCamera>>, Res<crate::smooth::ViewScale>, Res<UiScale>),
     mut marks: Query<(&Marker, &mut Node, &mut Text, &mut TextColor, &mut Visibility)>,
     mut made: Local<bool>,
 ) {
@@ -1273,7 +1273,7 @@ fn markers(
         let offer = (0..story.defs.len()).any(|i| story.status[i] == Status::Available && story.defs[i].giver == person.id);
         let sym = if hand_in { "?" } else if offer { "!" } else { "" };
         let at = npcs.iter().find(|(n, _)| n.0 == m.0).map(|(_, g)| g.translation() + Vec3::Y * 0.85);
-        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok()).map(|p| p / view.0);
+        let screen = at.filter(|p| cgt.translation().distance(*p) < 60.0).and_then(|p| camera.world_to_viewport(cgt, p).ok()).map(|p| p / (view.0 * ui.0));
         let show = *mode == UiMode::Play && !sym.is_empty() && screen.is_some();
         vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(s) = screen {

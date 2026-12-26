@@ -52,7 +52,9 @@ const fn slot_on(label: &'static str, factory: &'static str, takes: &'static [It
 use ItemId::*;
 
 const TACTICAL: &[ItemId] = &[WeaponLight, LaserSight];
-const SIGHTS: &[ItemId] = &[RedDot, PrismSight];
+const SIGHTS: &[ItemId] = &[RedDot, HoloSight, PrismSight, LongScope];
+/// Where there's an iron sight in the way of a long one's eyepiece.
+const SHORT_SIGHTS: &[ItemId] = &[RedDot, HoloSight, PrismSight];
 
 const AKM: &[PartSlot] = &[
     slot("Muzzle", "Slant compensator", &[Suppressor762, MuzzleBrake]),
@@ -69,6 +71,7 @@ const AK74M: &[PartSlot] = &[
     slot("Muzzle", "Muzzle brake", &[Suppressor545]),
     slot("Mount", "None", &[SideRail]),
     slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot("Underbarrel", "None", &[HandStop, Bipod]),
     slot("Magazine", "30-round polymer", &[Mag545x45]),
     slot("Tactical", "None", TACTICAL),
 ];
@@ -88,6 +91,7 @@ const SLR: &[PartSlot] = &[
     slot("Mount", "Pressed top cover", &[RailCover]),
     slot_on("Sight", "Iron sights", SIGHTS, RailCover),
     slot("Furniture", "Walnut", &[BlackFurniture]),
+    slot("Underbarrel", "None", &[Bipod]),
     slot("Magazine", "20-round", &[SlrMag30]),
     slot("Tactical", "None", TACTICAL),
 ];
@@ -101,31 +105,49 @@ const RPK: &[PartSlot] = &[
     slot("Muzzle", "Muzzle brake", &[Suppressor545]),
     slot("Mount", "None", &[SideRail]),
     slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot("Underbarrel", "Its own bipod", &[HandStop]),
     slot("Tactical", "None", TACTICAL),
 ];
 const SAIGA: &[PartSlot] = &[
     slot("Mount", "None", &[SideRail]),
-    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot_on("Sight", "Iron sights", SHORT_SIGHTS, SideRail),
+    slot("Underbarrel", "None", &[HandStop]),
     slot("Tactical", "None", TACTICAL),
 ];
 const VITYAZ: &[PartSlot] = &[
     slot("Muzzle", "Muzzle nut", &[SuppressorPistol]),
     slot("Mount", "None", &[SideRail]),
-    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot_on("Sight", "Iron sights", SHORT_SIGHTS, SideRail),
+    slot("Underbarrel", "None", &[HandStop]),
     slot("Tactical", "None", TACTICAL),
 ];
 const M4A1: &[PartSlot] = &[
-    slot("Muzzle", "Flash hider", &[Suppressor545]),
+    slot("Muzzle", "Flash hider", &[Suppressor545, Brake556]),
     slot("Sight", "Iron sights", SIGHTS),
+    slot("Underbarrel", "None", &[HandStop, Bipod]),
     slot("Tactical", "None", TACTICAL),
 ];
 const L85A2: &[PartSlot] = &[
-    slot("Muzzle", "Flash hider", &[Suppressor545]),
+    slot("Muzzle", "Flash hider", &[Suppressor545, Brake556]),
+    slot("Mount", "Carrying handle", &[SideRail]),
+    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
+    slot("Underbarrel", "None", &[HandStop, Bipod]),
     slot("Tactical", "None", TACTICAL),
 ];
 const MP5A3: &[PartSlot] = &[
     slot("Muzzle", "Three lugs", &[SuppressorPistol]),
+    slot("Mount", "None", &[SideRail]),
+    slot_on("Sight", "Drum sight", SHORT_SIGHTS, SideRail),
+    slot("Underbarrel", "None", &[HandStop]),
     slot("Tactical", "None", TACTICAL),
+];
+const STERLING: &[PartSlot] = &[
+    slot("Mount", "None", &[SideRail]),
+    slot_on("Sight", "Iron sights", SHORT_SIGHTS, SideRail),
+];
+const NO4: &[PartSlot] = &[
+    slot("Mount", "None", &[SideRail]),
+    slot_on("Sight", "Iron sights", SIGHTS, SideRail),
 ];
 const HANDGUN: &[PartSlot] = &[slot("Muzzle", "Bare barrel", &[SuppressorPistol])];
 
@@ -145,6 +167,8 @@ pub fn slots(gun: ItemId) -> &'static [PartSlot] {
         M4 => M4A1,
         Mp5 => MP5A3,
         L85 => L85A2,
+        Sterling => STERLING,
+        No4 => NO4,
         M1911 => HANDGUN,
         Stechkin => HANDGUN,
         _ => &[],
@@ -225,11 +249,13 @@ pub struct Fit {
     pub pattern: f32,
     pub length: f32,
     pub zoom: f32,
+    /// How much of the kick is left lying down or with the gun rested on something.
+    pub rested: f32,
 }
 
 impl Default for Fit {
     fn default() -> Self {
-        Fit { rise: 1.0, side: 1.0, spread: 1.0, hip: 1.0, speed: 1.0, reload: 1.0, handling: 1.0, loud: 1.0, pattern: 1.0, length: 0.0, zoom: 1.0 }
+        Fit { rise: 1.0, side: 1.0, spread: 1.0, hip: 1.0, speed: 1.0, reload: 1.0, handling: 1.0, loud: 1.0, pattern: 1.0, length: 0.0, zoom: 1.0, rested: 1.0 }
     }
 }
 
@@ -248,6 +274,11 @@ pub fn effect(part: ItemId) -> Fit {
         SideRail => Fit { handling: 0.99, ..f },
         RedDot => Fit { handling: 1.12, ..f },
         PrismSight => Fit { spread: 0.92, handling: 0.86, zoom: 4.0, ..f },
+        HoloSight => Fit { rise: 0.97, side: 0.94, handling: 1.08, ..f },
+        LongScope => Fit { spread: 0.84, handling: 0.74, zoom: 6.0, ..f },
+        Brake556 => Fit { rise: 0.79, side: 0.84, handling: 0.97, loud: 1.15, length: 0.023, ..f },
+        Bipod => Fit { handling: 0.93, rested: 0.5, ..f },
+        HandStop => Fit { rise: 0.94, side: 0.9, hip: 0.93, handling: 1.04, ..f },
         RubberGrip => Fit { side: 0.94, handling: 1.07, ..f },
         FoldingStock => Fit { rise: 0.93, side: 0.92, handling: 1.03, ..f },
         PolymerMag => Fit { reload: 0.9, handling: 1.02, ..f },
@@ -281,6 +312,7 @@ pub fn combined(mods: &[ItemId]) -> Fit {
         pattern: a.pattern * b.pattern,
         length: a.length + b.length,
         zoom: a.zoom.max(b.zoom),
+        rested: a.rested * b.rested,
     })
 }
 
@@ -303,6 +335,142 @@ pub fn optic(mods: &[ItemId]) -> Option<ItemId> {
     SIGHTS.iter().copied().find(|s| mods.contains(s))
 }
 
+// ---- Ready-made builds ----------------------------------------------------------------------
+
+/// What you want a gun for: the modding screen fits the best of the parts you have for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goal {
+    Quiet,
+    Long,
+    Close,
+    Steady,
+    Bare,
+}
+
+impl Goal {
+    pub const ALL: [Goal; 5] = [Goal::Quiet, Goal::Long, Goal::Close, Goal::Steady, Goal::Bare];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Goal::Quiet => "QUIET",
+            Goal::Long => "LONG RANGE",
+            Goal::Close => "CLOSE UP",
+            Goal::Steady => "STEADY",
+            Goal::Bare => "FACTORY",
+        }
+    }
+
+    pub fn note(self) -> &'static str {
+        match self {
+            Goal::Quiet => "As little noise as you have the parts for",
+            Goal::Long => "Glass, small groups and a gun that sits still",
+            Goal::Close => "Quick to the shoulder and tight from the hip",
+            Goal::Steady => "The least kick, for holding the trigger down",
+            Goal::Bare => "Everything off, back in your bags",
+        }
+    }
+
+    /// How well a set of parts does it: only ever compared with another set on the same gun.
+    fn score(self, f: &Fit) -> f32 {
+        let (rise, side, hand) = (-f.rise.ln(), -f.side.ln(), f.handling.ln());
+        let glass = if f.zoom > 1.0 { 1.0 } else { 0.0 };
+        match self {
+            Goal::Quiet => -4.0 * f.loud.ln() + 0.5 * rise + 0.3 * side + 0.6 * hand - 0.4 * glass,
+            Goal::Long => 0.8 * f.zoom.ln() - 3.0 * f.spread.ln() - 2.0 * f.pattern.ln() + rise + 0.5 * side - 0.4 * f.rested.ln() + 0.2 * hand,
+            Goal::Close => 3.0 * hand - 1.2 * f.hip.ln() + 0.6 * rise + 0.5 * side - 1.5 * glass,
+            Goal::Steady => 2.0 * rise + 1.5 * side - 0.3 * f.rested.ln() + 0.3 * hand - 0.3 * glass,
+            Goal::Bare => 0.0,
+        }
+    }
+}
+
+/// Whether a slot is for the magazine, which is changed rounds and all (mags.rs).
+pub fn is_magazine(s: &PartSlot) -> bool {
+    s.label == "Magazine"
+}
+
+/// The best parts for `goal` out of those on the gun and those `have` says you've got. Whatever
+/// magazine is in stays in.
+pub fn suggest(it: &Item, goal: Goal, have: impl Fn(ItemId) -> bool) -> Vec<ItemId> {
+    let list = slots(it.id);
+    let stays: Vec<ItemId> = it.mods.iter().copied().filter(|m| list.iter().any(|s| is_magazine(s) && s.takes.contains(m))).collect();
+    if goal == Goal::Bare {
+        return stays;
+    }
+    fn go(list: &[PartSlot], on: &mut Vec<ItemId>, goal: Goal, have: &dyn Fn(ItemId) -> bool, best: &mut (f32, Vec<ItemId>)) {
+        let Some((s, rest)) = list.split_first() else {
+            let score = goal.score(&combined(on));
+            if score > best.0 + 1e-4 {
+                *best = (score, on.clone());
+            }
+            return;
+        };
+        go(rest, on, goal, have, best);
+        if is_magazine(s) || s.needs.is_some_and(|n| !on.contains(&n)) {
+            return;
+        }
+        for &p in s.takes.iter().filter(|p| have(**p)) {
+            on.push(p);
+            go(rest, on, goal, have, best);
+            on.pop();
+        }
+    }
+    let mut best = (f32::MIN, Vec::new());
+    go(list, &mut Vec::new(), goal, &|p| it.mods.contains(&p) || have(p), &mut best);
+    best.1.into_iter().chain(stays).collect()
+}
+
+/// A few words on what a part does, for its tile.
+pub fn in_short(part: ItemId) -> String {
+    let f = effect(part);
+    let mut v: Vec<(f32, String)> = Vec::new();
+    for (name, x) in [("climb", f.rise), ("kick sideways", f.side), ("group size", f.spread), ("from the hip", f.hip), ("noise", f.loud), ("pattern", f.pattern), ("reload", f.reload)] {
+        if (x - 1.0).abs() > 0.025 {
+            v.push(((x - 1.0).abs(), format!("{:+.0}% {name}", (x - 1.0) * 100.0)));
+        }
+    }
+    let ergo = crate::weapons::ergo_points(f.handling);
+    if ergo.abs() >= 1.0 {
+        v.push((ergo.abs() / 80.0, format!("{ergo:+.0} ergonomics")));
+    }
+    if f.zoom > 1.0 {
+        v.push((9.0, format!("{:.0}x closer", f.zoom)));
+    }
+    if f.rested < 1.0 {
+        v.push((9.0, format!("{:+.0}% kick lying down", (f.rested - 1.0) * 100.0)));
+    }
+    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    v.into_iter().take(2).map(|p| p.1).collect::<Vec<_>>().join("\n")
+}
+
+/// Where a slot is on a gun, in the gun model's own space, for the modding screen to point at.
+pub fn anchor(gun: ItemId, s: &PartSlot) -> Vec3 {
+    let grip = if gun == Rifle { RIFLE_GRIP_IN_KIT } else { Vec3::ZERO };
+    let placed = s.takes.iter().find_map(|p| place(gun, *p)).filter(|t| t.translation != Vec3::ZERO).map(|t| t.translation);
+    let (up, along) = match s.label {
+        "Muzzle" => (0.0, -0.03),
+        "Sight" => (0.032, 0.0),
+        "Underbarrel" => (-0.018, 0.0),
+        "Tube" => (0.0, 0.05),
+        _ => (0.0, 0.0),
+    };
+    if let Some(at) = placed {
+        return at + Vec3::new(0.0, up, along);
+    }
+    grip + match s.label {
+        "Magazine" => Vec3::new(0.0, -0.085, -0.155),
+        "Mount" => Vec3::new(0.0, 0.060, -0.030),
+        "Handguard" => Vec3::new(0.0, 0.025, -0.330),
+        "Foregrip" => Vec3::new(0.0, -0.030, -0.300),
+        "Pistol grip" => Vec3::new(0.0, -0.050, 0.015),
+        "Stock" | "Furniture" => Vec3::new(0.0, -0.010, 0.210),
+        _ => Vec3::new(0.0, 0.030, -0.080),
+    }
+}
+
+/// Where the AKM kit's grip is, in the kit's own space.
+const RIFLE_GRIP_IN_KIT: Vec3 = Vec3::new(0.0, -0.064, 0.121);
+
 // ---- Where parts go --------------------------------------------------------------------------
 
 /// Where a part from attachments.glb sits on a gun, in the gun model's own space (the AKM's kit
@@ -313,14 +481,31 @@ pub fn place(gun: ItemId, part: ItemId) -> Option<Transform> {
     Some(match (gun, part) {
         (Rifle, Suppressor762) => at(0.0, -0.0515, -0.462),
         (Rifle, MuzzleBrake) => at(0.0, -0.0515, -0.462),
-        (Rifle, RedDot | PrismSight) => at(-0.005, 0.032, 0.07),
+        (Rifle, RedDot | HoloSight | PrismSight | LongScope) => at(-0.005, 0.032, 0.07),
         (Rifle, WeaponLight | LaserSight) => at(-0.013, -0.0495, -0.395),
         (Ak74m, Suppressor545) => at(0.0, 0.035, -0.578),
         (Rpk74, Suppressor545) => at(0.0, 0.035, -0.743),
         (Rpk74, WeaponLight | LaserSight) => at(0.0, 0.035, -0.645),
         (Saiga12, WeaponLight | LaserSight) => at(0.0, 0.035, -0.508),
         (M4, Suppressor545) => at(0.0, 0.037, -0.5335),
-        (M4, RedDot | PrismSight) => at(0.0, 0.0695, -0.060),
+        (M4, RedDot | HoloSight | PrismSight | LongScope) => at(0.0, 0.0695, -0.060),
+        // Over the flash hider.
+        (M4, Brake556) => at(0.0, 0.037, -0.5335).with_scale(Vec3::new(1.08, 1.08, 1.0)),
+        (L85, Brake556) => at(0.0, 0.042, -0.3990).with_scale(Vec3::new(1.08, 1.08, 1.0)),
+        (M4, Bipod) => at(0.0, 0.037, -0.438),
+        (L85, Bipod) => at(0.0, 0.042, -0.318).with_scale(Vec3::new(1.0, 1.0, 0.8)),
+        (Slr, Bipod) => at(0.0, 0.030, -0.600),
+        (Ak74m, Bipod) => at(0.0, 0.035, -0.536),
+        // In the palm of the front hand, against the handguard.
+        (M4, HandStop) => at(0.0, 0.0095, -0.335),
+        (L85, HandStop) => at(0.0, 0.0042, -0.245),
+        (Mp5, HandStop) => at(0.0, 0.0005, -0.265),
+        (Ak74m | Rpk74 | Saiga12 | Vityaz, HandStop) => at(0.0, 0.0095, -0.330),
+        (L85 | Mp5 | Sterling | No4, SideRail) => Transform::IDENTITY,
+        (L85, RedDot | HoloSight | PrismSight | LongScope) => at(0.0, 0.1120, -0.051),
+        (Mp5, RedDot | HoloSight | PrismSight) => at(0.0, 0.0640, -0.090),
+        (Sterling, RedDot | HoloSight | PrismSight) => at(0.0, 0.0640, -0.085),
+        (No4, RedDot | HoloSight | PrismSight | LongScope) => at(0.0, 0.0780, -0.060),
         (M4, WeaponLight | LaserSight) => at(0.0, 0.037, -0.470),
         (L85, Suppressor545) => at(0.0, 0.042, -0.3990),
         (L85, WeaponLight | LaserSight) => at(0.0, 0.042, -0.345),
@@ -331,17 +516,17 @@ pub fn place(gun: ItemId, part: ItemId) -> Option<Transform> {
         (Vityaz, WeaponLight | LaserSight) => at(0.0, 0.035, -0.428),
         (Stechkin, SuppressorPistol) => at(0.0, 0.0165, -0.1515),
         (Ak74m | Rpk74 | Saiga12 | Vityaz, SideRail) => Transform::IDENTITY,
-        (Ak74m | Rpk74 | Saiga12 | Vityaz, RedDot | PrismSight) => at(0.0, 0.0905, -0.05),
+        (Ak74m | Rpk74 | Saiga12 | Vityaz, RedDot | HoloSight | PrismSight | LongScope) => at(0.0, 0.0905, -0.05),
         (Ak74m, WeaponLight | LaserSight) => at(0.0, 0.035, -0.508),
         // Slides over the flash hider.
         (Aks74u, Suppressor545) => at(0.0, 0.0303, -0.404).with_scale(Vec3::new(1.06, 1.06, 1.0)),
         (Aks74u, WeaponLight | LaserSight) => at(-0.007, 0.0303, -0.34),
         (Vss, SideRail | VssMag20) => Transform::IDENTITY,
-        (Vss, RedDot | PrismSight) => at(0.0, 0.071, -0.05),
+        (Vss, RedDot | HoloSight | PrismSight | LongScope) => at(0.0, 0.071, -0.05),
         (Vss, WeaponLight | LaserSight) => at(-0.009, 0.0186, -0.42),
         (Slr, Suppressor762) => at(0.0, 0.030, -0.722),
         (Slr, RailCover) => Transform::IDENTITY,
-        (Slr, RedDot | PrismSight) => at(0.0004, 0.0722, -0.075),
+        (Slr, RedDot | HoloSight | PrismSight | LongScope) => at(0.0004, 0.0722, -0.075),
         (Slr, WeaponLight | LaserSight) => at(0.0, 0.030, -0.575),
         (Mr133, Choke) => at(0.0, 0.0332, -0.838),
         (Mr133, ShellTube) => at(0.0, 0.0033, -0.679),
@@ -356,18 +541,23 @@ pub fn place(gun: ItemId, part: ItemId) -> Option<Transform> {
 
 /// Height of each sight's line of aim above the rail it stands on.
 pub const DOT_AXIS: f32 = 0.0285;
+const HOLO_AXIS: f32 = 0.034;
 const PRISM_AXIS: f32 = 0.036;
 
 /// Where the eye looks through the sight fitted to a gun, in the gun model's own space.
 pub fn sight_line(gun: ItemId, mods: &[ItemId]) -> Option<Vec3> {
     let sight = optic(mods)?;
-    let axis = if sight == PrismSight { PRISM_AXIS } else { DOT_AXIS };
+    let axis = match sight {
+        PrismSight | LongScope => PRISM_AXIS,
+        HoloSight => HOLO_AXIS,
+        _ => DOT_AXIS,
+    };
     place(gun, sight).map(|t| t.translation + Vec3::Y * axis)
 }
 
 /// How far the muzzle device sticks out past the factory muzzle.
 pub fn muzzle_shift(gun: ItemId, mods: &[ItemId]) -> f32 {
-    let Some((part, len)) = [(Suppressor762, 0.196), (Suppressor545, 0.18), (SuppressorPistol, 0.132), (MuzzleBrake, 0.069), (Choke, 0.05)].into_iter().find(|(p, _)| mods.contains(p)) else { return 0.0 };
+    let Some((part, len)) = [(Suppressor762, 0.196), (Suppressor545, 0.18), (SuppressorPistol, 0.132), (MuzzleBrake, 0.069), (Brake556, 0.064), (Choke, 0.05)].into_iter().find(|(p, _)| mods.contains(p)) else { return 0.0 };
     let stock = match gun {
         Rifle => AK_MUZZLE.z,
         Pistol => -0.318,
@@ -440,6 +630,8 @@ pub struct PartArt {
     file: Handle<Gltf>,
     parts: HashMap<String, Vec<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     dot: (Handle<Mesh>, Handle<StandardMaterial>),
+    /// The holographic sight's ring and the dot inside it.
+    ring: [Handle<Mesh>; 2],
 }
 
 impl PartArt {
@@ -459,6 +651,7 @@ fn load_parts(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResM
             meshes.add(Circle::new(0.0015).mesh().resolution(24).build()),
             mats.add(StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(3.2, 0.1, 0.05), perceptual_roughness: 1.0, reflectance: 0.0, ..default() }),
         ),
+        ring: [meshes.add(Annulus::new(0.0056, 0.0063).mesh().resolution(48).build()), meshes.add(Circle::new(0.0009).mesh().resolution(20).build())],
     });
 }
 
@@ -579,6 +772,9 @@ fn dress_guns(
                     "Magazine_30" => has(SlrMag30),
                     _ => true,
                 };
+            } else if kit.gun == M4 && name == "sight" {
+                // The rear sight comes off the rail for anything you look through.
+                shown = optic(mods).is_none();
             } else if matches!(kit.gun, Ak74m | Rpk74) && name.starts_with("Barrel1_") {
                 // The factory brake comes off for a suppressor.
                 shown = !mods.contains(&Suppressor545);
@@ -612,6 +808,11 @@ fn dress_guns(
                     }
                     for (mesh, mat) in pieces {
                         p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone())));
+                    }
+                    if part == HoloSight {
+                        for m in &art.ring {
+                            p.spawn((Mesh3d(m.clone()), MeshMaterial3d(art.dot.1.clone()), Transform::from_xyz(0.0, HOLO_AXIS, -0.0268), NotShadowCaster));
+                        }
                     }
                     if part == RedDot {
                         p.spawn((Mesh3d(art.dot.0.clone()), MeshMaterial3d(art.dot.1.clone()), Transform::from_xyz(0.0, DOT_AXIS, -0.0232), NotShadowCaster));
@@ -717,6 +918,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn builds_use_what_you_have() {
+        let mut gun = Item::new(Ak74m, 1);
+        gun.mods = vec![Mag545x45, WeaponLight];
+        // Nothing in your bags: only what's on it, and the magazine stays.
+        assert!(suggest(&gun, Goal::Quiet, |_| false).contains(&Mag545x45));
+        assert_eq!(suggest(&gun, Goal::Bare, |_| true), [Mag545x45]);
+        let all = |g| suggest(&gun, g, |_| true);
+        assert!(all(Goal::Quiet).contains(&Suppressor545));
+        assert!(all(Goal::Long).contains(&LongScope) && all(Goal::Long).contains(&SideRail) && all(Goal::Long).contains(&Bipod));
+        assert!(all(Goal::Close).contains(&LaserSight) && all(Goal::Close).contains(&HandStop) && !all(Goal::Close).contains(&LongScope));
+        // Whatever it comes up with goes on, in the order it's given.
+        for g in GUNS {
+            for goal in Goal::ALL {
+                let mut it = Item::new(g, 1);
+                for p in suggest(&it.clone(), goal, |_| true) {
+                    attach(&mut it, p).unwrap();
+                }
+            }
+        }
+        // A sight with nothing to stand on isn't offered.
+        assert!(!suggest(&Item::new(Ak74m, 1), Goal::Long, |p| p == LongScope).contains(&LongScope));
     }
 
     #[test]

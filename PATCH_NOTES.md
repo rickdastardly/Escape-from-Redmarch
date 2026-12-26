@@ -4,6 +4,53 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 26 Dec: somewhere safe to start, demo build 32
+
+**The place you start**
+
+- **Nobody attacks the starting area. Ever.** Nobody hostile lives in it, is sent into it or raids a base there. If you're chased to its edge, they stop and go home.
+- **There are friends to make near by.** Four people have camped within a short walk: Jory, Peg, Dov and Kit. Each has a story and something they need. Help them out and they'll come with you and build.
+- **Your bag stays where you fell,** however many times you die after that. A skull on the map and the mini map shows where each one is.
+
+**Building**
+
+- **Take down anything, whenever you like.** Open the build menu, point at a piece and hold the key. You get back everything it cost. An axe does it too.
+- **Walls and doors can be upgraded,** from timber to iron-bound, stone, steel and armour plate. Each looks different and each is a good deal harder to break.
+- **Flags have been sewn, not printed.** They have seams, eyelets, stitching and weather, and they fly properly.
+
+**Guns**
+
+- **Every gun has a new finish:** steel worn bright on its edges, wood gone dark where it's held, rust and scratches on one that hasn't been looked after.
+- **The modding screen has been thought out again.** Pins on the gun show where each slot is, the wheel brings you in close, every part says what it does, and a mark on each figure shows how the gun left the factory.
+- **Ready-made builds.** Quiet, long range, close up or steady: one click fits the best of the parts you're carrying. Another takes it all off.
+- **New parts:** a holographic sight, a 6x scope, a muzzle brake for the 5.56 rifles, a folding bipod that halves the kick when you lie down, and a hand stop.
+- **Sights go on more guns.** There are mounts for the L85, the MP5, the Sterling and the No 4.
+
+**Staying alive**
+
+- **Choose which wound to treat.** Hold the heal key and roll the wheel.
+- **Surgery has a price.** A limb that's been operated on is weaker until it heals.
+- **A health page beside your gear.** It shows your body with every part on it, what each injury is doing to you, and the medicine you have for it.
+
+**People**
+
+- **Camps have a purpose.** Soldiers have a range, an armourer and a map table. Raiders have a cage and what they've stripped. Growers have a garden and a kitchen, and hunters have hides on racks.
+- **They live in them.** People sit on the logs round the fire, warm their hands, cook, work at the bench and stand guard at the gate. Where there's a tower, there's somebody up it.
+- **Traders know you.** There are four levels of loyalty, things to swap for as well as buy, repairs and other services, and a portrait of each of them.
+- **Every line has been acted again,** by a new voice for each person.
+
+**The country**
+
+- **Colder, quieter colours.** The grass is olive and straw, the light is lower and the shadows have some weight.
+- **More rocks with iron in them,** with rusty bands you can spot from a way off, and a new pickaxe with a proper swing to break them.
+
+**Getting it**
+
+- **A new launcher.** It has a new look, your friends' faces, a settings page and the trailer, and it updates itself.
+- The setup program matches it, and there's a new icon for the game.
+
+---
+
 ### 25 Dec: homes people lived in, demo build 31
 
 **Homes**
