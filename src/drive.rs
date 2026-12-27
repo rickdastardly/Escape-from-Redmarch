@@ -23,7 +23,7 @@ use crate::{
     player::{Player, STAND_EYE},
     region::REGION,
     settings::{Action, Binds, key_name},
-    spring::Spring,
+    spring::{Spring, Swung},
     story::{Objective, Status, Story},
     surface::SurfaceKit,
     terrain::Terrain,
@@ -332,8 +332,10 @@ pub struct Truck {
     /// You've driven it, so you know where it is.
     pub known: bool,
     /// The driver's door: how far open, and whether it's meant to be.
-    door: f32,
+    door: Spring<f32>,
     door_wants: f32,
+    /// Whether it's on its way.
+    door_moves: bool,
     /// Standing still, with something to bump into.
     parked: bool,
     /// Put somewhere else, so it's to be parked afresh.
@@ -562,7 +564,7 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
         commands
             .spawn((
                 Name::new("Pickup"),
-                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: 0.0, door_wants: 0.0, parked: false, shifted: false, theirs: false, lead: None },
+                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: default(), door_wants: 0.0, door_moves: false, parked: false, shifted: false, theirs: false, lead: None },
                 Mesh3d(body.clone()),
                 MeshMaterial3d(paint.clone()),
                 place,
@@ -859,10 +861,14 @@ pub fn roll(
         }
         let mine = aboard && !driving.ride;
         let lead = t.lead.filter(|_| !mine);
-        t.door += (t.door_wants - t.door) * (dt * 7.0).min(1.0);
+        let to = t.door_wants;
+        let swung = t.door.swing(to, 1.25, dt);
+        t.door_moves = swung != Swung::Still;
+        if swung == Swung::Shut {
+            sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!aboard).then_some(tr.translation) });
+        }
         if t.door_wants > 0.0 && (!aboard || driving.since > 0.65) && driving.since > 0.45 {
             t.door_wants = 0.0;
-            sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!aboard).then_some(tr.translation) });
         }
         let driven = chauffeur.as_ref().filter(|c| t.n == c.n);
         if !mine && driven.is_none() {
@@ -1152,7 +1158,7 @@ fn turn_parts(
     mut parts: ParamSet<(Query<(&Wheel, &mut Transform)>, Query<&mut Transform, With<SteeringWheel>>, Query<&mut Transform, With<DriversDoor>>)>,
 ) {
     for (e, t, kids) in &trucks {
-        if t.parked && t.door < 0.002 {
+        if t.parked && !t.door_moves {
             continue;
         }
         let m = &t.go;
@@ -1172,7 +1178,7 @@ fn turn_parts(
             } else if let Ok(mut tr) = parts.p1().get_mut(*kid) {
                 tr.rotation = steering(m.steer * GEARING);
             } else if let Ok(mut tr) = parts.p2().get_mut(*kid) {
-                tr.rotation = Quat::from_rotation_y(-1.05 * t.door);
+                tr.rotation = Quat::from_rotation_y(-1.05 * t.door.x);
             }
         }
     }
@@ -1458,7 +1464,7 @@ impl Garage<'_, '_> {
             let saved = all.iter().find(|s| s.n == t.n);
             let (at, yaw) = saved.map_or((at, yaw), |s| (s.at, s.yaw));
             (t.fuel, t.hp, t.known) = saved.map_or((LEFT[t.n].2, 72.0, false), |s| (s.fuel, s.hp, s.known));
-            (t.engine, t.crank, t.lights, t.parked, t.door, t.door_wants) = (false, 0.0, false, false, 0.0, 0.0);
+            (t.engine, t.crank, t.lights, t.parked, t.door, t.door_wants) = (false, 0.0, false, false, default(), 0.0);
             t.go = Motion { at, yaw, gear: 1, y: terrain.height(at.x, at.y), ..default() };
             let floor = under(&t.go, terrain, None);
             t.go.sit(floor, Vec2::ZERO, 1.0 / 60.0);

@@ -53,9 +53,11 @@ enum Look {
 /// The bags as they stand on the ground (tools/build_dropped.py), and first aid and food.
 pub const BAGS: &str = "items/ground.glb";
 const AID: &str = "items/aid.glb";
+/// The rest of the food, field glasses and tripwires (tools/build_snacks.py).
+const SNACKS: &str = "items/snacks.glb";
 
 #[derive(Resource)]
-struct Lying([Handle<Gltf>; 2]);
+struct Lying([Handle<Gltf>; 3]);
 
 /// How a small thing lies: what it's called in the file, whether it's on its side (about x, or about
 /// z) or stands, and how high its middle is then.
@@ -74,6 +76,17 @@ fn small(id: ItemId) -> Option<(&'static str, Vec3, f32)> {
         PineTea => ("Tea", up, 0.095),
         CannedStew => ("Can", up, 0.054),
         Crackers => ("Crackers", about_x, 0.023),
+        Chocolate => ("Chocolate", about_x, 0.006),
+        Jerky => ("Jerky", about_x, 0.010),
+        Peaches => ("Peaches", up, 0.054),
+        MilkTin => ("Milk", up, 0.041),
+        Honey => ("Honey", up, 0.052),
+        Lemonade => ("Lemonade", up, 0.059),
+        Potatoes => ("Potato", about_z, 0.032),
+        Cabbage => ("Cabbage", up, 0.050),
+        Beetroot => ("Beet", about_x, 0.057),
+        FieldGlasses => ("Glasses", about_x, 0.032),
+        TripMine => ("Mine", about_x, 0.073),
         _ => return None,
     })
 }
@@ -82,7 +95,7 @@ pub struct DropsPlugin;
 
 impl Plugin for DropsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID)])));
+        app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID), server.load(SNACKS)])));
         app.add_systems(Update, (put_down, pick_up, settle, surface, show, name, clear_empty).chain());
     }
 }
@@ -302,7 +315,7 @@ fn show(
     if bags.is_empty() {
         return;
     }
-    let (Some(ground), Some(aid)) = (gltfs.get(&lying.0[0]), gltfs.get(&lying.0[1])) else { return };
+    let (Some(ground), Some(aid), Some(snacks)) = (gltfs.get(&lying.0[0]), gltfs.get(&lying.0[1]), gltfs.get(&lying.0[2])) else { return };
     for (e, b, pack, shown) in &bags {
         let want = look(b, pack);
         if shown.is_some_and(|s| s.0 == want) || (shown.is_some() && b.grid.items.is_empty()) {
@@ -359,7 +372,7 @@ fn show(
             Look::Aid(name) => {
                 let Some((_, about, lift)) = b.grid.items.first().and_then(|p| small(p.item.id)) else { continue };
                 let turn = if about == Vec3::ZERO { Quat::IDENTITY } else { Quat::from_axis_angle(about, FRAC_PI_2) };
-                (named(AID, name, aid, &meshes, &server), Transform::from_xyz(0.0, lift, 0.0).with_rotation(turn))
+                (if snacks.named_nodes.contains_key(*name) { named(SNACKS, name, snacks, &meshes, &server) } else { named(AID, name, aid, &meshes, &server) }, Transform::from_xyz(0.0, lift, 0.0).with_rotation(turn))
             }
             Look::Prop(name) => {
                 let Some(p) = props.as_ref().and_then(|p| p.0.props.get(name)) else { continue };
@@ -518,7 +531,7 @@ mod tests {
             let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
             String::from_utf8_lossy(&b[20..20 + n]).into_owned()
         };
-        let (bags, aid, worn) = (names(BAGS), names(AID), format!("{} {}", names("characters/worn.glb"), names("characters/gear.glb")));
+        let (bags, aid, worn) = (names(BAGS), names(AID) + &names(SNACKS), format!("{} {}", names("characters/worn.glb"), names("characters/gear.glb")));
         let has = |text: &str, name: &str| assert!(text.contains(&format!("\"name\":\"{name}\"")), "no {name}");
         for name in ["Duffel", "RaidPack", "FieldRucksack"] {
             has(&bags, name);

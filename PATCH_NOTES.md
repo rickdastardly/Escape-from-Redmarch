@@ -4,6 +4,27 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 27 Dec: the next build
+
+**Put right**
+
+- **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.
+- **Grass next to a floor you've laid doesn't flicker.**
+
+**How things move**
+
+- **Eating and drinking has something to see for all of it.** You bite, chew and tip up whatever it is, and it's the thing itself in your hand.
+- **A hammer in your hand while you build**, and it comes down when something goes up.
+- **Storage boxes open.** The lid lifts, you can see there are things in it, and it drops shut behind you.
+- **Doors have weight.** They take a moment to get going, carry a little past where they stop, and shut with a knock. Doors in houses make a sound now.
+- **Your view rises and falls once for every step.** It was doing it twice, so walking looked jittery.
+- **Lying down and getting up** starts slowly and settles, slower with a lot on your back.
+- **A hand comes up for the night goggles**, field glasses are lifted to your eyes in both hands, and setting a tripwire shows you staking it out.
+- **Everybody else has weight as well.** They get going, stop and turn instead of doing it all at once, keep in step from a walk to a run, and go on for a pace or two when they're shot on the run.
+- **Dropped food, field glasses and tripwires** lie there as themselves.
+
+---
+
 ### 26 Dec: names on the list, demo build 33
 
 **Put right**

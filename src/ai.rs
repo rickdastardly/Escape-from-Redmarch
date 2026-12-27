@@ -11,6 +11,7 @@ use crate::{
     physics::{ColKind, Colliders},
     player::{Player, PlayerCamera},
     sky::{DayClock, ExposureState},
+    spring::Spring,
     terrain::Terrain,
     weapons::{FxAssets, Gunshot, HandKind, gun, spawn_flash_light, spawn_muzzle_flash},
 };
@@ -95,6 +96,10 @@ pub struct Scav {
     pub shaky: f32,
     /// Just been hit: rocked back and thrown off for a moment.
     pub flinch: f32,
+    /// Metres a second along the ground, and radians a second round. A body has weight: it takes a
+    /// moment to get going, to stop and to turn, and it goes on a little when its legs give way.
+    going: Vec3,
+    turning: f32,
     /// The last round to hit them was yours.
     pub by_player: bool,
     /// How many times you've hit them, and from how far the last time.
@@ -295,6 +300,8 @@ impl Scav {
             lame: 0.0,
             shaky: 0.0,
             flinch: 0.0,
+            going: Vec3::ZERO,
+            turning: 0.0,
             by_player: false,
             frags: 0,
             frag_cd: 0.0,
@@ -515,6 +522,7 @@ pub struct ScavAssets {
     bodies: Vec<Handle<WorldAsset>>,
     graph: Handle<AnimationGraph>,
     clips: Vec<AnimationNodeIndex>,
+    moves: Vec<Handle<AnimationClip>>,
     /// The modular AKM kit (each scav fits a random set of parts) and textured pistol parts,
     /// both in "grip space" (grip at the origin, barrel along -Z).
     rifle: Handle<WorldAsset>,
@@ -698,11 +706,13 @@ fn setup_assets(
     // All Rocketbox characters share one skeleton, so one set of clips drives every variant.
     let clips = [CLIP_AIM, CLIP_AIM_CROUCH, CLIP_CROUCH, CLIP_IDLE, CLIP_RUN, CLIP_WALK].map(|i| server.load(GltfAssetLabel::Animation(i).from_asset(files[0])));
     let more = (0..6).map(|i| server.load(GltfAssetLabel::Animation(i).from_asset("characters/scav_clips.glb")));
-    let (graph, nodes) = AnimationGraph::from_clips(clips.into_iter().chain(more));
+    let moves: Vec<Handle<AnimationClip>> = clips.into_iter().chain(more).collect();
+    let (graph, nodes) = AnimationGraph::from_clips(moves.iter().cloned());
     commands.insert_resource(ScavAssets {
         bodies,
         graph: graphs.add(graph),
         clips: nodes,
+        moves,
         rifle,
         others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
@@ -1664,7 +1674,11 @@ fn act(
             (want, s.cover) = (Vec3::ZERO, None);
         }
         // Move.
-        let step = want * speed * (1.0 - s.lame) * (1.0 - 0.8 * s.flinch) * dt;
+        let to = want * speed * (1.0 - s.lame) * (1.0 - 0.8 * s.flinch);
+        // (Quicker to stop than to get going, or they'd run out past the cover they were making for.)
+        let secs = if to.length_squared() < s.going.length_squared() { 0.07 } else { 0.15 };
+        s.going = if s.perch.is_some() || to == Vec3::ZERO && s.going.length_squared() < 0.0025 { Vec3::ZERO } else { to + (s.going - to) * (-dt / secs).exp() };
+        let step = s.going * dt;
         let mut next = pos + step;
         colliders.resolve(&mut next, 0.32, 1.8);
         if !terrain.in_play_area(next.x, next.z) || terrain.height(next.x, next.z) < terrain.water_at(next.x, next.z) - 0.6 {
@@ -1730,7 +1744,11 @@ fn act(
             let mut dyaw = target_yaw - s.yaw;
             while dyaw > std::f32::consts::PI { dyaw -= std::f32::consts::TAU; }
             while dyaw < -std::f32::consts::PI { dyaw += std::f32::consts::TAU; }
-            s.yaw += dyaw * (dt * 6.0).min(1.0);
+            let mut round = Spring { x: 0.0, v: s.turning };
+            round.step(dyaw, 1.45, 1.0, dt);
+            (s.yaw, s.turning) = (s.yaw + round.x, round.v);
+        } else {
+            s.turning = 0.0;
         }
         tr.rotation = Quat::from_rotation_y(s.yaw);
         // Eyes: on what they're fighting, on a noise they aren't sure of, or here and there.
@@ -1972,16 +1990,30 @@ pub fn lie(commands: &mut Commands, e: Entity, boss: Option<&str>, left: LootBox
 
 fn animate(
     time: Res<Time>,
-    terrain: Res<Terrain>,
-    a: Res<ScavAssets>,
-    mut scavs: Query<(&mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>)>,
+    (terrain, colliders): (Res<Terrain>, Res<Colliders>),
+    (a, all): (Res<ScavAssets>, Res<Assets<AnimationClip>>),
+    mut scavs: Query<(Entity, &mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    for (mut s, mut tr, mut vis, rig) in &mut scavs {
+    let long = |clip: usize| a.moves.get(clip).and_then(|h| all.get(h)).map_or(1.0, |c| c.duration().max(0.05));
+    for (e, mut s, mut tr, mut vis, rig) in &mut scavs {
         if s.dead {
             // Go down, then stay down, lying with the slope.
             if s.death_t < 1.0 {
                 s.death_t = (s.death_t + time.delta_secs() / 0.9).min(1.0);
+                // Shot on the run, they go down over the next couple of steps, not on the spot.
+                if s.going != Vec3::ZERO && s.afar.is_none() {
+                    let was = tr.translation;
+                    s.going *= (-time.delta_secs() * 5.5).exp();
+                    let mut next = was + s.going * time.delta_secs();
+                    colliders.resolve(&mut next, 0.32, 1.8);
+                    next.y = terrain.height(next.x, next.z).max(colliders.floor_under(next, 0.3, 0.5).unwrap_or(f32::MIN));
+                    if (next.y - was.y).abs() < 0.3 {
+                        tr.translation = next;
+                    } else {
+                        s.going = Vec3::ZERO;
+                    }
+                }
                 let lie = Quat::from_rotation_arc(Vec3::Y, terrain.normal(tr.translation.x, tr.translation.z));
                 let level = (terrain.height(tr.translation.x, tr.translation.z) - tr.translation.y).abs() > 0.12;
                 let k = if level { 0.0 } else { s.death_t * s.death_t };
@@ -2020,7 +2052,18 @@ fn animate(
         };
         let node = a.clips[clip];
         if rig.clip != clip {
-            transitions.play(&mut player, node, std::time::Duration::from_secs_f32(BLEND_SECS)).repeat();
+            // From a walk into a run and back it's the same foot that comes down next. And people
+            // standing about don't all breathe together.
+            let from = if [CLIP_RUN, CLIP_WALK, CLIP_CARRY_RUN, CLIP_CARRY_WALK].contains(&clip) {
+                let was = rig.clip;
+                let gait = [CLIP_RUN, CLIP_WALK, CLIP_CARRY_RUN, CLIP_CARRY_WALK].contains(&was);
+                player.animation(a.clips[was.min(a.clips.len() - 1)]).filter(|_| gait).map_or(0.0, |p| (p.seek_time() / long(was)).fract())
+            } else if [CLIP_IDLE, CLIP_CARRY_IDLE].contains(&clip) {
+                (e.index_u32() as f32 * 0.381).fract()
+            } else {
+                0.0
+            };
+            transitions.play(&mut player, node, std::time::Duration::from_secs_f32(BLEND_SECS)).repeat().seek_to(from * long(clip));
             rig.clip = clip;
         } else {
             // Not seen until they're moving: the model stands with its arms out before that.

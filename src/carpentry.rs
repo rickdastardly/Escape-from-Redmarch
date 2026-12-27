@@ -718,7 +718,9 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
         }
         Piece::Storage if make == Make::Steel => {
             // Plate, folded and welded: pressed ribs down the sides, a lid with a lip, two catches.
-            w.of(Stuff::Steel).block(Vec3::new(-0.5, 0.045, -0.29), Vec3::new(0.5, 0.5, 0.29), 0.8, false, 0.86);
+            for (lo, hi) in [([-0.5, 0.045, -0.29], [0.5, 0.075, 0.29]), ([-0.5, 0.045, -0.29], [0.5, 0.5, -0.27]), ([-0.5, 0.045, 0.27], [0.5, 0.5, 0.29]), ([-0.5, 0.045, -0.27], [-0.48, 0.5, 0.27]), ([0.48, 0.045, -0.27], [0.5, 0.5, 0.27])] {
+                w.of(Stuff::Steel).block(lo.into(), hi.into(), 0.8, false, 0.86);
+            }
             w.of(Stuff::Steel).block(Vec3::new(-0.52, 0.505, -0.31), Vec3::new(0.52, 0.6, 0.31), 0.8, true, 1.0);
             for s in [-1.0f32, 1.0] {
                 for x in [-0.36, -0.12, 0.12, 0.36] {
@@ -767,6 +769,7 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
             for i in 0..3 {
                 w.of(Stuff::Planks).board(Vec3::new(0.0, 0.57, -0.213 + i as f32 * 0.213), Vec3::new(1.06, 0.04, 0.206), id);
             }
+            w.of(Stuff::Planks).board(Vec3::new(0.0, 0.04, 0.0), Vec3::new(0.97, 0.03, 0.53), id);
             // Straps over the lid, a hasp, and carrying handles.
             for x in [-0.3, 0.3] {
                 w.bar(Vec3::new(x - 0.025, 0.588, -0.325), Vec3::new(x + 0.025, 0.594, 0.325));
@@ -1199,6 +1202,37 @@ fn workbench(w: &mut Work) {
     w.of(Stuff::Planks).board(Vec3::new(-0.35, 0.36, 0.0), Vec3::new(0.5, 0.22, 0.34), id);
 }
 
+/// Where a storage box's lid hangs.
+pub const LID: Vec3 = Vec3::new(0.0, 0.552, -0.31);
+
+/// A storage box that opens: the box, its lid measured from `LID`, and what shows when there's
+/// something in it.
+pub fn storage_box(make: Make) -> [Vec<(Stuff, Mesh)>; 3] {
+    let (mut under, mut lid) = (Vec::new(), Vec::new());
+    for (stuff, mesh) in shape(Piece::Storage, make, 1.0) {
+        let Some((of, idx, bounds, _)) = crate::gun_anim::pieces(&mesh) else { continue };
+        // Whatever's on top goes with it, and the straps that hang down in front.
+        let lifts = |i: u32| {
+            let (lo, hi) = bounds[i as usize];
+            lo.y >= 0.5 || hi.y > 0.556 && lo.z > 0.29
+        };
+        for (to, up) in [(&mut under, false), (&mut lid, true)] {
+            if (0..bounds.len() as u32).any(|i| lifts(i) == up) {
+                let part = crate::gun_anim::only(&mesh, &idx, &of, |i| lifts(i) == up);
+                to.push((stuff, if up { part.translated_by(-LID) } else { part }));
+            }
+        }
+    }
+    let mut w = Work::default();
+    let f = w.of(Stuff::Sack);
+    for (x, z, yaw, size) in [(-0.27, -0.10, 0.2, [0.36, 0.22, 0.28]), (-0.22, 0.14, -0.3, [0.40, 0.18, 0.22]), (0.16, 0.02, 0.1, [0.34, 0.26, 0.42])] {
+        f.bag(Vec3::new(x, 0.20, z), size.into(), yaw, Vec3::new(0.62, 0.60, 0.50));
+    }
+    w.of(Stuff::Planks).board(Vec3::new(0.39, 0.19, -0.04), Vec3::new(0.14, 0.22, 0.34), Quat::from_rotation_y(0.06));
+    w.of(Stuff::Iron).pole(Vec3::new(0.02, 0.36, -0.2), Vec3::new(-0.16, 0.33, 0.2), 0.02, 0.02);
+    [under, lid, w.done()]
+}
+
 /// How tall and wide a piece's plain collision boxes are, in its own space: (middle, half size).
 pub fn boxes(piece: Piece, depth: f32) -> Vec<(Vec3, Vec3)> {
     let cell = CELL * 0.5;
@@ -1251,6 +1285,20 @@ mod tests {
         let p: Vec<Vec3> = m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from_array(*p)).collect();
         let i: Vec<usize> = m.indices().unwrap().iter().collect();
         i.chunks(3).map(|t| p[t[0]].dot(p[t[1]].cross(p[t[2]])) / 6.0).sum()
+    }
+
+    #[test]
+    fn storage_boxes_have_a_lid_and_an_inside() {
+        for make in Piece::Storage.makes() {
+            let [under, lid, full] = storage_box(*make);
+            let span = |parts: &[(Stuff, Mesh)], off: Vec3| {
+                parts.iter().filter_map(|(_, m)| crate::gun_anim::pieces(m)).flat_map(|p| p.2).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |s, b| (s.0.min(b.0 + off), s.1.max(b.1 + off)))
+            };
+            let (box_, top, inside) = (span(&under, Vec3::ZERO), span(&lid, LID), span(&full, Vec3::ZERO));
+            assert!(box_.1.y < 0.56 && box_.0.y < 0.05, "{make:?}: the box is {box_:?}");
+            assert!(top.1.y > 0.58 && top.0.x < -0.5 && top.1.x > 0.5 && top.0.z < -0.3, "{make:?}: the lid is {top:?}");
+            assert!(inside.0.cmpgt(Vec3::new(-0.49, 0.05, -0.29)).all() && inside.1.cmplt(Vec3::new(0.49, 0.5, 0.29)).all(), "{make:?}: it won't shut on {inside:?}");
+        }
     }
 
     #[test]

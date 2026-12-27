@@ -23,6 +23,9 @@ pub enum How {
     Dip,
     /// Flat on top of something, taking your weight as you go over it.
     Brace,
+    /// Up to your own forehead, to swing the night goggles down or back up.
+    Lower,
+    Raise,
 }
 
 impl How {
@@ -47,9 +50,13 @@ impl How {
             How::Key => (1.05, 0.60),
             How::Dip => (0.95, 0.42),
             How::Brace => (0.62, 0.13),
+            How::Lower | How::Raise => (1.02, GRAB),
         }
     }
 }
+
+/// How long a hand takes to get hold of the goggles on your forehead.
+pub const GRAB: f32 = 0.24;
 
 struct Act {
     how: How,
@@ -81,7 +88,7 @@ impl Reach {
 
     /// Hold it so far through, for looking at (devview.rs): `word` is one of the ways above.
     pub fn pin(&mut self, word: &str, u: f32, at: Vec3) {
-        let all = [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip, How::Brace];
+        let all = [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip, How::Brace, How::Lower, How::Raise];
         if let Some(how) = all.into_iter().find(|h| format!("{h:?}").eq_ignore_ascii_case(word)) {
             self.act = Some(Act { how, what: None, at, t: u * how.secs().0, touched: true, pinned: true });
         }
@@ -110,6 +117,9 @@ const FOREARM: Vec3 = Vec3::new(-0.36, -0.36, 0.86);
 
 fn pose(how: How, to: Vec3, t: f32) -> (Vec3, Quat, f32) {
     let (secs, touch) = how.secs();
+    if matches!(how, How::Lower | How::Raise) {
+        return brow(how == How::Lower, t, secs);
+    }
     // An arm's length towards it, and never behind you or off to the right.
     let way = Vec3::new(to.x.clamp(-0.5, 0.35), to.y, to.z.min(-0.25));
     let far = way.length().min(0.60);
@@ -125,12 +135,12 @@ fn pose(how: How, to: Vec3, t: f32) -> (Vec3, Quat, f32) {
         How::Pick => (Vec3::new(0.0, 0.10, 0.12) * k(0.05, 0.22), Vec3::new(0.3, 0.0, 0.0) * k(0.05, 0.2)),
         How::Press => (Vec3::new(0.0, 0.0, -0.035) * (k(-0.05, 0.03) - k(0.03, 0.12)), Vec3::ZERO),
         How::Key => (Vec3::ZERO, Vec3::new(0.0, 0.0, 1.1) * k(-0.25, -0.02)),
-        How::Brace => (Vec3::ZERO, Vec3::new(0.25, 0.0, 0.0) * k(0.0, 0.3)),
+        How::Brace | How::Lower | How::Raise => (Vec3::ZERO, Vec3::new(0.25, 0.0, 0.0) * k(0.0, 0.3)),
         How::Dip => (Vec3::new(0.0, -0.05, 0.02) * (k(-0.1, 0.05) - k(0.1, 0.3)), Vec3::new(-0.3, 0.0, 0.5) * k(-0.1, 0.1)),
     };
     // Palm down on a handle, up under a lid or in the water, and to the side with a key.
     let roll = match how {
-        How::Handle | How::Pick | How::Brace => 2.6,
+        How::Handle | How::Pick | How::Brace | How::Lower | How::Raise => 2.6,
         How::Press => 2.2,
         How::Open | How::Key => 1.2,
         How::Dip => 0.2,
@@ -139,6 +149,18 @@ fn pose(how: How, to: Vec3, t: f32) -> (Vec3, Quat, f32) {
     // would bring the sleeve up in front of your eyes.)
     let held = Quat::from_axis_angle(FOREARM.normalize(), roll + turn.z) * Quat::from_euler(EulerRot::XYZ, turn.x, turn.y, 0.0);
     (spot + shift, held, out)
+}
+
+/// The hand on the goggles: up past the side of your face to the edge of what you can see, down
+/// or up with them as they swing, and away.
+fn brow(down: bool, t: f32, secs: f32) -> (Vec3, Quat, f32) {
+    let out = ramp(t, 0.0, GRAB) * (1.0 - ramp(t, GRAB + 0.34, secs));
+    let along = ramp(t, GRAB, GRAB + 0.34);
+    let low = if down { along } else { 1.0 - along };
+    let at = Vec3::new(-0.085, 0.115, -0.25).lerp(Vec3::new(-0.085, 0.015, -0.27), low);
+    let arm = Vec3::new(-0.50, -0.84, 0.20).normalize();
+    let turn = Quat::from_axis_angle(arm, 1.2 + PI) * Quat::from_rotation_arc(FOREARM.normalize(), arm);
+    (at, Quat::from_rotation_x(0.35 * low) * turn, out)
 }
 
 /// The hand that comes up when there isn't one on a gun.
@@ -169,7 +191,7 @@ fn advance(time: Res<Time>, mode: Res<UiMode>, players: Query<&crate::player::Pl
     }
     if !a.touched && a.t >= touch {
         a.touched = true;
-        if *mode == UiMode::Play && a.how != How::Brace {
+        if *mode == UiMode::Play && !matches!(a.how, How::Brace | How::Lower | How::Raise) {
             r.touch = Some(a.what);
         }
     }
@@ -235,7 +257,7 @@ mod tests {
 
     #[test]
     fn the_hand_goes_out_smoothly_and_comes_back() {
-        for how in [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip, How::Brace] {
+        for how in [How::Handle, How::Open, How::Pick, How::Press, How::Key, How::Dip, How::Brace, How::Lower, How::Raise] {
             let (secs, touch) = how.secs();
             assert!(touch < 0.65 && touch < secs * 0.7, "{how:?} keeps you waiting");
             for to in [Vec3::new(0.0, 0.0, -1.5), Vec3::new(0.3, -1.4, -0.4), Vec3::new(-0.6, 0.3, 0.5)] {

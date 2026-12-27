@@ -411,7 +411,10 @@ pub fn use_time(id: ItemId) -> Option<f32> {
         ItemId::TripMine => 3.5,
         ItemId::Water | ItemId::LakeWater | ItemId::PineTea => 2.8,
         ItemId::CannedStew | ItemId::HotStew => 3.6,
-        ItemId::Crackers => 2.6,
+        ItemId::Crackers | ItemId::Chocolate | ItemId::Jerky => 2.6,
+        ItemId::Lemonade => 2.8,
+        ItemId::Honey | ItemId::Peaches | ItemId::MilkTin => 3.4,
+        ItemId::Potatoes | ItemId::Cabbage | ItemId::Beetroot => 3.0,
         _ => return None,
     })
 }

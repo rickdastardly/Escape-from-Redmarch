@@ -738,7 +738,7 @@ fn handle_gun(
     inv: Res<Inventory>,
     body: Res<Body>,
     vitals: Res<Vitals>,
-    (medic, pressing, mode): (Res<crate::health::Medic>, Res<mags::Pressing>, Res<UiMode>),
+    (medic, pressing, mode, sight, build): (Res<crate::health::Medic>, Res<mags::Pressing>, Res<UiMode>, Res<crate::night::Sight>, Res<crate::building::BuildState>),
     (colliders, terrain): (Res<Colliders>, Res<Terrain>),
     mut players: Query<&mut Player>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
@@ -754,7 +754,7 @@ fn handle_gun(
     p.burden = heft;
     let up = if p.knack.top.quick_up && !p.sprinting { 26.0 } else { 9.0 };
     hands.run = ease(hands.run, if p.sprinting { 1.0 } else { 0.0 }, up / (0.6 + 0.6 * heft));
-    hands.busy = ease(hands.busy, if medic.job.is_some() || p.vault.is_some() || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
+    hands.busy = ease(hands.busy, if medic.job.is_some() || sight.glasses || build.active || p.vault.is_some() || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
     hands.known = (hands.known - dt).max(0.0);
     hands.seen = (hands.seen - dt).max(0.0);
     let motion = Motion {
@@ -1686,7 +1686,7 @@ pub fn animate_view_model(
         let low = if build.active { 1.0 } else { hands.run };
         if low > 0.001 {
             let stride = (bob).sin() * 0.018 * low;
-            t.translation += Vec3::new(-0.05 + stride, -0.06 - (bob * 2.0).sin().abs() * 0.012, 0.04) * low;
+            t.translation += Vec3::new(-0.05 + stride, -0.06 - (0.5 + 0.5 * (bob * 2.0).cos()) * 0.014, 0.04) * low;
             t.rotation = t.rotation.slerp(t.rotation * Quat::from_euler(EulerRot::XYZ, -0.35, 0.6, 0.2), low);
         }
         // Something in front of the muzzle: drawn straight back first, then tipped up out of the

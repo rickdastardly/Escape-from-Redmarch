@@ -80,6 +80,9 @@ pub enum SfxKind {
     Crash,
     Thud,
     Clang,
+    /// A door in a house: its handle, and meeting its frame.
+    Latch,
+    Shut,
     /// A tree giving way, coming down, and a rock going to bits.
     TreeCrack,
     TreeFall,
@@ -420,6 +423,11 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
             SfxKind::ItemPlace => Play::new("items", "", 0.7),
             SfxKind::Pin => Play::new("weapons/foley/pistol", "bolt_back", 0.7).pitch(1.5),
             SfxKind::Hiss => Play { near: 6.0, ..Play::new("weapons/foley", "hiss", 0.9) },
+            SfxKind::Latch => Play::new("weapons/foley/pistol", "bolt_back", 0.45).pitch(0.72),
+            SfxKind::Shut => {
+                s.play(Play::new("weapons/foley/pistol", "bolt_back", 0.35).pitch(0.62).at(e.at, 4.0));
+                Play::new("impacts/wood", "plank", 0.75).pitch(0.62)
+            }
             SfxKind::DoorOpen => Play::new("vehicle", "door_open", 0.8),
             SfxKind::DoorShut => Play::new("vehicle", "door_shut", 1.0),
             SfxKind::Starter => Play::new("vehicle", "starter", 0.9),

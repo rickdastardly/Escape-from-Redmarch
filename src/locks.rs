@@ -7,6 +7,7 @@ use crate::{
     audio::{Sfx, SfxKind},
     items::{Category, Inventory, ItemId, LootBox},
 };
+use crate::spring::{Spring, Swung};
 use bevy::prelude::*;
 use rand::Rng;
 
@@ -123,14 +124,14 @@ pub struct RoomDoor {
     /// Half its width, from the hinge to its middle.
     pub half: f32,
     pub open: bool,
-    /// How far round it is.
-    pub angle: f32,
+    /// How far round it is, and how fast it's going.
+    pub swing: Spring<f32>,
 }
 
 impl RoomDoor {
     /// Where the door is, swung as far as it is.
     fn place(&self) -> Transform {
-        let turn = Quat::from_rotation_y(self.yaw - self.angle * self.into);
+        let turn = Quat::from_rotation_y(self.yaw - self.swing.x * self.into);
         Transform::from_translation(self.hinge + turn * Vec3::X * self.half).with_rotation(turn)
     }
 }
@@ -152,12 +153,19 @@ fn room_doors(
             sfx.write(Sfx { kind: SfxKind::Rummage, at: Some(at.translation) });
         }
         let to = if d.open { 1.72 } else { 0.0 };
-        if (d.angle - to).abs() > 0.002 {
-            let was = d.angle;
-            d.angle += (to - was) * (time.delta_secs() * 4.5).min(1.0);
+        let mut swing = d.swing;
+        let did = swing.swing(to, 0.8, time.delta_secs());
+        if did != Swung::Still {
+            if d.open && d.swing == default() {
+                sfx.write(Sfx { kind: SfxKind::Latch, at: Some(at.translation) });
+            }
+            d.swing = swing;
             *at = d.place();
+            if did == Swung::Shut {
+                sfx.write(Sfx { kind: SfxKind::Shut, at: Some(at.translation) });
+            }
             // It's in nobody's way while it's moving, or when it's open.
-            let shut = !d.open && d.angle < 0.1;
+            let shut = !d.open && swing.x < 0.1;
             colliders.set_solid(e, shut);
         }
         let label = if l.unlocked {

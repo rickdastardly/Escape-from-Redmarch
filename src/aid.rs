@@ -15,6 +15,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 const THINGS: &str = "items/aid.glb";
 const WRAPS: &str = "items/wraps.glb";
+/// The rest: tools/build_snacks.py.
+const SNACKS: &str = "items/snacks.glb";
 
 /// How the right hand is closed.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
@@ -173,7 +175,64 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             a.right.rotation = Quat::from_rotation_x(1.2 * m) * a.right.rotation;
             a.left = None;
         }
-        Water | LakeWater | PineTea | CannedStew | HotStew | Crackers => {
+        Crackers | Chocolate | Jerky | Potatoes | Cabbage | Beetroot => {
+            // Three bites, and a chew after each with it held a little way off.
+            let k = ramp(u, 0.0, 0.16) * (1.0 - ramp(u, 0.86, 1.0));
+            let bite = |at: f32| ramp(u, at - 0.10, at) * (1.0 - ramp(u, at + 0.02, at + 0.11));
+            let m = bite(0.28) + bite(0.50) + bite(0.72);
+            // Teeth close and it's pulled away: a small tug down.
+            let tug = [0.28, 0.50, 0.72].map(|at| ramp(u, at, at + 0.02) * (1.0 - ramp(u, at + 0.03, at + 0.08))).iter().sum::<f32>();
+            let big = id == Cabbage;
+            let near = if big { Vec3::new(0.03, -0.155, -0.25) } else { Vec3::new(0.015, -0.105, -0.21) };
+            let chew = Vec3::new(0.0, 0.0025 * (u * 95.0).sin(), 0.0) * (1.0 - m) * k;
+            let at = Vec3::new(0.09, if big { -0.15 } else { -0.115 }, -0.35).lerp(near, m) + low(k) + chew + Vec3::new(0.004, -0.014, 0.0) * tug;
+            let (thing, grip, turn) = match id {
+                Chocolate => ("Chocolate", Grip::Thin, Quat::from_rotation_y(0.35)),
+                Jerky => ("Jerky", Grip::Thin, Quat::from_rotation_z(0.25)),
+                Potatoes => ("Potato", Grip::Wide, Quat::IDENTITY),
+                Cabbage => ("Cabbage", Grip::Wide, Quat::IDENTITY),
+                Beetroot => ("Beet", Grip::Wide, Quat::from_rotation_x(PI)),
+                _ => ("Crackers", Grip::Mid, Quat::IDENTITY),
+            };
+            a.grip = grip;
+            a.held = Some((thing, turn));
+            a.right = hand(RIGHT_REST, at, from_below, 0.0);
+            a.right.rotation = Quat::from_rotation_x(0.55 * m - 0.22 * tug) * a.right.rotation;
+            a.left = None;
+        }
+        TripMine => {
+            // The stake goes in with three shoves, then the wire's drawn out across the way.
+            let k = ramp(u, 0.0, 0.14) * (1.0 - ramp(u, 0.90, 1.0));
+            let shove = |at: f32| ramp(u, at - 0.05, at);
+            let deep = shove(0.24) + shove(0.33) + shove(0.42);
+            let lifted = [0.19, 0.28, 0.37].map(|at| ramp(u, at - 0.04, at) * (1.0 - ramp(u, at, at + 0.05))).iter().sum::<f32>();
+            a.held = Some(("Mine", Quat::from_rotation_y(-0.5)));
+            a.right = hand(RIGHT_REST, Vec3::new(0.07, -0.055 - 0.022 * deep + 0.012 * lifted, -0.40) + low(k), from_below, 0.0);
+            let hook = ramp(u, 0.40, 0.52) * (1.0 - ramp(u, 0.90, 1.0));
+            let out = ramp(u, 0.54, 0.84);
+            let ring = a.right.transform_point(Vec3::new(-0.01, 0.045, 0.02));
+            let there = Vec3::new(-0.03, -0.075, -0.37).lerp(Vec3::new(-0.27, -0.115, -0.36), out) + Vec3::new(-0.08, -0.36, 0.05) * (1.0 - hook);
+            let l = hand(LEFT_REST, there, Vec3::new(0.52, 0.55, -0.65), 0.5);
+            if (0.53..0.90).contains(&u) {
+                a.strand = Some((false, ring, there));
+            }
+            a.left = Some(l);
+        }
+        // (Only to be looked at: `follow` has it in your hand while you build.)
+        Hammer => return Some(hammer(1.0, u, 0.0)),
+        // (`u` is how far up they are: night.rs says.)
+        FieldGlasses => {
+            let k = ramp(u, 0.0, 0.62);
+            let near = ramp(u, 0.35, 0.80);
+            let at = Vec3::new(0.0, -0.085, -0.31).lerp(Vec3::new(0.0, -0.012, -0.17), near) + Vec3::new(0.0, -0.36, 0.02) * (1.0 - k);
+            let level = Quat::from_rotation_x(-FRAC_PI_2 + 0.5 * (1.0 - near));
+            a.grip = Grip::Wide;
+            // (Held by the right barrel.)
+            a.right = hand(RIGHT_REST, at + Vec3::new(0.048, 0.0, 0.0), Vec3::new(-0.42, 0.62, -0.66), 0.5);
+            a.held = Some(("Glasses", level));
+            a.left = Some(hand(LEFT_REST, at + Vec3::new(-0.066, -0.012, 0.0), Vec3::new(0.42, 0.62, -0.66), -0.5));
+        }
+        Water | LakeWater | PineTea | CannedStew | HotStew | Peaches | MilkTin | Honey | Lemonade => {
             // Up to your mouth and tipped back, further as it empties.
             let k = ramp(u, 0.0, 0.16) * (1.0 - ramp(u, 0.86, 1.0));
             let m = ramp(u, 0.20, 0.36) * (1.0 - ramp(u, 0.74, 0.86));
@@ -181,7 +240,10 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             let (thing, grip) = match id {
                 Water | LakeWater => ("Water", Grip::Wide),
                 PineTea => ("Tea", Grip::Wide),
-                Crackers => ("Crackers", Grip::Mid),
+                Peaches => ("Peaches", Grip::Wide),
+                MilkTin => ("Milk", Grip::Wide),
+                Honey => ("Honey", Grip::Wide),
+                Lemonade => ("Lemonade", Grip::Wide),
                 _ => ("Can", Grip::Wide),
             };
             a.grip = grip;
@@ -196,15 +258,34 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
     Some(a)
 }
 
+/// The hammer you have in your hand while you build: `up` is how far out it is, and `t` seconds since
+/// you put something up. It comes down twice, the second time lighter.
+fn hammer(up: f32, t: f32, sway: f32) -> Act {
+    let k = ramp(up, 0.0, 1.0);
+    let blow = |at: f32, hard: f32| hard * (ramp(t, at - 0.045, at) - ramp(t, at + 0.03, at + 0.20));
+    let back = |at: f32, hard: f32| hard * (ramp(t, at - 0.10, at - 0.045) - ramp(t, at - 0.045, at));
+    let (down, up) = (blow(0.11, 1.0) + blow(0.33, 0.75), back(0.11, 1.0) + back(0.33, 0.8));
+    let at = Vec3::new(0.175, -0.165, -0.37) + Vec3::new(-0.075, 0.035, -0.10) * down + Vec3::new(-0.02, 0.05, 0.03) * up;
+    let at = at + Vec3::new(0.05, -0.36, 0.05) * (1.0 - k) + Vec3::new(sway * 0.006, -sway.abs() * 0.005, 0.0);
+    let mut right = hand(RIGHT_REST, at, Vec3::new(-0.30, 0.55, -0.78), 0.0);
+    right.rotation = Quat::from_rotation_x(0.10 + 0.30 * up - 0.45 * down) * Quat::from_rotation_z(0.10 * (1.0 - down)) * right.rotation;
+    // (Most of it is the wrist: with the whole arm the elbow comes up in front of your eyes.)
+    let wrist = Quat::from_rotation_x(0.10 + 0.25 * up - 0.80 * down);
+    Act { grip: Grip::Mid, held: Some(("Hammer", wrist)), right, left: None, wound: 0.0, strap: false, braces: 0, strand: None }
+}
+
 /// What's being shown. It stays a moment after a job is dropped, while the hands go down.
 #[derive(Resource, Default)]
 struct Showing {
     now: Option<(ItemId, f32)>,
     going: f32,
+    /// The hammer: how far out, seconds since a blow, and the count of them.
+    hammer: (f32, f32, u32),
+    tool: Option<Act>,
 }
 
 #[derive(Resource)]
-struct Files([Handle<Gltf>; 2]);
+struct Files([Handle<Gltf>; 3]);
 
 #[derive(Component)]
 struct RightHand;
@@ -233,7 +314,7 @@ impl Plugin for AidPlugin {
 }
 
 fn load(mut commands: Commands, server: Res<AssetServer>) {
-    commands.insert_resource(Files([server.load(THINGS), server.load(WRAPS)]));
+    commands.insert_resource(Files([server.load(THINGS), server.load(WRAPS), server.load(SNACKS)]));
 }
 
 /// A ribbon along -Z from the origin, seen from both sides.
@@ -265,7 +346,7 @@ fn furnish(
     }
     let pieces = |file: usize| -> Vec<(String, Vec<(Handle<Mesh>, Handle<StandardMaterial>)>)> {
         let Some(g) = gltfs.get(&files.0[file]) else { return Vec::new() };
-        let path = [THINGS, WRAPS][file];
+        let path = [THINGS, WRAPS, SNACKS][file];
         g.named_nodes
             .iter()
             .filter_map(|(name, node)| {
@@ -281,7 +362,7 @@ fn furnish(
             for (g, name) in [(Grip::Thin, "aid_thin"), (Grip::Mid, "aid_mid"), (Grip::Wide, "aid_wide")] {
                 p.spawn((g, arm(name), Visibility::Hidden));
             }
-            for (name, parts) in pieces(0) {
+            for (name, parts) in pieces(0).into_iter().chain(pieces(2)) {
                 p.spawn((Thing(name), Transform::default(), Visibility::Hidden)).with_children(|t| {
                     for (mesh, mat) in parts {
                         t.spawn((Mesh3d(mesh), MeshMaterial3d(mat), NotShadowCaster));
@@ -308,7 +389,25 @@ fn furnish(
 }
 
 /// Keeps up with the job in hand.
-fn follow(time: Res<Time>, medic: Res<Medic>, mut s: ResMut<Showing>) {
+fn follow(time: Res<Time>, medic: Res<Medic>, sight: Res<crate::night::Sight>, (build, mode): (Res<crate::building::BuildState>, Res<crate::UiMode>), players: Query<&crate::player::Player>, mut s: ResMut<Showing>) {
+    let dt = time.delta_secs();
+    let out = build.active && medic.job.is_none() && *mode == crate::UiMode::Play;
+    if out || s.hammer.0 > 0.0 {
+        s.hammer.0 = (s.hammer.0 + if out { dt } else { -dt } / 0.24).clamp(0.0, 1.0);
+        s.hammer.1 += dt;
+        if s.hammer.2 != build.blows {
+            (s.hammer.1, s.hammer.2) = (0.0, build.blows);
+        }
+        let sway = players.single().map_or(0.0, |p| p.bob.sin() * (p.moving / 4.0).min(1.0));
+        s.tool = (s.hammer.0 > 0.0).then(|| hammer(s.hammer.0, s.hammer.1, sway));
+    }
+    if let Some(up) = sight.in_hand().filter(|_| medic.job.is_none()) {
+        (s.now, s.going) = (Some((ItemId::FieldGlasses, up)), 0.0);
+        return;
+    }
+    if s.now.is_some_and(|n| n.0 == ItemId::FieldGlasses) {
+        s.now = None;
+    }
     if let Some(j) = medic.job {
         (s.now, s.going) = (Some((j.id, j.t / j.total)), 0.0);
     } else if s.now.is_some() {
@@ -335,8 +434,8 @@ fn show(
     }
     let (Ok((mut rt, mut rv)), Ok((mut lt, mut lv))) = (right.single_mut(), left.single_mut()) else { return };
     let seen = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
-    let a = s.now.and_then(|(id, u)| act(id, u));
-    let drop = Vec3::Y * -0.4 * s.going * s.going;
+    let a = s.now.and_then(|(id, u)| act(id, u)).or(s.tool);
+    let drop = if s.now.is_some() { Vec3::Y * -0.4 * s.going * s.going } else { Vec3::ZERO };
     rv.set_if_neq(seen(a.is_some()));
     lv.set_if_neq(seen(a.is_some_and(|a| a.left.is_some())));
     let strand = a.and_then(|a| a.strand).filter(|_| s.going == 0.0);
@@ -365,7 +464,14 @@ fn show(
         if let Some((_, turn)) = held {
             // The medkit's held by its edge, and turned about its middle.
             let middle = if thing.0 == "Medkit" { Vec3::NEG_X * 0.072 } else { Vec3::ZERO };
-            t.set_if_neq(Transform { translation: middle - turn * middle, rotation: turn, ..default() });
+            // (The glasses are held by one side, and stay level however the wrist is.)
+            let to = if thing.0 == "Glasses" {
+                let back = a.right.rotation.inverse();
+                Transform { translation: back * Vec3::NEG_X * 0.048, rotation: back * turn, ..default() }
+            } else {
+                Transform { translation: middle - turn * middle, rotation: turn, ..default() }
+            };
+            t.set_if_neq(to);
         }
     }
     for (d, mut v) in &mut dressings {
@@ -385,7 +491,7 @@ mod tests {
     use super::*;
     use ItemId::*;
 
-    const JOBS: [ItemId; 20] = [CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
+    const JOBS: [ItemId; 30] = [Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
 
     /// Hands come from out of sight, move without jumping while you can see them, and leave again.
     #[test]
@@ -407,6 +513,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_hammer_swings_without_a_jump() {
+        let mut was = hammer(1.0, 0.0, 0.0).right;
+        for i in 0..=1000 {
+            let now = hammer(1.0, i as f32 / 1000.0, 0.0).right;
+            assert!(now.translation.distance(was.translation) < 0.01 && now.rotation.angle_between(was.rotation) < 0.08, "at {i} ms");
+            was = now;
+        }
+        assert!(was.translation.distance(hammer(1.0, 9.0, 0.0).right.translation) < 1e-4);
+        assert!(hammer(0.0, 9.0, 0.0).right.translation.y < -0.28);
+    }
+
+    /// Whatever fills you up can be eaten, with something to see while you do. (Food without a time
+    /// to eat it in was only ever put back in the bag.)
+    #[test]
+    fn everything_you_can_eat_is_eaten() {
+        for id in crate::icons::every_item().into_iter().filter(|id| crate::inventory_ui::effects(*id).is_some()) {
+            assert!(crate::health::use_time(id).is_some() && act(id, 0.5).is_some_and(|a| a.held.is_some()), "{id:?}");
+        }
+    }
+
     /// The names used here are all in the files.
     #[test]
     fn everything_held_is_in_the_file() {
@@ -415,8 +542,9 @@ mod tests {
             let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
             String::from_utf8_lossy(&b[20..20 + n]).into_owned()
         };
-        let (things, wraps) = (names(THINGS), names(WRAPS));
-        for id in JOBS {
+        let (things, wraps) = (names(THINGS) + &names(SNACKS), names(WRAPS));
+        for id in JOBS.into_iter().chain([FieldGlasses]) {
+                assert!(things.contains("\"name\":\"Hammer\""));
             for i in 0..=100 {
                 if let Some((name, _)) = act(id, i as f32 / 100.0).unwrap().held {
                     assert!(things.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {THINGS}");

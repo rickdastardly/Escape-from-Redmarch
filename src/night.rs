@@ -58,17 +58,24 @@ pub struct Sight {
     /// The glasses are up, and how far up.
     pub glasses: bool,
     lift: f32,
+    /// Seconds until a hand has hold of the goggles.
+    wait: f32,
 }
 
 impl Sight {
     /// The view through the glasses, once they're at your eyes: degrees, top to bottom.
     pub fn fov(&self) -> Option<f32> {
-        (self.lift > 0.6).then(|| crate::optics::scope_fov(NEARER))
+        (self.lift > 0.74).then(|| crate::optics::scope_fov(NEARER))
+    }
+
+    /// How far up the glasses are, while they're something you see in your hands and not through.
+    pub fn in_hand(&self) -> Option<f32> {
+        (0.001..0.74).contains(&self.lift).then_some(self.lift / 0.74)
     }
 
     /// How much slower the mouse turns you.
     pub fn steadier(&self) -> f32 {
-        if self.lift > 0.6 { 1.0 / NEARER } else { 1.0 }
+        if self.lift > 0.74 { 1.0 / NEARER } else { 1.0 }
     }
 
     /// Whether you've something at your eyes, and so no hands or no sights.
@@ -110,7 +117,7 @@ fn reach_for(
     (keys, binds, mode): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<UiMode>),
     (inv, build, driving): (Res<Inventory>, Res<crate::building::BuildState>, Res<crate::drive::Driving>),
     mut sight: ResMut<Sight>,
-    mut hands: ResMut<Hands>,
+    (mut hands, mut reach): (ResMut<Hands>, ResMut<crate::reach::Reach>),
     players: Query<&Player>,
     (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
 ) {
@@ -118,9 +125,18 @@ fn reach_for(
     let dt = time.delta_secs();
     let was = sight.glasses;
     let playing = *mode == UiMode::Play;
-    if playing && binds.just_pressed(&keys, Action::Goggles) {
+    if sight.wait > 0.0 {
+        sight.wait -= dt;
+    }
+    if playing && binds.just_pressed(&keys, Action::Goggles) && sight.wait <= 0.0 {
         if worn {
             sight.goggles = !sight.goggles;
+            if driving.truck.is_none() && !reach.on() {
+                use crate::reach::{GRAB, How};
+                hands.leave_off();
+                reach.start(if sight.goggles { How::Lower } else { How::Raise }, None, Vec3::ZERO);
+                sight.wait = GRAB;
+            }
             sfx.write(Sfx { kind: SfxKind::Click, at: None });
         } else if inv.count(ItemId::NightGoggles) > 0 {
             notify.write(Notify("Put the night goggles on first (eyewear)".into()));
@@ -143,7 +159,7 @@ fn reach_for(
         sight.goggles = false;
     }
     let to = |v: f32, on: bool, secs: f32| (v + if on { dt } else { -dt } / secs).clamp(0.0, 1.0);
-    let (swing, lift) = (to(sight.swing, sight.goggles, 0.34), to(sight.lift, sight.glasses, 0.26));
+    let (swing, lift) = (if sight.wait > 0.0 { sight.swing } else { to(sight.swing, sight.goggles, 0.34) }, to(sight.lift, sight.glasses, 0.46));
     if (sight.swing, sight.lift) != (swing, lift) {
         (sight.swing, sight.lift) = (swing, lift);
     }
@@ -153,9 +169,10 @@ fn show(mut commands: Commands, sight: Res<Sight>, mode: Res<UiMode>, cam: Query
     let Ok((e, now)) = cam.single() else { return };
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let play = matches!(*mode, UiMode::Play);
-    let want = if sight.lift > 0.02 && play {
+    let up = ((sight.lift - 0.45) / 0.45).clamp(0.0, 1.0);
+    let want = if up > 0.0 && play {
         // (Until they're at your eyes you see past them.)
-        Some(Tube { gain: if sight.swing > 0.5 { 18.0 } else { 0.0 }, down: ease(sight.lift), apart: 0.26, size: 0.46 })
+        Some(Tube { gain: if sight.swing > 0.5 { 18.0 } else { 0.0 }, down: ease(up), apart: 0.26, size: 0.46 })
     } else if sight.swing > 0.02 && play {
         Some(Tube { gain: 18.0, down: ease(sight.swing), apart: 0.22, size: 0.54 })
     } else {

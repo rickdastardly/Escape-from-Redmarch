@@ -91,7 +91,8 @@ impl Plugin for GunAnimPlugin {
 
 /// The separate pieces a mesh is made of: which one each triangle is in, and each one's bounds.
 /// Corners that share a place count as joined, whatever their normals.
-fn pieces(mesh: &Mesh) -> Option<(Vec<u32>, Vec<u32>, Vec<(Vec3, Vec3)>, Vec<Vec3>)> {
+#[allow(clippy::type_complexity)]
+pub fn pieces(mesh: &Mesh) -> Option<(Vec<u32>, Vec<u32>, Vec<(Vec3, Vec3)>, Vec<Vec3>)> {
     let pos: Vec<Vec3> = mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect();
     let idx: Vec<u32> = mesh.try_indices().ok()?.iter().map(|i| i as u32).collect();
     fn root(up: &mut [u32], mut i: u32) -> u32 {
@@ -135,7 +136,7 @@ fn pieces(mesh: &Mesh) -> Option<(Vec<u32>, Vec<u32>, Vec<(Vec3, Vec3)>, Vec<Vec
 }
 
 /// The same mesh with only some of its triangles.
-fn only(mesh: &Mesh, idx: &[u32], of: &[u32], keep: impl Fn(u32) -> bool) -> Mesh {
+pub fn only(mesh: &Mesh, idx: &[u32], of: &[u32], keep: impl Fn(u32) -> bool) -> Mesh {
     let mut m = mesh.clone();
     let kept = idx.chunks_exact(3).zip(of).filter(|(_, id)| keep(**id)).flat_map(|(t, _)| t.iter().copied()).collect();
     m.insert_indices(Indices::U32(kept));

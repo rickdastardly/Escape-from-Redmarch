@@ -80,6 +80,7 @@ pub struct Player {
     pub lean_v: f32,
     /// Lying down, 0 to 1, and whether you mean to be.
     pub prone: f32,
+    pub prone_v: f32,
     pub want_prone: bool,
     /// Leaning: -1 left to 1 right.
     pub lean: f32,
@@ -146,6 +147,7 @@ impl Default for Player {
             crouch_v: 0.0,
             lean_v: 0.0,
             prone: 0.0,
+            prone_v: 0.0,
             want_prone: false,
             lean: 0.0,
             pace: 1.0,
@@ -517,8 +519,11 @@ fn movement(
     }
     // Under something too low to kneel beneath, you stay down.
     let down = p.want_prone || p.prone > 0.5 && !colliders.room_at(tr.translation, RADIUS * 0.9, 1.15);
-    p.prone += ((if down { 1.0 } else { 0.0 }) - p.prone) * (dt * 4.5).min(1.0);
-    p.prone = if p.prone < 0.004 { 0.0 } else { p.prone };
+    // (All of you goes, so it's slow to start and it doesn't stop dead: slower still with a lot on
+    // your back, and getting up is harder than getting down.)
+    let mut belly = Spring { x: p.prone, v: p.prone_v };
+    belly.step(if down { 1.0 } else { 0.0 }, if down { 1.55 } else { 1.30 } - 0.45 * (inv.load().kg / 70.0).clamp(0.0, 1.0), 1.0, dt);
+    (p.prone, p.prone_v) = if !down && belly.x < 0.004 { (0.0, 0.0) } else { (belly.x.min(1.0), belly.v) };
     // Hold crouch to go all the way down. Turn the wheel while you hold it and you stop at that
     // height, and stay there when you let go; another tap stands you up. (With a toggle, the wheel
     // still wants the key held.)
@@ -740,7 +745,8 @@ pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query
     p.step *= (-time.delta_secs() * 11.0).exp();
     // A bad leg dips on every other step.
     let limp = if body.limping() { (0.5 + 0.5 * p.bob.sin()) * 0.06 * (p.moving / 2.0).min(1.0) } else { 0.0 };
-    let bob_y = (p.bob * 2.0).sin().abs() * 0.045 * amp - limp;
+    // Once a step: lowest as a foot comes down, highest as you pass over it.
+    let bob_y = (0.5 - 0.5 * (p.bob * 2.0).cos()) * 0.036 * amp - limp;
     let bob_x = p.bob.sin() * 0.03 * amp;
     p.shake = (p.shake - time.delta_secs() * 3.0).max(0.0);
     let s = p.shake * p.shake;

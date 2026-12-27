@@ -260,7 +260,7 @@ impl Recipe {
                 let turn = t.at.rotation;
                 let (yaw, half) = (turn.to_euler(EulerRot::YXZ).0, size.x * 0.5);
                 e.insert((
-                    crate::locks::RoomDoor { hinge: t.at.translation - turn * Vec3::X * half, yaw, into, half, open, angle: 0.0 },
+                    crate::locks::RoomDoor { hinge: t.at.translation - turn * Vec3::X * half, yaw, into, half, open, swing: default() },
                     LootBox::open("Door", 1, 1, vec![]),
                     Interactable { kind: Interact::Loot, label: "Locked room".into(), radius: 0.75 },
                     Visibility::default(),

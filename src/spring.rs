@@ -40,6 +40,36 @@ impl<T: Copy + Add<Output = T> + Sub<Output = T> + Mul<f32, Output = T>> Spring<
     }
 }
 
+/// What a door did in the last moment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Swung {
+    Still,
+    Moving,
+    /// It just met its frame.
+    Shut,
+}
+
+impl Spring<f32> {
+    /// A door on its hinges, open by `x`: it takes a moment to get going, carries a little past
+    /// where it stops, and shuts against its frame with a knock instead of creeping up to it.
+    pub fn swing(&mut self, to: f32, hz: f32, dt: f32) -> Swung {
+        let open = to > 0.0;
+        if (open && (self.x - to).abs() < 0.002 && self.v.abs() < 0.01) || (!open && self.x <= 0.0 && self.v.abs() < 0.05) {
+            let still = self.x == to.max(0.0) && self.v == 0.0;
+            (self.x, self.v) = (to.max(0.0), 0.0);
+            return if still { Swung::Still } else { Swung::Moving };
+        }
+        // (Pushed as if to go a little way into the frame.)
+        self.step(if open { to } else { -0.16 }, hz, if open { 0.80 } else { 1.0 }, dt);
+        if self.x > 0.0 {
+            return Swung::Moving;
+        }
+        let hard = self.v < -0.25;
+        (self.x, self.v) = (0.0, if hard { self.v * -0.10 } else { 0.0 });
+        if hard { Swung::Shut } else { Swung::Moving }
+    }
+}
+
 /// What takes (offset, speed) `dt` seconds on: offset' = a*offset + b*speed, speed' = c*offset + d*speed.
 fn carry(w: f32, z: f32, dt: f32) -> [f32; 4] {
     if z < 0.999 {
@@ -97,6 +127,25 @@ mod tests {
         }
         assert!(most_stiff <= 1.0001 && most_loose > 1.15);
         assert!((stiff.x - 1.0).abs() < 1e-3 && (loose.x - 1.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn doors_open_shut_and_stop() {
+        for fps in [30.0f32, 60.0, 240.0] {
+            let (mut d, mut last, mut shuts) = (Spring::at(0.0f32), 0.0, 0);
+            for (to, secs) in [(1.6, 1.6), (0.0, 1.6)] {
+                for i in 0..(secs * fps) as usize {
+                    shuts += (d.swing(to, 0.95, 1.0 / fps) == Swung::Shut) as u32;
+                    assert!((d.x - last).abs() < 6.0 / fps && (0.0..1.66).contains(&d.x), "{fps}: from {last} to {}", d.x);
+                    if i == 0 {
+                        assert!((d.x - last).abs() < 0.05, "it starts from rest");
+                    }
+                    last = d.x;
+                }
+                assert!(d.swing(to, 0.95, 1.0 / fps) == Swung::Still && d.x == to, "{fps}: still going at {d:?}");
+            }
+            assert_eq!(shuts, 1);
+        }
     }
 
     #[test]

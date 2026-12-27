@@ -23,7 +23,8 @@
 //! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
 //! - `draw=<0..1>` that far through bringing up what's in your hands, `swing=<s>` that long into a
 //!   blow with an axe or a pickaxe (`bite` if it's hit something)
-//! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink)
+//! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink, `tripmine`, `fieldglasses` on their
+//!   way up, or the `hammer`)
 //! - `burst=<s>` fires the gun for that long, a second after the view changes (with `freeze` a little
 //!   over a second later, the cases are caught in the air)
 //! - `truck=<n>` puts you at the wheel of the nth pickup (yaw and pitch from straight ahead), with
@@ -138,7 +139,7 @@ fn train(file: Res<LookFile>, pieces: Query<(Entity, &crate::building::Structure
 }
 
 /// `box=<0 to 2>`: a storage box of each make in a row in front of you, and with `inv` that one
-/// open, a full vest in it. `vest` opens the vest too.
+/// open, a full vest in it. `vest` opens the vest too, and `lid` only lifts its lid.
 #[allow(clippy::too_many_arguments)]
 fn boxes(
     file: Res<LookFile>,
@@ -169,7 +170,7 @@ fn boxes(
             made[k].0 = s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
         }
     }
-    let on = line.split_whitespace().any(|w| w == "inv");
+    let on = line.split_whitespace().any(|w| w == "inv" || w == "lid");
     looting.0 = on.then(|| made[n.min(2)].0);
     if on && line.split_whitespace().any(|w| w == "vest") && inv.open.is_none() {
         (inv.open, inv.dirty) = (Some(made[n.min(2)].1), true);
@@ -535,9 +536,7 @@ fn look(
         Some((ItemId::FragGrenade, if how == "hold" { Going::Holding(t) } else { Going::Thrown { ago: t, held: crate::grenade::READY } }))
     });
     if let Some((what, u)) = val("aid").and_then(|v| v.split_once('@')) {
-        use ItemId::*;
-        let all = [Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, PineTea, CannedStew, Crackers];
-        if let (Some(id), Ok(u)) = (all.into_iter().find(|i| format!("{i:?}").eq_ignore_ascii_case(what)), u.parse::<f32>()) {
+        if let (Some(id), Ok(u)) = (item(what), u.parse::<f32>()) {
             let uid = inv.first_of(id).unwrap_or_else(|| {
                 let it = Item::new(id, 1);
                 let uid = it.uid;

@@ -446,7 +446,7 @@ fn make_same(
                         let e = s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
                         if open {
                             colliders.set_solid(e, false);
-                            commands.entity(e).insert(DoorHinge { open: true, angle: 1.6, base_yaw: yaw });
+                            commands.entity(e).insert(DoorHinge::new(true, yaw));
                         }
                     }
                 }
