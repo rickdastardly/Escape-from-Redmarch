@@ -762,16 +762,18 @@
         fire: [(8, 9), (18, 19), (30, 31), (42, 43), (52, 53), (62, 63), (72, 73), (82, 83)],
         campfire: Some((8.6, -37.6)),
     ),
-    // And the end of him.
+    // And the end of him, from the kerb, with the fire behind.
     (
         name: "stoker_falls", time: 0.746, clear: Some(0.6), warm: 40, frames: 80,
         from: Some(((-6950.0, 100.0), 0.0)),
-        view: Fp(at: (2.8, -40.8), look: (8.0, -40.0, 1.4), gun: Some(Slr)),
+        view: Rail([
+            (at: (6.6, -44.4, 0.62), look: (8.7, -40.0, 1.02), lens: Some(30.0)),
+            (at: (7.0, -44.0, 0.52), look: (9.0, -40.0, 0.92), lens: Some(30.0)),
+        ]),
         camp: (8.2, -40.0),
-        parts: [RailCover, RedDot],
-        foes: [(at: (0.0, 0.0), chief: Some(0), fight: true, leash: Some(0.7), raid: true, target: true, hp: 3.0, gun: Some(Rpk74))],
-        fire: [(8, 9), (16, 17), (24, 25), (32, 33)],
-        campfire: Some((8.6, -37.6)),
+        foes: [(at: (0.0, 0.0), chief: Some(0), fight: true, leash: Some(0.5), raid: true, hp: 900.0, gun: Some(Rpk74), hit: (12, 20, 27, 33))],
+        decoy: Some((-6.0, -40.6)),
+        campfire: Some((10.6, -37.4)),
     ),
     // Skills climbing in the journal. Filmed at 1600x900: it's the interface.
     (

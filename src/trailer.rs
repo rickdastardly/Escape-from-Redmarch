@@ -244,6 +244,10 @@ struct Foe {
     /// What they're passing the time with, and which way they face at it.
     #[serde(default)]
     act: Option<(crate::campworks::Act, f32)>,
+    /// The saved frames he's hit on, by rounds from where the player's standing (0 for none). The
+    /// last of them is the end of him.
+    #[serde(default)]
+    hit: [u32; 4],
 }
 
 fn whole() -> f32 {
@@ -467,6 +471,7 @@ impl Plugin for TrailerPlugin {
             .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0 })
             .add_systems(Update, hold_still.before(direct))
             .add_systems(Update, direct.before(crate::player::look).before(crate::weapons::aim_and_fire).before(crate::building::place))
+            .add_systems(Update, open_fire.after(direct))
             .add_systems(Update, better_yourself.after(direct).before(crate::player::look))
             .add_systems(Update, drive_pickup.after(direct).before(crate::player::look))
             .add_systems(Update, frame_camera.after(crate::player::camera_motion).after(crate::weapons::aim_and_fire))
@@ -475,6 +480,28 @@ impl Plugin for TrailerPlugin {
             .add_systems(Update, (clear_camera_path, rest_camera.after(direct)))
             .add_systems(Update, letterbox.run_if(wide))
             .add_systems(Last, write_shots);
+    }
+}
+
+/// Rounds for the ones who are to be hit on cue, when the camera isn't behind the gun.
+fn open_fire(mut commands: Commands, st: Res<Trailer>, fx: Option<Res<crate::weapons::FxAssets>>, me: Query<&Transform, (With<Player>, Without<Scav>)>, mut scavs: Query<(&Transform, &mut Scav), Without<Player>>) {
+    use crate::ballistics::{Bullet, round, spawn_bullet};
+    let (Some((_, now)), Some(fx), Ok(me)) = (st.last, fx, me.single()) else { return };
+    for (e, f) in &st.foes {
+        if !f.hit.contains(&now) {
+            continue;
+        }
+        let Ok((t, mut s)) = scavs.get_mut(*e) else { continue };
+        if f.hit.iter().max() == Some(&now) {
+            s.hp = s.hp.min(1.0);
+        }
+        let from = me.translation + Vec3::Y * 1.4;
+        // (High and low by turns, as they'd land.)
+        let to = t.translation + Vec3::Y * (1.22 + 0.1 * (now % 3) as f32);
+        let r = round(ItemId::Ammo762x51);
+        let dir = (to - from).normalize();
+        spawn_bullet(&mut commands, &fx, Bullet::new(from, dir, r.speed, r, true, None), from, true);
+        log_shot("player");
     }
 }
 

@@ -181,7 +181,7 @@ fn come_and_go(
             && let Some(to) = next(spot, &taken, rng)
         {
             s.path = way(s.at, to, rng.random_range(1.75..2.35));
-            let k = rng.random_range(0..s.path.len() - 1);
+            let k = rng.random_range(0..s.path.len().max(2) - 1);
             s.at = s.path[k];
             s.path.drain(..=k);
             let d = s.path[0] - s.at;
