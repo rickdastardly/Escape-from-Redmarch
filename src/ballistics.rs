@@ -5,6 +5,7 @@
 //! `round` is the table of what each cartridge does. Guns only add their barrel (muzzle speed).
 
 use crate::{
+    ground::Ground,
     WorldRng,
     audio::{Sfx, SfxKind},
     health::Part,
@@ -140,8 +141,10 @@ pub struct Streak {
 }
 
 /// What a solid thing is made of, as far as a bullet's concerned.
-pub fn substance(kind: Option<ColKind>) -> Surface {
+/// Steel's told by what it was painted with (ground.rs): cars, drums, gates, plated walls.
+pub fn substance(kind: Option<ColKind>, made: Option<Ground>) -> Surface {
     match kind {
+        _ if made == Some(Ground::Metal) => Surface::Metal,
         Some(ColKind::Tree | ColKind::Structure | ColKind::Prop) => Surface::Wood,
         _ => Surface::Stone,
     }
@@ -292,7 +295,7 @@ fn fly(
             }
             // Walls and the ground.
             let hit = match (wall, ground) {
-                (Some(w), g) if g.as_ref().is_none_or(|g| w.dist <= g.0) => Some((w.dist, w.normal, substance(w.kind), w.thick, w.kind)),
+                (Some(w), g) if g.as_ref().is_none_or(|g| w.dist <= g.0) => Some((w.dist, w.normal, substance(w.kind, w.entity.and_then(|e| colliders.made_of(e))), w.thick, w.kind)),
                 (_, Some((d, n))) => Some((d, n, Surface::Dirt, f32::MAX, None)),
                 _ => None,
             };
@@ -305,8 +308,8 @@ fn fly(
             spawn_impact(&mut commands, &fx, at, n, what, rng);
             marks.write(Struck { at, dir, normal: n, surface: what, kind });
             sfx.write(Sfx { kind: SfxKind::Hit(what), at: Some(at) });
-            // Through: thin wood costs speed, thick wood stops it.
-            if matches!(what, Surface::Wood) {
+            // Through: thin wood costs speed, thick wood stops it. (Sheet steel counts as wood.)
+            if substance(kind, None) == Surface::Wood {
                 let reach = b.round.wood * 0.01 * b.punch();
                 if thick < reach {
                     let keep = (1.0 - thick / reach).sqrt() * 0.95;
@@ -321,7 +324,7 @@ fn fly(
             }
             // A shallow strike on stone or hard ground skips off.
             let graze = -dir.dot(n);
-            let skips = matches!(what, Surface::Stone) && graze < 0.28 || matches!(what, Surface::Dirt) && graze < 0.12;
+            let skips = matches!(what, Surface::Stone | Surface::Metal) && graze < 0.28 || matches!(what, Surface::Dirt) && graze < 0.12;
             if skips && b.round.pellets == 1 && rng.random::<f32>() < 0.55 {
                 b.vel = (dir + n * 2.0 * graze + n * rng.random_range(0.0..0.12)).normalize() * v.length() * 0.45;
                 b.pos = at + n * 0.03;

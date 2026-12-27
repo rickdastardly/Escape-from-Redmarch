@@ -8,11 +8,14 @@ use crate::{
     Notify, WorldRng,
     audio::{Sfx, SfxKind},
     felling::Chip,
+    gunfeel::Struck,
     items::{Inventory, Item, ItemId},
     ledger::Ledger,
     mason::Stocked,
+    physics::ColKind,
     player::Player,
     sky::DayClock,
+    weapons::Surface,
 };
 use bevy::prelude::*;
 use rand::Rng;
@@ -109,7 +112,7 @@ fn hack(
     mut inv: ResMut<Inventory>,
     mut ledger: ResMut<Ledger>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
+    (mut notify, mut sfx, mut marks): (MessageWriter<Notify>, MessageWriter<Sfx>, MessageWriter<Struck>),
 ) {
     let rng = &mut rng.0;
     for b in blows.read() {
@@ -124,7 +127,8 @@ fn hack(
         });
         let got = h.hit(b.tool, haul, rng);
         (h.since, h.push) = (0.0, b.dir);
-        sfx.write(Sfx { kind: SfxKind::Clang, at: Some(b.at) });
+        // Sparks, dust, and the hole it leaves, the same as a bullet through a door (gunfeel.rs).
+        marks.write(Struck { at: b.at, dir: b.dir, normal: b.normal, surface: Surface::Metal, kind: Some(ColKind::Prop) });
         let mut fling = |mat: &Handle<StandardMaterial>, n: usize, size: std::ops::Range<f32>, kick: f32| {
             for _ in 0..n {
                 let any = Vec3::new(rng.random_range(-1.0..1.0), rng.random_range(-0.2..1.0), rng.random_range(-1.0..1.0));

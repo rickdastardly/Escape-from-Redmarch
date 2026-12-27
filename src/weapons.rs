@@ -403,6 +403,7 @@ pub enum Surface {
     Dirt,
     Wood,
     Stone,
+    Metal,
     Flesh,
 }
 
@@ -422,6 +423,7 @@ pub struct FxAssets {
     dirt: Handle<StandardMaterial>,
     wood: Handle<StandardMaterial>,
     stone: Handle<StandardMaterial>,
+    steel: Handle<StandardMaterial>,
     flesh: Handle<StandardMaterial>,
 }
 
@@ -510,6 +512,7 @@ fn setup_fx(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: 
         dirt: solid(Color::srgb(0.22, 0.17, 0.12), &mut mats),
         wood: solid(Color::srgb(0.46, 0.35, 0.23), &mut mats),
         stone: solid(Color::srgb(0.37, 0.355, 0.33), &mut mats),
+        steel: solid(Color::srgb(0.24, 0.24, 0.235), &mut mats),
         flesh: solid(Color::srgb(0.25, 0.02, 0.02), &mut mats),
     });
 }
@@ -1287,7 +1290,7 @@ pub fn cast_shot(origin: Vec3, dir: Vec3, max: f32, colliders: &Colliders, terra
     }
     if let Some(h) = colliders.raycast(origin, dir, max) {
         if best.as_ref().is_none_or(|b| h.dist < b.0) {
-            let surface = crate::ballistics::substance(h.kind);
+            let surface = crate::ballistics::substance(h.kind, h.entity.and_then(|e| colliders.made_of(e)));
             best = Some((h.dist, ShotHit { point: h.point, normal: h.normal, target: ShotTarget::World(surface) }));
         }
     }
@@ -1347,6 +1350,7 @@ pub fn spawn_impact(commands: &mut Commands, fx: &FxAssets, at: Vec3, normal: Ve
         Surface::Dirt => fx.dirt.clone(),
         Surface::Wood => fx.wood.clone(),
         Surface::Stone => fx.stone.clone(),
+        Surface::Metal => fx.steel.clone(),
         Surface::Flesh => fx.flesh.clone(),
     };
     let bits: &[Handle<Mesh>] = if surface == Surface::Wood { &fx.splinters } else { &fx.chips };

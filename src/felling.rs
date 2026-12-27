@@ -247,7 +247,7 @@ fn blows(
     nodes: Query<(&Transform, Option<&Shudder>, Option<&Chipped>, Option<&Children>, Option<&crate::world::TreeLook>), With<crate::world::ResourceNode>>,
     looks: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>), Without<Notch>>,
     (wood, mut meshes, mut cuts): (Res<BareWood>, ResMut<Assets<Mesh>>, Query<(&mut Mesh3d, &Notch)>),
-    mut sfx: MessageWriter<Sfx>,
+    (mut sfx, mut sparks): (MessageWriter<Sfx>, MessageWriter<crate::sparks::Sparks>),
 ) {
     let rng = &mut rng.0;
     for b in blows.read() {
@@ -293,6 +293,8 @@ fn blows(
             continue;
         }
         crate::trailer::log_shot(if done { "rubble" } else { "mine" });
+        // A pick that skids strikes a few sparks off it.
+        sparks.write(crate::sparks::Sparks { at: b.at, out: b.normal, n: 3 });
         // The same stone as the rock, in small.
         let look = children.into_iter().flat_map(|c| c.iter()).find_map(|c| looks.get(c).ok());
         if let Some((mesh, mat)) = look {

@@ -298,7 +298,7 @@
     (
         name: "fp_felling",
         time: 0.42, clear: Some(0.5),
-        warm: 24, frames: 170,
+        warm: 24, frames: 200,
         view: Fp(at: (124.0, 104.0), look: (124.0, 112.0, 1.5), gun: Some(Hatchet)),
         camp: (124.0, 104.0),
         node: Some(Tree),

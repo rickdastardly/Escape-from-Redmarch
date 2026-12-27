@@ -400,6 +400,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 match what {
                     Surface::Wood => "impacts/wood",
                     Surface::Stone => "impacts/stone",
+                    Surface::Metal => "impacts/metal",
                     Surface::Dirt => "impacts/dirt",
                     Surface::Flesh => "impacts/flesh",
                 },

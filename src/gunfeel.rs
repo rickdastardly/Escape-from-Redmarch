@@ -322,6 +322,7 @@ fn strikes(
     placed: Query<&GlobalTransform>,
     unseen: Query<(), With<NotShadowCaster>>,
     mut caster: MeshRayCast,
+    mut sparks: MessageWriter<crate::sparks::Sparks>,
 ) {
     let rng = &mut rng.0;
     let Ok(me) = players.single().map(|p| p.translation()) else { return };
@@ -332,6 +333,7 @@ fn strikes(
         if off > 90.0 {
             continue;
         }
+        let throws = rng.random_range(4..9);
         let mut puff = |at: Vec3, vel: Vec3, slow: f32, colour: Vec4, size: (f32, f32), grow: f32, life: f32| {
             let mat = fires.add(FireMaterial::burst(5.0, rng.random_range(0.0..40.0), Vec2::ONE, (colour.truncate() * day).extend(colour.w), time.elapsed_secs_wrapped(), life).soften(0.12));
             card(&mut commands, &world, mat, at, Quat::IDENTITY, Puff { vel, slow, size, grow, age: 0.0, life });
@@ -345,10 +347,16 @@ fn strikes(
         }
         let (tint, thick, size): (Vec3, f32, f32) = match (s.kind, s.surface) {
             (None, _) => (Vec3::new(0.33, 0.27, 0.21), 0.45, 0.62),
+            (_, Surface::Metal) => (Vec3::new(0.36, 0.35, 0.34), 0.22, 0.24),
             (_, Surface::Stone) => (Vec3::new(0.40, 0.38, 0.35), 0.42, 0.5),
             _ => (Vec3::new(0.50, 0.44, 0.36), 0.26, 0.3),
         };
         let out = (s.normal - s.dir * 0.35).normalize_or(s.normal);
+        if s.surface == Surface::Metal {
+            // Off steel they skid on the way the bullet was going, more than they come back.
+            let on = (s.dir - 1.6 * s.dir.dot(s.normal) * s.normal).normalize_or(s.normal);
+            sparks.write(crate::sparks::Sparks { at: s.at, out: on, n: throws });
+        }
         // Grit thrown straight back out, and then the dust that hangs about where it was.
         let from = s.at + s.normal * 0.06 - Vec3::Y * 0.05;
         puff(from, out * 3.4 + Vec3::Y * 0.5, 6.0, (tint * 0.8).extend(f32::min(thick * 1.5, 0.8)), (0.05, size * 0.75), 10.0, 0.4);
@@ -369,8 +377,8 @@ fn strikes(
             None => continue,
         };
         let (mark, size) = match kind {
-            ColKind::Prop => (Mark::Metal, 0.045),
-            ColKind::Tree | ColKind::Structure => (Mark::Wood, 0.07),
+            _ if s.surface == Surface::Metal => (Mark::Metal, 0.045),
+            ColKind::Tree | ColKind::Structure | ColKind::Prop => (Mark::Wood, 0.07),
             _ => (Mark::Stone, 0.105),
         };
         // Wood tears along its grain, which here runs up or across; stone chips any way round.
