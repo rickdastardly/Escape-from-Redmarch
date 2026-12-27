@@ -1672,6 +1672,13 @@ fn settle(terrain: Res<Terrain>, new: Query<(&Structure, &Transform, &Children),
     }
 }
 
+/// How bright a flame behind glass is at a moment: it wavers a little, and now and then it dips.
+fn wick(t: f32, seed: f32) -> f32 {
+    let waver = 0.022 * (t * 7.1 + seed).sin() + 0.016 * (t * 12.7 + seed * 2.3).sin();
+    let dip = ((t * 0.83 + seed).sin() * (t * 1.37 + seed * 1.7).sin()).max(0.0).powi(6);
+    1.0 + waver - 0.10 * dip
+}
+
 /// Lanterns light up or go dark, and look equally bright by day and by night, as fires do.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn lamps(
@@ -1682,7 +1689,7 @@ fn lamps(
     power: Res<crate::power::Power>,
     structures: Query<(&Structure, &Transform), Without<Lamplight>>,
     mut lights: Query<(Entity, &mut PointLight, &mut Lamplight, &Transform)>,
-    player: Query<&Transform, With<Player>>,
+    (player, time): (Query<&Transform, With<Player>>, Res<Time>),
     mut gone: RemovedComponents<Lamp>,
     mut commands: Commands,
 ) {
@@ -1705,8 +1712,12 @@ fn lamps(
     }
     let bright = LANTERN_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0);
     let at = player.single().map(|t| t.translation).unwrap_or_default();
+    let (now, k) = (time.elapsed_secs(), 1.0 - (-time.delta_secs() * 9.0).exp());
     for (_, mut light, lamp, t) in &mut lights {
-        light.intensity = if lamp.lit { bright } else { 0.0 };
+        // A flame takes a moment to catch and to go out, and it's never quite still.
+        let want = if lamp.lit { bright * wick(now, t.translation.x * 7.3 + t.translation.z * 3.1) } else { 0.0 };
+        let was = light.intensity;
+        light.intensity = if (want - was).abs() < 1.0 { want } else { was + (want - was) * k };
         // Shadows keep the light in its room, and only matter from close by.
         let shadows = lamp.walls && t.translation.distance(at) < 30.0;
         if light.shadow_maps_enabled != shadows {

@@ -208,9 +208,10 @@ fn beams(
     eye: Res<crate::sky::ExposureState>,
     posts: Query<(&Structure, &Transform)>,
     mut lights: Query<(Entity, &Beam, &mut SpotLight, &GlobalTransform)>,
-    player: Query<&Transform, With<crate::player::Player>>,
+    (player, time): (Query<&Transform, With<crate::player::Player>>, Res<Time>),
 ) {
     let me = player.single().map(|t| t.translation).unwrap_or_default();
+    let k = 1.0 - (-time.delta_secs() * 6.0).exp();
     let mut near: Vec<(f32, Entity)> = lights.iter().map(|(e, _, _, t)| (t.translation().distance(me), e)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (e, b, mut l, _) in &mut lights {
@@ -220,7 +221,9 @@ fn beams(
         };
         let lit = s.on && power.live(t.translation);
         // As lanterns and fires do: about as bright to look at whatever the eye is set to.
-        l.intensity = if lit { FLOOD_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0) } else { 0.0 };
+        // (They come up and die away: big lamps are slow.)
+        let (want, was) = (if lit { FLOOD_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0) } else { 0.0 }, l.intensity);
+        l.intensity = if (want - was).abs() < 1.0 { want } else { was + (want - was) * k };
         let shadows = lit && near.iter().take(2).any(|n| n.1 == e && n.0 < 45.0);
         if l.shadow_maps_enabled != shadows {
             l.shadow_maps_enabled = shadows;

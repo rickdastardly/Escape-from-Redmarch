@@ -24,6 +24,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Filling a tank takes a can in your hands.** You tip it up and it glugs out, into a truck or a generator. Walk off halfway and you keep the can.
 - **Mending an engine is done with a spanner**, a few pulls at a time.
 - **Making things takes a moment.** A bar fills along the card and you hear the work. Click again for another, or hold Shift for five; they're made one after the other while your bags are open. Nothing's used up until it's done.
+- **Lanterns and candles waver**, and take a moment to catch and go out. Floodlights come up slowly.
 - **What you drop falls** from your hands to the ground and settles there.
 - **You step up to the punch bag, the bench and the bar, and away again.** The bag goes on swinging after you've left it.
 - **You climb out of a truck** instead of being stood beside it all at once.
