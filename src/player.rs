@@ -115,6 +115,9 @@ pub struct Player {
     pub gun_turn: Quat,
     /// How far the view still is from where your feet are, after a step up or down.
     pub step: f32,
+    /// Getting out of a truck: from your feet to where your eyes were at the wheel (less your height),
+    /// and seconds since.
+    pub climb_out: Option<(Vec3, f32)>,
     /// The last landing: how fast you were falling, and how long ago.
     pub landed: (f32, f32),
     /// Your knees giving, metres, and your head tipping as you set off and stop, radians.
@@ -166,6 +169,7 @@ impl Default for Player {
             hold_glance: false,
             gun_turn: Quat::IDENTITY,
             step: 0.0,
+            climb_out: None,
             landed: (0.0, 9.0),
             knees: default(),
             tip: default(),
@@ -738,6 +742,16 @@ fn movement(
     tr.translation = pos;
 }
 
+/// Seconds from the wheel to standing beside the door.
+const OUT: f32 = 0.62;
+
+/// How far your head still is from where it'll be, `u` of the way out: across, under the door frame, and up.
+fn climbing(from: Vec3, u: f32) -> Vec3 {
+    let u = u.clamp(0.0, 1.0);
+    let k = u * u * (3.0 - 2.0 * u);
+    from * (1.0 - k) - Vec3::Y * 0.13 * (u * std::f32::consts::PI).sin().powi(2)
+}
+
 pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query<&mut Player>, mut cam: Query<&mut Transform, With<PlayerCamera>>) {
     let (Ok(mut p), Ok(mut ct)) = (players.single_mut(), cam.single_mut()) else { return };
     let eye = p.eye();
@@ -765,7 +779,12 @@ pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query
     let (knees, tip) = (p.knees.x, p.tip.x.clamp(-0.03, 0.03));
     // Your weight goes over a little with a sidestep.
     let side = (Quat::from_rotation_y(-p.yaw) * p.vel).x / 3.5 * (1.0 - 0.7 * p.ads) * (1.0 - p.prone);
-    ct.translation = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees, 0.0) + shake;
+    let mut out = Vec3::ZERO;
+    if let Some((from, t)) = p.climb_out {
+        out = Quat::from_rotation_y(-p.yaw) * climbing(from, t / OUT);
+        p.climb_out = (t < OUT).then_some((from, t + dt));
+    }
+    ct.translation = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees, 0.0) + shake + out;
     let roll = Quat::from_rotation_z(bob_x * 0.15 + shake.x * 2.0 - lean * LEAN_ROLL + heave * 0.05 - side.clamp(-1.0, 1.0) * 0.009);
     let ahead = Quat::from_rotation_x(p.pitch - heave * 0.12 + tip) * roll;
     ct.rotation = Quat::from_rotation_y(p.glance.x) * Quat::from_rotation_x(p.pitch + p.glance.y - heave * 0.12 + tip) * roll;
@@ -1199,6 +1218,13 @@ pub(crate) fn interact(
 mod tests {
     use super::*;
     use crate::physics::{ColKind, Collider, Shape};
+
+    #[test]
+    fn you_climb_out_without_a_jump() {
+        let from = Vec3::new(1.55, 0.3, 0.1);
+        assert!(climbing(from, 0.0).distance(from) < 1e-4 && climbing(from, 1.0).length() < 1e-4);
+        assert!((0..60).all(|k| climbing(from, k as f32 / 60.0).distance(climbing(from, (k + 1) as f32 / 60.0)) < 0.05));
+    }
 
     fn wall(c: &mut Colliders, z: f32, half: Vec3) {
         c.add(Collider { entity: Entity::from_raw_u32(c.near(Vec2::ZERO, 50.0).len() as u32 + 1).unwrap(), pos: Vec3::new(0.0, half.y, z), shape: Shape::Box { half, yaw: 0.0 }, kind: ColKind::Prop, solid: true });

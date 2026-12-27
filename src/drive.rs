@@ -1025,9 +1025,9 @@ pub fn roll(
                     notify.write(Notify("Slow down first".into()));
                 } else {
                     let out = way_out(&t.go, &terrain, &colliders);
-                    let low = eye.y - (out.y + STAND_EYE);
                     (pt.translation, pt.rotation) = (out, Quat::from_rotation_y(p.yaw));
-                    (p.vel, p.grounded, p.step) = (Vec3::ZERO, true, low.clamp(-0.5, 0.5));
+                    (p.vel, p.grounded, p.step) = (Vec3::ZERO, true, 0.0);
+                    p.climb_out = Some((eye - (out + Vec3::Y * STAND_EYE), 0.0));
                     t.door_wants = 1.0;
                     t.engine &= driving.ride;
                     sfx.write(Sfx { kind: SfxKind::DoorOpen, at: None });
