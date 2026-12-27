@@ -633,6 +633,10 @@ fn load_game(
     ties.settle();
     *ledger = std::mem::take(&mut file.ledger);
     ledger.again = true;
+    if let Some(w) = &kept.world {
+        // Everyone in a shared world has to find the same things, whoever got there first.
+        ledger.luck = w.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    }
     if let Some(q) = file.slots {
         quick.0 = q;
     }

@@ -18,6 +18,7 @@ const THINGS: &str = "items/aid.glb";
 const WRAPS: &str = "items/wraps.glb";
 /// The rest: tools/build_snacks.py.
 const SNACKS: &str = "items/snacks.glb";
+use crate::drops::FINDS;
 
 /// How the right hand is closed.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
@@ -176,7 +177,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             a.right.rotation = Quat::from_rotation_x(1.2 * m) * a.right.rotation;
             a.left = None;
         }
-        Crackers | Chocolate | Jerky | Potatoes | Cabbage | Beetroot => {
+        Crackers | Chocolate | Jerky | Potatoes | Cabbage | Beetroot | OatBar => {
             // Three bites, and a chew after each with it held a little way off.
             let k = ramp(u, 0.0, 0.16) * (1.0 - ramp(u, 0.86, 1.0));
             let bite = |at: f32| ramp(u, at - 0.10, at) * (1.0 - ramp(u, at + 0.02, at + 0.11));
@@ -193,6 +194,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
                 Potatoes => ("Potato", Grip::Wide, Quat::IDENTITY),
                 Cabbage => ("Cabbage", Grip::Wide, Quat::IDENTITY),
                 Beetroot => ("Beet", Grip::Wide, Quat::from_rotation_x(PI)),
+                OatBar => ("oatbar", Grip::Thin, Quat::from_rotation_y(0.35)),
                 _ => ("Crackers", Grip::Mid, Quat::IDENTITY),
             };
             a.grip = grip;
@@ -271,7 +273,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             a.held = Some(("Glasses", level));
             a.left = Some(hand(LEFT_REST, at + Vec3::new(-0.066, -0.012, 0.0), Vec3::new(0.42, 0.62, -0.66), -0.5));
         }
-        Water | LakeWater | PineTea | CannedStew | HotStew | Peaches | MilkTin | Honey | Lemonade => {
+        Water | LakeWater | PineTea | CannedStew | HotStew | Peaches | MilkTin | Honey | Lemonade | Sardines | TomatoSoup | AppleJuice | BrownAle | Gherkins | RationPack | EnergyDrink => {
             // Up to your mouth and tipped back, further as it empties.
             let k = ramp(u, 0.0, 0.16) * (1.0 - ramp(u, 0.86, 1.0));
             let m = ramp(u, 0.20, 0.36) * (1.0 - ramp(u, 0.74, 0.86));
@@ -283,7 +285,8 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
                 MilkTin => ("Milk", Grip::Wide),
                 Honey => ("Honey", Grip::Wide),
                 Lemonade => ("Lemonade", Grip::Wide),
-                _ => ("Can", Grip::Wide),
+                CannedStew | HotStew => ("Can", Grip::Wide),
+                _ => (crate::icons::file(id).unwrap_or("Can"), Grip::Wide),
             };
             a.grip = grip;
             a.held = Some((thing, Quat::IDENTITY));
@@ -333,7 +336,7 @@ struct Showing {
 }
 
 #[derive(Resource)]
-struct Files([Handle<Gltf>; 3]);
+struct Files([Handle<Gltf>; 4]);
 
 #[derive(Component)]
 struct RightHand;
@@ -362,7 +365,7 @@ impl Plugin for AidPlugin {
 }
 
 fn load(mut commands: Commands, server: Res<AssetServer>) {
-    commands.insert_resource(Files([server.load(THINGS), server.load(WRAPS), server.load(SNACKS)]));
+    commands.insert_resource(Files([server.load(THINGS), server.load(WRAPS), server.load(SNACKS), server.load(FINDS)]));
 }
 
 /// A ribbon along -Z from the origin, seen from both sides.
@@ -392,11 +395,14 @@ fn furnish(
     if files.0.iter().any(|f| !server.is_loaded_with_dependencies(f.id())) {
         return;
     }
+    let eaten: Vec<&str> = crate::goods::GOODS.iter().filter(|g| crate::goods::feeds(g.id).is_some()).filter_map(|g| crate::icons::file(g.id)).collect();
     let pieces = |file: usize| -> Vec<(String, Vec<(Handle<Mesh>, Handle<StandardMaterial>)>)> {
         let Some(g) = gltfs.get(&files.0[file]) else { return Vec::new() };
-        let path = [THINGS, WRAPS, SNACKS][file];
+        let path = [THINGS, WRAPS, SNACKS, FINDS][file];
         g.named_nodes
             .iter()
+            // (Most of what's in there is only ever picked up.)
+            .filter(|(name, _)| file != 3 || eaten.contains(&&***name))
             .filter_map(|(name, node)| {
                 let mesh = gltf_meshes.get(nodes.get(node)?.mesh.as_ref()?)?;
                 let parts = mesh.primitives.iter().filter_map(|p| Some((p.mesh.clone(), server.load(format!("{path}#{}/std", p.material.as_ref()?.path()?.label()?))))).collect();
@@ -413,7 +419,7 @@ fn furnish(
             // The can's the one that stands about in garages, held by the middle bar of its handle.
             let (can, size) = crate::street::prop(&crate::models::JERRYCAN, |_: &str| true, None);
             let can = (meshes.add(can.translated_by(Vec3::new(0.0, 0.015 - size.y, 0.0))), mats.add(crate::models::material(&crate::models::JERRYCAN.tex, &mut images, Color::WHITE)));
-            for (name, parts) in pieces(0).into_iter().chain(pieces(2)).chain([("Jerrycan".to_string(), vec![can])]) {
+            for (name, parts) in pieces(0).into_iter().chain(pieces(2)).chain(pieces(3)).chain([("Jerrycan".to_string(), vec![can])]) {
                 p.spawn((Thing(name), Transform::default(), Visibility::Hidden)).with_children(|t| {
                     for (mesh, mat) in parts {
                         t.spawn((Mesh3d(mesh), MeshMaterial3d(mat), NotShadowCaster));
@@ -545,7 +551,7 @@ mod tests {
     use super::*;
     use ItemId::*;
 
-    const JOBS: [ItemId; 32] = [FuelCan, Spanner, Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
+    const JOBS: [ItemId; 40] = [Sardines, TomatoSoup, OatBar, AppleJuice, BrownAle, Gherkins, RationPack, EnergyDrink, FuelCan, Spanner, Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
 
     /// Hands come from out of sight, move without jumping while you can see them, and leave again.
     #[test]
@@ -596,7 +602,7 @@ mod tests {
             let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
             String::from_utf8_lossy(&b[20..20 + n]).into_owned()
         };
-        let (things, wraps) = (names(THINGS) + &names(SNACKS), names(WRAPS));
+        let (things, wraps) = (names(THINGS) + &names(SNACKS) + &names(FINDS), names(WRAPS));
         for id in JOBS.into_iter().chain([FieldGlasses]) {
             assert!(things.contains("\"name\":\"Hammer\""));
             for i in 0..=100 {

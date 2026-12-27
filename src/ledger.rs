@@ -22,6 +22,9 @@ pub struct Ledger {
     pub pinned: Vec<crate::board::Pinned>,
     pub owed: u32,
     pub had: Vec<(u32, u8)>,
+    /// What decides what's in the cupboards this time (town.rs). Drawn when the game starts; 0 is
+    /// what everybody had before there was any luck in it.
+    pub luck: u64,
     /// It's just come out of a save, so whatever's standing has to be looked at again.
     #[serde(skip)]
     pub again: bool,
@@ -31,7 +34,10 @@ pub struct LedgerPlugin;
 
 impl Plugin for LedgerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Ledger>().add_systems(Last, read);
+        // (A run that's following a script finds what it always found.)
+        let scripted = std::env::vars().any(|(k, _)| k.starts_with("HOLDOUT_") && k != "HOLDOUT_LUCK");
+        let luck = std::env::var("HOLDOUT_LUCK").ok().and_then(|l| l.parse().ok()).unwrap_or(if scripted { 0 } else { rand::random::<u64>().max(1) });
+        app.insert_resource(Ledger { luck, ..default() }).add_systems(Last, read);
     }
 }
 

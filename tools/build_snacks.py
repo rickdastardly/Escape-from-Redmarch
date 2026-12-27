@@ -5,6 +5,10 @@ one small set of textures.
     xvfb-run -a blender -b --python tools/build_snacks.py -- - <out snacks.glb> [names...]
     python3 tools/mend_tangents.py <out snacks.glb>
 
+With `finds` for the lone `-` it's everything else out of cupboards and garages instead (into
+finds.glb), each called what its picture's called and standing on the origin, as it'd be put down;
+and to eat out of them, food as above.
+
 One node per thing, in the game's space: metres, +Y up along the thing, its middle at the origin.
 """
 import bpy, math, os, sys
@@ -71,6 +75,29 @@ THINGS = {
     "Spanner": (dark(G["spanner"]), (0, 0, 0), 0.255, 0.38, 0.45, 0.062),
     "Hammer": (dark(G["hammer"]), (0, 0, 90), 0.310, 0.40, 0.35, 0.085),
 }
+# How long each is, in metres, and how it's turned if it doesn't lie the way it's pictured.
+FINDS = """bolts .09|steelpipe .75|planks 1.2|superglue .11 90|cement .55 90|hose .5|weldingrods .38|powercord .2|relay .06|capacitors .06|fuses .05
+solarpanel .6|electricmotor .35|powersupply .16|processor .045|memorysticks .135|coolingfan .12|flashdrive .07|oldcamera .14|gamepad .15|radiovalve .1|militarycable .38
+satphone .3 90|thermalcore .11|tapemeasure .1|ratchetset .32|hacksaw .42 90|pipewrench .46|boltcutters .75|solderingiron .24|whetstone .2|fileset .28 90|gunoil .13
+cleaningkit .24|airfilter .26|filtercartridge .11|motoroil .28|lampoil .26|gunpowder .16|syringes .13|surgicalspirit .15|peroxide .15|testtubes .2|antibiotics .09
+salinebottle .19|reagent .16|microscope .34|stethoscope .34|thermometer .14|rubbergloves .24|defibrillator .32|xrayplates .4|towel .3|bleach .28|washingpowder .26
+toothpaste .16 90|razor .12|scissors .18|alarmclock .14|sugar .17|teabox .13|salt .17|writingpaper .3|paperback .18|teapot .25|chinacat .17|playingcards .16|chessset .34
+vinylrecord .34|silverspoons .18|pearlnecklace .17|brooch .045|scent .09|enamelegg .11|oilpainting .8 90|photoalbum .28|brasscompass .1|tinglobe .26|prayerbook .17|incense .26
+surveymap .22|sealedorders .24|microfilm .07|rubberstamp .12|fishingreel .11|messtin .19|bootpolish .09|raillamp .3|twine .11"""
+EATEN = {"sardines": .11, "souptin": .108, "oatbar": .12, "juicecarton": .165, "beer": .23, "gherkins": .125, "rationpack": .20, "energydrink": .125}
+SHINY = {"bolts": .7, "steelpipe": .6, "pipewrench": .3, "ratchetset": .4, "silverspoons": .7, "brasscompass": .6, "incense": .6, "messtin": .7, "enamelegg": .5, "flashdrive": .2, "electricmotor": .2, "oldcamera": .3, "brooch": .5}
+MATT = "towel twine cement planks surveymap writingpaper airfilter sealedorders weldingrods sugar whetstone".split()
+FLOOR = args[0] == "finds"
+if FLOOR:
+    SHAPES = {g[0]: g[2] for g in G["GOODS"]}
+    THINGS = {}
+    for l in FINDS.replace("\n", "|").split("|"):
+        name, long, *turn = l.split()
+        # (On its back is on its back: what faced you in the picture faces up.)
+        THINGS[name] = (SHAPES[name], (-float(turn[0]) if turn else 0, 0, 0), float(long), 0.85 if name in MATT else 0.42, SHINY.get(name, 0.0))
+    for name, long in EATEN.items():
+        THINGS[name] = (SHAPES[name], (0, -90, 90) if name in ("rationpack", "oatbar") else (0, 0, 0), long, 0.42, 0.0)
+    SIZE = 256
 if ONLY_THESE: THINGS = {k: v for k, v in THINGS.items() if k in ONLY_THESE}
 
 made = []
@@ -79,7 +106,8 @@ sc = bpy.context.scene
 sc.render.engine = "CYCLES"; sc.cycles.samples = 4; sc.cycles.device = "CPU"; sc.cycles.use_denoising = False
 
 def bake(o, kind, colour):
-    im = bpy.data.images.new(f"{o.name}_{kind}", SIZE, SIZE)
+    side = SIZE * 2 if FLOOR and colour else SIZE
+    im = bpy.data.images.new(f"{o.name}_{kind}", side, side)
     im.colorspace_settings.name = "sRGB" if colour else "Non-Color"
     for s in o.material_slots:
         nt = s.material.node_tree; n = nt.nodes.new("ShaderNodeTexImage"); n.image = im; nt.nodes.active = n
@@ -117,9 +145,11 @@ for name, (make, turn, long, rough, metal, *up) in THINGS.items():
     for a, axis in zip(turn, "XYZ"): o.data.transform(Matrix.Rotation(math.radians(a), 4, axis))
     q = np.array([v.co for v in o.data.vertices]); lo, hi = q.min(0), q.max(0); s = long / (hi - lo).max()
     o.data.transform(Matrix.Translation((0, 0, up[0] if up else 0)) @ Matrix.Scale(s, 4) @ Matrix.Translation(Vector(-(lo + hi) / 2)))
+    if FLOOR and name not in EATEN: o.data.transform(Matrix.Translation((0, 0, (hi - lo)[2] * s / 2)))
     tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
-    if tris > 9000:
-        d = o.modifiers.new("fewer", "DECIMATE"); d.ratio = 9000 / tris; bpy.ops.object.modifier_apply(modifier="fewer")
+    most = 1800 if FLOOR and name not in EATEN else 9000
+    if tris > most:
+        d = o.modifiers.new("fewer", "DECIMATE"); d.ratio = most / tris; bpy.ops.object.modifier_apply(modifier="fewer")
     d = o.modifiers.new("tris", "TRIANGULATE"); bpy.ops.object.modifier_apply(modifier="tris")
     bpy.ops.object.shade_smooth()
     if hasattr(o.data, "use_auto_smooth"): o.data.use_auto_smooth = True; o.data.auto_smooth_angle = math.radians(40)
