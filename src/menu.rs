@@ -62,14 +62,14 @@ pub(crate) enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "32";
+pub const BUILD: &str = "34";
 const NEWS: [(&str, &str); 9] = [
+    ("Guns that look carried", "Worn steel, real wood and makers' marks. The M4A1 and MP5 have new shapes."),
+    ("97 new things to find", "Where you'd look for them, and different in every game."),
+    ("Computers to strip", "Office PCs, server racks and the odd gaming PC, for memory, processors and graphics cards."),
     ("Sights and reloads put right", "Magazines and bolts move again, and a red dot shows where the next round goes."),
     ("Many hands", "Everybody you recruit takes a job of their own, and builds about five times faster."),
     ("Eleven names", "Every city has somebody it's afraid of. When they're about, you'll hear."),
-    ("Work every day", "Three jobs off the radio each morning, and a bigger one each week."),
-    ("Break up burnt out cars", "A pickaxe gets metal parts, screws and wire out of them."),
-    ("See in the dark", "Night goggles on O, field glasses on P, five injectors, and mines with a wire."),
     ("Send somebody else", "Whoever lives with you will go out scavenging and fill your storage boxes."),
     ("52 new things to wear", "Rigs with real pouches, packs, armour, helmets, headsets, masks and glasses."),
     ("Somewhere safe to start", "Nobody attacks the starting area, ever. Chase or be chased, they stop at its edge."),
