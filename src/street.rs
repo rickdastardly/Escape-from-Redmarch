@@ -8,6 +8,7 @@
 
 use crate::{
     Interact, Interactable, WorldRng,
+    computers::Rig,
     items::{LootBox, LootTable, roll_loot},
     locks::Lock,
     mason::{Builder, Prop},
@@ -220,6 +221,8 @@ pub struct Kit {
     /// Everything there is in a home, on one sheet (`household.rs`), and wallpapers, a metre to
     /// the repeat.
     pub things: Handle<StandardMaterial>,
+    /// And every computer (`computers.rs`).
+    pub computers: Handle<StandardMaterial>,
     pub papers: Vec<Handle<StandardMaterial>>,
 }
 
@@ -664,6 +667,20 @@ pub fn spawn_street(
             ..default()
         })
     };
+    let computers = {
+        let shine = image::load_from_memory(include_bytes!("../assets/textures/home/computers_shine.png")).expect("a picture").into_rgba8();
+        let shine = images.add(crate::procgen::image_with_mips(shine.width(), shine.pixels().map(|p| p.0).collect(), false));
+        mats.add(StandardMaterial {
+            base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/home/computers.png"), &mut images)),
+            metallic_roughness_texture: Some(shine),
+            emissive_texture: Some(sheet_of(include_bytes!("../assets/textures/home/computers_glow.png"), &mut images)),
+            emissive: LinearRgba::gray(0.55),
+            perceptual_roughness: 1.0,
+            metallic: 1.0,
+            reflectance: 0.4,
+            ..default()
+        })
+    };
     let papers = [&include_bytes!("../assets/textures/home/paper0.png")[..], include_bytes!("../assets/textures/home/paper1.png"), include_bytes!("../assets/textures/home/paper2.png")]
         .map(|png| mats.add(StandardMaterial { base_color_texture: Some(sheet_of(png, &mut images)), perceptual_roughness: 0.92, reflectance: 0.2, ..default() }))
         .to_vec();
@@ -744,7 +761,7 @@ pub fn spawn_street(
     }
     // The map on a planning table.
     wares.push(mats.add(StandardMaterial { base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/weather/map.png"), &mut images)), perceptual_roughness: 0.9, reflectance: 0.2, ..default() }));
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, papers };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, computers, papers };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
@@ -884,8 +901,8 @@ pub fn spawn_street(
         ("burned_b", 35.8, 2.2, -0.35),
     ];
     for &(id, x, dz, turn) in cars {
-        let (e, b) = scans.car(&mut commands, &mut colliders, id, Vec3::new(x, y + 0.02, ROAD_Z + dz), turn - PI * 0.5, Vec3::Y, &mut world_rng.0);
-        commands.entity(e).insert((b, crate::mason::Stocked { site: numbered(), nth: 0 }, crate::mason::Refills(crate::items::LootTable::Civilian)));
+        let (e, b) = scans.car(&mut commands, &mut colliders, id, Vec3::new(x, y + 0.02, ROAD_Z + dz), turn - PI * 0.5, Vec3::Y, 0, &mut world_rng.0);
+        commands.entity(e).insert((b, crate::mason::Stocked { site: numbered(), nth: 0 }, crate::mason::Refills(crate::items::LootTable::Boot)));
     }
     // More of them out of town: pulled up along the village lanes, and one that never made it up
     // the dirt track. (Which, share of the way along, metres right of the middle, turn from the
@@ -907,15 +924,15 @@ pub fn spawn_street(
     for (id, at, dir, turn) in wrecks {
         let yaw = f32::atan2(-dir.x, -dir.y) - turn;
         let ground = terrain.normal(at.x, at.y);
-        let (e, b) = scans.car(&mut commands, &mut colliders, id, Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, ground, &mut world_rng.0);
-        commands.entity(e).insert((b, crate::mason::Stocked { site: numbered(), nth: 0 }, crate::mason::Refills(crate::items::LootTable::Civilian)));
+        let (e, b) = scans.car(&mut commands, &mut colliders, id, Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, ground, crate::region::REGION.land_at(at), &mut world_rng.0);
+        commands.entity(e).insert((b, crate::mason::Stocked { site: numbered(), nth: 0 }, crate::mason::Refills(crate::items::LootTable::Boot)));
     }
     // Skips behind the shops.
     for (x, z, turn) in [(-50.0, Z0 - 0.4, 0.06), (3.5, Z0 - 0.5, -0.08), (-24.0, Z1 + 0.5, PI + 0.05)] {
         let at = Vec3::new(x, terrain.height(x, z), z);
         let e = scans.stand(&mut commands, &mut colliders, "dumpster", at, turn, Vec3::new(1.95, 1.45, 1.15));
         commands.entity(e).insert((
-            LootBox::filled("Dumpster", 5, 3, roll_loot(LootTable::Scav, &mut world_rng.0)),
+            LootBox::filled("Dumpster", 5, 3, roll_loot(LootTable::Bin, &mut world_rng.0)),
             Interactable { kind: Interact::Loot, label: "Search dumpster".into(), radius: 0.9 },
         ));
     }
@@ -938,7 +955,7 @@ pub fn spawn_street(
     let walk_y = y + 0.15;
     for (bx, side) in [(-52.0, -1.0), (-36.5, 1.0), (-25.0, -1.0), (-8.0, 1.0), (8.5, -1.0), (22.0, 1.0)] {
         let at = Vec3::new(bx, walk_y, ROAD_Z + side * (ROAD_HALF + WALK - 0.6));
-        b.place("bin", at, rng.random_range(-0.4..0.4), Some(("Bin", 3, 2, LootTable::Scav, 0.6)), &mut world_rng.0);
+        b.place("bin", at, rng.random_range(-0.4..0.4), Some(("Bin", 3, 2, LootTable::Bin, 0.6)), &mut world_rng.0);
     }
     for (hx, side) in [(-40.0, -1.0), (10.0, 1.0)] {
         b.place("hydrant", Vec3::new(hx, walk_y, ROAD_Z + side * (ROAD_HALF + 0.5)), PI * 0.5 * side, None, &mut rng);
@@ -2038,7 +2055,7 @@ fn back_dressing(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, back_at:
     // A wheelie-bin stand: a searchable bin with bags piled round it.
     {
         let bu = rng.random_range(lo..(lo + 1.5).min(hi));
-        b.place("bin", yard(bu, 0.55), yaw + rng.random_range(-0.3..0.3), Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot_rng);
+        b.place("bin", yard(bu, 0.55), yaw + rng.random_range(-0.3..0.3), Some(("Bin", 3, 2, LootTable::Bin, 0.6)), loot_rng);
         let bags = rng.random_range(2..5);
         for i in 0..bags {
             let off = Vec3::new(rng.random_range(-0.2..0.2), 0.0, rng.random_range(-0.2..0.2));
@@ -2167,7 +2184,7 @@ fn back_room(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, (s, inner, ba
         }
     } else {
         b.place("cupboard", at(Vec3::new(mid - s * 0.55, 0.0, back - 0.34)), to_street, Some(("Locked wardrobe", 5, 4, LootTable::Locked, 0.9)), loot);
-        b.place("drawers", at(Vec3::new(mid + s * 0.72, 0.0, back - 0.3)), to_street, Some(("Chest of drawers", 4, 3, LootTable::Wardrobe, 0.75)), loot);
+        b.place("drawers", at(Vec3::new(mid + s * 0.72, 0.0, back - 0.3)), to_street, Some(("Chest of drawers", 4, 3, LootTable::Bedroom, 0.75)), loot);
         if rng.random_bool(0.45) {
             let i = b.place("safe", far(0.32, 1.45), wall_x, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
             b.lock(i, Lock::Safe);
@@ -2230,7 +2247,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
     // in a kitchen cupboard: either takes the first place along the back wall.
     let mut cupboard = match pl.kind {
         Kind::Pharmacy => Some(("Medicine cabinet", LootTable::MedCabinet)),
-        Kind::Cafe => Some(("Kitchen cupboard", LootTable::Groceries)),
+        Kind::Cafe => Some(("Kitchen cupboard", LootTable::Kitchen)),
         _ => None,
     };
 
@@ -2271,6 +2288,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let cx = inner - 0.75;
             counter(b, Vec3::new(cx, 0.0, 2.3), -PI * 0.5, 2.0, if pl.w > 10.5 { PAINTS[1] } else { WOOD }, PINE);
             b.place("till", at(Vec3::new(cx + 0.02, COUNTER, 2.0)), face_nx, Some(("Till", 3, 2, LootTable::Till, 0.7)), loot_rng);
+            b.loose(at(Vec3::new(cx, COUNTER, 2.85)), face_nx, LootTable::OnCounter);
             taken.push((Vec2::new(cx - 0.55, 1.2), Vec2::new(inner + 0.3, 3.4)));
             let aisles: Vec<f32> = if w >= 11.0 { vec![-inner + 2.2, 0.35] } else { vec![-0.6] };
             for ax in aisles {
@@ -2309,6 +2327,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let (panels, top) = if pl.kind == Kind::Cafe { (TILE, WOOD) } else { (PAINTS[0], WOOD) };
             counter(b, Vec3::new(cx, 0.0, cz), PI, 2.8, panels, top);
             b.place("till", at(Vec3::new(cx - 0.3, COUNTER, cz)), face_street, Some(("Till", 3, 2, LootTable::Till, 0.7)), loot_rng);
+            b.loose(at(Vec3::new(cx + 0.6, COUNTER, cz)), face_street, if pl.kind == Kind::Pharmacy { LootTable::OnBedside } else { LootTable::OnTable });
             taken.push((Vec2::new(cx - 1.5, cz - 0.6), Vec2::new(cx + 1.5, DEPTH)));
             if pl.kind == Kind::Pharmacy {
                 // Display shelving down both side walls.
@@ -2329,6 +2348,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
                 for z in [1.9, 4.4] {
                     b.place("sofa", at(Vec3::new(s * (inner - 0.4), 0.0, z)), if s > 0.0 { face_nx } else { face_px }, None, loot_rng);
                     b.place("low_table", at(Vec3::new(s * (inner - 1.35), 0.0, z)), yaw + PI * 0.5, None, loot_rng);
+                    b.on_top("low_table", at(Vec3::new(s * (inner - 1.35), 0.0, z)), yaw, LootTable::OnTable);
                 }
                 taken.push((Vec2::new(s * inner - 2.0, 0.6), Vec2::new(s * inner + 2.0, 5.4)));
             }
@@ -2338,11 +2358,30 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let s = if back_door_x < 0.0 { 1.0 } else { -1.0 };
             b.place("sofa", at(Vec3::new(s * (inner - 0.4), 0.0, 3.2)), if s > 0.0 { face_nx } else { face_px }, None, loot_rng);
             b.place("low_table", at(Vec3::new(s * (inner - 1.4), 0.0, 3.2)), yaw + PI * 0.5, None, loot_rng);
+            b.on_top("low_table", at(Vec3::new(s * (inner - 1.4), 0.0, 3.2)), yaw, LootTable::OnTable);
             taken.push((Vec2::new(s * inner - 2.0, 2.2), Vec2::new(s * inner + 2.0, 4.2)));
             // Against the wall between here and the kitchen.
             let desk = b.kit.props["desk"].size;
             let dx = -inner + HALL + 0.15 + desk.x * 0.5;
             b.place("desk", at(Vec3::new(dx, 0.0, ACROSS - 0.1 - desk.z * 0.5)), face_street, Some(("Desk", 4, 2, LootTable::Desk, 0.9)), loot_rng);
+            let top = Vec3::new(dx, desk.y, ACROSS - 0.1 - desk.z * 0.5);
+            // Some of them had a computer on it, and some of those were for more than letters.
+            let p = at(top);
+            let home = at(Vec3::ZERO);
+            let dice = &mut StdRng::seed_from_u64((home.x.to_bits() as u64) << 32 | home.z.to_bits() as u64);
+            let side = if dice.random_bool(0.5) { 1.0 } else { -1.0 };
+            let rig = match dice.random_range(0..10) {
+                0..=2 => Some(Rig::Gaming(side)),
+                3 | 4 => Some(Rig::Office(side)),
+                _ => None,
+            };
+            if let Some(rig) = rig {
+                let mut j = Joiner::default();
+                j.rig(Vec3::ZERO, rig);
+                crate::household::deliver(b, j, Transform::from_translation(p).with_rotation(Quat::from_rotation_y(face_street)));
+            }
+            // (What's left out is over to the side then, clear of the keys.)
+            b.loose(at(top + if rig.is_some() { Vec3::new(side * 0.5, 0.0, -0.3) } else { Vec3::X * 0.3 }), face_street, LootTable::OnDesk);
             taken.push((Vec2::new(dx - desk.x * 0.5, ACROSS - 0.9), Vec2::new(dx + desk.x * 0.5, ACROSS + 0.1)));
             taken.push((Vec2::new(-inner + HALL - 0.1, ACROSS - 0.1), Vec2::new(inner, ACROSS + 0.1)));
             if let Some(marked) = shut {
@@ -2381,7 +2420,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             }
             taken.push((Vec2::new(s * inner - 0.9, 1.2), Vec2::new(s * inner + 0.9, back - 1.0)));
             let tx_ = -s * (inner - 0.8);
-            b.place("toolbox", at(Vec3::new(tx_, 0.0, 2.4)), yaw + rng.random_range(-0.5..0.5), Some(("Toolbox", 3, 2, LootTable::Industrial, 0.6)), loot_rng);
+            b.place("toolbox", at(Vec3::new(tx_, 0.0, 2.4)), yaw + rng.random_range(-0.5..0.5), Some(("Toolbox", 3, 2, LootTable::Tools, 0.6)), loot_rng);
             for dz in [3.1, 3.5] {
                 let turn = yaw + rng.random_range(-0.3..0.3);
                 b.place("jerrycan", at(Vec3::new(tx_ + 0.1, 0.0, dz)), turn, Some(("Jerrycan", 2, 2, LootTable::Fuel, 0.35)), loot_rng);
@@ -2442,7 +2481,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A sheet has to be square, and a power of two across, for its smaller copies to be made.
@@ -2470,7 +2509,7 @@ mod tests {
     }
 
     /// A kit with nothing to see in it, but everything the size it is.
-    fn plain_kit() -> Kit {
+    pub fn plain_kit() -> Kit {
         let h = Handle::<StandardMaterial>::default;
         let mut props = HashMap::new();
         let mut add = |name: &'static str, src: &m::ModelSrc, tall: Option<f32>| {
@@ -2488,7 +2527,7 @@ mod tests {
         }
         add("shelves", &m::SHELVES, Some(1.9));
         add("cupboard", &m::CUPBOARD, Some(1.9));
-        Kit { concrete: Handle::default(), roof: Handle::default(), bricks: vec![(h(), 1.0); 12], roofs: vec![(h(), 1.0); 12], fascias: vec![h(); 16], frames: vec![h(); 16], rollers: vec![(h(), 1.0); 12], terracotta: Handle::default(), planks: Handle::default(), sheet: Handle::default(), paint: std::array::from_fn(|_| h()), floors: std::array::from_fn(|_| (h(), 1.0)), ceiling: Handle::default(), frame: Handle::default(), glass: Handle::default(), glazed: Handle::default(), stained: vec![h(); 16], skirting: Handle::default(), signs: HashMap::new(), renders: vec![(h(), 1.0); 12], upvc: Handle::default(), dark_room: Handle::default(), curtains: vec![h(); 16], linen: vec![h(); 16], sacking: Handle::default(), pipe: Handle::default(), awnings: vec![h(); 16], steel: vec![h(); 16], streaks: Handle::default(), grime: Handle::default(), notices: Handle::default(), stag: Handle::default(), flame: Handle::default(), plinth: Handle::default(), indoor: Handle::default(), props, paving: (h(), 1.0), kerb: Handle::default(), yard: (h(), 1.0), ironwork: HashMap::new(), weeds: vec![Mesh::from(Cuboid::default())], weed_mat: Handle::default(), boards: Handle::default(), sheets: vec![(h(), 1.0); 12], cladding: vec![(h(), 1.0); 12], stone: vec![(h(), 1.0); 12], bark: Handle::default(), rocks: [vec![], vec![]], rock: Handle::default(), chalk: Handle::default(), trim: Handle::default(), wire: Handle::default(), wares: vec![h(); 16], things: Handle::default(), papers: vec![h(); 16] }
+        Kit { concrete: Handle::default(), roof: Handle::default(), bricks: vec![(h(), 1.0); 12], roofs: vec![(h(), 1.0); 12], fascias: vec![h(); 16], frames: vec![h(); 16], rollers: vec![(h(), 1.0); 12], terracotta: Handle::default(), planks: Handle::default(), sheet: Handle::default(), paint: std::array::from_fn(|_| h()), floors: std::array::from_fn(|_| (h(), 1.0)), ceiling: Handle::default(), frame: Handle::default(), glass: Handle::default(), glazed: Handle::default(), stained: vec![h(); 16], skirting: Handle::default(), signs: HashMap::new(), renders: vec![(h(), 1.0); 12], upvc: Handle::default(), dark_room: Handle::default(), curtains: vec![h(); 16], linen: vec![h(); 16], sacking: Handle::default(), pipe: Handle::default(), awnings: vec![h(); 16], steel: vec![h(); 16], streaks: Handle::default(), grime: Handle::default(), notices: Handle::default(), stag: Handle::default(), flame: Handle::default(), plinth: Handle::default(), indoor: Handle::default(), props, paving: (h(), 1.0), kerb: Handle::default(), yard: (h(), 1.0), ironwork: HashMap::new(), weeds: vec![Mesh::from(Cuboid::default())], weed_mat: Handle::default(), boards: Handle::default(), sheets: vec![(h(), 1.0); 12], cladding: vec![(h(), 1.0); 12], stone: vec![(h(), 1.0); 12], bark: Handle::default(), rocks: [vec![], vec![]], rock: Handle::default(), chalk: Handle::default(), trim: Handle::default(), wire: Handle::default(), wares: vec![h(); 16], computers: Handle::default(), things: Handle::default(), papers: vec![h(); 16] }
     }
 
     /// In at the front door of every kind of home, down the hall and out at the back, and within
