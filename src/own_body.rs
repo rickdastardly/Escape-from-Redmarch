@@ -189,9 +189,8 @@ fn step(
     let (Ok((p, at)), Ok(cam)) = (players.single(), cams.single()) else { return };
     let show = |v: &mut Mut<Visibility>, on: bool| _ = v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     let Ok((mut gun_at, mut gun_vis)) = gun.single_mut() else { return };
-    // Not if the camera's off somewhere by itself, or you're flat on the ground or dead.
-    let here = Vec3::new(p.lean * 0.42, p.eye() + p.step, 0.0);
-    let own_eyes = cam.translation.distance(here) < 0.45;
+    // Not if the camera's off somewhere by itself (or on its way to a pillow), or you're flat on the ground or dead.
+    let own_eyes = cam.translation.distance(p.eyes_at) < 0.10;
     let up = *mode != UiMode::Dead && p.prone < 0.35;
 
     if let Some((t, truck)) = driving.truck.and_then(|t| trucks.get(t).ok()) {

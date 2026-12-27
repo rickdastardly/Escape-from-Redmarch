@@ -173,18 +173,64 @@ struct Swap {
     want: Vec<(ItemId, u16)>,
 }
 
+/// What somebody's always after, whatever else they deal in: they pay a little over for it, and
+/// most mornings there's a swap going for some.
+#[rustfmt::skip]
+pub fn collects(who: usize) -> &'static [ItemId] {
+    use ItemId::*;
+    use market::Line;
+    if let Some(h) = holder(who) {
+        return match h.line {
+            Line::Guns => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, Bolts, WeldingRods],
+            Line::Food => &[Sugar, Salt, TeaTin, CoffeeTin, Honey, Teapot, MessTin, BrownAle],
+            Line::Medicine => &[Antibiotics, Syringes, SurgicalSpirit, SalineBottle, Peroxide, RubberGloves, Stethoscope],
+            Line::Scrap => &[ElectricMotor, Relay, Capacitors, Fuses, Hose, CopperWire, PowerSupply, SteelPipe],
+            Line::Curios => &[ChinaCat, SilverSpoons, Brooch, VinylRecord, ChessSet, TinGlobe, OilPainting, EnamelEgg],
+        };
+    }
+    match PEOPLE[who].id {
+        "mara" => &[Antibiotics, Syringes, SalineBottle, SurgicalSpirit, Thermometer, TeaTin, Towel],
+        "corwin" => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, RatchetSet, ThermalCore],
+        "varley" => &[SealedOrders, Microfilm, SurveyMap, SatPhone, SignalCable, RationPack, BootPolish],
+        "magda" => &[Cement, WeldingRods, PipeWrench, Planks, Sugar, Soap, LampOil],
+        "tallow" => &[SilverSpoons, Brooch, OldWhisky, OilPainting, FlashDrive, PlayingCards],
+        "hester" => &[Rope, Canvas, BrassCompass, FishingReel, LampOil, RailwayLamp, Sardines],
+        "quill" => &[Processor, MemorySticks, FlashDrive, HardDrive, CoolingFan, RadioValves],
+        "lammas" => &[PrayerBook, Censer, Candlestick, PaintedSaint, LampOil, Microscope],
+        "imre" => &[Whetstone, Twine, Hacksaw, Planks, Matches, Razor],
+        "sedge" => &[LampOil, Hose, SeedPacket, Fertiliser, FishingReel, Teapot, Salt],
+        "crispin" => &[SolderingIron, Capacitors, Relay, OldCamera, AlarmClock, TapeMeasure],
+        "strand" => &[SealedOrders, RationPack, GunOil, SignalCable, SatPhone, BootPolish],
+        "dessa" => &[Gunpowder, FilterCartridge, ThermalCore, CleaningKit, EnergyDrink],
+        "isolde" => &[Antibiotics, Reagent, Microscope, TestTubes, XrayPlates, Defibrillator],
+        "barnaby" => &[OldCoins, BrassCompass, TinGlobe, SurveyMap, EnamelEgg, ChessSet, PhotoAlbum],
+        "katya" => &[SolarPanel, ElectricMotor, PowerSupply, PowerCell, Relay, Fuses],
+        "wynn" => &[RadioValves, VinylRecord, SignalCable, SatPhone, OldCamera, HandheldGame],
+        "tam" => &[Sugar, OatBar, Gherkins, SeedPacket, Fertiliser, BrownAle],
+        "rowan" => &[Whetstone, Hacksaw, Planks, GunOil, Honey, Glue],
+        "posy" => &[Paperback, WritingPaper, HandheldGame, ChinaCat, Chocolate, Sugar],
+        "dez" => &[EnergyDrink, PlayingCards, FlashDrive, Cigarettes, OldWhisky, Scent],
+        _ => &[],
+    }
+}
+
+/// Who's after this, of the people with names.
+pub fn wanted_by(id: ItemId) -> Vec<&'static str> {
+    (0..PEOPLE.len()).filter(|w| collects(*w).contains(&id)).map(|w| PEOPLE[w].name).collect()
+}
+
 /// What `who` would take for something of theirs today. It can be a rank above what they'd sell you.
 fn swaps(who: usize, day: u32) -> Vec<Swap> {
     use Category::*;
     let mut rng = StdRng::seed_from_u64(0x5a4a_0000 ^ (day as u64) << 8 ^ who as u64);
     let usual = |i: &ItemId| *i != ItemId::LakeWater && *i != ItemId::Cash && !crate::goods::is_marked(*i);
     let every = crate::icons::every_item();
-    let mut goods: Vec<ItemId> = every.iter().copied().filter(|i| deals_in(who, i.def().cat) && usual(i) && !matches!(i.def().cat, Valuable | Resource | Electronics | Key) && i.value() * lot(*i) as u32 >= 45).collect();
+    let mut goods: Vec<ItemId> = every.iter().copied().filter(|i| deals_in(who, i.def().cat) && usual(i) && !matches!(i.def().cat, Valuable | Resource | Electronics | Key) && i.value() * lot(*i) as u32 >= 45 && !collects(who).contains(i)).collect();
     goods.shuffle(&mut rng);
     let odds: Vec<ItemId> = every.into_iter().filter(|i| usual(i) && matches!(i.def().cat, Valuable | Electronics | Tool | Food | Resource | Medical) && i.value() >= 4 && !matches!(i, ItemId::Hatchet | ItemId::Pickaxe)).collect();
     let mut out: Vec<Swap> = Vec::new();
     for get in goods {
-        if out.len() == 5 {
+        if out.len() == 6 {
             break;
         }
         let lot = lot(get);
@@ -193,9 +239,11 @@ fn swaps(who: usize, day: u32) -> Vec<Swap> {
         let found = (0..40).find_map(|_| {
             let mut want: Vec<(ItemId, u16)> = Vec::new();
             let parts = rng.random_range(1..=3);
+            // The first few are for what they collect.
+            let from: &[ItemId] = if out.len() < 4 { collects(who) } else { &odds };
             for left in (1..=parts).rev() {
                 let owed = worth - want.iter().map(|(i, n)| (i.value() * *n as u32) as f32).sum::<f32>();
-                let id = *odds.choose(&mut rng)?;
+                let id = *from.choose(&mut rng)?;
                 let n = (owed / left as f32 / id.value() as f32).round();
                 if id == get || want.iter().any(|w| w.0 == id) || !(1.0..=8.0).contains(&n) {
                     return None;
@@ -259,10 +307,15 @@ pub fn standing(story: &Story, ties: &Ties, who: usize) -> f32 {
     (done as f32 * 0.025).min(0.25) + ties.discount(PEOPLE[who].side)
 }
 
-/// What a lot costs you today: a third off whatever a market has too much of.
+/// How many times what a thing's worth it costs you today: a third off whatever a market has too
+/// much of.
+fn markup(who: usize, id: ItemId, standing: f32, day: u32) -> f32 {
+    (1.25 - standing) * if holder(who).is_some_and(|h| market::plenty(h.market, day) == id.def().cat) { 0.66 } else { 1.0 }
+}
+
+/// What a lot costs you today.
 pub fn price(who: usize, o: &Offer, standing: f32, day: u32) -> u32 {
-    let off = if holder(who).is_some_and(|h| market::plenty(h.market, day) == o.id.def().cat) { 0.66 } else { 1.0 };
-    ((o.id.value() * o.lot as u32) as f32 * (1.25 - standing) * off).round().max(1.0) as u32
+    ((o.id.value() * o.lot as u32) as f32 * markup(who, o.id, standing, day)).round().max(1.0) as u32
 }
 
 /// What they'll give you for this, as it is: less for worn guns, more with parts on, and less
@@ -282,7 +335,9 @@ pub fn offer_for(who: usize, it: &Item, standing: f32, day: u32) -> u32 {
     let scrap = holder(who).is_some_and(|h| h.line == market::Line::Scrap);
     let mine = deals_in(who, cat);
     let keen = if it.id.value() == 1 && !scrap { 0.15 } else if mine { 0.55 + standing * 0.6 } else { 0.3 };
-    let keen = keen * (1.0 + if mine { extra(who, day, cat) } else { 0.0 });
+    let more = 1.0 + if mine { extra(who, day, cat) } else { 0.0 };
+    // (More for what they're after, but never what they'd sell you one for.)
+    let keen = if collects(who).contains(&it.id) { ((keen + 0.1).max(0.62) * more).min(markup(who, it.id, standing, day) * 0.97).max(keen * more) } else { keen * more };
     let rounds = it.round().map_or(0.0, |r| r.value() as f32 * it.loaded as f32 * 0.4);
     ((one * it.count as f32) * keen + rounds).floor() as u32 + within
 }
@@ -948,7 +1003,9 @@ fn rebuild(
                     }
                     Page::Swaps => {
                         let all = swaps(who, day);
-                        panel(b, "SWAP", "Things for things. A different lot every morning, one of each.", 1, scrolls.0[1], |l| {
+                        let fond: Vec<String> = collects(who).iter().take(5).map(|i| i.def().name.to_lowercase()).collect();
+                        let after = format!("A different lot every morning. Always after: {}.", fond.join(", "));
+                        panel(b, "SWAP", &after, 1, scrolls.0[1], |l| {
                             for (i, s) in all.iter().enumerate() {
                                 let gone = deal.swapped.contains(&(who, i));
                                 let shut = rank_for(s.get) > trust + 1;
@@ -1214,6 +1271,13 @@ mod tests {
             }
             assert!(std::path::Path::new("assets").join(portrait(who)).exists(), "no picture of {}", name_of(who));
         }
+        // What they collect is what they ask for, more than not.
+        for who in (0..PEOPLE.len()).chain((0..5).map(at_stall)) {
+            assert!(!collects(who).is_empty(), "{} wants nothing", name_of(who));
+            let days = (1..12).filter(|d| swaps(who, *d).iter().any(|s| s.want.iter().any(|w| collects(who).contains(&w.0)))).count();
+            assert!(days >= 8, "{} asks for what they want on {days} days of 11", name_of(who));
+        }
+        assert_eq!(wanted_by(ItemId::PrayerBook), ["Provost Lammas"]);
         let gun = Item { condition: 0.5, ..Item::loaded(ItemId::Ak74m, 0) };
         assert!(mending(&gun, 4) > mending(&gun, 1) && mending(&Item::loaded(ItemId::Ak74m, 0), 4).is_none());
         let mut hurt = Body::default();

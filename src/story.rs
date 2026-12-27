@@ -395,7 +395,7 @@ pub struct Story {
 }
 
 impl Story {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut defs = Vec::new();
         for src in TERRITORIES {
             match parse(src) {
@@ -481,7 +481,8 @@ impl Story {
 
     /// Everything but talking to the contact is done.
     pub fn ready(&self, i: usize, inv: &Inventory, day: u32) -> bool {
-        self.status[i] == Status::Active && (0..self.defs[i].objectives.len()).all(|k| matches!(self.defs[i].objectives[k], Objective::Talk { .. }) || self.met(i, k, inv, day))
+        // (The places kept for the radio's jobs are empty until there are some.)
+        self.status[i] == Status::Active && !self.defs[i].objectives.is_empty() && (0..self.defs[i].objectives.len()).all(|k| matches!(self.defs[i].objectives[k], Objective::Talk { .. }) || self.met(i, k, inv, day))
     }
 
     /// Whether a task you're on has you out to kill whoever's at `p`.
@@ -944,7 +945,7 @@ fn track(
 
     // Unlock what's now open.
     for i in 0..story.defs.len() {
-        if story.status[i] == Status::Locked && level.level() >= story.defs[i].level && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
+        if story.status[i] == Status::Locked && !story.defs[i].objectives.is_empty() && level.level() >= story.defs[i].level && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
             story.status[i] = Status::Available;
             changed = true;
         }

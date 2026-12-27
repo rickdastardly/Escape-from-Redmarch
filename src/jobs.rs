@@ -71,6 +71,19 @@ fn could_be(d: &Drawn, rng: &mut StdRng) -> Vec<Job> {
                 job("Firewood", "Three fires went out last night for want of anything to put on them.", 0.7, vec![O::Gather { item: ItemId::Wood, count: w }]),
                 job("Stone for the well", "It fell in again. They want stone, and they want it today.", 0.7, vec![O::Gather { item: ItemId::Stone, count: w }]),
                 job("Keep your hand in", "You're no use to anybody out of breath.", 0.6, vec![O::Train { count: t, label: format!("Do {t} repetitions at the bag, the bench or the bar") }]),
+                {
+                    use ItemId::*;
+                    let lists: [(&str, &str, &[(ItemId, u32)]); 6] = [
+                        ("The nurse's list", "Try the hospitals, the chemists, anywhere with a bed in it. She isn't fussy about the labels.", &[(Syringes, 3), (SurgicalSpirit, 1)]),
+                        ("Lamps for the winter", "It's dark by five. Whatever burns, and something to light it with.", &[(LampOil, 1), (Matches, 5)]),
+                        ("Wash day", "There's a fever going round, and there's nothing like soap.", &[(WashingPowder, 1), (Towel, 2)]),
+                        ("Something to read", "The children have had the same four books since the bridges went. Look on the shelves.", &[(Paperback, 3), (WritingPaper, 2)]),
+                        ("Mending", "Three doors and a cart, and nothing to hold any of it together. Garages and workshops.", &[(Bolts, 10), (Glue, 2)]),
+                        ("A proper tea", "It's somebody's birthday. They're ninety. Do what you can.", &[(TeaTin, 1), (Sugar, 2)]),
+                    ];
+                    let (title, brief, of) = lists[(d.day as usize * 5 + n.len()) % lists.len()];
+                    job(title, brief, 0.95, of.iter().map(|(item, count)| O::Gather { item: *item, count: *count }).collect())
+                },
                 job("Scrap run", "Cars don't need their doors any more. We do.", 0.9, vec![O::Gather { item: ItemId::MetalParts, count: m }]),
             ]
         }
@@ -83,6 +96,17 @@ fn could_be(d: &Drawn, rng: &mut StdRng) -> Vec<Job> {
                 job("Nothing below the neck", "No noise about it afterwards, please.", 1.0, vec![O::Kill { count: h, near: None, who: None, with: None, beyond: 0.0, head: true, night: false, label: format!("Kill {h} with a shot to the head") }]),
                 job("After dark", "They sleep better than we do. See to that.", 1.0, vec![O::Kill { count: k, near: None, who: None, with: None, beyond: 0.0, head: false, night: true, label: format!("Kill {k} between dusk and dawn") }]),
                 job("Market day", "The stalls are empty and the money's going stale.", 0.9, vec![O::Sell { worth: s, label: format!("Sell {s} notes' worth, to anybody") }]),
+                {
+                    use ItemId::*;
+                    let lists: [(&str, &str, &[(ItemId, u32)]); 4] = [
+                        ("The set's gone dead", "I'm reading this off the spare. If the spare goes, that's me quiet. Offices, workshops, anywhere there were wires.", &[(RadioValves, 1), (Fuses, 5), (Relay, 2)]),
+                        ("Clean barrels", "There's going to be trouble at the crossing, and half of ours jam. Barracks lockers and gun crates.", &[(GunOil, 2), (CleaningKit, 1)]),
+                        ("Heat for the ward", "Eleven beds and one stove. They want the pump going again by tonight.", &[(ElectricMotor, 1), (Hose, 1)]),
+                        ("Breathing room", "Something's burning in the works, and it isn't wood.", &[(FilterCartridge, 2), (RubberGloves, 1)]),
+                    ];
+                    let (title, brief, of) = lists[(d.day as usize * 3 + n.len()) % lists.len()];
+                    job(title, brief, 1.1, of.iter().map(|(item, count)| O::Gather { item: *item, count: *count }).collect())
+                },
                 job("Other people's doors", "Every key's cut for something.", 1.1, vec![O::Unlock { count: u, label: format!("Open {u} locked things with their keys") }]),
                 job(format!("{n}, and quickly"), format!("Somebody's set up in {n} who shouldn't have."), 1.0, vec![O::Reach { at: Spot::In(n.clone()), label: format!("Get to {n}") }, O::Kill { count: k, near: near(), who: None, with: None, beyond: 0.0, head: false, night: false, label: format!("Kill {k} armed men in {n}") }]),
             ]
@@ -94,6 +118,16 @@ fn could_be(d: &Drawn, rng: &mut StdRng) -> Vec<Job> {
                 job(format!("The streets of {c}"), format!("Nobody will cross {c} until somebody has. That's you."), 1.3, vec![O::Kill { count: k, near: city(), who: None, with: None, beyond: 0.0, head: false, night: false, label: format!("Kill {k} armed men in {c}") }]),
                 job(format!("Turn {c} over"), "Whatever's worth having, before the Garrison think of it.", 1.1, vec![O::Search { count: s, near: city(), drop: false, label: format!("Search {s} containers in {c}") }, O::Unlock { count: 1, label: "Open something locked with its key".into() }]),
                 job("One breath, one round", "All of them from a long way off, and all of them in the head.", 1.4, vec![O::Kill { count: f, near: None, who: None, with: None, beyond: 70.0, head: true, night: false, label: format!("Kill {f} with a shot to the head from 70 metres or further") }]),
+                {
+                    use ItemId::*;
+                    let lists: [(&str, &str, &[(ItemId, u32)]); 3] = [
+                        ("What they wrote down", "The Garrison don't trust the radio either. They put it on paper, and somebody always forgets to burn it.", &[(FlashDrive, 2), (SealedOrders, 1)]),
+                        ("The hospital train", "It's going out with forty on it, and they've got aspirin.", &[(Antibiotics, 1), (SalineBottle, 3), (Stethoscope, 1)]),
+                        ("The family silver", "They got out with a pram and a dog. They'd like their mother's things back, or something like them.", &[(SilverSpoons, 1), (PearlNecklace, 1)]),
+                    ];
+                    let (title, brief, of) = lists[(d.day as usize + c.len()) % lists.len()];
+                    job(title, brief, 1.25, of.iter().map(|(item, count)| O::Gather { item: *item, count: *count }).collect())
+                },
                 job("It fell off a plane", "There's a drop coming down somewhere today. There always is.", 1.3, vec![O::Search { count: 1, near: None, drop: true, label: "Open a supply drop".into() }]),
             ]
         }
@@ -217,5 +251,13 @@ mod tests {
             }
         }
         assert!(seen.len() >= 20, "{}", seen.len());
+    }
+    /// Before the radio's read any out there's nothing to finish, or to be paid for.
+    #[test]
+    fn a_place_with_no_job_in_it_is_never_done() {
+        let mut story = Story::new();
+        let i = story.index("job_0").unwrap();
+        story.status[i] = Status::Active;
+        assert!(!story.ready(i, &crate::items::Inventory::starter(), 1));
     }
 }

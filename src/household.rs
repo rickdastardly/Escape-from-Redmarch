@@ -2,7 +2,7 @@
 //! curtains, rugs, pictures. All of it is cut from one sheet (`tools/make_household.py`), so however
 //! much there is in a house it's gathered into one mesh and drawn at once.
 
-use crate::{items::LootTable, mason::Builder};
+use crate::{computers::Rig, items::LootTable, mason::Builder};
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology},
@@ -14,7 +14,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 /// A part of the sheet: where it starts, how big it is (in pixels, of 2048), and how many metres
 /// it is across at its natural size.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Cut(f32, f32, f32, f32, f32);
+pub struct Cut(pub f32, pub f32, pub f32, pub f32, pub f32);
+
+/// How much room an office chair needs, from its middle.
+pub const OFFICE_CHAIR: f32 = 0.36;
 
 pub const WOOD: Cut = Cut(0.0, 0.0, 512.0, 512.0, 1.1);
 pub const PINE: Cut = Cut(512.0, 0.0, 512.0, 512.0, 1.5);
@@ -32,6 +35,8 @@ const HOB: Cut = Cut(1280.0, 1536.0, 256.0, 256.0, 0.58);
 const SCREEN: Cut = Cut(1536.0, 1536.0, 256.0, 256.0, 0.5);
 const CLOCK: Cut = Cut(1792.0, 1536.0, 256.0, 256.0, 0.3);
 const SOOT: Cut = Cut(0.0, 1792.0, 128.0, 128.0, 1.0);
+/// What office chairs are covered in.
+pub const CHARCOAL: Cut = Cut(130.0, 1794.0, 124.0, 124.0, 1.0);
 const BLACK: Cut = Cut(128.0, 1792.0, 128.0, 128.0, 1.0);
 const BRASS: Cut = Cut(0.0, 1920.0, 128.0, 128.0, 1.0);
 const SHADE: Cut = Cut(128.0, 1920.0, 128.0, 128.0, 0.8);
@@ -51,7 +56,7 @@ fn picture(n: usize) -> Cut {
 
 impl Cut {
     /// The whole of it, but for a sliver round the edge so that its neighbours don't bleed in.
-    fn all(self) -> Rect {
+    pub(crate) fn all(self) -> Rect {
         Rect::new(self.0 + 4.0, self.1 + 4.0, self.0 + self.2 - 4.0, self.1 + self.3 - 4.0)
     }
 
@@ -81,14 +86,28 @@ pub struct Joiner {
     tan: Vec<[f32; 4]>,
     uv: Vec<[f32; 2]>,
     idx: Vec<u32>,
-    frame: Transform,
+    pub(crate) frame: Transform,
     cuts: u32,
+    /// Clear places on it where something might have been left (`Builder::loose`).
+    spots: Vec<(Transform, LootTable)>,
+    /// The computers on it, which are made of something else.
+    rigs: Vec<(Transform, Rig)>,
 }
 
 impl Joiner {
     pub fn put(&mut self, at: Vec3, yaw: f32) -> &mut Self {
         self.frame = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
         self
+    }
+
+    /// Somewhere clear to leave something.
+    /// There's a computer here.
+    pub fn rig(&mut self, at: Vec3, rig: Rig) {
+        self.rigs.push((self.frame * Transform::from_translation(at), rig));
+    }
+
+    fn spot(&mut self, at: Vec3, of: LootTable) {
+        self.spots.push((self.frame * Transform::from_translation(at), of));
     }
 
     pub fn tris(&self) -> usize {
@@ -104,7 +123,7 @@ impl Joiner {
     }
 
     /// A flat face: its middle, half its width (to its right) and half its height (up).
-    fn face(&mut self, c: Vec3, right: Vec3, up: Vec3, uv: Rect, turned: bool) {
+    pub(crate) fn face(&mut self, c: Vec3, right: Vec3, up: Vec3, uv: Rect, turned: bool) {
         let n = right.cross(up).normalize_or(Vec3::Y);
         let t = right.normalize_or(Vec3::X);
         let mut k = [0; 4];
@@ -117,7 +136,7 @@ impl Joiner {
     }
 
     /// A box, turned about its middle, its front cut from somewhere of its own if `front` says so.
-    fn cut(&mut self, c: Vec3, size: Vec3, turn: Quat, of: Cut, front: Option<Rect>) {
+    pub(crate) fn cut(&mut self, c: Vec3, size: Vec3, turn: Quat, of: Cut, front: Option<Rect>) {
         const SIDES: [(Vec3, Vec3, Vec3); 6] =
             [(Vec3::Z, Vec3::X, Vec3::Y), (Vec3::X, Vec3::NEG_Z, Vec3::Y), (Vec3::NEG_X, Vec3::Z, Vec3::Y), (Vec3::Y, Vec3::X, Vec3::NEG_Z), (Vec3::NEG_Y, Vec3::X, Vec3::Z), (Vec3::NEG_Z, Vec3::NEG_X, Vec3::Y)];
         // The grain runs along a board, whichever way up it is.
@@ -135,12 +154,12 @@ impl Joiner {
         }
     }
 
-    fn bx(&mut self, c: [f32; 3], size: [f32; 3], of: Cut) {
+    pub(crate) fn bx(&mut self, c: [f32; 3], size: [f32; 3], of: Cut) {
         self.cut(c.into(), size.into(), Quat::IDENTITY, of, None);
     }
 
     /// Turned on a lathe: how wide it is at each height, from the bottom, standing on `at`.
-    fn round(&mut self, at: Vec3, shape: &[(f32, f32)], sides: usize, of: Cut) {
+    pub(crate) fn round(&mut self, at: Vec3, shape: &[(f32, f32)], sides: usize, of: Cut) {
         let whole = of.all();
         for (k, s) in shape.windows(2).enumerate() {
             let ((r0, y0), (r1, y1)) = (s[0], s[1]);
@@ -163,7 +182,7 @@ impl Joiner {
         }
     }
 
-    fn rod(&mut self, a: Vec3, b: Vec3, r: f32, of: Cut) {
+    pub(crate) fn rod(&mut self, a: Vec3, b: Vec3, r: f32, of: Cut) {
         let was = self.frame;
         self.frame = was * Transform::from_translation(a).with_rotation(Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y)));
         self.round(Vec3::ZERO, &[(0.0, 0.0), (r, 0.0), (r, a.distance(b)), (0.0, a.distance(b))], 7, of);
@@ -172,7 +191,7 @@ impl Joiner {
 
     /// Cloth: where each point of it lies, from nought to one across and down. `both`: seen from
     /// behind as well.
-    fn drape(&mut self, across: usize, down: usize, uv: Rect, both: bool, at: impl Fn(f32, f32) -> Vec3) {
+    pub(crate) fn drape(&mut self, across: usize, down: usize, uv: Rect, both: bool, at: impl Fn(f32, f32) -> Vec3) {
         const E: f32 = 0.01;
         for side in if both { &[1.0f32, -1.0][..] } else { &[1.0f32][..] } {
             let first = self.pos.len() as u32;
@@ -493,6 +512,44 @@ impl Joiner {
         }
     }
 
+    /// One that turns, on five wheels, for a desk. All of it's within `OFFICE_CHAIR` of the middle,
+    /// whichever way it's facing.
+    pub fn office_chair(&mut self, of: Cut) {
+        for i in 0..5 {
+            let (s, c) = (i as f32 / 5.0 * TAU).sin_cos();
+            let end = Vec3::new(s * 0.29, 0.062, c * 0.29);
+            self.rod(Vec3::new(0.0, 0.095, 0.0), end, 0.016, BLACK);
+            self.rod(end + Vec3::new(c * 0.02, -0.034, -s * 0.02), end + Vec3::new(-c * 0.02, -0.034, s * 0.02), 0.027, BLACK);
+        }
+        self.round(Vec3::Y * 0.07, &[(0.045, 0.0), (0.045, 0.05), (0.026, 0.06), (0.026, 0.2), (0.016, 0.2), (0.016, 0.34)], 12, STEEL);
+        self.bx([0.0, 0.415, -0.02], [0.16, 0.035, 0.24], BLACK);
+        // The seat: thickest in the middle, and rounded off at the front.
+        self.bx([0.0, 0.44, 0.0], [0.36, 0.024, 0.34], BLACK);
+        let seat = |u: f32, v: f32| {
+            let (p, q) = (u * 2.0 - 1.0, v * 2.0 - 1.0);
+            let (x, z) = (p * (1.0 - q.powi(4) * 0.14), q * (1.0 - p.powi(4) * 0.14));
+            Vec3::new(x * 0.245, 0.435 + 0.082 * (1.0 - p.powi(6)).max(0.0).sqrt() * (1.0 - q.powi(6)).max(0.0).sqrt(), z * 0.235)
+        };
+        self.drape(8, 8, of.piece(0.5, 0.5, 1), false, seat);
+        // Its back, bent to fit one, and what holds that up.
+        let back = |side: f32| move |u: f32, v: f32| {
+            let (p, q) = ((u * 2.0 - 1.0) * side, 1.0 - v);
+            let wide = 0.215 - 0.05 * (q * 2.0 - 1.0).powi(4);
+            let thick = 0.018 * (1.0 - p.powi(6)).max(0.0).sqrt() * (1.0 - (q * 2.0 - 1.0).powi(8)).max(0.0).sqrt();
+            Vec3::new(p * wide, 0.56 + q * 0.5, -0.255 - q * 0.03 + 0.03 * (q * PI).sin() + p * p * 0.05 + side * thick)
+        };
+        for side in [1.0f32, -1.0] {
+            self.drape(6, 8, of.piece(0.4, 0.5, 2), false, back(side));
+        }
+        self.rod(Vec3::new(0.0, 0.42, -0.12), Vec3::new(0.0, 0.47, -0.27), 0.017, BLACK);
+        self.rod(Vec3::new(0.0, 0.47, -0.27), Vec3::new(0.0, 0.82, -0.262), 0.017, BLACK);
+        for s in [-1.0f32, 1.0] {
+            self.rod(Vec3::new(s * 0.18, 0.43, -0.03), Vec3::new(s * 0.27, 0.46, -0.03), 0.012, BLACK);
+            self.rod(Vec3::new(s * 0.27, 0.46, -0.03), Vec3::new(s * 0.27, 0.65, -0.03), 0.012, BLACK);
+            self.bx([s * 0.27, 0.66, -0.01], [0.06, 0.024, 0.23], BLACK);
+        }
+    }
+
     /// A table, laid and left. `long` metres of it along x.
     pub fn table(&mut self, long: f32, of: Cut, dice: &mut StdRng) {
         const Y: f32 = 0.75;
@@ -504,6 +561,7 @@ impl Joiner {
                 self.round(Vec3::new(s * (long * 0.5 - 0.1), 0.0, e * 0.31), &[(0.02, 0.0), (0.03, 0.1), (0.022, 0.2), (0.036, 0.5), (0.028, 0.56), (0.036, 0.58), (0.036, Y - 0.036)], 9, of);
             }
         }
+        self.spot(Vec3::new(0.05, Y, -0.24), LootTable::OnTable);
         let was = self.frame;
         self.frame = was * Transform::from_xyz(dice.random_range(-0.2..0.2), Y + 0.002, 0.05).with_rotation(Quat::from_rotation_y(dice.random_range(-0.7..0.7)));
         self.face(Vec3::ZERO, Vec3::X * 0.15, Vec3::NEG_Z * 0.2, PAPER.all(), false);
@@ -745,6 +803,7 @@ impl Joiner {
         for s in [-1.0f32, 1.0] {
             self.round(Vec3::new(s * 0.52, 1.122, 0.12), &[(0.0, 0.0), (0.045, 0.0), (0.012, 0.022), (0.012, 0.14), (0.026, 0.16), (0.012, 0.165), (0.012, 0.25), (0.0, 0.255)], 12, if s > 0.0 { BRASS } else { CHINA });
         }
+        self.spot(Vec3::new(0.31, 1.122, 0.13), LootTable::OnMantel);
         if dice.random_bool(0.7) {
             // A mantel clock.
             self.bx([0.0, 1.222, 0.11], [0.3, 0.2, 0.12], WOOD);
@@ -822,8 +881,8 @@ impl Joiner {
         self.hung(1.6, (0.46, 0.92), if eyes { EYES } else { BODY }, None);
     }
 
-    /// What's on somebody's desk. They sit on the +Z side of it.
-    pub fn desk_top(&mut self, y: f32, dice: &mut StdRng) {
+    /// What's on somebody's desk. They sit on the +Z side of it. `computer`: they had one.
+    pub fn desk_top(&mut self, y: f32, computer: bool, dice: &mut StdRng) {
         // A lamp on a bent arm.
         let s = if dice.random_bool(0.5) { 1.0f32 } else { -1.0 };
         let foot = Vec3::new(s * 0.56, y, -0.18);
@@ -833,14 +892,17 @@ impl Joiner {
         self.rod(knee, head, 0.007, BRASS);
         self.round(head - Vec3::Y * 0.075, &[(0.085, 0.0), (0.06, 0.05), (0.028, 0.085), (0.0, 0.09)], 14, PAINTS[1]);
         self.round(head - Vec3::Y * 0.075, &[(0.0, 0.08), (0.026, 0.08), (0.058, 0.048), (0.083, 0.0)], 14, CHINA);
+        self.spot(Vec3::new(-s * 0.62, y, 0.14), LootTable::OnDesk);
         // Papers, some of them straight.
         for i in 0..dice.random_range(2..5) {
             let was = self.frame;
-            self.frame = was * Transform::from_xyz(-s * dice.random_range(0.25..0.5), y + 0.002 + i as f32 * 0.002, dice.random_range(-0.1..0.12)).with_rotation(Quat::from_rotation_y(dice.random_range(-0.6..0.6)));
+            self.frame = was * Transform::from_xyz(-s * if computer { dice.random_range(0.42..0.55) } else { dice.random_range(0.25..0.5) }, y + 0.002 + i as f32 * 0.002, dice.random_range(-0.1..0.12)).with_rotation(Quat::from_rotation_y(dice.random_range(-0.6..0.6)));
             self.face(Vec3::ZERO, Vec3::X * 0.105, Vec3::NEG_Z * 0.148, if i % 3 == 1 { PAPER.all() } else { CHINA.piece(0.2, 0.3, i) }, false);
             self.frame = was;
         }
-        if dice.random_bool(0.6) {
+        if computer {
+            self.rig(Vec3::Y * y, Rig::Office(-s));
+        } else if dice.random_bool(0.6) {
             // A typewriter.
             let was = self.frame;
             self.frame = was * Transform::from_xyz(0.0, y, 0.0).with_rotation(Quat::from_rotation_y(dice.random_range(-0.15..0.15)));
@@ -865,7 +927,7 @@ impl Joiner {
             }
         }
         if dice.random_bool(0.6) {
-            self.mug(Vec3::new(s * 0.36, y, 0.12), if dice.random_bool(0.5) { CHINA } else { PAINTS[1] });
+            self.mug(if computer { Vec3::new(s * 0.66, y, 0.17) } else { Vec3::new(s * 0.36, y, 0.12) }, if dice.random_bool(0.5) { CHINA } else { PAINTS[1] });
         }
     }
 
@@ -902,9 +964,10 @@ impl Joiner {
         for (x, z) in [(-0.16, 0.05), (0.16, 0.05), (-0.16, 0.35), (0.16, 0.35)] {
             self.rod(Vec3::new(x, 0.0, z), Vec3::new(x, 0.1, z), 0.014, STEEL);
         }
+        self.spot(Vec3::new(0.0, 0.738, 0.33), LootTable::OnBedside);
         match dice.random_range(0..3) {
-            0 => self.round(Vec3::new(-0.06, 0.738, 0.18), &[(0.0, 0.0), (0.05, 0.0), (0.06, 0.07), (0.045, 0.14), (0.052, 0.18), (0.047, 0.18), (0.04, 0.14), (0.0, 0.03)], 12, CHINA),
-            1 => self.mug(Vec3::new(0.05, 0.738, 0.22), CHINA),
+            0 => self.round(Vec3::new(-0.06, 0.738, 0.14), &[(0.0, 0.0), (0.05, 0.0), (0.06, 0.07), (0.045, 0.14), (0.052, 0.18), (0.047, 0.18), (0.04, 0.14), (0.0, 0.03)], 12, CHINA),
+            1 => self.mug(Vec3::new(0.05, 0.738, 0.13), CHINA),
             _ => {}
         }
         if dice.random_bool(0.45) {
@@ -1020,6 +1083,9 @@ impl Joiner {
         }
         self.rod(Vec3::new(x, Y + 0.075, 0.6), Vec3::new(x, Y + 0.075, 0.71), 0.011, STEEL);
         self.rod(Vec3::new(x - 0.08, Y + 0.1, 0.7), Vec3::new(x + 0.08, Y + 0.05, 0.7), 0.006, STEEL);
+        for x in [-0.12, 0.42] {
+            self.spot(Vec3::new(x, Y, 0.46), LootTable::OnBench);
+        }
         // Tins, and what's underneath.
         for _ in 0..dice.random_range(2..6) {
             let (x, z, of) = (dice.random_range(-0.2..0.8), dice.random_range(0.1..0.26), [PAINTS[0], PAINTS[1], PAINTS[2], STEEL, BRASS][dice.random_range(0..5)]);
@@ -1081,7 +1147,24 @@ pub const COUNTER: f32 = 0.95;
 
 /// Finishes what's been made: `base` is where its own metres start from.
 pub fn deliver(b: &mut Builder, j: Joiner, base: Transform) {
-    if !b.shell && j.tris() > 0 {
+    if b.shell {
+        return;
+    }
+    if !j.rigs.is_empty() {
+        let mut all = Joiner::default();
+        for (at, rig) in &j.rigs {
+            let p = base * *at;
+            b.computer(*rig, p.translation, p.rotation.to_euler(EulerRot::YXZ).0);
+            all.frame = *at;
+            all.computer(*rig, (p.translation.x.to_bits() as u64) << 32 | (p.translation.z.to_bits() ^ p.translation.y.to_bits()) as u64);
+        }
+        b.piece(&all.mesh(), base, b.kit.computers.clone(), true);
+    }
+    if j.tris() > 0 {
+        for (at, of) in &j.spots {
+            let at = base * *at;
+            b.loose(at.translation, at.rotation.to_euler(EulerRot::YXZ).0, *of);
+        }
         let mat = b.kit.things.clone();
         b.piece(&j.mesh(), base, mat, true);
     }
@@ -1191,10 +1274,10 @@ pub fn fit_out(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, h: &Home, r
         j.put(Vec3::new(mid, 0.0, back), street).kitchen(n, paint, dice);
         b.block("kitchen", at(Vec3::new(mid, 0.45, back - 0.3)), Vec3::new(l * 0.5, 0.45, 0.31), yaw);
         // Two of the cupboards still have something in.
-        b.store("Kitchen cupboards", at(Vec3::new(mid, 0.5, back - 0.5)), yaw, (5, 3, LootTable::Groceries, 0.9), None, loot);
+        b.store("Kitchen cupboards", at(Vec3::new(mid, 0.5, back - 0.5)), yaw, (5, 3, LootTable::Kitchen, 0.9), None, loot);
         if fridge {
             j.put(Vec3::new(end + 0.31, 0.0, back), street).fridge(dice);
-            b.store("Fridge", at(Vec3::new(end + 0.31, 0.77, back - 0.31)), yaw, (3, 4, LootTable::Groceries, 0.75), Some(Vec3::new(0.3, 0.77, 0.31)), loot);
+            b.store("Fridge", at(Vec3::new(end + 0.31, 0.77, back - 0.31)), yaw, (3, 4, LootTable::Fridge, 0.75), Some(Vec3::new(0.3, 0.77, 0.31)), loot);
             end += 0.62;
         }
         rest.push((Vec2::new(from, back - 0.75), Vec2::new(end, back + 0.5)));
@@ -1204,7 +1287,7 @@ pub fn fit_out(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, h: &Home, r
     if h.flats && units >= 3 {
         let x = from + 0.9;
         j.put(Vec3::new(x, 0.0, h.across + 0.06), 0.0).dresser(paint, dice);
-        b.store("Dresser", at(Vec3::new(x, 0.45, h.across + 0.29)), yaw, (4, 3, LootTable::Wardrobe, 0.8), Some(Vec3::new(0.6, 0.45, 0.23)), loot);
+        b.store("Dresser", at(Vec3::new(x, 0.45, h.across + 0.29)), yaw, (4, 3, LootTable::Kitchen, 0.8), Some(Vec3::new(0.6, 0.45, 0.23)), loot);
         rest.push((Vec2::new(x - 0.65, h.across), Vec2::new(x + 0.65, h.across + 0.6)));
         j.put(Vec3::new(x + 2.2, 0.0, h.across + 0.06), 0.0).framed(1.62, (0.7, 0.5), taste + 3, tilt(dice));
     }
@@ -1259,13 +1342,17 @@ mod tests {
     #[test]
     fn made_the_right_way_out() {
         let dice = &mut StdRng::seed_from_u64(7);
-        let make: [(&str, usize, Box<dyn Fn(&mut Joiner, &mut StdRng)>); 26] = [
+        let make: [(&str, usize, Box<dyn Fn(&mut Joiner, &mut StdRng)>); 33] = [
             ("kitchen", 4200, Box::new(|j, d| j.kitchen(5, PAINTS[0], d))),
             ("fridge", 320, Box::new(|j, d| j.fridge(d))),
             ("table", 1300, Box::new(|j, d| j.table(1.2, WOOD, d))),
             ("armchair", 1200, Box::new(|j, d| j.armchair(d))),
             ("dresser", 2800, Box::new(|j, d| j.dresser(PAINTS[1], d))),
             ("chair", 140, Box::new(|j, _| j.chair(PINE))),
+            ("office chair", 1200, Box::new(|j, _| {
+                j.office_chair(CHARCOAL);
+                assert!(j.pos.iter().all(|p| p[0].hypot(p[2]) < OFFICE_CHAIR), "it would catch on the desk as it turns");
+            })),
             ("bed", 1600, Box::new(|j, d| j.bed(QUILTS[0], d))),
             ("rug", 400, Box::new(|j, d| j.rug(0, 1.0, 2.0, d))),
             ("bookcase", 1000, Box::new(|j, d| j.bookcase(WOOD, d))),
@@ -1276,7 +1363,7 @@ mod tests {
             ("blackboard", 220, Box::new(|j, _| j.blackboard(3.0))),
             ("map", 100, Box::new(|j, _| j.map())),
             ("notices", 80, Box::new(|j, _| j.notices())),
-            ("desk top", 1100, Box::new(|j, d| j.desk_top(0.8, d))),
+            ("desk top", 1100, Box::new(|j, d| j.desk_top(0.8, false, d))),
             ("bin", 420, Box::new(|j, d| j.bin(d))),
             ("globe", 900, Box::new(|j, _| j.globe(Vec3::ZERO))),
             ("bedside", 700, Box::new(|j, d| j.bedside(d))),
@@ -1286,6 +1373,12 @@ mod tests {
             ("workbench", 2200, Box::new(|j, d| j.workbench(d))),
             ("works lamp", 400, Box::new(|j, _| j.works_lamp(3.0, 0.5))),
             ("counter", 260, Box::new(|j, _| j.counter(3.0, WOOD, PINE))),
+            ("desk with a computer on it", 700, Box::new(|j, d| j.desk_top(0.8, true, d))),
+            ("computer", 1100, Box::new(|j, d| j.computer(Rig::Office(1.0), d.random()))),
+            ("computer on a counter", 900, Box::new(|j, d| j.computer(Rig::Counter(-1.0), d.random()))),
+            ("gaming computer", 1500, Box::new(|j, d| j.computer(Rig::Gaming(1.0), d.random()))),
+            ("gaming computer the other way", 1500, Box::new(|j, d| j.computer(Rig::Gaming(-1.0), d.random()))),
+            ("rack", 1700, Box::new(|j, d| j.computer(Rig::Rack, d.random()))),
         ];
         for (name, most, f) in make {
             let mut j = Joiner::default();

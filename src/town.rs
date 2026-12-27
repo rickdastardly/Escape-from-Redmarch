@@ -11,7 +11,7 @@
 
 use crate::{
     landmarks, outposts, works,
-    items::{Item, LootBox, LootTable, roll_loot},
+    items::{Item, LootBox, LootTable},
     locks::{Lock, Locked},
     mason::{Builder, Geo, Recipe, Refills, Stocked},
     physics::Colliders,
@@ -224,7 +224,7 @@ fn back_yard(b: &mut Builder, o: &Spot, w: f32, kind: Kind, nth: usize, rng: &mu
             crate::street::crate_stack(b, o.at(from + 0.8, 0.0, z0 + YARD - 0.8), o.yaw + rng.random_range(-0.3..0.3), rng);
             b.place("barrel", o.at(from + 1.9, 0.0, z0 + YARD - 0.7), rng.random_range(0.0..TAU), None, loot);
             if rng.random_bool(0.5) {
-                b.place("bin", o.at(from + 2.9, 0.0, z0 + YARD - 0.6), o.yaw + rng.random_range(-0.3..0.3), Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot);
+                b.place("bin", o.at(from + 2.9, 0.0, z0 + YARD - 0.6), o.yaw + rng.random_range(-0.3..0.3), Some(("Bin", 3, 2, LootTable::Bin, 0.6)), loot);
             }
         }
         return;
@@ -283,6 +283,7 @@ pub fn draw(site: &Site, kit: &Kit, t: &Terrain, shell: bool, epoch: u32) -> Pla
     let o = Spot { rot: Quat::from_rotation_y(site.yaw), origin: Vec3::new(site.at.x, y, site.at.y), yaw: site.yaw };
     let mut b = Builder::new(kit, o.origin, shell);
     b.land = REGION.land_at(site.at);
+    b.batch = epoch;
     let mut rng = StdRng::seed_from_u64(site.seed ^ 0x9e37_79b9_7f4a_7c15);
     // What's in the cupboards is another matter from where they stand.
     let mut loot = StdRng::seed_from_u64(site.seed ^ (epoch as u64) << 48 ^ 0x5bd1_e995);
@@ -519,7 +520,7 @@ fn street(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, len: f32, busy: bo
     for _ in 0..if busy { 3 } else { 1 } {
         let s = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
         let (x, z) = (along(rng), s * (ROAD_HALF + WALK - 0.6));
-        b.place("bin", o.at(x, 0.15, z), o.yaw + rng.random_range(-0.4..0.4), Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot);
+        b.place("bin", o.at(x, 0.15, z), o.yaw + rng.random_range(-0.4..0.4), Some(("Bin", 3, 2, LootTable::Bin, 0.6)), loot);
         for i in 0..rng.random_range(0..4) {
             b.decor("trash_bag", o.at(x + 0.8 + 0.5 * i as f32, 0.15, z + rng.random_range(-0.2..0.3)), Quat::from_rotation_y(rng.random_range(0.0..TAU)), rng.random_range(0.85..1.15));
         }
@@ -726,7 +727,7 @@ fn shed(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, (w, d, h): (f32, f32
                 }
                 4 => {
                     b.place("jerrycan", at, into, Some(("Jerrycan", 2, 2, LootTable::Fuel, 0.35)), loot);
-                    b.place("toolbox", o.at(s * inner, base, z + 0.7), into, Some(("Toolbox", 3, 2, LootTable::Industrial, 0.6)), loot);
+                    b.place("toolbox", o.at(s * inner, base, z + 0.7), into, Some(("Toolbox", 3, 2, LootTable::Tools, 0.6)), loot);
                 }
                 5 => crate::street::crate_stack(b, at, into, rng),
                 6 => {
@@ -896,7 +897,8 @@ fn church(b: &mut Builder, o: &Spot, nth: usize, rng: &mut StdRng, loot: &mut St
     b.slab(o.at(0.0, floor + 0.09, d - 2.4), Vec3::new(hw * 2.0 - 1.0, 0.18, 3.6), o.yaw, c.clone(), 3.0, true);
     b.slab(o.at(0.0, floor + 0.62, d - 1.9), Vec3::new(2.2, 0.9, 0.8), o.yaw, stone, tex, true);
     let up = floor + 0.18;
-    b.place("sideboard", o.at(-3.2, up, d - 2.6), o.yaw + PI * 0.5, Some(("Vestry sideboard", 5, 3, LootTable::Wardrobe, 1.3)), loot);
+    b.loose(o.at(0.55, floor + 1.07, d - 2.0), o.yaw + PI, LootTable::OnAltar);
+    b.place("sideboard", o.at(-3.2, up, d - 2.6), o.yaw + PI * 0.5, Some(("Vestry sideboard", 5, 3, LootTable::Church, 1.3)), loot);
     b.place("stash", o.at(2.9, up, d - 1.6), o.yaw + 0.3, Some(("Hidden stash", 5, 3, LootTable::Stash, 0.9)), loot);
     if rng.random_bool(0.6) {
         let i = b.place("safe", o.at(3.4, up, d - 3.4), o.yaw - PI * 0.5, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
@@ -1023,7 +1025,7 @@ fn yard(b: &mut Builder, extras: &mut Vec<Extra>, site: &Site, t: &Terrain, kind
                 b.block("tyres", at + Vec3::Y * 0.08 * n as f32, Vec3::new(0.3, 0.08 * n as f32, 0.3), 0.0);
             }
             "bin" => {
-                b.place("bin", at, turn, Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot);
+                b.place("bin", at, turn, Some(("Bin", 3, 2, LootTable::Bin, 0.6)), loot);
             }
             "jerrycan" => {
                 b.place("jerrycan", at, turn, Some(("Jerrycan", 2, 2, LootTable::Fuel, 0.35)), loot);
@@ -1065,15 +1067,50 @@ fn notice(mut commands: Commands, clock: Res<DayClock>, boxes: Query<(Entity, Re
     }
 }
 
+/// Which lot of loot is out: it changes when the cupboards are filled again, and no two games have
+/// the same ones. (None drawn is a game from before there was any luck in it, or a scripted tour.)
+fn batch(luck: u64, day: f32) -> u32 {
+    let epoch = (day / RESTOCK) as u32;
+    if luck == 0 { epoch } else { mix(luck ^ (epoch as u64) << 32) as u32 }
+}
+
+/// (SplitMix64's last step.)
+fn mix(n: u64) -> u64 {
+    let n = (n ^ n >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let n = (n ^ n >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+    n ^ n >> 31
+}
+
+/// Something for a container that's always standing: loose things aren't hidden in anything.
+fn fresh(b: &LootBox, loose: bool, items: Vec<Item>) -> LootBox {
+    if loose { LootBox::open(&b.name, b.grid.w, b.grid.h, items) } else { LootBox::filled(&b.name, b.grid.w, b.grid.h, items) }
+}
+
+/// What's in the cupboards that are always standing, by this game's luck. (Everyone who's in it has
+/// the same, as long as nobody's been into them.)
+fn deal(ledger: Res<crate::ledger::Ledger>, mut was: Local<Option<u64>>, mut boxes: Query<(&Stocked, &mut LootBox, &Refills, &GlobalTransform, Has<crate::drops::Loose>, Ref<Refills>), Without<Touched>>) {
+    let new = was.replace(ledger.luck) != Some(ledger.luck);
+    for (s, mut b, r, at, loose, up) in &mut boxes {
+        if new || up.is_added() {
+            let rng = &mut StdRng::seed_from_u64(mix(ledger.luck ^ s.site << 16 ^ s.nth as u64));
+            let land = REGION.land_at(at.translation().xz());
+            let now = fresh(&b, loose, crate::items::roll_loot_in(r.0, Some(land), rng));
+            *b.bypass_change_detection() = now;
+        }
+    }
+}
+
 /// Fill the cupboards that are always there again, once you've been gone long enough.
-fn refill(clock: Res<DayClock>, time: Res<Time>, mut commands: Commands, mut rng: ResMut<crate::WorldRng>, mut boxes: Query<(Entity, &mut LootBox, &Refills, &Touched, &GlobalTransform, Option<&mut Locked>)>, cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut due: Local<f32>) {
+fn refill(clock: Res<DayClock>, time: Res<Time>, mut commands: Commands, mut rng: ResMut<crate::WorldRng>, mut boxes: Query<(Entity, &mut LootBox, &Refills, &Touched, &GlobalTransform, Option<&mut Locked>, Has<crate::drops::Loose>)>, cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut due: Local<f32>) {
     *due -= time.delta_secs();
     let (true, Ok(cam)) = (*due <= 0.0, cam.single()) else { return };
     *due = 7.0;
-    for (e, mut b, r, t, at, lock) in &mut boxes {
+    for (e, mut b, r, t, at, lock, loose) in &mut boxes {
         // (A day that's gone backwards is an older save.)
         if !(0.0..RESTOCK).contains(&(clock.now() - t.0)) && at.translation().distance(cam.translation()) > 60.0 {
-            *b.bypass_change_detection() = LootBox::filled(&b.name.clone(), b.grid.w, b.grid.h, roll_loot(r.0, &mut rng.0));
+            let land = REGION.land_at(at.translation().xz());
+            let now = fresh(&b, loose, crate::items::roll_loot_in(r.0, Some(land), &mut rng.0));
+            *b.bypass_change_detection() = now;
             if let Some(mut l) = lock {
                 l.bypass_change_detection().unlocked = false;
             }
@@ -1224,7 +1261,7 @@ pub struct TownPlugin;
 
 impl Plugin for TownPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Town>().init_resource::<Looted>().add_systems(Update, (notice, put_back, stand, refill).chain().run_if(resource_exists::<Masonry>).run_if(resource_exists::<Scans>));
+        app.init_resource::<Town>().init_resource::<Looted>().add_systems(Update, (notice, put_back, deal, stand, refill).chain().run_if(resource_exists::<Masonry>).run_if(resource_exists::<Scans>));
     }
 }
 
@@ -1244,7 +1281,7 @@ fn stand(
     mut commands: Commands,
     terrain: Res<Terrain>,
     (kit, scans, world): (Res<Masonry>, Res<Scans>, Res<WorldAssets>),
-    clock: Res<DayClock>,
+    (clock, ledger): (Res<DayClock>, Res<crate::ledger::Ledger>),
     mut town: ResMut<Town>,
     mut looted: ResMut<Looted>,
     mut colliders: ResMut<Colliders>,
@@ -1255,6 +1292,7 @@ fn stand(
     let Ok(cam) = cam.single() else { return };
     let p = cam.translation().xz();
     let day = clock.now();
+    let epoch = batch(ledger.luck, day);
     let hurry = !town.ready_within(p, 45.0 + town.wide);
     let Town { sites, squares, again, resting, wide } = &mut *town;
     let apart = APART + *wide;
@@ -1342,7 +1380,7 @@ fn stand(
         s.level = Some(*level);
         s.coming = None;
         let site = &REGION.sites[*i as usize];
-        s.things = raise(plans, site.seed, &mut commands, &mut meshes, &mut colliders, &kit.0, &scans, &world, &terrain, &looted);
+        s.things = raise(plans, site.seed, &mut commands, &mut meshes, &mut colliders, &kit.0, &scans, &world, &terrain, &looted, (REGION.land_at(site.at), epoch));
     }
     for q in squares.values_mut() {
         if began.elapsed() > budget {
@@ -1358,7 +1396,6 @@ fn stand(
     // Send for the rest, nearest first.
     const HANDS: usize = 10;
     *resting = busy == 0 && orders.is_empty() && skylines.is_empty();
-    let epoch = (day / RESTOCK) as u32;
     orders.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, i, level) in orders {
         if busy >= HANDS {
@@ -1396,18 +1433,18 @@ fn skyline(list: &[u16], kit: &Arc<Kit>, t: &Terrain) -> HashMap<(AssetId<Standa
 }
 
 #[allow(clippy::too_many_arguments)]
-fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<Mesh>, colliders: &mut Colliders, kit: &Kit, scans: &Scans, world: &WorldAssets, terrain: &Terrain, looted: &Looted) -> Vec<Entity> {
+fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<Mesh>, colliders: &mut Colliders, kit: &Kit, scans: &Scans, world: &WorldAssets, terrain: &Terrain, looted: &Looted, (land, epoch): (usize, u32)) -> Vec<Entity> {
     let remembered = |id: Stocked, name: &str, w: u8, h: u8| {
         looted.0.get(&id).map(|r| (r.again(name, w, h), r.unlocked))
     };
     let mut all = plans.recipe.raise(commands, meshes, colliders, kit, Some(seed), &remembered);
     for (k, x) in plans.extras.into_iter().enumerate() {
-        let mut rng = StdRng::seed_from_u64(seed ^ (k as u64 + 1) << 40);
+        let mut luck = StdRng::seed_from_u64(seed ^ (k as u64 + 1) << 40 ^ (epoch as u64) << 48 ^ 0x5bd1_e995);
         match x {
             Extra::Car { id, at, yaw, nth } => {
                 let up = terrain.normal(at.x, at.z);
                 let holds = crate::scans::CARS.iter().find(|c| c.id == id).map_or(LootTable::Civilian, |c| c.loot.2);
-                let (e, mut b) = scans.car(commands, colliders, id, at, yaw, up, &mut rng);
+                let (e, mut b) = scans.car(commands, colliders, id, at, yaw, up, land, &mut luck);
                 let key = Stocked { site: seed, nth };
                 if let Some((was, _)) = remembered(key, &b.name, b.grid.w, b.grid.h) {
                     b = was;
@@ -1419,8 +1456,8 @@ fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<M
                 let e = scans.stand(commands, colliders, id, at, yaw, block);
                 if let Some(nth) = nth {
                     let key = Stocked { site: seed, nth };
-                    let b = remembered(key, "Dumpster", 5, 3).map_or_else(|| LootBox::filled("Dumpster", 5, 3, roll_loot(LootTable::Scav, &mut rng)), |b| b.0);
-                    commands.entity(e).insert((b, key, crate::mason::Holds(LootTable::Scav), crate::Interactable { kind: crate::Interact::Loot, label: "Search dumpster".into(), radius: 0.9 }));
+                    let b = remembered(key, "Dumpster", 5, 3).map_or_else(|| LootBox::filled("Dumpster", 5, 3, crate::items::roll_loot_in(LootTable::Bin, Some(land), &mut luck)), |b| b.0);
+                    commands.entity(e).insert((b, key, crate::mason::Holds(LootTable::Bin), crate::Interactable { kind: crate::Interact::Loot, label: "Search dumpster".into(), radius: 0.9 }));
                 }
                 all.push(e);
             }
@@ -1436,3 +1473,53 @@ fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<M
     all
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each game has its own loot and each restocking brings something else, but it's the same
+    /// however often you ask, and a game from before there was any luck in it keeps to the calendar.
+    #[test]
+    fn no_two_games_have_the_same_loot() {
+        assert_eq!([0.5, RESTOCK + 0.5].map(|d| batch(0, d)), [0, 1]);
+        let mut seen = std::collections::HashSet::new();
+        for luck in 1..200 {
+            for n in 0..5 {
+                let lot = batch(luck, RESTOCK * n as f32 + 0.1);
+                assert_eq!(lot, batch(luck, RESTOCK * n as f32 + 2.9));
+                // (`draw` only has room for the last sixteen bits of it.)
+                seen.insert(lot as u16);
+            }
+        }
+        assert!(seen.len() > 950, "{} different lots out of 995", seen.len());
+    }
+    /// There are computers to open up in offices, and nothing in a building goes by the same number
+    /// as something else in it.
+    #[test]
+    fn offices_have_computers() {
+        let (kit, t) = (crate::street::tests::plain_kit(), Terrain::generate(crate::terrain::SEED));
+        let (mut offices, mut some, mut all) = (0, 0, 0);
+        for s in REGION.sites.iter().filter(|s| matches!(s.build, Build::Hall { .. } | Build::Block { .. } | Build::Palace | Build::Keep)) {
+            let r = draw(s, &kit, &t, false, 0).recipe;
+            let mut seen = std::collections::HashSet::new();
+            assert!(r.numbers().all(|n| seen.insert(n)), "{:?} at {} has two of a number", s.build, s.at);
+            let at: Vec<Vec3> = r.searchable().filter(|(l, _)| *l == "Computer").map(|(_, at)| at).collect();
+            if r.searchable().any(|(l, _)| l == "Filing cabinet") {
+                offices += 1;
+                some += !at.is_empty() as usize;
+            }
+            if let Some(p) = at.first() {
+                println!("{} computers in {:?}, one at {p:.1}", at.len(), s.build);
+            }
+            all += at.len();
+        }
+        let find = |of: &str, sites: &mut dyn Iterator<Item = &Site>| -> Vec<Vec3> {
+            sites.filter_map(|s| draw(s, &kit, &t, false, 0).recipe.searchable().find(|(l, _)| *l == of).map(|(_, at)| at)).collect()
+        };
+        let racks = find("Server rack", &mut REGION.sites.iter().filter(|s| matches!(s.build, Build::Hall { .. })));
+        let games = find("Gaming computer", &mut REGION.sites.iter().filter(|s| matches!(s.build, Build::House { .. })).take(400));
+        println!("racks {racks:.1?}, gaming {} {:.0?}", games.len(), games.first());
+        assert!(racks.len() > 2 && games.len() > 10, "{} buildings with servers, {} homes with somewhere to play", racks.len(), games.len());
+        assert!(some * 10 > offices * 9 && all > 100, "{all} computers, in {some} of {offices} offices");
+    }
+}

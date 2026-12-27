@@ -24,6 +24,7 @@ mod camp;
 mod campworks;
 mod carto;
 mod cinema;
+mod computers;
 mod coop;
 mod cities;
 mod chiefs;
@@ -142,6 +143,7 @@ mod textures;
 mod town;
 mod trailer;
 mod trees;
+mod uses;
 mod village;
 mod voice;
 mod washing;
@@ -381,7 +383,7 @@ fn main() {
             save::SavePlugin,
         ))
         .add_plugins((bench::BenchPlugin, optics::OpticsPlugin, trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, (market::MarketPlugin, shoppers::ShoppersPlugin)), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin, ((salvage::SalvagePlugin, sparks::SparksPlugin), ledger::LedgerPlugin, jobs::JobsPlugin, chiefs::ChiefsPlugin, night::NightPlugin, trips::TripsPlugin, forays::ForaysPlugin, board::BoardPlugin)), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
-        .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, rack::RackPlugin))
+        .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, uses::UsesPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, finish::FinishPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))

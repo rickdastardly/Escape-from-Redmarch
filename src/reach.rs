@@ -122,7 +122,8 @@ fn pose(how: How, to: Vec3, t: f32) -> (Vec3, Quat, f32) {
     }
     // An arm's length towards it, and never behind you or off to the right.
     let way = Vec3::new(to.x.clamp(-0.5, 0.35), to.y, to.z.min(-0.25));
-    let far = way.length().min(0.60);
+    // (Any further and the end of your sleeve comes into sight.)
+    let far = way.length().min(0.52);
     let way = way.normalize();
     let spot = Vec3::new(way.x * far - 0.02, (way.y * far).max(-0.36), way.z * far);
     let out = ramp(t, 0.0, touch) * (1.0 - ramp(t, touch + (secs - touch) * 0.35, secs));

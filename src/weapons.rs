@@ -757,7 +757,7 @@ fn handle_gun(
     p.burden = heft;
     let up = if p.knack.top.quick_up && !p.sprinting { 26.0 } else { 9.0 };
     hands.run = ease(hands.run, if p.sprinting { 1.0 } else { 0.0 }, up / (0.6 + 0.6 * heft));
-    hands.busy = ease(hands.busy, if medic.job.is_some() || sight.glasses || build.active || p.vault.is_some() || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
+    hands.busy = ease(hands.busy, if medic.job.is_some() || sight.glasses || build.active || p.vault.is_some() || p.climb_out.is_some_and(|c| c.1 < 0.35) || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
     hands.known = (hands.known - dt).max(0.0);
     hands.seen = (hands.seen - dt).max(0.0);
     let motion = Motion {
@@ -1559,11 +1559,12 @@ fn swing_pose(kind: HandKind, t: f32, bite: bool, vary: f32) -> (Vec3, Quat) {
     let (wound, strike, swing) = beat(kind);
     // (place, turn) with it wound up, at the moment it lands, and at the end of a miss.
     let (mut back, mut hit, past) = if pick {
-        // Up past your ear until the head's out of sight, then the whole weight of it down in front.
+        // Up past your ear until the head's out of sight, then the whole weight of it down in front, at
+        // arm's length and turned enough that both hands show on the handle.
         (
-            (Vec3::new(-0.05, 0.27, 0.10), Vec3::new(1.05, -0.16, -0.30)),
-            (Vec3::new(-0.13, -0.02, -0.19), Vec3::new(-0.82, 0.90, 0.18)),
-            (Vec3::new(-0.19, -0.20, -0.12), Vec3::new(-1.05, 1.0, 0.35)),
+            (Vec3::new(0.02, 0.16, -0.08), Vec3::new(0.85, 0.10, -0.35)),
+            (Vec3::new(-0.12, 0.0, -0.34), Vec3::new(-0.55, 0.60, 0.50)),
+            (Vec3::new(-0.17, -0.17, -0.28), Vec3::new(-0.80, 0.70, 0.60)),
         )
     } else {
         // From over the right shoulder, down to the left, the edge landing where you're looking. The arm
