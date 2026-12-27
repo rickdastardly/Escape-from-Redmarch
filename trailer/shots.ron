@@ -653,7 +653,7 @@
         ]),
         camp: (98.0, 0.0),
         foes: [
-            (at: (0.2, 0.9), fight: true, leash: Some(0.6), raid: true, hp: 900.0, gun: Some(Ak74m), hit: (22, 58, 64, 70)),
+            (at: (0.2, 0.9), fight: true, leash: Some(0.6), raid: true, hp: 900.0, gun: Some(Ak74m), hit: (22, 44, 50, 57)),
             (at: (3.0, -0.9), fight: true, leash: Some(0.8), raid: true, hp: 900.0, gun: Some(Rifle)),
         ],
         decoy: Some((82.0, 1.2)),

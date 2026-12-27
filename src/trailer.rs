@@ -498,8 +498,8 @@ fn open_fire(mut commands: Commands, st: Res<Trailer>, fx: Option<Res<crate::wea
             s.hp = s.hp.min(1.0);
         }
         let from = me.translation + Vec3::Y * 1.4;
-        // (High and low by turns, as they'd land.)
-        let to = t.translation + Vec3::Y * (1.22 + 0.1 * (now % 3) as f32);
+        // The middle of the chest, standing or kneeling, high and low by turns.
+        let to = t.translation + s.skull * (0.68 + 0.04 * (now % 3) as f32);
         let r = round(ItemId::Ammo762x51);
         let dir = (to - from).normalize();
         spawn_bullet(&mut commands, &fx, Bullet::new(from, dir, r.speed, r, true, None), from, true);
