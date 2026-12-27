@@ -37,7 +37,7 @@ mod trial;
 pub use trial::plugin as trial;
 
 /// Goes up whenever the words below change: the server turns away a game that speaks another.
-pub const TALK: u16 = 2;
+pub const TALK: u16 = 3;
 /// How often what's in your bags is looked over for changes, seconds.
 const LOOK_OVER: f32 = 0.1;
 
@@ -94,6 +94,8 @@ pub struct Result {
     pub end: End,
     pub secs: u32,
     pub kills: u32,
+    /// And of the ones who live there.
+    pub scavs: u32,
     /// What the things brought out are worth.
     pub worth: u32,
 }
@@ -128,6 +130,8 @@ pub enum Tell {
     Bang { at: [f32; 3], loud: f32, gun: ItemId },
     /// Seconds more to stand at a way out.
     Leaving(Option<f32>),
+    /// What people are saying.
+    Word(String),
     Dead,
     Over(Result),
 }
@@ -544,6 +548,7 @@ fn hear(
                 shots.write(Gunshot { pos: at.into(), by_player: false, crack: None, loud, gun: Some(HandKind::from_item(gun)) });
             }
             Tell::Leaving(s) => raids.leaving = s,
+            Tell::Word(s) => _ = notify.write(Notify(s)),
             Tell::Dead => {
                 raids.dead = true;
                 looting.0 = None;
@@ -611,10 +616,15 @@ fn mend(mut raids: ResMut<Raids>, (mut body, mut v): (ResMut<Body>, ResMut<Vital
     }
 }
 
-/// There's nobody in the city but other players, for now.
-fn alone(mut commands: Commands, mut scavs: Query<(Entity, &mut Scav)>) {
+/// Everybody in the city is run by the server. Nobody turns up that it hasn't told of, and the dead
+/// lie there until you've gone.
+fn alone(mut commands: Commands, raids: Res<Raids>, mut friends: ResMut<crate::coop::Friends>, mut scavs: Query<(Entity, &mut Scav)>) {
+    if !raids.arrived {
+        // (Whoever was about the last time isn't any more.)
+        friends.see_off(&mut commands);
+    }
     for (e, mut s) in &mut scavs {
-        if s.afar.is_none() {
+        if s.afar.is_none() && !(s.dead && raids.inside) {
             commands.entity(e).despawn();
         } else if !s.wounds.is_empty() {
             // (What your shots do is worked out where they're fired from: the server.)
@@ -626,12 +636,13 @@ fn alone(mut commands: Commands, mut scavs: Query<(Entity, &mut Scav)>) {
 /// What the server keeps track of can be used in a raid, and nothing else: no trucks, no plants, no
 /// beds. And what's in a cupboard is for it to say.
 #[allow(clippy::type_complexity)]
-fn only_whats_here(mut commands: Commands, raids: Res<Raids>, new: Query<(Entity, &Interactable), Added<Interactable>>, mut boxes: Query<&mut LootBox, (Added<LootBox>, With<Stocked>)>, hard: Query<Entity, Added<crate::salvage::Hulk>>) {
+fn only_whats_here(mut commands: Commands, raids: Res<Raids>, new: Query<(Entity, &Interactable, Has<crate::drops::Loose>), Added<Interactable>>, mut boxes: Query<&mut LootBox, (Added<LootBox>, With<Stocked>)>, hard: Query<Entity, Added<crate::salvage::Hulk>>) {
     if !raids.inside {
         return;
     }
-    for (e, i) in &new {
-        if !matches!(i.kind, Interact::Loot | Interact::Take | Interact::Wear) {
+    for (e, i, loose) in &new {
+        // (What's been left out on a desk is what the server says is lying there.)
+        if loose || !matches!(i.kind, Interact::Loot | Interact::Take | Interact::Wear) {
             commands.entity(e).remove::<Interactable>();
         }
     }
@@ -845,7 +856,14 @@ fn clock(mut commands: Commands, time: Res<Time<Real>>, mut raids: ResMut<Raids>
 
 /// How the last one went, in a line or two.
 pub fn how_it_went(r: &Result) -> (&'static str, String) {
-    let time = format!("{} min {} s in there. {} killed.", r.secs / 60, r.secs % 60, r.kills);
+    let many = |n: u32, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let killed = match (r.kills, r.scavs) {
+        (0, 0) => "Nobody".into(),
+        (0, n) => many(n, "scav"),
+        (n, 0) => many(n, "player"),
+        (a, b) => format!("{} and {}", many(a, "player"), many(b, "scav")),
+    };
+    let time = format!("{} min {} s in there. {killed} killed.", r.secs / 60, r.secs % 60);
     match r.end {
         End::Out => ("YOU GOT OUT", format!("{time} What you brought out is worth {}.", r.worth)),
         End::Killed => ("KILLED", format!("{time} All you have left is what was in your prison pocket.")),

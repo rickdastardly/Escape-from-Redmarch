@@ -340,7 +340,7 @@ impl Recipe {
             if b.grid.items.is_empty() && !always {
                 continue;
             }
-            let mut e = commands.spawn((Name::new("Loose"), crate::drops::Loose, id, at, Visibility::default(), b, Interactable { kind: Interact::Take, label: String::new(), radius: 0.16 }));
+            let mut e = commands.spawn((Name::new("Loose"), crate::drops::Loose, id, at, Visibility::default(), b, Holds(table), Interactable { kind: Interact::Take, label: String::new(), radius: 0.16 }));
             if always {
                 e.insert(Refills(table));
             }

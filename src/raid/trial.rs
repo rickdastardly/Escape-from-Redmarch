@@ -1,6 +1,7 @@
 //! `HOLDOUT_MONKEY=raid,runner` or `raid,hunter`: two games that go on raids by themselves, against
 //! a real server. The first time in, the runner looks through a cupboard, cuts down a
 //! tree and gets out with what that came to. The second, the hunter's waiting for them.
+//! `raid,scavs` is one that goes after whoever lives there, and through their pockets.
 
 use super::*;
 use crate::{monkey::{Held, Send}, nav::{Nav, Route}, physics::Colliders, settings::{Action, Binds}, terrain::Terrain};
@@ -21,6 +22,8 @@ enum Doing {
 #[derive(Resource)]
 struct Trial {
     hunter: bool,
+    /// After scavs, not people.
+    scavs: bool,
     doing: Doing,
     since: std::time::Instant,
     beat: std::time::Instant,
@@ -33,11 +36,13 @@ struct Trial {
     opened: f32,
     had: Vec<ItemId>,
     shots: u32,
+    /// Where they came in.
+    from: Vec3,
 }
 
 pub fn plugin(app: &mut App, how: &str) {
     let now = std::time::Instant::now();
-    app.insert_resource(Trial { hunter: how == "hunter", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0 })
+    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO })
         .add_systems(First, attend.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
@@ -86,12 +91,12 @@ fn attend(
     let at = tr.translation;
     let forward = Held::Key(binds.key(Action::Forward));
     let k = &mut *k;
-    let friend = others.iter().find(|(_, s, t)| s.afar.is_some_and(|a| a.id == 0) && !s.dead && t.translation.y > -1000.0).map(|o| (o.0, o.2.translation));
+    let friend = others.iter().filter(|(_, s, t)| s.afar.is_some_and(|a| (a.id != 0) == k.scavs) && !s.dead && t.translation.y > -1000.0).min_by(|a, b| a.2.translation.distance(at).total_cmp(&b.2.translation.distance(at))).map(|o| (o.0, o.2.translation));
     if t > k.said {
         k.said = t + 5.0;
         info!("RAID {:?} {t:.0} s, at {:.1?}, health {:.0}, {} things, line {:?}, them {:.1?}, {:?} {:?}", k.doing, at.to_array(), body.overall(), inv.pockets.items.len(), raids.link, friend.map(|f| f.1.to_array()), *mode, menu.screen);
     }
-    if t > 240.0 {
+    if t > if k.scavs { 600.0 } else { 240.0 } {
         error!("RAID stuck {:?}", k.doing);
         end.write(AppExit::error());
         return;
@@ -166,6 +171,7 @@ fn attend(
         Doing::Entering => {
             if raids.arrived {
                 k.raids += 1;
+                k.from = at;
                 info!("RAID in, ways out {:.0?}, {} things to search about", raids.exits, boxes.iter().filter(|b| b.3.is_some()).count());
                 k.go(if k.hunter { Doing::Hunting } else if k.raids == 1 { Doing::Looting } else { Doing::Leaving });
             } else if !raids.inside && !raids.waiting && t > k.opened {
@@ -264,22 +270,32 @@ fn attend(
             walk(&mut send, k, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y), to.y), 2.0);
         }
         Doing::Hunting => {
-            let Some((_, them)) = friend else {
-                walk(&mut send, k, &mut p, at, 1.0);
-                if k.shots > 0 && t > 5.0 && boxes.iter().any(|b| b.4.is_some()) {
+            // (With one down, there's no waiting about for the rest.)
+            let down = k.scavs && boxes.iter().any(|b| b.4.is_some() && b.1.name != crate::drops::LOOSE);
+            let Some((_, them)) = friend.filter(|_| !down) else {
+                if k.shots > 0 && (down || t > 5.0) && boxes.iter().any(|b| b.4.is_some() && b.1.name != crate::drops::LOOSE) {
                     k.go(Doing::Robbing);
+                } else if k.scavs {
+                    // Nobody in sight: off to have a look somewhere else.
+                    let all: Vec<Vec3> = boxes.iter().filter(|b| b.3.is_some() && (25.0..90.0).contains(&b.2.translation().distance(k.from))).map(|b| b.2.translation()).collect();
+                    let to = all.get((t / 20.0) as usize * 37 % all.len().max(1)).copied().unwrap_or(at);
+                    if walk(&mut send, k, &mut p, to, 4.0) {
+                        p.yaw += t * 0.8;
+                    }
+                } else {
+                    walk(&mut send, k, &mut p, at, 1.0);
                 }
                 return;
             };
             // (Time for them to have had a look round.)
-            if t < 20.0 && k.shots == 0 {
+            if !k.scavs && t < 20.0 && k.shots == 0 {
                 walk(&mut send, k, &mut p, at, 1.0);
                 return;
             }
             let eye = at + Vec3::Y * 1.6;
             let to = them + Vec3::Y * 1.2 - eye;
             let clear = colliders.raycast(eye, to.normalize(), to.length() - 0.6).is_none();
-            if !clear || to.length() > 18.0 {
+            if !clear || to.length() > if k.scavs { 45.0 } else { 18.0 } {
                 walk(&mut send, k, &mut p, them, 6.0);
                 return;
             }
@@ -315,7 +331,7 @@ fn attend(
                 }
                 return;
             }
-            let Some((e, _, to, ..)) = boxes.iter().find(|b| b.4.is_some()) else { return };
+            let Some((e, _, to, ..)) = boxes.iter().filter(|b| b.4.is_some() && b.1.name != crate::drops::LOOSE).min_by(|a, b| a.2.translation().distance(at).total_cmp(&b.2.translation().distance(at))) else { return };
             let to = to.translation();
             if walk(&mut send, k, &mut p, to, 1.4) {
                 looting.0 = Some(e);

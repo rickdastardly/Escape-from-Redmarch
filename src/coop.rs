@@ -38,7 +38,7 @@ const RATE: f32 = 20.0;
 pub const BEHIND: f64 = 0.16;
 /// Times a second they hear about everybody else your game looks after, and how near to a friend
 /// somebody has to be to be worth a word.
-const FOLK_RATE: f32 = 12.0;
+pub const FOLK_RATE: f32 = 12.0;
 const FOLK_NEAR: f32 = 260.0;
 /// A friend this near somebody still wants them there when you've gone.
 const STAYS: f32 = 200.0;
@@ -128,6 +128,12 @@ pub struct Soul {
     role: u8,
     raid: bool,
     pose: Pose,
+}
+
+impl Soul {
+    pub fn of(who: u32, s: &Scav, at: Vec3) -> Self {
+        Self { who, looks: s.looks.clone(), gun: s.weapon, mods: s.mods.clone(), vest: s.vest, helmet: s.helmet, pack: s.pack, also: s.also.clone(), side: s.side, role: s.role.told(), raid: s.raid, pose: s.pose(at) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -270,6 +276,13 @@ impl Friends {
         }
     }
 
+    /// Put away everybody their games look after.
+    pub fn see_off(&mut self, commands: &mut Commands) {
+        for (e, _) in self.them.values_mut().flat_map(|f| f.souls.drain()).map(|s| s.1) {
+            commands.entity(e).try_despawn();
+        }
+    }
+
     /// Whether anybody's here but you.
     pub fn company(&self) -> bool {
         self.them.values().any(|f| f.known)
@@ -350,7 +363,7 @@ pub struct Asides {
 /// lets on, and nobody says who they are.
 pub fn raid(app: &mut App) {
     let on = |line: Option<Res<Line>>, assets: Option<Res<ScavAssets>>, kept: Res<crate::save::Kept>| kept.online && line.is_some() && assets.is_some();
-    app.add_systems(PreUpdate, hear.run_if(on)).add_systems(Update, show.run_if(on)).add_systems(PostUpdate, (tell, tell_shots).run_if(on));
+    app.add_systems(PreUpdate, hear.run_if(on)).add_systems(Update, (show, show_folk).run_if(on)).add_systems(PostUpdate, (tell, tell_shots).run_if(on));
 }
 
 pub fn say(line: &Line, w: &Word, loose: bool) {
@@ -524,6 +537,10 @@ pub fn hear(
                         (s.dead, s.death_t, s.fall, s.yaw, s.head, s.blast, s.hp) = (true, 0.0, fall, yaw, head, blast, 0.0);
                         s.by_player = by == Some(you);
                         s.afar = None;
+                        if kept.online {
+                            // (What was on them is lying there for whoever gets to it: raid.rs.)
+                            continue;
+                        }
                         let boss = s.role == Role::Sexton;
                         let items = serde_json::from_str::<Vec<Item>>(&left).unwrap_or_default().into_iter().map(Item::again).collect();
                         commands.entity(e).insert(crate::share::Fallen(n, who));
@@ -1052,7 +1069,7 @@ fn tell_folk(
             continue;
         }
         let pose = s.pose(t.translation);
-        let soul = |who| Soul { who, looks: s.looks.clone(), gun: s.weapon, mods: s.mods.clone(), vest: s.vest, helmet: s.helmet, pack: s.pack, also: s.also.clone(), side: s.side, role: s.role.told(), raid: s.raid, pose: s.pose(t.translation) };
+        let soul = |who| Soul::of(who, s, t.translation);
         if let Some(id) = ours.id(e) {
             if again {
                 say(&line, &Word::New(soul(id)), false);

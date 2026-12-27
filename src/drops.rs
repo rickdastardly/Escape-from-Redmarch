@@ -158,7 +158,7 @@ pub fn lying(name: &str, at: Vec3, grid: Grid) -> impl Bundle {
     (bag(name, at, grid), Lain)
 }
 
-const LOOSE: &str = "Dropped items";
+pub const LOOSE: &str = "Dropped items";
 const GEAR: &str = "Your gear";
 const PACK: &str = "Your pack";
 
@@ -549,6 +549,9 @@ fn name(mut bags: Query<(&LootBox, Option<&Pack>, Has<Yours>, &mut Interactable)
             (Some(p), _) => (Interact::Wear, format!("Put your {} back on", p.0.id.def().name.to_lowercase())),
             (_, [one]) if !yours => (Interact::Take, format!("Pick up {}", one.item.id.counted(one.item.count as u32))),
             (_, all) if yours => (Interact::Loot, format!("Get your gear back ({})", all.len())),
+            // (What's in it isn't known until it's opened, on a raid.)
+            (_, _) if b.name != LOOSE => (Interact::Loot, format!("Search {}", b.name.replacen("The ", "the ", 1).replacen("Body", "body", 1).replacen("Scav", "scav", 1))),
+            (_, []) => (Interact::Loot, "Search dropped items".into()),
             (_, all) => (Interact::Loot, format!("Pick up dropped items ({})", all.len())),
         };
     }

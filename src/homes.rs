@@ -58,7 +58,7 @@ pub struct HomesPlugin;
 
 impl Plugin for HomesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Homes>().init_resource::<crate::haven::Haven>().add_systems(Startup, settle.in_set(crate::StartupSet::Late)).add_systems(Update, (rouse, walk_off).run_if(resource_exists::<ScavAssets>)).add_observer(drop_gun);
+        app.init_resource::<Homes>().init_resource::<crate::haven::Haven>().add_systems(Startup, settle.in_set(crate::StartupSet::Late)).add_systems(Update, (rouse, walk_off).run_if(resource_exists::<ScavAssets>).run_if(crate::raid::offline)).add_observer(drop_gun);
     }
 }
 
