@@ -2719,10 +2719,14 @@ fn on_craft(
     mut ui: ResMut<InvUi>,
     stations: Stations,
     mut notify: MessageWriter<Notify>,
-    (mut making, mut sfx): (ResMut<Making>, MessageWriter<crate::audio::Sfx>),
+    (mut making, mut sfx, kept): (ResMut<Making>, MessageWriter<crate::audio::Sfx>, Res<crate::save::Kept>),
     keys: Res<ButtonInput<KeyCode>>,
 ) {
     let Ok(b) = buttons.get(ev.event_target()) else { return };
+    if kept.online {
+        notify.write(Notify("There's no making things on a raid".into()));
+        return;
+    }
     let r = &RECIPES[b.0];
     ui.dirty = true;
     if !stations.near().can(r.station) {

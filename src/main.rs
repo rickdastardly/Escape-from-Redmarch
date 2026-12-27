@@ -79,6 +79,11 @@ mod player;
 mod power;
 mod airdrop;
 mod quick;
+mod raid;
+// The server's half of it, which isn't kept here.
+#[cfg(feature = "referee")]
+#[path = "../server/referee/mod.rs"]
+mod referee;
 mod rack;
 mod reach;
 mod land;
@@ -380,7 +385,11 @@ fn main() {
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, finish::FinishPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
-        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, steady::SteadyPlugin, monkey::MonkeyPlugin, coop::CoopPlugin, share::SharePlugin));
+        .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, steady::SteadyPlugin, monkey::MonkeyPlugin, coop::CoopPlugin, share::SharePlugin, raid::RaidPlugin));
+    #[cfg(feature = "referee")]
+    if monkey::serving() {
+        app.add_plugins(referee::RefereePlugin);
+    }
     smooth::fewer_handovers(&mut app);
     let end = app.run();
     if end.is_success() {

@@ -63,7 +63,7 @@ pub fn round(id: ItemId) -> Round {
 }
 
 /// One step of flight: gravity and air.
-fn step(pos: &mut Vec3, vel: &mut Vec3, drag: f32, dt: f32) {
+pub fn step(pos: &mut Vec3, vel: &mut Vec3, drag: f32, dt: f32) {
     let v = vel.length();
     *vel += (Vec3::NEG_Y * GRAVITY - *vel * v * drag) * dt;
     *pos += *vel * dt;
@@ -357,7 +357,7 @@ fn thickness(tip: Vec3, dir: Vec3, len: f32, eye: Vec3) -> f32 {
 }
 
 /// The part of a standing body a bullet struck, from where it met the capsule round it.
-fn part_hit(at: Vec3, dir: Vec3, body: &Transform, tall: f32, head: bool) -> Part {
+pub fn part_hit(at: Vec3, dir: Vec3, body: &Transform, tall: f32, head: bool) -> Part {
     if head {
         return Part::Head;
     }

@@ -1184,9 +1184,18 @@ pub struct Town {
     again: bool,
     /// Nothing is on its way: everything in sight is up, as far as it goes.
     pub resting: bool,
+    /// How much further than usual to have everything fitted out, metres: a whole city at once, for
+    /// whoever has to know all of it (raid.rs).
+    #[cfg_attr(not(feature = "referee"), allow(dead_code))]
+    pub wide: f32,
 }
 
 impl Town {
+    /// Take it all down and put it up again as it was built.
+    pub fn afresh(&mut self) {
+        self.again = true;
+    }
+
     /// Whether everything near `p` is up.
     pub fn ready(&self, p: Vec2) -> bool {
         self.ready_within(p, 45.0)
@@ -1195,7 +1204,8 @@ impl Town {
     /// Whether every building that comes this close to `p` is there, insides and all.
     pub fn ready_within(&self, p: Vec2, r: f32) -> bool {
         let c = (p / SQUARE).floor().as_ivec2();
-        (-1..=1).flat_map(|i| (-1..=1).map(move |j| (c.x + i, c.y + j))).filter_map(|s| SQUARES.get(&s)).flatten().all(|&i| near(&REGION.sites[i as usize], p) > r || self.sites.get(&i).is_some_and(|s| s.level == Some(Level::Full)))
+        let n = 1.max((r / SQUARE).ceil() as i32);
+        (-n..=n).flat_map(|i| (-n..=n).map(move |j| (c.x + i, c.y + j))).filter_map(|s| SQUARES.get(&s)).flatten().all(|&i| near(&REGION.sites[i as usize], p) > r || self.sites.get(&i).is_some_and(|s| s.level == Some(Level::Full)))
     }
 }
 
@@ -1245,8 +1255,9 @@ fn stand(
     let Ok(cam) = cam.single() else { return };
     let p = cam.translation().xz();
     let day = clock.now();
-    let hurry = !town.ready(p);
-    let Town { sites, squares, again, resting } = &mut *town;
+    let hurry = !town.ready_within(p, 45.0 + town.wide);
+    let Town { sites, squares, again, resting, wide } = &mut *town;
+    let apart = APART + *wide;
     if std::mem::take(again) {
         for e in sites.drain().flat_map(|(_, s)| s.things) {
             colliders.remove_entity(e);
@@ -1260,11 +1271,11 @@ fn stand(
         let s = &REGION.sites[i as usize];
         // (What a city's known for is seen from right across it, coloured glass and all.)
         let reach = if matches!(s.build, Build::Cathedral | Build::Palace | Build::Keep) {
-            APART - 20.0
+            apart - 20.0
         } else if s.roofed() || matches!(s.build, Build::Lot { .. } | Build::Shell { .. }) {
-            INDOORS
+            INDOORS + *wide
         } else {
-            STREETS
+            STREETS + *wide
         };
         let d = near(s, p);
         let full = d < reach || d < reach + 14.0 && sites.get(&i).is_some_and(|s| s.level == Some(Level::Full));
@@ -1277,7 +1288,7 @@ fn stand(
     let n = (FAR / SQUARE).ceil() as i32 + 1;
     for s in (-n..=n).flat_map(|i| (-n..=n).map(move |j| (c.x + i, c.y + j))) {
         let (Some(list), d) = (SQUARES.get(&s), away(s, p)) else { continue };
-        if d < APART {
+        if d < apart {
             for &i in list {
                 let l = want(i);
                 let have = sites.get(&i);
@@ -1304,7 +1315,7 @@ fn stand(
         let (at, _) = REGION.sites[*i as usize].round();
         let sq = (at / SQUARE).floor().as_ivec2();
         let d = away((sq.x, sq.y), p);
-        let gone = d > FAR || d > APART + 20.0 && squares.get(&(sq.x, sq.y)).is_some_and(|q| q.things.is_some());
+        let gone = d > FAR || d > apart + 20.0 && squares.get(&(sq.x, sq.y)).is_some_and(|q| q.things.is_some());
         if gone {
             clear(&mut commands, &mut colliders, &mut looted, &mut s.things);
         }
@@ -1312,7 +1323,7 @@ fn stand(
     });
     squares.retain(|s, q| {
         let d = away(*s, p);
-        let gone = d > FAR + SQUARE || d < APART && SQUARES[s].iter().all(|i| sites.get(i).is_some_and(|s| s.level.is_some()));
+        let gone = d > FAR + SQUARE || d < apart && SQUARES[s].iter().all(|i| sites.get(i).is_some_and(|s| s.level.is_some()));
         if gone && let Some(mut t) = q.things.take() {
             clear(&mut commands, &mut colliders, &mut looted, &mut t);
         }
@@ -1395,12 +1406,13 @@ fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<M
         match x {
             Extra::Car { id, at, yaw, nth } => {
                 let up = terrain.normal(at.x, at.z);
+                let holds = crate::scans::CARS.iter().find(|c| c.id == id).map_or(LootTable::Civilian, |c| c.loot.2);
                 let (e, mut b) = scans.car(commands, colliders, id, at, yaw, up, &mut rng);
                 let key = Stocked { site: seed, nth };
                 if let Some((was, _)) = remembered(key, &b.name, b.grid.w, b.grid.h) {
                     b = was;
                 }
-                commands.entity(e).insert((b, key));
+                commands.entity(e).insert((b, key, crate::mason::Holds(holds)));
                 all.push(e);
             }
             Extra::Stand { id, at, yaw, block, nth } => {
@@ -1408,7 +1420,7 @@ fn raise(plans: Plans, seed: u64, commands: &mut Commands, meshes: &mut Assets<M
                 if let Some(nth) = nth {
                     let key = Stocked { site: seed, nth };
                     let b = remembered(key, "Dumpster", 5, 3).map_or_else(|| LootBox::filled("Dumpster", 5, 3, roll_loot(LootTable::Scav, &mut rng)), |b| b.0);
-                    commands.entity(e).insert((b, key, crate::Interactable { kind: crate::Interact::Loot, label: "Search dumpster".into(), radius: 0.9 }));
+                    commands.entity(e).insert((b, key, crate::mason::Holds(LootTable::Scav), crate::Interactable { kind: crate::Interact::Loot, label: "Search dumpster".into(), radius: 0.9 }));
                 }
                 all.push(e);
             }

@@ -262,6 +262,11 @@ impl Pass {
         [("REDMARCH_LINE", format!("{door}/play?world={world}")), ("REDMARCH_PASS", self.token.clone()), ("REDMARCH_WORLD", world.to_string())]
     }
 
+    /// Where the raids are, for the Online button on the game's menu.
+    pub fn way_out(&self) -> [(&'static str, String); 2] {
+        [("REDMARCH_RAIDS", format!("{}/raid", self.site.replacen("http", "ws", 1))), ("REDMARCH_PASS", self.token.clone())]
+    }
+
     /// Hand the pass back, so that it's no use to anybody.
     pub fn leave(&self) {
         _ = self.ask("logout", Some(serde_json::json!({})));
@@ -307,6 +312,13 @@ mod tests {
         let [line, pass, world] = p.way_in(7);
         assert_eq!((line.1.as_str(), pass.1.as_str(), world.1.as_str()), ("wss://a.b/play?world=7", "secret", "7"));
         assert!(!line.1.contains("secret"));
+    }
+
+    #[test]
+    fn the_way_to_the_raids_is_as_safe_as_the_site() {
+        let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
+        let [raids, pass] = p.way_out();
+        assert_eq!((raids.1.as_str(), pass.1.as_str()), ("wss://a.b/raid", "secret"));
     }
 
     #[test]

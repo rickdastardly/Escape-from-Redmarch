@@ -38,6 +38,12 @@ impl Call {
         Self::new(url, pass, world)
     }
 
+    /// The way to the raids, if the launcher gave it.
+    pub fn raids() -> Option<Self> {
+        let get = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
+        Self::new(get("REDMARCH_RAIDS")?, get("REDMARCH_PASS")?, "raids".into())
+    }
+
     pub fn new(url: String, pass: String, world: String) -> Option<Self> {
         // In the open only to this very machine, for trying it out.
         let ok = url.starts_with("wss://") || url.starts_with("ws://127.0.0.1:");
@@ -69,10 +75,14 @@ pub enum Heard {
     From(u8, Bytes),
     /// Whether a save got there, and which: the world, or your character.
     Saved { ok: bool, world: bool },
+    /// The server's there. (Whatever was said to it before this was never sent.)
+    Up,
     /// Dropped, and being dialled again.
     Lost,
     /// Over for good, and why.
     Shut(String),
+    /// From the server that runs the raids (raid.rs).
+    Raid(Bytes),
 }
 
 /// What goes down it, as the server wants it.
@@ -84,6 +94,8 @@ pub enum Say {
     World(Vec<u8>),
     #[allow(dead_code)]
     Own(Vec<u8>),
+    /// To the server that runs the raids.
+    Ask(Vec<u8>),
 }
 
 #[derive(Resource)]
@@ -113,6 +125,7 @@ impl Line {
             Say::To(n, data) => word(&[3, n], data),
             Say::World(data) => word(&[10], data),
             Say::Own(data) => word(&[11], data),
+            Say::Ask(data) => word(&[20], data),
         });
     }
 
@@ -169,6 +182,7 @@ fn run(call: &Call, out: &Receiver<Message>, heard: &Sender<Heard>) {
             Ok(mut s) => {
                 // What was waiting to go was about a moment that's gone.
                 while out.try_recv().is_ok() {}
+                let _ = heard.send(Heard::Up);
                 let since = Instant::now();
                 match talk(&mut s, out, heard) {
                     End::Done => {
@@ -187,7 +201,7 @@ fn run(call: &Call, out: &Receiver<Message>, heard: &Sender<Heard>) {
                 }
             }
             Err(Error::Http(r)) if matches!(r.status().as_u16(), 401 | 403 | 404) => {
-                let why = if r.status() == 401 { "Log in again in the launcher." } else { "That world isn't yours to play in any more." };
+                let why = if r.status() == 401 { "Log in again in the launcher." } else { if call.world == "raids" { "You can't go on raids just now." } else { "That world isn't yours to play in any more." } };
                 let _ = heard.send(Heard::Shut(why.into()));
                 return;
             }
@@ -228,6 +242,7 @@ fn talk(s: &mut Socket, out: &Receiver<Message>, heard: &Sender<Heard>) -> End {
             let up = match s.read() {
                 Ok(Message::Binary(b)) => match b.first() {
                     Some(1) if b.len() > 2 => Heard::From(b[1], b.slice(2..)),
+                    Some(20) => Heard::Raid(b.slice(1..)),
                     Some(10) => {
                         world = Some(b[1..].to_vec());
                         continue;

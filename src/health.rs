@@ -708,7 +708,7 @@ pub(crate) fn medic(
     (mut hands, mut vitals): (ResMut<Hands>, ResMut<Vitals>),
     players: Query<&Player>,
     (place, mut wires, mut finished): (Query<&GlobalTransform, With<Player>>, MessageWriter<crate::trips::Set>, MessageWriter<Finished>),
-    (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>),
+    (mut notify, mut sfx, mut deeds, mut told): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>, MessageWriter<crate::raid::Used>),
 ) {
     use crate::settings::Action;
     if *mode == UiMode::Dead {
@@ -809,6 +809,7 @@ pub(crate) fn medic(
             }
         }
         deeds.write(crate::deeds::Deed::Ate);
+        told.write(crate::raid::Used { id: job.id, part: None });
         inv.use_up(job.uid);
         // The bottle's worth keeping: it can be filled at the lake.
         if matches!(job.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea) {
@@ -827,6 +828,7 @@ pub(crate) fn medic(
         return;
     }
     let left = inv.find(job.uid).and_then(|i| i.charge_left());
+    told.write(crate::raid::Used { id: job.id, part });
     let used = treat(job.id, &mut body, part, left.map_or(1, |(c, _)| c));
     match left {
         Some((c, _)) if c > used => {

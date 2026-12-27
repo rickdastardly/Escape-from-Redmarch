@@ -1395,7 +1395,7 @@ fn melee(
     world: Res<WorldAssets>,
     fx: Res<FxAssets>,
     mut rng: ResMut<WorldRng>,
-    (mut notify, mut sfx, mut locks, mut chopped, mut hewn, mut hacked): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>, MessageWriter<crate::building::Hewn>, MessageWriter<crate::salvage::Hacked>),
+    (mut notify, mut sfx, mut locks, mut chopped, mut hewn, mut hacked, kept): (MessageWriter<Notify>, MessageWriter<Sfx>, Query<&mut crate::locks::Locked>, MessageWriter<crate::felling::Blow>, MessageWriter<crate::building::Hewn>, MessageWriter<crate::salvage::Hacked>, Res<crate::save::Kept>),
 ) {
     let kind = hands.kind;
     if !matches!(kind, HandKind::Hatchet | HandKind::Pickaxe) {
@@ -1469,11 +1469,15 @@ fn melee(
                             if let Ok((mut node, tr, look)) = nodes.get_mut(e) {
                                 let was = node.hp;
                                 let knack = players.single().map_or((1.0, 1.0), |p| (p.knack.haul, if p.knack.top.fell { 2.0 } else { 1.0 }));
+                                // (And it's for the server to say when it comes down.)
+                                let knack = if kept.online { (1.0, if node.hp < 30.0 { 0.01 } else { 1.0 }) } else { knack };
                                 let got = harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut node, tr, look, o, tool, &world, knack, rng);
                                 if node.hp < was {
                                     chopped.write(crate::felling::Blow { node: e, kind: node.kind, at: h.point, normal: h.normal, dir: d, left: (node.hp / node.max).max(0.0), theirs: false });
                                 }
                                 match got {
+                                    // (In a raid, what comes off it is for the server to give you.)
+                                    Ok(_) if kept.online => {}
                                     Ok(yields) => {
                                         for (id, n) in yields {
                                             if inv.add(Item::new(id, n)).is_some() {

@@ -311,7 +311,7 @@ fn drive(
     mut cam: Query<(Entity, &mut Transform, &mut Projection), With<PlayerCamera>>,
     mut view: Query<&mut Visibility, With<ViewRoot>>,
     mut parts: Query<(&Part, &mut Node, Option<&mut BackgroundColor>, Option<&mut TextColor>, Option<&mut Text>)>,
-    (mut clock, mut exposure): (ResMut<crate::sky::DayClock>, ResMut<crate::sky::ExposureState>),
+    (mut clock, mut exposure, kept): (ResMut<crate::sky::DayClock>, ResMut<crate::sky::ExposureState>, Res<crate::save::Kept>),
 ) {
     let dt = real.delta_secs().min(0.1);
     if cine.home.is_none() {
@@ -332,7 +332,7 @@ fn drive(
     }
     let want = match menu.screen {
         Screen::Intro => Reel::Intro,
-        Screen::Main | Screen::Settings if !menu.started => Reel::Menu,
+        Screen::Main | Screen::Settings | Screen::Online if !menu.started => Reel::Menu,
         Screen::Loading if !menu.started => Reel::Loading,
         _ => Reel::None,
     };
@@ -341,13 +341,14 @@ fn drive(
             voice::hush(&mut commands, &mut speaking);
             cine.cover = 1.0;
         }
-        if cine.reel == Reel::None {
+        // (On a raid it's whatever time the server says.)
+        if cine.reel == Reel::None && !kept.online {
             cine.clock = Some(clock.t);
         }
         if want == Reel::None && cine.reel != Reel::None {
             cine.cover = 1.0;
             // Back to the morning you start on (a loaded game sets its own time).
-            if let (Some(t), false) = (cine.clock, menu.loads_save()) {
+            if let (Some(t), false) = (cine.clock, menu.loads_save() || kept.online) {
                 clock.t = t;
             }
             exposure.snap = true;

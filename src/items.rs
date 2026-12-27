@@ -1259,7 +1259,7 @@ pub enum GridRef {
 
 /// Equipment slots on the character, Tarkov-style: weapons and harvesting tools worn ready to
 /// draw (number keys), not packed in a grid.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Slot {
     Primary,
     Secondary,

@@ -19,6 +19,8 @@ use bevy::{prelude::*, text::LetterSpacing};
 pub enum Screen {
     Intro,
     Main,
+    /// Out of a raid: what you've got, and the way in (raid.rs).
+    Online,
     Settings,
     Loading,
     Paused,
@@ -43,6 +45,8 @@ pub struct Menu {
     hidden: Vec<Entity>,
     /// What's open beside the main menu.
     side: Side,
+    /// Where a raid begins for you, and which way you face.
+    drop: Option<(Vec3, f32)>,
 }
 
 /// The panel at the right of the main menu.
@@ -79,11 +83,25 @@ impl Menu {
     /// A menu that's already in play (for tests).
     #[cfg(test)]
     pub(crate) fn playing() -> Self {
-        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, arriving: false, started: true, hidden: Vec::new(), side: Side::Home }
+        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, arriving: false, started: true, hidden: Vec::new(), side: Side::Home, drop: None }
     }
     /// Whether the game being started comes from the save file.
     pub(crate) fn loads_save(&self) -> bool {
         self.load_save
+    }
+    /// Draw it again: something it shows has changed.
+    pub(crate) fn touch(&mut self) {
+        self.dirty = true;
+    }
+    /// Off to somewhere else in the world, as if you'd only just started.
+    pub(crate) fn drop_in(&mut self, at: Vec3, yaw: f32) {
+        (self.drop, self.load_save, self.started, self.arriving) = (Some((at, yaw)), false, false, false);
+        self.go(Screen::Loading);
+    }
+    /// Out of play and back to a screen from before it.
+    pub(crate) fn back_out(&mut self, s: Screen) {
+        (self.started, self.arriving, self.drop) = (false, false, None);
+        self.go(s);
     }
     pub(crate) fn go(&mut self, s: Screen) {
         self.screen = s;
@@ -116,6 +134,11 @@ enum Btn {
     Quit,
     Resume,
     SaveGame,
+    /// Raids: the screen for them, in, what you keep, and out again.
+    Online,
+    Enter,
+    Stash,
+    Offline,
     Back,
     Tab(u8),
     Side(Side),
@@ -271,7 +294,7 @@ pub struct MenuPlugin;
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let showcase = std::env::var("HOLDOUT_SHOWCASE").is_ok();
-        let skip = showcase || std::env::var("HOLDOUT_SKIP_MENU").is_ok();
+        let skip = showcase || std::env::var("HOLDOUT_SKIP_MENU").is_ok() || crate::monkey::serving();
         app.insert_resource(Menu {
             screen: if skip { Screen::None } else { Screen::Intro },
             back_to: Screen::Main,
@@ -284,6 +307,7 @@ impl Plugin for MenuPlugin {
             started: skip,
             hidden: Vec::new(),
             side: Side::Home,
+            drop: None,
         })
         .add_systems(Startup, move |mut mode: ResMut<UiMode>| {
             if !skip {
@@ -355,6 +379,8 @@ fn buttons(
     mut sfx: MessageWriter<crate::audio::Sfx>,
     mut said: MessageWriter<crate::voice::Say>,
     rtx: Res<crate::rtx::RtxState>,
+    (mut commands, mut raids, line, mut looting, mut inv): (Commands, ResMut<crate::raid::Raids>, Option<Res<crate::line::Line>>, ResMut<crate::Looting>, ResMut<crate::items::Inventory>),
+    you: Query<&Transform, With<Player>>,
 ) {
     for (i, b) in &q {
         if *i != Interaction::Pressed {
@@ -382,6 +408,24 @@ fn buttons(
                 menu.go(Screen::Settings);
             }
             Btn::Quit => kept.go(&mut save),
+            Btn::Online => {
+                crate::raid::dial(&mut commands, &mut raids, &mut kept, &inv);
+                menu.go(Screen::Online);
+            }
+            Btn::Enter => {
+                crate::raid::enter(line.as_deref(), &mut raids);
+                menu.dirty = true;
+            }
+            Btn::Stash => {
+                if crate::raid::look_in_stash(&mut commands, &raids, &mut looting, you.single().map_or(Vec3::ZERO, |t| t.translation)) {
+                    menu.go(Screen::None);
+                    *mode = UiMode::Inventory;
+                }
+            }
+            Btn::Offline => {
+                crate::raid::hang_up(&mut commands, &mut raids, &mut kept, &mut inv);
+                menu.go(Screen::Main);
+            }
             Btn::Resume => {
                 menu.go(Screen::None);
                 *mode = UiMode::Play;
@@ -582,7 +626,7 @@ fn tick(
     let dt = real.delta_secs().min(0.1);
     menu.t += dt;
     // (Nobody stops the world that others are in.)
-    let in_menu = menu.screen != Screen::None && !(kept.shared() && kept.begun && menu.started && matches!(menu.screen, Screen::Paused | Screen::Settings));
+    let in_menu = menu.screen != Screen::None && !((kept.shared() && kept.begun || kept.online) && menu.started && matches!(menu.screen, Screen::Paused | Screen::Settings));
     if in_menu && !virt.is_paused() {
         virt.pause();
     } else if !in_menu && virt.is_paused() {
@@ -635,8 +679,13 @@ fn tick(
         // Back to the shelter before a save moves the player anywhere else.
         if let (Ok((mut p, mut tr)), Ok(mut ct)) = (player.single_mut(), cam.single_mut()) {
             crate::cinema::go_home(&cine, &mut p, &mut tr, &mut ct);
+            if let Some((at, yaw)) = menu.drop {
+                (tr.translation, p.yaw, p.pitch, p.vel) = (at, yaw, 0.0, Vec3::ZERO);
+            }
         }
-        if menu.load_save {
+        if menu.drop.take().is_some() {
+            notify.write(crate::Notify("You're in. Take what you can carry, and get to a way out before the city closes.".into()));
+        } else if menu.load_save {
             save.write(crate::save::SaveRequest::Load);
         } else {
             notify.write(crate::Notify("Take what's on the shelves. Scavs hold Market Row, south down the dirt track.".into()));
@@ -744,7 +793,7 @@ fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor), Wi
 #[allow(clippy::type_complexity)]
 fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity, &mut Node, Has<KeepShown>, Has<ShownDead>), (Without<ChildOf>, Without<MenuRoot>, Without<crate::cinema::CineUi>)>) {
     let over = matches!(*mode, UiMode::Talk | UiMode::Inventory | UiMode::Bench | UiMode::Trade | UiMode::Journal | UiMode::Asleep | UiMode::Workout | UiMode::Dead);
-    let front = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Loading | Screen::Paused | Screen::Settings);
+    let front = matches!(menu.screen, Screen::Intro | Screen::Main | Screen::Online | Screen::Loading | Screen::Paused | Screen::Settings);
     if front || over {
         for (e, mut n, keep, end) in &mut nodes {
             if n.display != Display::None && (front || !(keep || end && *mode == UiMode::Dead)) {
@@ -767,6 +816,64 @@ fn hide_hud(mut menu: ResMut<Menu>, mode: Res<UiMode>, mut nodes: Query<(Entity,
 /// Where on the map this is, in words.
 pub(crate) fn place_name(at: Vec2) -> String {
     crate::minimap::place_name(at).into()
+}
+
+/// Out of a raid: how the last one went, what you've got on, and the way in.
+fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory) {
+    use crate::raid::Link;
+    let up = raids.link == Link::Up && !raids.name.is_empty();
+    let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c), Node { max_width: px(470), margin: UiRect::new(px(4), px(0), px(0), px(6)), ..default() });
+    root.spawn((
+        Node { width: px(700), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(px(96)), row_gap: px(4), ..default() },
+        BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.92), 0.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.72), 45.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.0), 100.0)])),
+    ))
+    .with_children(|p| {
+        p.spawn((Text::new("ONLINE"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK)));
+        let how = match &raids.link {
+            Link::Up if up => format!("{}   {} raids, out of {} of them, {} killed", raids.name, raids.tally[0], raids.tally[1], raids.tally[2]),
+            Link::Down(why) => why.clone(),
+            _ => "Getting through to the server...".into(),
+        };
+        p.spawn(small(how, DIM));
+        if up {
+            p.spawn(small("Cinderbrook. 30 minutes, up to 8 people. If you're killed, you lose everything you took in and everything you found.".into(), INK.with_alpha(0.85)));
+            p.spawn(Node { height: px(14), ..default() });
+            big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "ENTER THE CITY" }, Btn::Enter);
+            big_button(p, "STASH AND GEAR", Btn::Stash);
+        }
+        if let Some(s) = &raids.said {
+            p.spawn(small(s.clone(), ACCENT));
+        }
+        big_button(p, "SETTINGS", Btn::Settings);
+        // (What a raid does to the world here isn't put back until the game's started again.)
+        if raids.been {
+            big_button(p, "QUIT", Btn::Quit);
+            p.spawn(small("To play on your own, start the game again.".into(), DIM));
+        } else {
+            big_button(p, "BACK", Btn::Offline);
+        }
+    });
+    if let (true, Some(last)) = (up, &raids.last) {
+        let (what, how) = crate::raid::how_it_went(last);
+        root.spawn((
+            Node { position_type: PositionType::Absolute, right: px(64), top: px(60), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(10), border: UiRect::all(px(1)), ..default() },
+            BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
+            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.09)),
+        ))
+        .with_children(|c| {
+            c.spawn((Text::new(what), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(if last.end == crate::raid::End::Out { ACCENT } else { INK })));
+            c.spawn((Text::new(how), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
+        });
+    }
+    if up {
+        let load = inv.load();
+        let guns: Vec<&str> = [crate::items::Slot::Primary, crate::items::Slot::Secondary, crate::items::Slot::Sidearm].into_iter().filter_map(|s| inv.slot(s)).map(|i| i.id.def().name).collect();
+        root.spawn((Node { position_type: PositionType::Absolute, right: px(64), bottom: px(60), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(8), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)))).with_children(|c| {
+            c.spawn((Text::new("GOING IN WITH"), fonts::bold(13.0), LetterSpacing::Px(1.5), TextColor(ACCENT)));
+            c.spawn((Text::new(if guns.is_empty() { "No gun".into() } else { guns.join(", ") }), fonts::regular(18.0), TextColor(INK)));
+            c.spawn((Text::new(format!("{:.1} kg in all", load.kg)), fonts::regular(14.0), TextColor(DIM)));
+        });
+    }
 }
 
 /// Your last game: you as you stood, and how things were going.
@@ -824,7 +931,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv): (Res<crate::raid::Raids>, Res<crate::items::Inventory>)) {
     if !menu.dirty {
         return;
     }
@@ -864,6 +971,10 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                         p.spawn((Text::new("Your world with friends, as you all left it"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     } else {
                         big_button(p, "NEW GAME", Btn::NewGame);
+                    }
+                    if raids.there() && !kept.shared() {
+                        big_button(p, "ONLINE", Btn::Online);
+                        p.spawn((Text::new("Into a city with other people. Keep what you get out with"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
                     big_button(p, "SETTINGS", Btn::Settings);
                     if last.is_some() {
@@ -920,6 +1031,9 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                 }
             });
         }
+        Screen::Online => {
+            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv));
+        }
         Screen::Paused => {
             let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
             commands
@@ -931,11 +1045,16 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                 ))
                 .with_children(|root| {
                     root.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|p| {
-                        p.spawn((Text::new(if kept.shared() { "MENU" } else { "PAUSED" }), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
+                        p.spawn((Text::new(if kept.shared() || kept.online { "MENU" } else { "PAUSED" }), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::bottom(px(18)), ..default() }));
                         big_button(p, "RESUME", Btn::Resume);
-                        big_button(p, "SAVE GAME", Btn::SaveGame);
+                        if !kept.online {
+                            big_button(p, "SAVE GAME", Btn::SaveGame);
+                        }
                         big_button(p, "SETTINGS", Btn::Settings);
-                        big_button(p, "SAVE AND QUIT", Btn::Quit);
+                        big_button(p, if kept.online { "QUIT" } else { "SAVE AND QUIT" }, Btn::Quit);
+                        if kept.online {
+                            p.spawn((Text::new("The raid goes on without you. You lose what's on you a minute after you've gone."), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { max_width: px(330), margin: UiRect::left(px(20)), ..default() }));
+                        }
                     });
                     // Every key, so nobody has to go looking.
                     root.spawn((Node { width: px(560), flex_wrap: FlexWrap::Wrap, column_gap: px(24), row_gap: px(6), padding: UiRect::all(px(22)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.72)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)))).with_children(|g| {
