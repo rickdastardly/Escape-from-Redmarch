@@ -243,16 +243,26 @@ fn work(
     }
     let want = lift(n.piece, n.t, n.pressed, close);
     n.k += (want - n.k) * (dt * if n.piece == Piece::PunchBag { 34.0 } else { 9.0 }).min(1.0);
-    // The bag's a pendulum with a lot of drag.
-    let (a, va) = &mut n.swing;
-    *va += (-*a * 11.0 - *va * 1.5) * dt;
-    *a += *va * dt;
+    swung(&mut n.swing, dt);
     if n.pressed.is_some_and(|(at, _)| n.t > at.max(close) + rest) {
         (n.rep, n.t, n.pressed) = (n.rep + 1, 0.0, None);
         if n.rep >= of {
             n.ending = Some(0.0);
         }
     }
+}
+
+/// The bag's a pendulum with a lot of drag.
+fn swung((a, va): &mut (Vec2, Vec2), dt: f32) {
+    *va += (-*a * 11.0 - *va * 1.5) * dt;
+    *a += *va * dt;
+}
+
+/// Where that has it, in its frame's space.
+fn hanging(swing: Vec2) -> Transform {
+    let top = Vec3::Y * 2.35;
+    let turn = Quat::from_rotation_x(swing.x * 0.32) * Quat::from_rotation_z(swing.y * 0.3);
+    Transform::from_translation(top - turn * top).with_rotation(turn)
 }
 
 /// How far the thing is lifted at a moment in the repetition: 0 hanging, or with the bar held up;
@@ -382,6 +392,41 @@ fn furnish(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResMut<
     }
 }
 
+/// Seconds it takes to get into place, and out of it again.
+const GET_ON: f32 = 0.55;
+
+/// Your view goes from where you stood to the thing and back, in place of being there all at once.
+fn step_up(
+    time: Res<Time>,
+    (w, mode): (Res<Workout>, Res<UiMode>),
+    me: Query<&Transform, (With<Player>, Without<PlayerCamera>)>,
+    mut cam: Query<&mut Transform, With<PlayerCamera>>,
+    // Whether you were on one last frame, where your eyes were then, and what they're coming from, for how long.
+    mut was: Local<(bool, Transform, Option<(Transform, f32)>)>,
+) {
+    let (Ok(me), Ok(mut ct)) = (me.single(), cam.single_mut()) else { return };
+    let on = w.now.is_some();
+    if on != was.0 {
+        was.2 = matches!(*mode, UiMode::Play | UiMode::Workout).then_some((was.1, 0.0));
+        was.0 = on;
+    }
+    if w.pin.is_some() || !matches!(*mode, UiMode::Play | UiMode::Workout) {
+        was.2 = None;
+    }
+    let there = *me * *ct;
+    let Some((from, t)) = was.2 else {
+        was.1 = there;
+        return;
+    };
+    let u = (t / GET_ON).min(1.0);
+    let k = u * u * (3.0 - 2.0 * u);
+    let now = Transform { translation: from.translation.lerp(there.translation, k), rotation: from.rotation.slerp(there.rotation, k), ..there };
+    was.1 = now;
+    was.2 = (u < 1.0).then_some((from, t + time.delta_secs()));
+    let back = me.rotation.inverse();
+    (ct.translation, ct.rotation) = (back * (now.translation - me.translation), back * now.rotation);
+}
+
 /// Your eyes, your hands and the thing itself.
 #[allow(clippy::type_complexity)]
 fn show(
@@ -392,7 +437,10 @@ fn show(
     mut fists: Query<(&Fist, &mut Transform, &mut Visibility, &mut Mesh3d), Without<Moves>>,
     mut parts: Query<&mut Transform, With<Moves>>,
     mut gun: Query<&mut Visibility, (With<ViewRoot>, Without<Fist>)>,
-    mut last: Local<Option<Entity>>,
+    mut hold: ResMut<crate::weapons::Hands>,
+    // What you were last on, and the swing it was left with.
+    mut last: Local<Option<(Entity, (Vec2, Vec2))>>,
+    // Seconds since you got on, or off.
     mut under: Local<f32>,
 ) {
     let on = w.now.is_some();
@@ -400,29 +448,51 @@ fn show(
         v.set_if_neq(if on { Visibility::Hidden } else { Visibility::Inherited });
     }
     let Some(n) = &w.now else {
-        *under = 0.0;
-        for (_, _, mut v, _) in &mut fists {
-            v.set_if_neq(Visibility::Hidden);
-        }
-        // Put it back where it belongs.
-        if let Some(e) = last.take() {
-            for c in pieces.get(e).ok().and_then(|p| p.1).into_iter().flatten() {
-                if let Ok(mut t) = parts.get_mut(*c) {
-                    *t = Transform::default();
+        let dt = time.delta_secs().min(0.05);
+        // Your hands go down out of sight as you turn away.
+        *under = under.min(0.0) - dt;
+        for (_, mut t, mut v, _) in &mut fists {
+            if *v != Visibility::Hidden {
+                t.translation.y += *under * 9.0 * dt;
+                if *under < -0.35 {
+                    *v = Visibility::Hidden;
                 }
+            }
+        }
+        // A bag goes on swinging until it's done; then everything's where it belongs.
+        if let Some((e, swing)) = &mut *last {
+            swung(swing, dt);
+            let still = swing.0.length() < 0.004 && swing.1.length() < 0.01;
+            let to = if still { Transform::default() } else { hanging(swing.0) };
+            for c in pieces.get(*e).ok().and_then(|p| p.1).into_iter().flatten() {
+                if let Ok(mut t) = parts.get_mut(*c) {
+                    *t = to;
+                }
+            }
+            if still {
+                *last = None;
             }
         }
         return;
     };
-    *last = Some(n.at);
+    // (On to another before the last has come to rest.)
+    if let Some((e, _)) = last.filter(|l| l.0 != n.at) {
+        for c in pieces.get(e).ok().and_then(|p| p.1).into_iter().flatten() {
+            if let Ok(mut t) = parts.get_mut(*c) {
+                *t = Transform::default();
+            }
+        }
+    }
+    *last = Some((n.at, n.swing));
+    hold.busy = 1.0;
     let Ok((s, children)) = pieces.get(n.at) else { return };
     let eye = eyes(n, time.elapsed_secs());
-    // You get into place rather than being there all at once.
-    *under = if w.pin.is_some() { 1.0 } else { (*under + time.delta_secs() * 3.2).min(1.0) };
+    *under = if w.pin.is_some() { 1.0 } else { under.max(0.0) + time.delta_secs() };
     if let Ok(mut ct) = cam.single_mut() {
-        let k = *under * *under * (3.0 - 2.0 * *under);
-        *ct = Transform::from_translation(ct.translation.lerp(eye.translation, k)).with_rotation(ct.rotation.slerp(eye.rotation, k));
+        *ct = eye;
     }
+    // They come up once you're nearly in place.
+    let up = ((*under - GET_ON * 0.45) / 0.3).clamp(0.0, 1.0);
     let place = Transform::from_translation(s.plan.pos).with_rotation(Quat::from_rotation_y(s.plan.yaw));
     let both = hands(n);
     for (f, mut t, mut v, mut mesh) in &mut fists {
@@ -431,14 +501,13 @@ fn show(
             mesh.0 = shape.clone();
         }
         *t = place * both[(f.0 < 0.0) as usize];
-        v.set_if_neq(if *under > 0.55 { Visibility::Inherited } else { Visibility::Hidden });
+        t.translation.y -= 0.42 * (1.0 - up) * (1.0 - up);
+        v.set_if_neq(if up > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
     }
     for c in children.into_iter().flatten() {
         let Ok(mut t) = parts.get_mut(*c) else { continue };
         *t = if n.piece == Piece::PunchBag {
-            let top = Vec3::Y * 2.35;
-            let turn = Quat::from_rotation_x(n.swing.0.x * 0.32) * Quat::from_rotation_z(n.swing.0.y * 0.3);
-            Transform::from_translation(top - turn * top).with_rotation(turn)
+            hanging(n.swing.0)
         } else {
             Transform::from_translation(bar(n) - BENCH_BAR)
         };
@@ -542,7 +611,8 @@ impl Plugin for GymPlugin {
         app.init_resource::<Workout>()
             .add_message::<Train>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (furnish, start.after(crate::player::interact), work, show, rings).chain());
+            .add_systems(Update, (furnish, start.after(crate::player::interact), work, show, rings).chain())
+            .add_systems(PostUpdate, step_up.before(TransformSystems::Propagate));
     }
 }
 

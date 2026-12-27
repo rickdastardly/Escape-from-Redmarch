@@ -16,7 +16,7 @@ use crate::{
 };
 use bevy::{gltf::{Gltf, GltfAssetLabel, GltfMesh}, prelude::*};
 use serde::{Deserialize, Serialize};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Things lying about.
 #[derive(Component)]
@@ -96,7 +96,7 @@ pub struct DropsPlugin;
 impl Plugin for DropsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID), server.load(SNACKS)])));
-        app.add_systems(Update, (put_down, pick_up, settle, surface, show, name, clear_empty).chain());
+        app.add_systems(Update, (put_down, pick_up, settle, come_down, surface, show, name, clear_empty).chain());
     }
 }
 
@@ -162,7 +162,7 @@ fn put_down(
     driving: Res<crate::drive::Driving>,
     mut inv: ResMut<Inventory>,
     player: Query<&Transform, With<Player>>,
-    (mut sfx, mut notify): (MessageWriter<Sfx>, MessageWriter<Notify>),
+    mut notify: MessageWriter<Notify>,
     mut commands: Commands,
 ) {
     if *mode != UiMode::Play || driving.truck.is_some() || !binds.just_pressed(&keys, Action::DropPack) {
@@ -174,7 +174,6 @@ fn put_down(
         return;
     };
     inv.dirty = true;
-    sfx.write(Sfx { kind: SfxKind::Thud, at: None });
     notify.write(Notify(format!("You drop your {}", pack.id.def().name.to_lowercase())));
     commands.spawn((bag(PACK, at.translation, grid), Pack(pack)));
 }
@@ -224,8 +223,9 @@ fn pick_up(
 }
 
 /// New ones land a step in front of you, not under your boots, and lie on whatever's there.
-fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>, Has<Lain>), (Added<Dropped>, Without<Shown>)>) {
-    for (mut t, yours, lain) in &mut new {
+fn settle(mut commands: Commands, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(Entity, &mut Transform, Has<Yours>, Has<Lain>), (Added<Dropped>, Without<Shown>)>) {
+    for (e, mut t, yours, lain) in &mut new {
+        let mut hand = None;
         let mut p = t.translation;
         if let Ok((me, pl)) = player.single()
             && !yours
@@ -234,6 +234,7 @@ fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Tran
         {
             let ahead = Quat::from_rotation_y(pl.yaw) * Vec3::NEG_Z;
             let chest = me.translation + Vec3::Y * 0.7;
+            hand = Some(me.translation + Vec3::Y * (pl.eye() - 0.55).max(0.25) + ahead * 0.22);
             let room = colliders.raycast(chest, ahead, 1.2).map_or(1.2, |h| h.dist);
             p = me.translation + ahead * (room - 0.35).clamp(0.0, 0.8);
             // Beside what's there already, not in it.
@@ -252,12 +253,65 @@ fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Tran
         let kept = (lain && p.y > ground).then_some(p.y);
         p.y = floor.or(kept).unwrap_or(ground);
         let lie = if floor.or(kept).is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
-        *t = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+        let to = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+        *t = to;
+        if let Some(from) = hand.filter(|h| h.y > p.y + 0.1) {
+            let f = Falling { from, to, t: 0.0 };
+            *t = f.now().0;
+            commands.entity(e).insert(f);
+        }
+    }
+}
+
+/// Let go of, and on its way down to where it'll lie.
+#[derive(Component, Clone, Copy)]
+struct Falling {
+    from: Vec3,
+    to: Transform,
+    t: f32,
+}
+
+impl Falling {
+    /// Seconds to the ground.
+    fn secs(&self) -> f32 {
+        (2.0 * (self.from.y - self.to.translation.y).max(0.0) / 9.81).sqrt()
+    }
+
+    /// Where it is, and whether it has come to rest. It turns over a little on the way, hits, and hops once.
+    fn now(&self) -> (Transform, bool) {
+        let down = self.secs().max(0.05);
+        let u = self.t / down;
+        let hop = 0.13;
+        let to = self.to.translation;
+        if u < 1.0 {
+            let at = self.from.lerp(to, u).with_y(self.from.y + (to.y - self.from.y) * u * u);
+            let turn = Quat::from_rotation_x(-0.75 * (1.0 - u)) * Quat::from_rotation_y(0.9 * (1.0 - u));
+            return (Transform { translation: at, rotation: turn * self.to.rotation, ..self.to }, false);
+        }
+        let v = ((self.t - down) / hop).min(1.0);
+        let up = 0.028 * 4.0 * v * (1.0 - v);
+        let rock = Quat::from_rotation_z(0.07 * (v * PI).sin() * (1.0 - v));
+        (Transform { translation: to + Vec3::Y * up, rotation: rock * self.to.rotation, ..self.to }, v >= 1.0)
+    }
+}
+
+fn come_down(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Falling, &mut Transform, Has<Pack>)>, mut sfx: MessageWriter<Sfx>) {
+    for (e, mut f, mut t, pack) in &mut q {
+        let was = f.t < f.secs();
+        f.t += time.delta_secs();
+        let (at, done) = f.now();
+        *t = at;
+        if pack && was && f.t >= f.secs() {
+            sfx.write(Sfx { kind: SfxKind::Thud, at: Some(at.translation) });
+        }
+        if done {
+            commands.entity(e).remove::<Falling>();
+        }
     }
 }
 
 /// Nothing stays lost under a floor or in the ground: once there's a floor over it, it's on top.
-fn surface(time: Res<Time>, mut wait: Local<f32>, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<&Transform, (With<Player>, Without<Dropped>)>, mut bags: Query<&mut Transform, With<Dropped>>) {
+fn surface(time: Res<Time>, mut wait: Local<f32>, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<&Transform, (With<Player>, Without<Dropped>)>, mut bags: Query<&mut Transform, (With<Dropped>, Without<Falling>)>) {
     *wait -= time.delta_secs();
     let Ok(me) = player.single() else { return };
     if *wait > 0.0 {
@@ -484,6 +538,19 @@ impl Bags<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_you_drop_falls_and_comes_to_rest() {
+        let to = Transform::from_xyz(3.0, 0.4, -2.0).with_rotation(Quat::from_rotation_y(1.1));
+        let at = |t: f32| Falling { from: Vec3::new(2.6, 1.5, -1.5), to, t }.now();
+        assert!(at(0.0).0.translation.distance(Vec3::new(2.6, 1.5, -1.5)) < 1e-4);
+        let (end, done) = at(1.0);
+        assert!(done && end.translation.distance(to.translation) < 1e-4 && end.rotation.angle_between(to.rotation) < 1e-2);
+        for k in 0..240 {
+            let (a, b) = (at(k as f32 / 240.0).0, at((k + 1) as f32 / 240.0).0);
+            assert!(a.translation.y > 0.399 && a.translation.distance(b.translation) < 0.03 && a.rotation.angle_between(b.rotation) < 0.05);
+        }
+    }
 
     #[test]
     fn you_keep_the_pouch_and_nothing_else() {

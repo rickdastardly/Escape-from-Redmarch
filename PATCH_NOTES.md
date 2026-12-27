@@ -23,6 +23,8 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **A hand comes up for the night goggles**, field glasses are lifted to your eyes in both hands, and setting a tripwire shows you staking it out.
 - **Filling a tank takes a can in your hands.** You tip it up and it glugs out, into a truck or a generator. Walk off halfway and you keep the can.
 - **Mending an engine is done with a spanner**, a few pulls at a time.
+- **What you drop falls** from your hands to the ground and settles there.
+- **You step up to the punch bag, the bench and the bar, and away again.** The bag goes on swinging after you've left it.
 - **You climb out of a truck** instead of being stood beside it all at once.
 - **You lie down to sleep.** You sit, lie back and look up before your eyes close, and get up again when you wake.
 - **Everybody else has weight as well.** They get going, stop and turn instead of doing it all at once, keep in step from a walk to a run, and go on for a pace or two when they're shot on the run.
