@@ -87,6 +87,8 @@ pub enum End {
     Killed,
     /// Still in there when it closed, or gone from the line too long.
     Missing,
+    /// The game never finished loading it, so nothing's lost.
+    Never,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -875,6 +877,7 @@ pub fn how_it_went(r: &Result) -> (&'static str, String) {
         End::Out => ("YOU GOT OUT", format!("{time} What you brought out is worth {}.", r.worth)),
         End::Killed => ("KILLED", format!("{time} All you have left is what was in your prison pocket.")),
         End::Missing => ("NEVER CAME BACK", format!("{time} The city closed with you in it, and all you have left is what was in your prison pocket.")),
+        End::Never => ("YOU NEVER GOT IN", "The city took too long to load. You still have everything you were taking in.".into()),
     }
 }
 
