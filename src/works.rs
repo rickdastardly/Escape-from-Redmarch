@@ -616,7 +616,7 @@ pub fn containers(b: &mut Builder, o: &Spot, n: u8, rng: &mut StdRng, loot: &mut
         if !b.shell {
             crate_stack(b, o.at(x + 0.4, y + 0.17, z + 0.7), o.yaw, rng);
         }
-        b.place("box", o.at(x - 0.6, y + 0.17, z - 0.6), o.yaw + 0.2, Some(("Box", 3, 2, LootTable::Civilian, 0.5)), loot);
+        b.place("box", o.at(x - 0.6, y + 0.17, z - 0.6), o.yaw + 0.2, Some(("Box", 3, 2, LootTable::Cargo, 0.5)), loot);
     }
 }
 
@@ -801,7 +801,7 @@ pub fn carriage(b: &mut Builder, o: &Spot, goods: bool, nth: usize, rng: &mut St
         if rng.random_bool(0.5) {
             b.lock(i, Lock::Crate);
         }
-        b.place("stash", o.at(l * 0.5 - 2.9, y, -0.7), o.yaw, Some(("Freight box", 5, 3, LootTable::Industrial, 0.9)), loot);
+        b.place("stash", o.at(l * 0.5 - 2.9, y, -0.7), o.yaw, Some(("Freight box", 5, 3, LootTable::Cargo, 0.9)), loot);
     } else {
         let seat = plain(&k.curtains[2]);
         for i in 0..7 {
@@ -858,7 +858,7 @@ pub fn platform(b: &mut Builder, o: &Spot, len: f32, rng: &mut StdRng, loot: &mu
             b.place("suitcase", o.at(x + 1.5, h + 0.06, 0.4), rng.random_range(0.0..TAU), Some(("Suitcase", 4, 3, LootTable::Suitcase, 0.55)), loot);
         }
     }
-    b.place("bin", o.at(-len * 0.12, h + 0.06, -0.5), o.yaw, Some(("Bin", 3, 2, LootTable::Scav, 0.6)), loot);
+    b.place("bin", o.at(-len * 0.12, h + 0.06, -0.5), o.yaw, Some(("Bin", 3, 2, LootTable::Bin, 0.6)), loot);
     dial(b, o, [0.0, h + 2.6, -0.24], 0.0, 0.34, 4.6);
     dial(b, o, [0.0, h + 2.6, 0.24], PI, 0.34, 4.6);
 }

@@ -758,7 +758,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
             if rng.random_bool(0.7) {
                 let s = side(rng);
                 bed(b, o, [if s > 0.0 { xc - 1.12 } else { xa + 1.12 }, y, z(0.75)], s, false, rng);
-                b.place("drawers", o.at(if s > 0.0 { xa + 0.35 } else { xc - 0.35 }, y, z(0.9)), if s > 0.0 { px } else { nx }, Some(("Drawers", 4, 3, LootTable::Desk, 0.75)), loot);
+                b.place("drawers", o.at(if s > 0.0 { xa + 0.35 } else { xc - 0.35 }, y, z(0.9)), if s > 0.0 { px } else { nx }, Some(("Drawers", 4, 3, LootTable::Bedroom, 0.75)), loot);
             } else {
                 b.place("sofa", o.at(xm - 0.2, y, z(0.65)), inward, None, loot);
                 b.place("low_table", o.at(xm - 0.2, y, z(1.75)), inward + rng.random_range(-0.1..0.1), None, loot);
@@ -772,10 +772,10 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                         let (wall, mid) = (if s > 0.0 { xc } else { xa }, z(deep - 1.35));
                         let paint = PAINTS[rng.random_range(0..3)];
                         fitted(b, o, |j| j.put(Vec3::new(wall, y, mid), into - o.yaw).kitchen(3, paint, rng));
-                        b.store("Kitchen cupboards", o.at(wall - s * 0.31, y + 0.45, mid), into, (4, 4, LootTable::Groceries, 0.8), Some(Vec3::new(0.9, 0.45, 0.31)), loot);
+                        b.store("Kitchen cupboards", o.at(wall - s * 0.31, y + 0.45, mid), into, (4, 4, LootTable::Kitchen, 0.8), Some(Vec3::new(0.9, 0.45, 0.31)), loot);
                         0
                     }
-                    0 => b.place("cupboard", o.at(x, y, z(deep - 1.2)), into, Some(("Kitchen cupboard", 4, 4, LootTable::Groceries, 0.8)), loot),
+                    0 => b.place("cupboard", o.at(x, y, z(deep - 1.2)), into, Some(("Kitchen cupboard", 4, 4, LootTable::Kitchen, 0.8)), loot),
                     1 => b.place("sideboard", o.at(x, y, z(deep - 1.4)), into, Some(("Sideboard", 5, 3, LootTable::Wardrobe, 1.3)), loot),
                     2 => b.place("suitcase", o.at(x - s * 0.5, y, z(deep - 1.4)), rng.random_range(0.0..TAU), Some(("Suitcase", 4, 3, LootTable::Suitcase, 0.55)), loot),
                     _ => b.place("box", o.at(x - s * 0.2, y, z(deep - 1.4)), rng.random_range(0.0..TAU), Some(("Box", 3, 2, LootTable::Civilian, 0.5)), loot),
@@ -816,8 +816,11 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
             for at in lockers {
                 b.block("locker", o.at(at.x, at.y, at.z), Vec3::new(0.19, 0.37, 0.19), o.yaw);
             }
-            let i = b.place("cupboard", o.at(xc - 0.36, y, z(deep - 0.75)), nx, Some(("Medicine cupboard", 4, 4, LootTable::MedCabinet, 0.8)), loot);
-            if rng.random_bool(0.35) {
+            // (What the laboratory sent up was kept locked.)
+            let lab = rng.random_bool(0.35);
+            let has = if lab { ("Laboratory cupboard", 4, 4, LootTable::Laboratory, 0.8) } else { ("Medicine cupboard", 4, 4, LootTable::MedCabinet, 0.8) };
+            let i = b.place("cupboard", o.at(xc - 0.36, y, z(deep - 0.75)), nx, Some(has), loot);
+            if lab {
                 b.lock(i, Lock::Cabinet);
             }
             if rng.random_bool(0.6) {
@@ -841,7 +844,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                 }
                 j.put(Vec3::new(xa + 0.35, y, z(0.4)), 0.0).bin(dice);
             });
-            b.place("desk", o.at(xa + 1.15, y, zm + 0.3), nx, Some(("Teacher's desk", 4, 2, LootTable::Desk, 0.9)), loot);
+            b.place("desk", o.at(xa + 1.15, y, zm + 0.3), nx, Some(("Teacher's desk", 4, 2, LootTable::Classroom, 0.9)), loot);
             let mut x = xa + 2.5;
             while x < xc - 1.1 {
                 for i in 0..((deep - 1.4) / 1.35).max(1.0) as usize {
@@ -854,7 +857,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
             if rng.random_bool(0.6) {
                 let dice = &mut StdRng::seed_from_u64(rng.random());
                 fitted(b, o, |j| j.put(Vec3::new(xc, y, z(deep - 1.7)), -PI * 0.5).bookcase(PINE, dice));
-                b.store("Bookcase", o.at(xc - 0.14, y + 0.95, z(deep - 1.7)), nx, (4, 3, LootTable::Civilian, 0.75), Some(Vec3::new(0.45, 0.95, 0.14)), loot);
+                b.store("Bookcase", o.at(xc - 0.14, y + 0.95, z(deep - 1.7)), nx, (4, 3, LootTable::Bookcase, 0.75), Some(Vec3::new(0.45, 0.95, 0.14)), loot);
             }
         }
         Fit::Desks => {
@@ -864,7 +867,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                 }
                 let x = if s > 0.0 { xc - 1.15 } else { xa + 1.15 };
                 let turn = inward + PI + rng.random_range(-0.08..0.08);
-                b.place("desk", o.at(x, y, z(1.4)), turn, Some(("Desk", 4, 2, LootTable::Desk, 0.9)), loot);
+                b.place("desk", o.at(x, y, z(1.4)), turn, Some(("Desk", 4, 2, LootTable::Office, 0.9)), loot);
                 let (dice, high) = (&mut StdRng::seed_from_u64(rng.random()), b.kit.props["desk"].size.y);
                 fitted(b, o, |j| {
                     j.put(Vec3::new(x, y, z(1.4)), turn - o.yaw).desk_top(high, dice);
@@ -883,7 +886,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                 b.decor("cafe_chair", o.at(x + 0.1, y, z(0.72)), Quat::from_rotation_y(inward + rng.random_range(-0.7..0.7)), 1.0);
             }
             if deep > 3.4 {
-                b.place("drawers", o.at(xa + 0.34, y, z(deep - 0.9)), px, Some(("Filing cabinet", 4, 3, LootTable::Desk, 0.75)), loot);
+                b.place("drawers", o.at(xa + 0.34, y, z(deep - 0.9)), px, Some(("Filing cabinet", 4, 3, LootTable::Office, 0.75)), loot);
                 if rng.random_bool(0.25) {
                     let i = b.place("safe", o.at(xc - 0.4, y, z(deep - 0.8)), nx, Some(("Safe", 4, 3, LootTable::Safe, 0.6)), loot);
                     b.lock(i, Lock::Safe);
@@ -912,7 +915,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                     b.place("stash", o.at(xm, y, z(0.6)), inward, Some(("Kit box", 5, 3, LootTable::Stash, 0.9)), loot);
                 }
                 _ => {
-                    b.place("cupboard", o.at(xm, y, z(0.4)), inward, Some(("Locker", 4, 4, LootTable::Wardrobe, 0.8)), loot);
+                    b.place("cupboard", o.at(xm, y, z(0.4)), inward, Some(("Locker", 4, 4, LootTable::Locker, 0.8)), loot);
                 }
             }
         }
@@ -941,7 +944,7 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
                 b.block("toilet", o.at(xc - 0.3, y + 0.22, z(1.35)), Vec3::new(0.3, 0.22, 0.2), o.yaw);
             }
             if rng.random_bool(0.5) {
-                b.place("stash", o.at(xc - 0.6, y, z(0.6)), inward, Some(("Evidence box", 5, 3, LootTable::Stash, 0.9)), loot);
+                b.place("stash", o.at(xc - 0.6, y, z(0.6)), inward, Some(("Evidence box", 5, 3, LootTable::Evidence, 0.9)), loot);
             }
         }
         Fit::Suite => {
@@ -1067,14 +1070,15 @@ fn furnish(b: &mut Builder, o: &Spot, r: &Room, fit: Fit, rng: &mut StdRng, loot
 /// Just inside the front door: a counter, somewhere to wait.
 fn lobby(b: &mut Builder, o: &Spot, y: f32, (xa, xc, za, zc): (f32, f32, f32, f32), fit: Fit, rng: &mut StdRng, loot: &mut StdRng) {
     if fit == Fit::Flat || xc - xa < 4.6 {
-        b.place("box", o.at(xc - 0.5, y, za + 0.8), o.yaw, Some(("Parcel", 3, 2, LootTable::Civilian, 0.5)), loot);
+        b.place("box", o.at(xc - 0.5, y, za + 0.8), o.yaw, Some(("Parcel", 3, 2, LootTable::Cargo, 0.5)), loot);
         return;
     }
     let zm = (za + zc) * 0.5;
     let l = (zc - za - 1.6).min(3.0);
     fitted(b, o, |j| j.put(Vec3::new(xc - 1.0, y, zm), -PI * 0.5).counter(l, WOOD, PINE));
+    b.loose(o.at(xc - 0.98, y + COUNTER, zm + l * 0.22), o.yaw - PI * 0.5, LootTable::OnDesk);
     b.block("counter", o.at(xc - 1.0, y + COUNTER * 0.5, zm), Vec3::new(0.31, COUNTER * 0.5, l * 0.5), o.yaw);
-    b.place("drawers", o.at(xc - 0.3, y, zm), o.yaw - PI * 0.5, Some(("Front desk drawers", 4, 3, LootTable::Desk, 0.75)), loot);
+    b.place("drawers", o.at(xc - 0.3, y, zm), o.yaw - PI * 0.5, Some(("Front desk drawers", 4, 3, LootTable::Office, 0.75)), loot);
     for i in 0..3 {
         b.decor("cafe_chair", o.at(xa + 0.4, y, zm - 0.8 + i as f32 * 0.75), Quat::from_rotation_y(o.yaw + PI * 0.5 + rng.random_range(-0.1..0.1)), 1.0);
     }
@@ -1547,7 +1551,7 @@ pub fn cathedral(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng)
     }
     let i = b.place("safe", o.at(-3.9, up, z1 - 2.0), o.yaw + PI * 0.5, Some(("Treasury safe", 4, 3, LootTable::Safe, 0.6)), loot);
     b.lock(i, Lock::Safe);
-    b.place("sideboard", o.at(3.9, up, z1 - 3.2), o.yaw - PI * 0.5, Some(("Vestry sideboard", 5, 3, LootTable::Wardrobe, 1.3)), loot);
+    b.place("sideboard", o.at(3.9, up, z1 - 3.2), o.yaw - PI * 0.5, Some(("Vestry sideboard", 5, 3, LootTable::Church, 1.3)), loot);
     b.place("stash", o.at(-8.4, y, z1 - 3.0), o.yaw + 0.4, Some(("Hidden stash", 5, 3, LootTable::Stash, 0.9)), loot);
     b.place("medbox", o.at(8.8, y, 24.0), o.yaw - PI * 0.5, Some(("First aid box", 3, 2, LootTable::Medical, 0.5)), loot);
     b.place("suitcase", o.at(8.6, y, 9.0), 1.2, Some(("Suitcase", 4, 3, LootTable::Suitcase, 0.55)), loot);

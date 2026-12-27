@@ -19,7 +19,7 @@ use bevy::{
     platform::collections::HashMap,
     prelude::*,
 };
-use rand::rngs::StdRng;
+use rand::{SeedableRng, rngs::StdRng};
 
 type Mat = Handle<StandardMaterial>;
 
@@ -160,6 +160,9 @@ pub struct Stocked {
     pub nth: u16,
 }
 
+/// Where the numbers start for what's lying loose in a building, out of the way of its containers'.
+pub const LOOSE: u16 = 10_000;
+
 /// Somewhere of your own to keep things: what's in it stays there however long you're gone.
 #[derive(Component)]
 pub struct Kept;
@@ -188,6 +191,8 @@ pub struct Recipe {
     pub candles: Vec<Vec3>,
     /// Overhead cables.
     wires: Geo,
+    /// Where things might be left lying on something, and what's there.
+    loose: Vec<(Transform, LootTable, Vec<Item>)>,
 }
 
 /// How far off a prop is still worth drawing, and where its light copy takes over.
@@ -311,6 +316,22 @@ impl Recipe {
             }
             ids.push(id);
         }
+        for (i, (at, table, items)) in self.loose.into_iter().enumerate() {
+            let Some(site) = site else { break };
+            let id = Stocked { site, nth: LOOSE + i as u16 };
+            let was = then(id, "Loose", 4, 4);
+            let always = site < crate::town::ALWAYS;
+            let b = was.map_or_else(|| LootBox::open("Loose", 4, 4, items), |w| w.0);
+            // (One that's always there gets something new now and then.)
+            if b.grid.items.is_empty() && !always {
+                continue;
+            }
+            let mut e = commands.spawn((Name::new("Loose"), crate::drops::Loose, id, at, Visibility::default(), b, Interactable { kind: Interact::Take, label: String::new(), radius: 0.16 }));
+            if always {
+                e.insert(Refills(table));
+            }
+            all.push(e.id());
+        }
         if !self.candles.is_empty() {
             let mid = self.candles.iter().sum::<Vec3>() / self.candles.len() as f32 + Vec3::Y * 0.22;
             let light = PointLight { color: Color::srgb(1.0, 0.66, 0.34), intensity: 0.0, range: 8.0, radius: 0.05, shadow_maps_enabled: false, ..default() };
@@ -346,11 +367,13 @@ pub struct Builder<'a> {
     boxes: u16,
     /// Which territory it's in, for whose keys turn up in it.
     pub land: usize,
+    /// Which lot of loot this is (`town::batch`).
+    pub batch: u32,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(kit: &'a Kit, centre: Vec3, shell: bool) -> Self {
-        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0, land: 0 }
+        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0, land: 0, batch: 0 }
     }
 
     fn part(&mut self, mat: &Mat, shadow: bool) -> &mut Geo {
@@ -580,6 +603,19 @@ impl<'a> Builder<'a> {
         if let Some(half) = half {
             self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
         }
+    }
+
+    /// Somewhere a thing might have been left out: on a desk, or a bench. Dice of its own, so that
+    /// what's in the cupboards doesn't depend on it.
+    pub fn loose(&mut self, at: Vec3, yaw: f32, table: LootTable) {
+        if self.shell {
+            return;
+        }
+        let spot = (at.x.to_bits() as u64) << 32 ^ (at.z.to_bits() as u64) ^ (at.y.to_bits() as u64).rotate_left(17);
+        let rng = &mut StdRng::seed_from_u64(spot ^ (self.batch as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let items = roll_loot_in(table, Some(self.land), rng);
+        let turn = yaw + rand::Rng::random_range(rng, -0.6..0.6);
+        self.out.loose.push((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)), table, items));
     }
 
     /// The locked door of a room, `at` the bottom of its middle, opening towards `into` along its

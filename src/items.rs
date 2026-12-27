@@ -215,6 +215,18 @@ pub enum ItemId {
     WeldGoggles,
     // Added 26 Dec for build 33: injectors (pens.rs), and ways of seeing further (night.rs).
     CourserPen, OxPen, ClotPen, HawkPen, MendPen, NightGoggles, FieldGlasses, TripMine,
+    // (Goods from here on: goods.rs. Co-op sends these by number, so new ones go last.)
+    Bolts, SteelPipe, Planks, Glue, Cement, Hose, WeldingRods, TapeMeasure, RatchetSet, Hacksaw, PipeWrench,
+    BoltCutters, SolderingIron, Whetstone, FileSet, Twine, GunOil, CleaningKit, AirFilter, FilterCartridge,
+    MotorOil, LampOil, Gunpowder, PowerCord, Relay, Capacitors, Fuses, SolarPanel, ElectricMotor, PowerSupply,
+    Processor, MemorySticks, CoolingFan, FlashDrive, OldCamera, HandheldGame, RadioValves, SignalCable,
+    SatPhone, ThermalCore, Syringes, SurgicalSpirit, Peroxide, TestTubes, Antibiotics, SalineBottle, Reagent,
+    Microscope, Stethoscope, Thermometer, RubberGloves, Defibrillator, XrayPlates, Towel, Bleach, WashingPowder,
+    Toothpaste, Razor, Scissors, AlarmClock, Teapot, WritingPaper, Paperback, Sugar, TeaTin, Salt, ChinaCat,
+    PlayingCards, ChessSet, VinylRecord, SilverSpoons, PearlNecklace, Brooch, Scent, EnamelEgg, OilPainting,
+    PhotoAlbum, BrassCompass, TinGlobe, PrayerBook, Censer, SurveyMap, SealedOrders, Microfilm, RubberStamp,
+    Sardines, TomatoSoup, OatBar, AppleJuice, BrownAle, Gherkins, RationPack, EnergyDrink, FishingReel, MessTin,
+    BootPolish, RailwayLamp,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1926,6 +1938,23 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: FaceGuard, qty: 1, needs: &[(MetalParts, 12), (Cloth, 1)], station: Station::Workbench },
     Recipe { out: Pistol, qty: 1, needs: &[(MetalParts, 12), (Wood, 4)], station: Station::Workbench },
     Recipe { out: Rifle, qty: 1, needs: &[(MetalParts, 25), (Wood, 10)], station: Station::Workbench },
+    // Out of what turns up in cupboards and garages (goods.rs).
+    Recipe { out: MetalParts, qty: 5, needs: &[(SteelPipe, 1)], station: Station::Workbench },
+    Recipe { out: MetalParts, qty: 3, needs: &[(Bolts, 4)], station: Station::Hand },
+    Recipe { out: Wood, qty: 20, needs: &[(Planks, 1)], station: Station::Hand },
+    Recipe { out: CircuitBoard, qty: 1, needs: &[(Capacitors, 2), (Relay, 1), (CopperWire, 1)], station: Station::Workbench },
+    Recipe { out: Ammo9, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 4)], station: Station::Workbench },
+    Recipe { out: Ammo545, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: Ammo762, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: Ammo12g, qty: 24, needs: &[(Gunpowder, 1), (MetalParts, 4), (Cloth, 1)], station: Station::Workbench },
+    Recipe { out: ClottingGauze, qty: 2, needs: &[(Cloth, 2), (Peroxide, 1)], station: Station::Hand },
+    Recipe { out: SalineDrip, qty: 1, needs: &[(SalineBottle, 1), (Syringes, 1)], station: Station::Hand },
+    Recipe { out: SurgicalKit, qty: 1, needs: &[(Scissors, 1), (SurgicalSpirit, 1), (Syringes, 2), (RubberGloves, 1), (Bandage, 2)], station: Station::Workbench },
+    Recipe { out: TripMine, qty: 1, needs: &[(FragGrenade, 1), (Twine, 1)], station: Station::Hand },
+    Recipe { out: FuelCan, qty: 1, needs: &[(LampOil, 1), (MotorOil, 1)], station: Station::Workbench },
+    Recipe { out: WaterFilter, qty: 1, needs: &[(FilterCartridge, 1), (Hose, 1), (Cloth, 1)], station: Station::Workbench },
+    Recipe { out: Respirator, qty: 1, needs: &[(FilterCartridge, 1), (Cloth, 2), (Glue, 1)], station: Station::Workbench },
+    Recipe { out: Jerky, qty: 3, needs: &[(CannedStew, 1), (Salt, 1)], station: Station::Fire },
 ];
 
 impl Recipe {
@@ -2261,6 +2290,115 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
             maybe(0.06, Item::new(GoldChain, 1), &mut out);
             maybe(0.3, Item::new(Crackers, 1), &mut out);
         }
+        LootTable::Kitchen => {
+            maybe(0.45, Item::new(CannedStew, 1), &mut out);
+            maybe(0.35, Item::new(Crackers, 2), &mut out);
+            maybe(0.3, Item::new(Water, 1), &mut out);
+            maybe(0.12, Item::new(Batteries, 2), &mut out);
+            maybe(0.05, Item::new(Cash, 20), &mut out);
+        }
+        LootTable::Fridge => {
+            maybe(0.55, Item::new(Water, 1), &mut out);
+            maybe(0.25, Item::new(Water, 1), &mut out);
+            maybe(0.1, Item::new(CannedStew, 1), &mut out);
+        }
+        LootTable::Bedroom => {
+            maybe(0.5, Item::new(Cloth, 4), &mut out);
+            maybe(0.35, Item::new(Cash, 40), &mut out);
+            maybe(0.12, Item::new(Wristwatch, 1), &mut out);
+            maybe(0.07, Item::new(GoldChain, 1), &mut out);
+            maybe(0.2, Item::new(Painkillers, 1), &mut out);
+            maybe(0.05, worn(Makarov, 4), &mut out);
+        }
+        LootTable::Bookcase => {
+            maybe(0.12, Item::new(Cash, 30), &mut out);
+            maybe(0.03, Item::new(SafeKey, 1), &mut out);
+            maybe(0.05, Item::new(IntelFolder, 1), &mut out);
+        }
+        LootTable::Office => {
+            maybe(0.05, Item::new(ChemistKey, 1), &mut out);
+            maybe(0.07, Item::new(SafeKey, 1), &mut out);
+            maybe(0.35, Item::new(Cash, 30), &mut out);
+            maybe(0.3, Item::new(Batteries, 2), &mut out);
+            maybe(0.25, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.1, Item::new(IntelFolder, 1), &mut out);
+            maybe(0.25, Item::new(Crackers, 1), &mut out);
+        }
+        LootTable::Classroom => {
+            maybe(0.3, Item::new(Batteries, 2), &mut out);
+            maybe(0.3, Item::new(Crackers, 1), &mut out);
+            maybe(0.2, Item::new(Bandage, 1), &mut out);
+            maybe(0.15, Item::new(Cash, 15), &mut out);
+        }
+        LootTable::Laboratory => {
+            maybe(0.5, Item::new(Bandage, 3), &mut out);
+            maybe(0.35, Item::new(ClottingGauze, 1), &mut out);
+            maybe(0.4, Item::new(SalineDrip, 1), &mut out);
+            maybe(0.3, Item::new(SurgicalKit, 1), &mut out);
+            maybe(0.25, Item::new(Adrenaline, 1), &mut out);
+            maybe(0.4, Item::new(Painkillers, 1), &mut out);
+        }
+        LootTable::Locker => {
+            maybe(0.4, Item::new(Cloth, 4), &mut out);
+            maybe(0.3, Item::new(Bandage, 2), &mut out);
+            maybe(0.25, Item::new(Cash, 40), &mut out);
+            maybe(0.3, Item::new(Ammo545, 30), &mut out);
+            maybe(0.2, Item::new(Mag545x30, 1), &mut out);
+            maybe(0.15, Item::new(ChestRig, 1), &mut out);
+            maybe(0.1, Item::new(AssaultPack, 1), &mut out);
+            maybe(0.05, Item::new(CrateKey, 1), &mut out);
+        }
+        LootTable::Evidence => {
+            maybe(0.5, Item::new(Cash, notes), &mut out);
+            maybe(0.3, worn(Pistol, 0), &mut out);
+            maybe(0.2, worn(Makarov, 0), &mut out);
+            maybe(0.1, worn(M1911, 0), &mut out);
+            maybe(0.12, worn(Mr133, 0), &mut out);
+            maybe(0.4, Item::new(Ammo9, 20), &mut out);
+            maybe(0.25, Item::new(Ammo9x18, 16), &mut out);
+            maybe(0.2, Item::new(GoldChain, 1), &mut out);
+            maybe(0.2, Item::new(IntelFolder, 1), &mut out);
+        }
+        LootTable::Church => {
+            maybe(0.4, Item::new(Cash, 60), &mut out);
+            maybe(0.5, Item::new(Cloth, 4), &mut out);
+            maybe(0.05, Item::new(GoldChain, 1), &mut out);
+        }
+        LootTable::Bin => {
+            maybe(0.35, Item::new(Cloth, 2), &mut out);
+            maybe(0.3, Item::new(MetalParts, 2), &mut out);
+            maybe(0.15, Item::new(Water, 1), &mut out);
+            maybe(0.15, Item::new(Crackers, 1), &mut out);
+            maybe(0.1, Item::new(CannedStew, 1), &mut out);
+            maybe(0.1, Item::new(Batteries, 1), &mut out);
+            maybe(0.04, Item::new(CrateKey, 1), &mut out);
+            maybe(0.04, Item::new(ChemistKey, 1), &mut out);
+        }
+        LootTable::Boot => {
+            maybe(0.4, Item::new(MetalParts, 4), &mut out);
+            maybe(0.35, Item::new(Water, 1), &mut out);
+            maybe(0.25, Item::new(CannedStew, 1), &mut out);
+            maybe(0.3, Item::new(Cloth, 4), &mut out);
+            maybe(0.3, Item::new(Bandage, 2), &mut out);
+            maybe(0.08, Item::new(Medkit, 1), &mut out);
+            maybe(0.15, Item::new(FuelCan, 1), &mut out);
+            maybe(0.2, Item::new(Ammo9, 15), &mut out);
+            maybe(0.12, Item::new(HikingPack, 1), &mut out);
+            maybe(0.08, Item::new(DuffelBag, 1), &mut out);
+            maybe(0.1, Item::new(Hatchet, 1), &mut out);
+        }
+        LootTable::Cargo => {
+            maybe(0.6, Item::new(MetalParts, 8), &mut out);
+            maybe(0.4, Item::new(Cloth, 6), &mut out);
+            maybe(0.3, Item::new(CannedStew, 2), &mut out);
+            maybe(0.25, Item::new(Batteries, 4), &mut out);
+            maybe(0.25, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.15, Item::new(FuelCan, 1), &mut out);
+            maybe(0.15, Item::new(Medkit, 1), &mut out);
+            maybe(0.2, Item::new(Ammo12g, 12), &mut out);
+        }
+        // (Only what `goods::more` has for them.)
+        LootTable::OnDesk | LootTable::OnTable | LootTable::OnBench | LootTable::OnMantel | LootTable::OnBedside | LootTable::OnCounter => {}
     }
     // Gun parts turn up where guns and tools do, and some guns come with parts already on them.
     let mut p: f32 = match kind {
@@ -2269,7 +2407,7 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
         LootTable::Safe => 0.7,
         LootTable::Marked => 0.95,
         LootTable::Locked => 0.3,
-        LootTable::Tools | LootTable::Industrial => 0.2,
+        LootTable::Tools | LootTable::Industrial | LootTable::Evidence | LootTable::Locker => 0.2,
         LootTable::Scav => 0.12,
         _ => 0.0,
     };
@@ -2279,6 +2417,14 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
     }
     out.extend(crate::goods::more(kind, land, rng));
     out.extend(crate::gear::found(kind, rng).map(|id| Item::new(id, 1)));
+    // Now and then somebody's been here first; and now and then nobody ever has.
+    if land.is_some() && kind.ordinary() {
+        match rng.random::<f32>() {
+            p if p < 0.09 => out.truncate(rng.random_range(0..2)),
+            p if p > 0.93 => (0..2).for_each(|_| out.extend(crate::goods::more(kind, land, rng))),
+            _ => {}
+        }
+    }
     for it in &mut out {
         it.mods = crate::guns::random_parts(it.id, 0.3, rng);
     }
@@ -2325,13 +2471,54 @@ pub enum LootTable {
     Locked,
     /// Jerrycans standing about in garages: some still have something in them.
     Fuel,
+    /// Cupboards over a sink: tins, tea, and what cleans the floor.
+    Kitchen,
+    /// Cold once: things to drink, mostly.
+    Fridge,
+    /// Chests of drawers by a bed: what people didn't leave out.
+    Bedroom,
+    /// Books, records and games.
+    Bookcase,
+    /// Council desks and filing cabinets: paper, and what was kept on discs.
+    Office,
+    /// A teacher's desk, with what was taken off the class.
+    Classroom,
+    /// The cupboard the nurses had to sign for.
+    Laboratory,
+    /// A soldier's own things.
+    Locker,
+    /// What the police took off people.
+    Evidence,
+    /// A vestry sideboard.
+    Church,
+    /// What people threw away.
+    Bin,
+    /// The backs of cars.
+    Boot,
+    /// Crates and boxes on their way somewhere, by boat or by rail.
+    Cargo,
+    // Out on top of things, one at a time (`lying`).
+    OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter,
 }
 
 impl LootTable {
-    #[cfg(test)]
-    pub const ALL: [LootTable; 17] = {
+    /// Not in anything: something left out on a desk, a table or a bench. One thing or nothing.
+    pub fn lying(self) -> bool {
         use LootTable::*;
-        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel]
+        matches!(self, OnDesk | OnTable | OnBench | OnMantel | OnBedside | OnCounter)
+    }
+
+    /// Something anyone might have been through, or missed. (Not what's locked up or in somebody's
+    /// pockets.)
+    fn ordinary(self) -> bool {
+        use LootTable::*;
+        !self.lying() && !matches!(self, Safe | Marked | Locked | Fuel | Till | Scav | Bin | Laboratory)
+    }
+
+    #[cfg(test)]
+    pub const ALL: [LootTable; 36] = {
+        use LootTable::*;
+        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter]
     };
 }
 

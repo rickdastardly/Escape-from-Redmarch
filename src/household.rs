@@ -83,12 +83,19 @@ pub struct Joiner {
     idx: Vec<u32>,
     frame: Transform,
     cuts: u32,
+    /// Clear places on it where something might have been left (`Builder::loose`).
+    spots: Vec<(Transform, LootTable)>,
 }
 
 impl Joiner {
     pub fn put(&mut self, at: Vec3, yaw: f32) -> &mut Self {
         self.frame = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
         self
+    }
+
+    /// Somewhere clear to leave something.
+    fn spot(&mut self, at: Vec3, of: LootTable) {
+        self.spots.push((self.frame * Transform::from_translation(at), of));
     }
 
     pub fn tris(&self) -> usize {
@@ -504,6 +511,7 @@ impl Joiner {
                 self.round(Vec3::new(s * (long * 0.5 - 0.1), 0.0, e * 0.31), &[(0.02, 0.0), (0.03, 0.1), (0.022, 0.2), (0.036, 0.5), (0.028, 0.56), (0.036, 0.58), (0.036, Y - 0.036)], 9, of);
             }
         }
+        self.spot(Vec3::new(0.05, Y, -0.24), LootTable::OnTable);
         let was = self.frame;
         self.frame = was * Transform::from_xyz(dice.random_range(-0.2..0.2), Y + 0.002, 0.05).with_rotation(Quat::from_rotation_y(dice.random_range(-0.7..0.7)));
         self.face(Vec3::ZERO, Vec3::X * 0.15, Vec3::NEG_Z * 0.2, PAPER.all(), false);
@@ -745,6 +753,7 @@ impl Joiner {
         for s in [-1.0f32, 1.0] {
             self.round(Vec3::new(s * 0.52, 1.122, 0.12), &[(0.0, 0.0), (0.045, 0.0), (0.012, 0.022), (0.012, 0.14), (0.026, 0.16), (0.012, 0.165), (0.012, 0.25), (0.0, 0.255)], 12, if s > 0.0 { BRASS } else { CHINA });
         }
+        self.spot(Vec3::new(0.31, 1.122, 0.13), LootTable::OnMantel);
         if dice.random_bool(0.7) {
             // A mantel clock.
             self.bx([0.0, 1.222, 0.11], [0.3, 0.2, 0.12], WOOD);
@@ -833,6 +842,7 @@ impl Joiner {
         self.rod(knee, head, 0.007, BRASS);
         self.round(head - Vec3::Y * 0.075, &[(0.085, 0.0), (0.06, 0.05), (0.028, 0.085), (0.0, 0.09)], 14, PAINTS[1]);
         self.round(head - Vec3::Y * 0.075, &[(0.0, 0.08), (0.026, 0.08), (0.058, 0.048), (0.083, 0.0)], 14, CHINA);
+        self.spot(Vec3::new(-s * 0.62, y, 0.14), LootTable::OnDesk);
         // Papers, some of them straight.
         for i in 0..dice.random_range(2..5) {
             let was = self.frame;
@@ -902,9 +912,10 @@ impl Joiner {
         for (x, z) in [(-0.16, 0.05), (0.16, 0.05), (-0.16, 0.35), (0.16, 0.35)] {
             self.rod(Vec3::new(x, 0.0, z), Vec3::new(x, 0.1, z), 0.014, STEEL);
         }
+        self.spot(Vec3::new(0.0, 0.738, 0.33), LootTable::OnBedside);
         match dice.random_range(0..3) {
-            0 => self.round(Vec3::new(-0.06, 0.738, 0.18), &[(0.0, 0.0), (0.05, 0.0), (0.06, 0.07), (0.045, 0.14), (0.052, 0.18), (0.047, 0.18), (0.04, 0.14), (0.0, 0.03)], 12, CHINA),
-            1 => self.mug(Vec3::new(0.05, 0.738, 0.22), CHINA),
+            0 => self.round(Vec3::new(-0.06, 0.738, 0.14), &[(0.0, 0.0), (0.05, 0.0), (0.06, 0.07), (0.045, 0.14), (0.052, 0.18), (0.047, 0.18), (0.04, 0.14), (0.0, 0.03)], 12, CHINA),
+            1 => self.mug(Vec3::new(0.05, 0.738, 0.13), CHINA),
             _ => {}
         }
         if dice.random_bool(0.45) {
@@ -1020,6 +1031,9 @@ impl Joiner {
         }
         self.rod(Vec3::new(x, Y + 0.075, 0.6), Vec3::new(x, Y + 0.075, 0.71), 0.011, STEEL);
         self.rod(Vec3::new(x - 0.08, Y + 0.1, 0.7), Vec3::new(x + 0.08, Y + 0.05, 0.7), 0.006, STEEL);
+        for x in [-0.12, 0.42] {
+            self.spot(Vec3::new(x, Y, 0.46), LootTable::OnBench);
+        }
         // Tins, and what's underneath.
         for _ in 0..dice.random_range(2..6) {
             let (x, z, of) = (dice.random_range(-0.2..0.8), dice.random_range(0.1..0.26), [PAINTS[0], PAINTS[1], PAINTS[2], STEEL, BRASS][dice.random_range(0..5)]);
@@ -1082,6 +1096,10 @@ pub const COUNTER: f32 = 0.95;
 /// Finishes what's been made: `base` is where its own metres start from.
 pub fn deliver(b: &mut Builder, j: Joiner, base: Transform) {
     if !b.shell && j.tris() > 0 {
+        for (at, of) in &j.spots {
+            let at = base * *at;
+            b.loose(at.translation, at.rotation.to_euler(EulerRot::YXZ).0, *of);
+        }
         let mat = b.kit.things.clone();
         b.piece(&j.mesh(), base, mat, true);
     }
@@ -1191,10 +1209,10 @@ pub fn fit_out(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, h: &Home, r
         j.put(Vec3::new(mid, 0.0, back), street).kitchen(n, paint, dice);
         b.block("kitchen", at(Vec3::new(mid, 0.45, back - 0.3)), Vec3::new(l * 0.5, 0.45, 0.31), yaw);
         // Two of the cupboards still have something in.
-        b.store("Kitchen cupboards", at(Vec3::new(mid, 0.5, back - 0.5)), yaw, (5, 3, LootTable::Groceries, 0.9), None, loot);
+        b.store("Kitchen cupboards", at(Vec3::new(mid, 0.5, back - 0.5)), yaw, (5, 3, LootTable::Kitchen, 0.9), None, loot);
         if fridge {
             j.put(Vec3::new(end + 0.31, 0.0, back), street).fridge(dice);
-            b.store("Fridge", at(Vec3::new(end + 0.31, 0.77, back - 0.31)), yaw, (3, 4, LootTable::Groceries, 0.75), Some(Vec3::new(0.3, 0.77, 0.31)), loot);
+            b.store("Fridge", at(Vec3::new(end + 0.31, 0.77, back - 0.31)), yaw, (3, 4, LootTable::Fridge, 0.75), Some(Vec3::new(0.3, 0.77, 0.31)), loot);
             end += 0.62;
         }
         rest.push((Vec2::new(from, back - 0.75), Vec2::new(end, back + 0.5)));
@@ -1204,7 +1222,7 @@ pub fn fit_out(b: &mut Builder, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, h: &Home, r
     if h.flats && units >= 3 {
         let x = from + 0.9;
         j.put(Vec3::new(x, 0.0, h.across + 0.06), 0.0).dresser(paint, dice);
-        b.store("Dresser", at(Vec3::new(x, 0.45, h.across + 0.29)), yaw, (4, 3, LootTable::Wardrobe, 0.8), Some(Vec3::new(0.6, 0.45, 0.23)), loot);
+        b.store("Dresser", at(Vec3::new(x, 0.45, h.across + 0.29)), yaw, (4, 3, LootTable::Kitchen, 0.8), Some(Vec3::new(0.6, 0.45, 0.23)), loot);
         rest.push((Vec2::new(x - 0.65, h.across), Vec2::new(x + 0.65, h.across + 0.6)));
         j.put(Vec3::new(x + 2.2, 0.0, h.across + 0.06), 0.0).framed(1.62, (0.7, 0.5), taste + 3, tilt(dice));
     }

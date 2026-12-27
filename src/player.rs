@@ -989,7 +989,7 @@ fn respawn(
     *mode = UiMode::Play;
 }
 
-fn focus(
+pub(crate) fn focus(
     mode: Res<UiMode>,
     terrain: Res<Terrain>,
     colliders: Res<Colliders>,

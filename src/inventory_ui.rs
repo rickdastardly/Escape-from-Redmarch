@@ -1955,7 +1955,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     let mut v = vec![(MenuAct::Examine, "Examine")];
     let in_loot = r == GridRef::Loot;
     match it.id.def().cat {
-        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea | ItemId::Lemonade) => v.push((MenuAct::Use, "Drink")),
+        Category::Food if matches!(it.id, ItemId::Water | ItemId::LakeWater | ItemId::PineTea | ItemId::Lemonade | ItemId::AppleJuice | ItemId::EnergyDrink | ItemId::BrownAle) => v.push((MenuAct::Use, "Drink")),
         Category::Food => v.push((MenuAct::Use, "Eat")),
         Category::Medical if !in_loot => v.push((MenuAct::Use, "Use")),
         Category::Ammo if matches!(it.id, ItemId::FragGrenade | ItemId::SmokeGrenade) => {}

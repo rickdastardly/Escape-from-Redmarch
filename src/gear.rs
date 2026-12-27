@@ -246,11 +246,11 @@ pub fn any(rng: &mut impl rand::Rng, fits: impl Fn(&Wear) -> bool) -> Option<Ite
 pub fn found(kind: LootTable, rng: &mut impl rand::Rng) -> Option<ItemId> {
     use LootTable::*;
     let p = match kind {
-        Military | Wardrobe | Marked => 0.55,
+        Military | Wardrobe | Marked | Locker => 0.55,
         Suitcase | Locked => 0.4,
-        Stash => 0.35,
-        Civilian => 0.25,
-        Scav | Tools | Industrial => 0.14,
+        Stash | Bedroom => 0.35,
+        Civilian | Boot | Evidence => 0.25,
+        Scav | Tools | Industrial | Cargo => 0.14,
         MedCabinet => 0.1,
         _ => 0.0,
     };
@@ -259,10 +259,10 @@ pub fn found(kind: LootTable, rng: &mut impl rand::Rng) -> Option<ItemId> {
     }
     any(rng, |w| match kind {
         Marked | Locked => w.rarity != C && issue(w.id),
-        Military | Stash => issue(w.id),
+        Military | Stash | Locker => issue(w.id),
         // (Vests and packs a scav had on are dropped by them: see ai.rs.)
         Scav => matches!(w.cat, FACE | EYES),
-        Tools | Industrial => matches!(w.id, Respirator | WeldGoggles | GasMask | FaceGuard | Beanie | BallCap | CrewHeadset),
+        Tools | Industrial | Cargo => matches!(w.id, Respirator | WeldGoggles | GasMask | FaceGuard | Beanie | BallCap | CrewHeadset),
         MedCabinet => w.id == MedicPack,
         _ => !issue(w.id),
     })
