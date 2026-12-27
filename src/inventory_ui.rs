@@ -157,7 +157,7 @@ pub struct InventoryUiPlugin;
 
 impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<InvUi>().init_resource::<Scrolls>().add_systems(Startup, crate::icons::load_icons).add_systems(Update, loot_labels).init_resource::<FreshFind>().add_systems(Update, (toggle, close_if_far, search_loot, rotate_held, drop_dragged, press_asked, rebuild, rounds_left, held_follow, search_bar, fresh_glow, tooltip, tint_cells, light_tiles).chain()).add_systems(PreUpdate, (fit_screen, wheel));
+        app.init_resource::<InvUi>().init_resource::<Scrolls>().init_resource::<Making>().add_systems(Startup, crate::icons::load_icons).add_systems(Update, loot_labels).init_resource::<FreshFind>().add_systems(Update, (toggle, close_if_far, search_loot, rotate_held, drop_dragged, press_asked, make, rebuild, making_bars, rounds_left, held_follow, search_bar, fresh_glow, tooltip, tint_cells, light_tiles).chain()).add_systems(PreUpdate, (fit_screen, wheel));
     }
 }
 
@@ -815,7 +815,9 @@ fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f
         for (i, ok) in list {
             let r = &RECIPES[i];
             let name = if r.qty > 1 { format!("{}  x{}", r.out.def().name, r.qty) } else { r.out.def().name.to_string() };
-            card(l, inv, r.out, name, if near.can(r.station) { "" } else { needs_station(r.station) }, r.needs, ok, CraftButton(i)).observe(on_craft);
+            card(l, inv, r.out, name, if near.can(r.station) { "" } else { needs_station(r.station) }, r.needs, ok, CraftButton(i)).observe(on_craft).with_children(|c| {
+                c.spawn((MakingBar(i), Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), height: px(3), width: percent(0), ..default() }, BackgroundColor(ACCENT), Pickable::IGNORE));
+            });
         }
     });
 }
@@ -2713,12 +2715,11 @@ fn on_gear_drag_start(ev: On<PointerDragStart>, gears: Query<&GearSlot>, mut inv
 fn on_craft(
     ev: On<PointerClick>,
     buttons: Query<&CraftButton>,
-    mut inv: ResMut<Inventory>,
+    inv: Res<Inventory>,
     mut ui: ResMut<InvUi>,
     stations: Stations,
     mut notify: MessageWriter<Notify>,
-    (mut crafted, mut rng): (MessageWriter<crate::story::Crafted>, ResMut<crate::WorldRng>),
-    players: Query<&crate::player::Player>,
+    (mut making, mut sfx): (ResMut<Making>, MessageWriter<crate::audio::Sfx>),
     keys: Res<ButtonInput<KeyCode>>,
 ) {
     let Ok(b) = buttons.get(ev.event_target()) else { return };
@@ -2733,26 +2734,101 @@ fn on_craft(
         return;
     }
     let want = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 5 } else { 1 };
-    let mut made = 0;
-    while made < want && inv.has_all(r.needs) {
-        for (id, n) in r.needs {
-            inv.take(*id, *n as u32);
-        }
-        let out = if r.out.magazine().is_some() { Item::loaded(r.out, 0) } else { Item::new(r.out, r.qty) };
-        crafted.write(crate::story::Crafted(r.out, r.qty as u32));
-        made += 1;
-        // Good hands waste less: sometimes there's enough for another.
-        if rand::Rng::random::<f32>(&mut rng.0) < players.single().map_or(0.0, |p| p.knack.extra) && r.out.magazine().is_none() && inv.add(Item::new(r.out, r.qty)).is_none() {
-            notify.write(Notify(format!("Enough left for one more: {}", r.out.def().name.to_lowercase())));
-        }
-        if let Some(rest) = inv.add(out) {
+    if making.what == Some(b.0) {
+        // (Asked for again while it's being made: another after this one.)
+        making.left = (making.left + want).min(50);
+    } else {
+        *making = Making { what: Some(b.0), left: want, made: 0, t: 0.0 };
+        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Rummage, at: None });
+    }
+}
+
+/// What you're making, and how far you've got with it. Nothing's used up until it's done.
+#[derive(Resource, Default)]
+struct Making {
+    /// Which of `RECIPES`.
+    what: Option<usize>,
+    left: u32,
+    made: u32,
+    t: f32,
+}
+
+/// Along the bottom of a recipe's card: how far you've got.
+#[derive(Component)]
+struct MakingBar(usize);
+
+/// Seconds to make one: more for what takes more, or takes a bench or a fire.
+fn takes(r: &crate::items::Recipe) -> f32 {
+    (0.6 + 0.3 * r.needs.len() as f32 + if r.station == Station::Hand { 0.0 } else { 0.5 }).min(2.4)
+}
+
+/// Works through it for as long as you stay at it with your bags open.
+#[allow(clippy::too_many_arguments)]
+fn make(
+    mut commands: Commands,
+    me: Query<&Transform, With<Player>>,
+    time: Res<Time>,
+    mode: Res<UiMode>,
+    mut making: ResMut<Making>,
+    mut inv: ResMut<Inventory>,
+    mut ui: ResMut<InvUi>,
+    stations: Stations,
+    (mut notify, mut sfx, mut crafted): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::story::Crafted>),
+    mut rng: ResMut<crate::WorldRng>,
+    players: Query<&crate::player::Player>,
+) {
+    let Some(which) = making.what else { return };
+    let r = &RECIPES[which];
+    if *mode != UiMode::Inventory || !stations.near().can(r.station) || !inv.has_all(r.needs) {
+        *making = Making::default();
+        return;
+    }
+    let (was, all) = (making.t, takes(r));
+    making.t += time.delta_secs();
+    let noise = if r.station == Station::Workbench { crate::audio::SfxKind::Latch } else { crate::audio::SfxKind::ItemPlace };
+    if [0.30, 0.55, 0.80].iter().any(|k| (was..making.t).contains(&(k * all))) {
+        sfx.write(crate::audio::Sfx { kind: noise, at: None });
+    }
+    if making.t < all {
+        return;
+    }
+    for (id, n) in r.needs {
+        inv.take(*id, *n as u32);
+    }
+    let out = if r.out.magazine().is_some() { Item::loaded(r.out, 0) } else { Item::new(r.out, r.qty) };
+    crafted.write(crate::story::Crafted(r.out, r.qty as u32));
+    (making.t, making.left, making.made) = (0.0, making.left - 1, making.made + 1);
+    ui.dirty = true;
+    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPick, at: None });
+    let name = r.out.def().name.to_lowercase();
+    // Good hands waste less: sometimes there's enough for another.
+    if rand::Rng::random::<f32>(&mut rng.0) < players.single().map_or(0.0, |p| p.knack.extra) && r.out.magazine().is_none() && inv.add(Item::new(r.out, r.qty)).is_none() {
+        notify.write(Notify(format!("Enough left for one more: {name}")));
+    }
+    if let Some(rest) = inv.add(out) {
+        // (Whatever's on the cursor already goes on the ground sooner than be lost.)
+        if ui.held.is_none() {
             ui.held = Some((rest, None));
             notify.write(Notify("No room: item is on your cursor".into()));
-            return;
+        } else {
+            drop_at(&mut commands, me.single().map(|t| t.translation).unwrap_or_default(), vec![rest]);
+        }
+        *making = Making::default();
+        return;
+    }
+    if making.left == 0 || !inv.has_all(r.needs) {
+        notify.write(Notify(if making.made > 1 { format!("Crafted {name}, {} times", making.made) } else { format!("Crafted {name}") }));
+        *making = Making::default();
+    }
+}
+
+fn making_bars(making: Res<Making>, mut bars: Query<(&MakingBar, &mut Node)>) {
+    for (b, mut n) in &mut bars {
+        let to = if making.what == Some(b.0) { percent((making.t / takes(&RECIPES[b.0]) * 100.0).min(100.0)) } else { percent(0) };
+        if n.width != to {
+            n.width = to;
         }
     }
-    let name = r.out.def().name.to_lowercase();
-    notify.write(Notify(if made > 1 { format!("Crafted {name}, {made} times") } else { format!("Crafted {name}") }));
 }
 
 /// Is the item at (x, y) in this container still unfound?
