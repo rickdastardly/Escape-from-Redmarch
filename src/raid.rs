@@ -30,11 +30,12 @@ use crate::{
 use bevy::{input::InputSystems, platform::collections::HashMap, prelude::*};
 use serde::{Deserialize, Serialize};
 
+pub mod hideout;
 mod trial;
 pub use trial::plugin as trial;
 
 /// Goes up whenever the words below change: the server turns away a game that speaks another.
-pub const TALK: u16 = 1;
+pub const TALK: u16 = 2;
 /// How often what's in your bags is looked over for changes, seconds.
 const LOOK_OVER: f32 = 0.1;
 
@@ -70,6 +71,8 @@ pub enum Ask {
     /// A blow at a lock, with what's in my hands.
     Blow(Stocked),
     Door(Stocked, bool),
+    /// Something in the hideout, out of a raid.
+    Work(hideout::Work),
 }
 
 /// How a raid went for somebody.
@@ -95,7 +98,7 @@ pub struct Result {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tell {
     /// How things stand, out of a raid. `open`: whether there's a raid to be let into.
-    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32 },
+    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, now: u64 },
     /// Not just now, and why.
     Wait(String),
     Begin { at: [f32; 3], yaw: f32, exits: Vec<[f32; 2]>, left: f32, time: f32 },
@@ -136,6 +139,10 @@ struct StashBox;
 #[derive(Component)]
 struct Clock;
 
+/// What the clock's on.
+#[derive(Component)]
+struct Plate;
+
 /// How the line to the raids is.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub enum Link {
@@ -162,6 +169,10 @@ pub struct Raids {
     pub inside: bool,
     arrived: bool,
     stash: Option<Grid>,
+    /// What you've put up at home, the station you're looking at, and how far on the server's clock is.
+    hide: hideout::Hideout,
+    pub looking: Option<hideout::Spot>,
+    ahead: f64,
     exits: Vec<Vec2>,
     /// Seconds until it closes.
     left: f32,
@@ -216,7 +227,7 @@ impl Plugin for RaidPlugin {
             return;
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
-            .add_systems(Update, (alone, only_whats_here, home_again, clock).run_if(online))
+            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout::tick).run_if(online))
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (doors, dropped, look_over).chain().run_if(online));
         crate::coop::raid(app);
@@ -372,7 +383,7 @@ fn hear(
             }
         };
         match t {
-            Tell::Home { name, inv: mine, stash, raids: went, out, kills } => {
+            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, now } => {
                 reserve_uids_above(top(&mine).max(stash.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0)));
                 let held = ui.held.take();
                 drop(held);
@@ -387,6 +398,8 @@ fn hear(
                     b.grid = stash.clone();
                 }
                 raids.stash = Some(stash);
+                raids.hide = hide;
+                raids.set_clock(now);
                 raids.waiting = false;
                 if raids.inside && !raids.dead {
                     // (The line was down when it ended.)
@@ -788,9 +801,12 @@ fn look_over(
 }
 
 /// How long there is, and where the ways out are.
-fn clock(mut commands: Commands, time: Res<Time<Real>>, mut raids: ResMut<Raids>, you: Query<&Transform, With<Player>>, mut text: Query<(&mut Text, &mut Visibility), With<Clock>>) {
-    let Ok((mut t, mut v)) = text.single_mut() else {
-        commands.spawn((Clock, Text::default(), fonts::regular(16.0), TextColor(Color::srgb(0.86, 0.84, 0.76)), TextLayout::justify(Justify::Center), Visibility::Hidden, Node { position_type: PositionType::Absolute, top: px(22), width: percent(100), ..default() }));
+fn clock(mut commands: Commands, time: Res<Time<Real>>, mut raids: ResMut<Raids>, you: Query<&Transform, With<Player>>, mut text: Query<&mut Text, With<Clock>>, mut plate: Query<&mut Visibility, With<Plate>>) {
+    let (Ok(mut t), Ok(mut v)) = (text.single_mut(), plate.single_mut()) else {
+        commands.spawn((Plate, Visibility::Hidden, Node { position_type: PositionType::Absolute, top: px(16), width: percent(100), justify_content: JustifyContent::Center, ..default() })).with_children(|p| {
+            // (Something dark behind it: it's against the sky as often as not.)
+            p.spawn((Node { padding: UiRect::axes(px(14), px(6)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.62)))).with_child((Clock, Text::default(), fonts::regular(16.0), TextColor(Color::srgb(0.92, 0.90, 0.83))));
+        });
         return;
     };
     v.set_if_neq(if raids.inside && raids.arrived && !raids.dead { Visibility::Inherited } else { Visibility::Hidden });
@@ -820,8 +836,8 @@ pub fn how_it_went(r: &Result) -> (&'static str, String) {
     let time = format!("{} min {} s in there. {} killed.", r.secs / 60, r.secs % 60, r.kills);
     match r.end {
         End::Out => ("YOU GOT OUT", format!("{time} What you brought out is worth {}.", r.worth)),
-        End::Killed => ("KILLED", format!("{time} What you had on you is gone.")),
-        End::Missing => ("NEVER CAME BACK", format!("{time} The city closed with you in it, and what you had on you is gone.")),
+        End::Killed => ("KILLED", format!("{time} All you have left is what was in your prison pocket.")),
+        End::Missing => ("NEVER CAME BACK", format!("{time} The city closed with you in it, and all you have left is what was in your prison pocket.")),
     }
 }
 
@@ -841,7 +857,7 @@ mod tests {
             let s = serde_json::to_string(a).unwrap();
             assert_eq!(serde_json::to_string(&serde_json::from_str::<Ask>(&s).unwrap()).unwrap(), s);
         }
-        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0 };
+        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), now: 7 };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::to_string(&serde_json::from_str::<Tell>(&s).unwrap()).unwrap(), s);
         // Nobody can say that something is "not a number" of anything.

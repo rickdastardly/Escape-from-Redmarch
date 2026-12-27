@@ -191,7 +191,7 @@ pub struct JobsPlugin;
 
 impl Plugin for JobsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, read_out);
+        app.add_systems(Update, read_out.run_if(crate::raid::offline));
     }
 }
 

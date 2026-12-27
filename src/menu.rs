@@ -51,7 +51,7 @@ pub struct Menu {
 
 /// The panel at the right of the main menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-enum Side {
+pub(crate) enum Side {
     /// Your last game, or what's new if there isn't one.
     #[default]
     Home,
@@ -127,7 +127,7 @@ struct LoadBar;
 struct LoadTip;
 
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Btn {
+pub(crate) enum Btn {
     Continue,
     NewGame,
     Settings,
@@ -139,6 +139,7 @@ enum Btn {
     Enter,
     Stash,
     Offline,
+    Hide(crate::raid::hideout::Press),
     Back,
     Tab(u8),
     Side(Side),
@@ -150,7 +151,7 @@ enum Btn {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Row {
+pub(crate) enum Row {
     Preset,
     Display,
     Resolution,
@@ -226,6 +227,16 @@ fn bound_for(player: Query<&Transform, With<crate::player::Player>>, mut lines: 
     }
 }
 
+/// And for somebody on the way into a raid.
+const RAID_TIPS: [&str; 6] = [
+    "The green flags are the ways out. Stand by one until the count runs down.",
+    "Be out before the clock is. When the city closes, whoever's still in it loses what they have.",
+    "What's in your prison pocket is still yours if you're killed.",
+    "Everybody else in there is after the same shelves. Listen before you open a door.",
+    "Leave what you can't stand to lose in your stash.",
+    "Wood, stone and ore count too. Take a hatchet or a pickaxe in, and carry out what you cut.",
+];
+
 pub(crate) const TIPS: [&str; 56] = [
     "N slips your pack off your shoulders. You're quicker without it, and it waits where you left it.",
     "The old pickups on the roads still run. A jerrycan is a third of a tank, and an engine is heard a long way off.",
@@ -285,9 +296,9 @@ pub(crate) const TIPS: [&str; 56] = [
     "Keys turn up in tills, desks and dead men's pockets. They never wear out.",
 ];
 
-const INK: Color = Color::srgb(0.86, 0.84, 0.76);
-const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.55);
-const ACCENT: Color = Color::srgb(0.78, 0.62, 0.3);
+pub(crate) const INK: Color = Color::srgb(0.86, 0.84, 0.76);
+pub(crate) const DIM: Color = Color::srgba(0.86, 0.84, 0.76, 0.55);
+pub(crate) const ACCENT: Color = Color::srgb(0.78, 0.62, 0.3);
 
 pub struct MenuPlugin;
 
@@ -379,7 +390,7 @@ fn buttons(
     mut sfx: MessageWriter<crate::audio::Sfx>,
     mut said: MessageWriter<crate::voice::Say>,
     rtx: Res<crate::rtx::RtxState>,
-    (mut commands, mut raids, line, mut looting, mut inv): (Commands, ResMut<crate::raid::Raids>, Option<Res<crate::line::Line>>, ResMut<crate::Looting>, ResMut<crate::items::Inventory>),
+    (mut commands, mut raids, line, mut looting, mut inv, mut scrolls): (Commands, ResMut<crate::raid::Raids>, Option<Res<crate::line::Line>>, ResMut<crate::Looting>, ResMut<crate::items::Inventory>, ResMut<crate::inventory_ui::Scrolls>),
     you: Query<&Transform, With<Player>>,
 ) {
     for (i, b) in &q {
@@ -421,6 +432,10 @@ fn buttons(
                     menu.go(Screen::None);
                     *mode = UiMode::Inventory;
                 }
+            }
+            Btn::Hide(p) => {
+                crate::raid::hideout::pressed(p, line.as_deref(), &mut raids, &mut scrolls);
+                menu.dirty = true;
             }
             Btn::Offline => {
                 crate::raid::hang_up(&mut commands, &mut raids, &mut kept, &mut inv);
@@ -670,7 +685,7 @@ fn tick(
     }
     let first = if menu.load_save { 7 } else { 1 };
     for mut t in &mut tip {
-        let s = TIPS[((menu.t / 4.5) as usize + first) % TIPS.len()];
+        let s = if menu.drop.is_some() { RAID_TIPS[(menu.t / 4.5) as usize % RAID_TIPS.len()] } else { TIPS[((menu.t / 4.5) as usize + first) % TIPS.len()] };
         if t.0 != s {
             t.0 = s.to_string();
         }
@@ -763,7 +778,7 @@ fn button(p: &mut ChildSpawnerCommands, label: &str, b: Btn, w: f32, size: f32) 
 }
 
 /// A main-menu button: condensed capitals.
-fn big_button(p: &mut ChildSpawnerCommands, label: &str, b: Btn) {
+pub(crate) fn big_button(p: &mut ChildSpawnerCommands, label: &str, b: Btn) {
     p.spawn((
         Interaction::default(),
         bevy::ui::FocusPolicy::Block,
@@ -819,9 +834,12 @@ pub(crate) fn place_name(at: Vec2) -> String {
 }
 
 /// Out of a raid: how the last one went, what you've got on, and the way in.
-fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory) {
+fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, down: f32) {
     use crate::raid::Link;
     let up = raids.link == Link::Up && !raids.name.is_empty();
+    if let (true, Some(on)) = (up, raids.looking) {
+        return crate::raid::hideout::page(root, raids, inv, on, down);
+    }
     let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c), Node { max_width: px(470), margin: UiRect::new(px(4), px(0), px(0), px(6)), ..default() });
     root.spawn((
         Node { width: px(700), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(px(96)), row_gap: px(4), ..default() },
@@ -830,16 +848,18 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
     .with_children(|p| {
         p.spawn((Text::new("ONLINE"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK)));
         let how = match &raids.link {
+            Link::Up if up && raids.tally[0] == 0 => format!("{}   No raids yet", raids.name),
             Link::Up if up => format!("{}   {} raids, out of {} of them, {} killed", raids.name, raids.tally[0], raids.tally[1], raids.tally[2]),
             Link::Down(why) => why.clone(),
             _ => "Getting through to the server...".into(),
         };
         p.spawn(small(how, DIM));
         if up {
-            p.spawn(small("Cinderbrook. 30 minutes, up to 8 people. If you're killed, you lose everything you took in and everything you found.".into(), INK.with_alpha(0.85)));
+            p.spawn(small("Cinderbrook. 30 minutes, up to 8 people. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
             p.spawn(Node { height: px(14), ..default() });
             big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "ENTER THE CITY" }, Btn::Enter);
             big_button(p, "STASH AND GEAR", Btn::Stash);
+            big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout::Press::Open));
         }
         if let Some(s) = &raids.said {
             p.spawn(small(s.clone(), ACCENT));
@@ -931,7 +951,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv): (Res<crate::raid::Raids>, Res<crate::items::Inventory>)) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>)) {
     if !menu.dirty {
         return;
     }
@@ -1032,7 +1052,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             });
         }
         Screen::Online => {
-            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv));
+            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, scrolls.0[5]));
         }
         Screen::Paused => {
             let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
@@ -1080,17 +1100,28 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::new(px(96), px(96), px(0), px(70)), row_gap: px(8), ..full },
                 ))
                 .with_children(|p| {
-                    p.spawn((Bound(0), Text::new(""), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT)));
-                    p.spawn((Bound(1), Text::new(""), fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }));
-                    p.spawn((Bound(2), Text::new(""), fonts::regular(18.0), TextColor(DIM), Node { margin: UiRect::new(px(3), px(0), px(-6), px(34)), ..default() }));
+                    // (Into a raid it isn't where the shelter is.)
+                    let raid = menu.drop.is_some();
+                    let lines = if raid { ["ONLINE RAID", "CINDERBROOK", "Thirty minutes, and whoever else is in there."] } else { [""; 3] };
+                    let looks = [
+                        (fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT), Node::default()),
+                        (fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }),
+                        (fonts::regular(18.0), LetterSpacing::Px(0.0), TextColor(DIM), Node { margin: UiRect::new(px(3), px(0), px(-6), px(34)), ..default() }),
+                    ];
+                    for (n, (line, look)) in lines.into_iter().zip(looks).enumerate() {
+                        let mut e = p.spawn((Text::new(line), look));
+                        if !raid {
+                            e.insert(Bound(n as u8));
+                        }
+                    }
                     p.spawn(Node { column_gap: px(14), align_items: AlignItems::Baseline, max_width: px(900), ..default() }).with_children(|r| {
                         r.spawn((Text::new("TIP"), fonts::bold(14.0), LetterSpacing::Px(3.0), TextColor(ACCENT)));
-                        r.spawn((LoadTip, Text::new(TIPS[if menu.load_save { 7 } else { 1 }]), fonts::regular(19.0), TextColor(INK.with_alpha(0.9))));
+                        r.spawn((LoadTip, Text::new(if raid { RAID_TIPS[0] } else { TIPS[if menu.load_save { 7 } else { 1 }] }), fonts::regular(19.0), TextColor(INK.with_alpha(0.9))));
                     });
                     p.spawn((Node { width: px(560), height: px(2), margin: UiRect::top(px(14)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)))).with_children(|b| {
                         b.spawn((LoadBar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(ACCENT)));
                     });
-                    p.spawn((Text::new(if menu.load_save { "Loading your last game..." } else { "Leaving the shelter..." }), fonts::regular(13.0), TextColor(DIM)));
+                    p.spawn((Text::new(if raid { "Going in..." } else if menu.load_save { "Loading your last game..." } else { "Leaving the shelter..." }), fonts::regular(13.0), TextColor(DIM)));
                 });
         }
         Screen::Settings => {
