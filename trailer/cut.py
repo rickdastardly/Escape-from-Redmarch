@@ -287,7 +287,11 @@ def mix():
 
     voices = [(when(v['at']), v['file'], v.get('gain', 1.0)) for v in T['voices']]
     for t, p, _ in voices:
-        dip(t, len(sound(p)) / SR + 0.3, T['music']['under_voice'])
+        # Down just before they speak, held there, and up again once they've finished.
+        i, j = max(0, int((t - 0.12) * SR)), min(len(out), int((t + len(sound(p)) / SR + 0.45) * SR))
+        k = np.arange(j - i) / SR
+        curve = np.clip(np.minimum(k / 0.12, (j - i) / SR / 0.45 - k / 0.45), 0, 1)
+        duck[i:j] = np.minimum(duck[i:j], 1 - T['music']['under_voice'] * curve * curve * (3 - 2 * curve))
     shots = cues()
     for t, _, _, d in shots:
         dip(t, 0.25, d)

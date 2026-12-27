@@ -556,7 +556,9 @@ impl Plugin for BuildingPlugin {
             .add_message::<Hewn>()
             .add_systems(Update, bigger)
             .add_systems(Update, (rain, stakes).run_if(crate::in_play))
-            .add_systems(Update, (hide_ghost_outside_play, doors, lids, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle));
+            .add_systems(Update, (hide_ghost_outside_play, doors, lids, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle))
+            // (After whatever put it there, or it's seen in its place for a frame first.)
+            .add_systems(PostUpdate, touch_down.before(TransformSystems::Propagate));
     }
 }
 
@@ -1339,9 +1341,49 @@ pub(crate) fn place(
     }
     let at = plan.pos;
     built.write(crate::story::Built(plan.piece));
-    spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, plan, true, None);
+    let e = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, Make::Wood, true, None);
+    commands.entity(e).insert(JustPut::new(0.13));
     sfx.write(Sfx { kind: SfxKind::Build, at: Some(at) });
     st.blows += 1;
+}
+
+/// Only just put up: it drops the last hand's breadth into its place and knocks down on to it.
+#[derive(Component)]
+pub struct JustPut {
+    t: f32,
+    /// Seconds it falls for.
+    secs: f32,
+    /// Where it belongs, once that's known.
+    at: Option<f32>,
+}
+
+impl JustPut {
+    pub fn new(secs: f32) -> Self {
+        Self { t: 0.0, secs, at: None }
+    }
+
+    /// How far above its place it is, and whether it's done.
+    fn above(&self) -> (f32, bool) {
+        let (u, high) = (self.t / self.secs, 0.055 + 0.6 * self.secs);
+        if u < 1.0 {
+            return (high * (1.0 - u * u), false);
+        }
+        // One small bounce.
+        let v = (u - 1.0) / 0.7;
+        (if v < 1.0 { high * 0.10 * 4.0 * v * (1.0 - v) } else { 0.0 }, v >= 1.0)
+    }
+}
+
+fn touch_down(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut JustPut, &mut Transform)>) {
+    for (e, mut j, mut t) in &mut q {
+        let at = *j.at.get_or_insert(t.translation.y);
+        let (up, done) = j.above();
+        t.translation.y = at + up;
+        j.t += time.delta_secs();
+        if done {
+            commands.entity(e).remove::<JustPut>();
+        }
+    }
 }
 
 /// Mend or rebuild the piece you're looking at.
@@ -1946,6 +1988,17 @@ pub fn yard(terrain: &Terrain, at: (f32, f32)) -> Vec<(Plan, Make)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_piece_comes_down_on_its_place_and_stays() {
+        for secs in [0.13, 0.22] {
+            let up = |t: f32| JustPut { t, ..JustPut::new(secs) }.above();
+            assert!(up(0.0).0 > 0.1 && up(secs).0 < 1e-4 && up(secs * 1.35).0 > 0.005);
+            assert_eq!(up(secs * 1.8), (0.0, true));
+            assert!((0..200).all(|k| up(k as f32 * 0.002).0 >= 0.0));
+        }
+    }
+
 
     #[test]
     fn everything_can_be_rebuilt_better_and_better() {

@@ -226,14 +226,17 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             let glug = (u * 88.0).sin() * 0.018 * tip * (1.0 - ramp(u, 0.55, 0.75));
             let shake = ((u - 0.70) * 105.0).sin() * 0.05 * ramp(u, 0.70, 0.73) * (1.0 - ramp(u, 0.80, 0.83));
             let lean = tip * (0.95 + 0.42 * ramp(u, 0.32, 0.72)) + glug + shake;
-            let at = Vec3::new(0.09, -0.13, -0.50) + Vec3::new(0.0, 0.05, -0.05) * tip + Vec3::new(0.04, -0.42, 0.06) * (1.0 - k);
-            // (Its spout's at one end of the handle: that end goes away from you.)
-            let can = Quat::from_rotation_x(-lean) * Quat::from_rotation_y(-FRAC_PI_2);
+            let at = Vec3::new(0.13, -0.15, -0.52) + Vec3::new(0.02, 0.10, -0.03) * tip + Vec3::new(0.04, -0.42, 0.06) * (1.0 - k);
+            // (Its spout's at one end of the handle. That end goes away from you and to the left, so
+            // the rest comes up beside you and not in front of your eyes.)
+            let turn = Quat::from_rotation_y(-0.24);
+            let can = turn * Quat::from_rotation_z(lean);
             a.held = Some(("Jerrycan", can));
-            a.right = hand(RIGHT_REST, at, Vec3::new(-0.42, 0.10, -0.90), 1.2);
-            // The other's under its back end, lifting.
-            let under = at + can * Vec3::new(0.10, -0.33, 0.02) + Vec3::new(-0.09, 0.0, 0.0);
-            a.left = Some(hand(LEFT_REST, under, Vec3::new(0.62, 0.30, -0.72), 0.3));
+            // Over the top of the handle, the forearm straight out from you: past the can, not into it.
+            a.right = hand(RIGHT_REST, at, Vec3::new(-0.10, 0.32, -0.94), -1.30 - 0.55 * lean);
+            // The other's under its front edge, taking the weight.
+            let under = at + can * Vec3::new(-0.13, -0.30, 0.05) + Vec3::new(-0.03, -0.03, 0.0);
+            a.left = Some(hand(LEFT_REST, under, Vec3::new(0.62, 0.36, -0.70), 0.3));
         }
         Spanner => {
             // On to the nut, four pulls round, off again for another; the free hand keeps the part still.

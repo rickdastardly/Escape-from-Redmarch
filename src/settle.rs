@@ -548,7 +548,8 @@ fn work(
     for job in done {
         let at = match job {
             Job::Put(plan, make) => {
-                spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);
+                let e = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, make, true, None);
+                commands.entity(e).insert(crate::building::JustPut::new(0.16));
                 plan.pos
             }
             Job::Mend(e) => {

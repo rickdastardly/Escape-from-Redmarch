@@ -732,7 +732,8 @@ fn direct(
         // However many pieces are due by this frame, less those by the last.
         let due = |k: u32| if preview() { k as usize * 100 } else { (k.saturating_sub(FORT.1 - 1) as f32 * FORT.2) as usize };
         for (piece, make) in crate::building::yard(&terrain, FORT.0).into_iter().take(due(k)).skip(due(k - 1)) {
-            crate::building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, make, true, None);
+            let e = crate::building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, make, true, None);
+            commands.entity(e).insert(crate::building::JustPut::new(0.21));
         }
     }
     for l in plan.lobs.iter().filter(|l| l.k == st.k) {

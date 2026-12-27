@@ -9,7 +9,7 @@
   "file": "../song/say10.flac",
   "at": 2.4,
   "gain": 1.0,
-  "under_voice": 0.45
+  "under_voice": 0.6
  },
  "grade": {
   "contrast": 1.12,
@@ -453,14 +453,14 @@
    "at": 3.6,
    "until": 11.0,
    "file": "assets/voices/intro_3.ogg",
-   "gain": 1.1,
+   "gain": 2.0,
    "words": "It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot."
   },
   {
    "at": 11.1,
    "until": 16.8,
    "file": "assets/voices/intro_4.ogg",
-   "gain": 1.1,
+   "gain": 2.4,
    "words": "It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly."
   },
   {
@@ -474,7 +474,7 @@
    "at": "23:0",
    "until": "25:1.5",
    "file": "assets/voices/task_hp_m08_done.ogg",
-   "gain": 1.1,
+   "gain": 1.2,
    "words": "Walls. It's a start. Nobody survives out here without four of them."
   },
   {
@@ -488,6 +488,7 @@
    "at": "52:1",
    "until": "54:1",
    "file": "assets/voices/trailer_4.ogg",
+   "gain": 1.6,
    "words": "Nobody's walked out of here with rounds to spare."
   }
  ],

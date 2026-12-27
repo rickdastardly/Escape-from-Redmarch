@@ -16,6 +16,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Eating and drinking has something to see for all of it.** You bite, chew and tip up whatever it is, and it's the thing itself in your hand.
 - **A hammer in your hand while you build**, and it comes down when something goes up.
 - **Storage boxes open.** The lid lifts, you can see there are things in it, and it drops shut behind you.
+- **What you build drops into its place** with a knock and a small bounce, and so does what your people build.
 - **Doors have weight.** They take a moment to get going, carry a little past where they stop, and shut with a knock. Doors in houses make a sound now.
 - **Your view rises and falls once for every step.** It was doing it twice, so walking looked jittery.
 - **Lying down and getting up** starts slowly and settles, slower with a lot on your back.
