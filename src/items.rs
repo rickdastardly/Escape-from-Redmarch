@@ -1734,10 +1734,12 @@ impl Inventory {
         grids.into_iter().find_map(|g| g.find_mut(uid))
     }
 
-    /// Everything carried that has seen better days, worn things first, with what mending takes.
+    /// Everything carried that has seen better days, worn things first, with what mending takes:
+    /// half the metal, with a socket set or a roll of files to do it properly.
     pub fn repairs(&self) -> Vec<(&Item, Vec<(ItemId, u16)>)> {
+        let handy = self.count(RatchetSet) + self.count(FileSet) > 0;
         let worn = self.slots.iter().flatten().chain([&self.rig, &self.backpack].into_iter().flatten().map(|(i, _)| i));
-        worn.chain(self.grids().flat_map(|g| g.items.iter()).map(|p| &p.item)).filter_map(|i| repair_cost(i).map(|c| (i, c))).collect()
+        worn.chain(self.grids().flat_map(|g| g.items.iter()).map(|p| &p.item)).filter_map(|i| repair_cost(i).map(|c| (i, c.into_iter().map(|(id, n)| (id, if id == MetalParts && handy { n.div_ceil(2) } else { n })).collect()))).collect()
     }
 
     /// One fewer of the item `uid` in the grids, gone when it was the last.
@@ -1946,7 +1948,7 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: Ammo9, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 4)], station: Station::Workbench },
     Recipe { out: Ammo545, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 6)], station: Station::Workbench },
     Recipe { out: Ammo762, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 6)], station: Station::Workbench },
-    Recipe { out: Ammo12g, qty: 24, needs: &[(Gunpowder, 1), (MetalParts, 4), (Cloth, 1)], station: Station::Workbench },
+    Recipe { out: Ammo12g, qty: 20, needs: &[(Gunpowder, 1), (MetalParts, 4), (Cloth, 1)], station: Station::Workbench },
     Recipe { out: ClottingGauze, qty: 2, needs: &[(Cloth, 2), (Peroxide, 1)], station: Station::Hand },
     Recipe { out: SalineDrip, qty: 1, needs: &[(SalineBottle, 1), (Syringes, 1)], station: Station::Hand },
     Recipe { out: SurgicalKit, qty: 1, needs: &[(Scissors, 1), (SurgicalSpirit, 1), (Syringes, 2), (RubberGloves, 1), (Bandage, 2)], station: Station::Workbench },
@@ -1955,6 +1957,30 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: WaterFilter, qty: 1, needs: &[(FilterCartridge, 1), (Hose, 1), (Cloth, 1)], station: Station::Workbench },
     Recipe { out: Respirator, qty: 1, needs: &[(FilterCartridge, 1), (Cloth, 2), (Glue, 1)], station: Station::Workbench },
     Recipe { out: Jerky, qty: 3, needs: &[(CannedStew, 1), (Salt, 1)], station: Station::Fire },
+    Recipe { out: HotStew, qty: 1, needs: &[(TomatoSoup, 1)], station: Station::Fire },
+    Recipe { out: Cloth, qty: 5, needs: &[(Towel, 1)], station: Station::Hand },
+    Recipe { out: Stone, qty: 80, needs: &[(Cement, 1), (LakeWater, 1)], station: Station::Hand },
+    Recipe { out: CopperWire, qty: 1, needs: &[(PowerCord, 2)], station: Station::Hand },
+    Recipe { out: Batteries, qty: 2, needs: &[(CoolingFan, 1), (Fuses, 1)], station: Station::Workbench },
+    Recipe { out: CircuitBoard, qty: 2, needs: &[(PowerSupply, 1)], station: Station::Workbench },
+    Recipe { out: CircuitBoard, qty: 3, needs: &[(MemorySticks, 1), (HandheldGame, 1)], station: Station::Workbench },
+    Recipe { out: PowerCell, qty: 1, needs: &[(CarBattery, 1), (SolarPanel, 1), (PowerCord, 1)], station: Station::Workbench },
+    Recipe { out: HandRadio, qty: 1, needs: &[(RadioValves, 1), (Relay, 1), (Batteries, 1)], station: Station::Workbench },
+    Recipe { out: PatrolHeadset, qty: 1, needs: &[(HandRadio, 1), (SignalCable, 1)], station: Station::Workbench },
+    Recipe { out: WeaponLight, qty: 1, needs: &[(LightBulbs, 1), (Batteries, 2), (MetalParts, 6), (Glue, 1)], station: Station::Workbench },
+    Recipe { out: RedDot, qty: 1, needs: &[(OldCamera, 1), (Glue, 1), (Batteries, 1)], station: Station::Workbench },
+    Recipe { out: HoloSight, qty: 1, needs: &[(OldCamera, 1), (CircuitBoard, 1), (Batteries, 1)], station: Station::Workbench },
+    Recipe { out: PrismSight, qty: 1, needs: &[(Microscope, 1), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: NightGoggles, qty: 1, needs: &[(ThermalCore, 1), (Batteries, 2)], station: Station::Workbench },
+    Recipe { out: Suppressor545, qty: 1, needs: &[(AirFilter, 1), (SteelPipe, 1), (WeldingRods, 2)], station: Station::Workbench },
+    Recipe { out: Suppressor762, qty: 1, needs: &[(AirFilter, 1), (SteelPipe, 1), (WeldingRods, 2), (MetalParts, 4)], station: Station::Workbench },
+    Recipe { out: GunOil, qty: 1, needs: &[(MotorOil, 1)], station: Station::Hand },
+    Recipe { out: CleaningKit, qty: 1, needs: &[(GunOil, 1), (Toothpaste, 1), (Cloth, 2), (Twine, 1)], station: Station::Hand },
+    Recipe { out: Medkit, qty: 1, needs: &[(SurgicalSpirit, 1), (Bandage, 2)], station: Station::Hand },
+    Recipe { out: Adrenaline, qty: 1, needs: &[(Syringes, 1), (EnergyDrink, 2)], station: Station::Workbench },
+    Recipe { out: MendPen, qty: 1, needs: &[(Reagent, 1), (Antibiotics, 1), (Syringes, 1)], station: Station::Workbench },
+    Recipe { out: ClotPen, qty: 1, needs: &[(Reagent, 1), (ClottingGauze, 1), (Syringes, 1)], station: Station::Workbench },
+    Recipe { out: Fertiliser, qty: 1, needs: &[(WashingPowder, 1), (Potatoes, 4)], station: Station::Hand },
 ];
 
 impl Recipe {
@@ -2324,6 +2350,11 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
             maybe(0.1, Item::new(IntelFolder, 1), &mut out);
             maybe(0.25, Item::new(Crackers, 1), &mut out);
         }
+        LootTable::Computer => {
+            maybe(0.4, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.25, Item::new(CopperWire, 1), &mut out);
+            maybe(0.03, Item::new(IntelFolder, 1), &mut out);
+        }
         LootTable::Classroom => {
             maybe(0.3, Item::new(Batteries, 2), &mut out);
             maybe(0.3, Item::new(Crackers, 1), &mut out);
@@ -2398,7 +2429,7 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
             maybe(0.2, Item::new(Ammo12g, 12), &mut out);
         }
         // (Only what `goods::more` has for them.)
-        LootTable::OnDesk | LootTable::OnTable | LootTable::OnBench | LootTable::OnMantel | LootTable::OnBedside | LootTable::OnCounter => {}
+        LootTable::OnDesk | LootTable::OnTable | LootTable::OnBench | LootTable::OnMantel | LootTable::OnBedside | LootTable::OnCounter | LootTable::OnAltar | LootTable::OnBunk => {}
     }
     // Gun parts turn up where guns and tools do, and some guns come with parts already on them.
     let mut p: f32 = match kind {
@@ -2481,6 +2512,8 @@ pub enum LootTable {
     Bookcase,
     /// Council desks and filing cabinets: paper, and what was kept on discs.
     Office,
+    /// What's inside an office computer.
+    Computer,
     /// A teacher's desk, with what was taken off the class.
     Classroom,
     /// The cupboard the nurses had to sign for.
@@ -2498,14 +2531,14 @@ pub enum LootTable {
     /// Crates and boxes on their way somewhere, by boat or by rail.
     Cargo,
     // Out on top of things, one at a time (`lying`).
-    OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter,
+    OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk,
 }
 
 impl LootTable {
     /// Not in anything: something left out on a desk, a table or a bench. One thing or nothing.
     pub fn lying(self) -> bool {
         use LootTable::*;
-        matches!(self, OnDesk | OnTable | OnBench | OnMantel | OnBedside | OnCounter)
+        matches!(self, OnDesk | OnTable | OnBench | OnMantel | OnBedside | OnCounter | OnAltar | OnBunk)
     }
 
     /// Something anyone might have been through, or missed. (Not what's locked up or in somebody's
@@ -2516,9 +2549,9 @@ impl LootTable {
     }
 
     #[cfg(test)]
-    pub const ALL: [LootTable; 36] = {
+    pub const ALL: [LootTable; 39] = {
         use LootTable::*;
-        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter]
+        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Computer, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk]
     };
 }
 
@@ -2632,6 +2665,20 @@ mod tests {
         let w0 = inv.weight();
         inv.unequip(Slot::Primary);
         assert!(inv.weight() < w0);
+    }
+
+    #[test]
+    fn whatever_you_make_fits_in_your_hand_and_makes_nobody_rich() {
+        for r in RECIPES {
+            assert!(r.qty >= 1 && r.qty <= r.out.def().stack, "{} of {:?} is more than a stack", r.qty, r.out);
+            assert!(r.needs.iter().all(|(id, n)| *id != r.out && *n > 0 && *n as u32 <= id.def().stack as u32 * 8), "{:?}", r.out);
+        }
+        // Bought at the worst price and sold at the best, out of what turns up in cupboards.
+        let first = RECIPES.iter().position(|r| r.out == HotStew && r.needs[0].0 == TomatoSoup).unwrap();
+        for r in &RECIPES[first..] {
+            let (cost, worth) = (r.needs.iter().map(|(i, n)| i.value() * *n as u32).sum::<u32>() as f32, (r.out.value() * r.qty as u32) as f32);
+            assert!(worth * 0.85 <= cost * 1.25 && worth >= cost * 0.25, "{:?} is worth {worth} and costs {cost}", r.out);
+        }
     }
 
     #[test]

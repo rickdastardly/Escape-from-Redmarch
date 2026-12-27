@@ -2331,6 +2331,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
                 for z in [1.9, 4.4] {
                     b.place("sofa", at(Vec3::new(s * (inner - 0.4), 0.0, z)), if s > 0.0 { face_nx } else { face_px }, None, loot_rng);
                     b.place("low_table", at(Vec3::new(s * (inner - 1.35), 0.0, z)), yaw + PI * 0.5, None, loot_rng);
+                    b.on_top("low_table", at(Vec3::new(s * (inner - 1.35), 0.0, z)), yaw, LootTable::OnTable);
                 }
                 taken.push((Vec2::new(s * inner - 2.0, 0.6), Vec2::new(s * inner + 2.0, 5.4)));
             }
@@ -2340,6 +2341,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let s = if back_door_x < 0.0 { 1.0 } else { -1.0 };
             b.place("sofa", at(Vec3::new(s * (inner - 0.4), 0.0, 3.2)), if s > 0.0 { face_nx } else { face_px }, None, loot_rng);
             b.place("low_table", at(Vec3::new(s * (inner - 1.4), 0.0, 3.2)), yaw + PI * 0.5, None, loot_rng);
+            b.on_top("low_table", at(Vec3::new(s * (inner - 1.4), 0.0, 3.2)), yaw, LootTable::OnTable);
             taken.push((Vec2::new(s * inner - 2.0, 2.2), Vec2::new(s * inner + 2.0, 4.2)));
             // Against the wall between here and the kitchen.
             let desk = b.kit.props["desk"].size;
@@ -2445,7 +2447,7 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A sheet has to be square, and a power of two across, for its smaller copies to be made.
@@ -2473,7 +2475,7 @@ mod tests {
     }
 
     /// A kit with nothing to see in it, but everything the size it is.
-    fn plain_kit() -> Kit {
+    pub fn plain_kit() -> Kit {
         let h = Handle::<StandardMaterial>::default;
         let mut props = HashMap::new();
         let mut add = |name: &'static str, src: &m::ModelSrc, tall: Option<f32>| {

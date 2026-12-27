@@ -318,6 +318,7 @@ fn armourer(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
     household::deliver(b, j, Transform::from_translation(o.origin).with_rotation(o.rot));
     b.block("workbench", o.at(0.0, 0.47, 1.5), Vec3::new(0.9, 0.47, 0.33), o.yaw);
     b.place("weapon_crate", o.at(-0.98, 0.06, 0.55), o.yaw + PI * 0.5, Some(("Armourer's crate", 6, 4, LootTable::Military, 0.9)), loot);
+    b.on_top("weapon_crate", o.at(-0.98, 0.06, 0.55), o.yaw + PI * 0.5, LootTable::OnBench);
     b.place("toolbox", o.at(0.95, 0.06, 0.5), o.yaw - 0.4, Some(("Toolbox", 3, 2, LootTable::Tools, 0.6)), loot);
 }
 

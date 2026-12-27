@@ -1009,6 +1009,7 @@ pub(crate) fn focus(
     let d = ct.forward().as_vec3();
     let reach = 2.6;
     let mut best: Option<(f32, Entity, Interact, String)> = None;
+    let mut wide = 0.0;
     for (e, gt, it, vis) in &things {
         if matches!(vis, Some(Visibility::Hidden)) {
             continue;
@@ -1023,7 +1024,10 @@ pub(crate) fn focus(
             // Not through a wall: some part of it has to be in the same room as you are.
             let near = if it.kind == Interact::Door { 0.5 } else { 0.2 };
             let seen = || [c, gt.translation() + Vec3::Y * 0.1, c + Vec3::Y * it.radius * 0.5].into_iter().any(|p| colliders.within_reach(o, p, near, e));
-            if t < reach && best.as_ref().is_none_or(|b| t < b.0) && seen() {
+            // (Something small on a desk comes before the desk, if you're looking at it.)
+            let first = best.as_ref().is_none_or(|b| if it.radius < wide * 0.7 { true } else { it.radius * 0.7 <= wide && t < b.0 });
+            if t < reach && first && seen() {
+                wide = it.radius;
                 best = Some((t, e, it.kind, it.label.clone()));
             }
         }
@@ -1086,7 +1090,7 @@ pub(crate) fn interact(
             Some((e, kind, _)) => match (How::of(*kind), near(*e)) {
                 (Some(how), Ok(at)) => {
                     let shut = locks.get(*e).is_ok_and(|l| !l.unlocked);
-                    if let Some(l) = locks.get(*e).ok().filter(|l| shut && inv.count(l.lock.key()) == 0) {
+                    if let Some(l) = locks.get(*e).ok().filter(|l| shut && crate::locks::opener(&inv, l.lock).is_none()) {
                         notify.write(Notify(l.hint()));
                         return;
                     }
@@ -1115,7 +1119,15 @@ pub(crate) fn interact(
                 if let Ok(mut l) = locks.get_mut(*e)
                     && !l.unlocked
                 {
-                    notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
+                    if crate::locks::opener(&inv, l.lock) == Some(ItemId::BoltCutters) {
+                        let blunt = rand::random_bool(crate::locks::BLUNTS);
+                        if blunt {
+                            inv.take(ItemId::BoltCutters, 1);
+                        }
+                        notify.write(Notify(if blunt { "The padlock gives, and so do the bolt cutters".into() } else { "The padlock drops off".to_string() }));
+                    } else {
+                        notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
+                    }
                     l.unlocked = true;
                     deeds.write(Deed::Unlocked);
                 }

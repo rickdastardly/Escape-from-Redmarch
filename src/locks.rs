@@ -58,6 +58,14 @@ impl Lock {
     }
 }
 
+/// What you've got on you that opens it without a noise: its key, or bolt cutters for a padlock.
+pub fn opener(inv: &Inventory, lock: Lock) -> Option<ItemId> {
+    Some(lock.key()).filter(|k| inv.count(*k) > 0).or_else(|| (lock == Lock::Crate && inv.count(ItemId::BoltCutters) > 0).then_some(ItemId::BoltCutters))
+}
+
+/// How often a pair of bolt cutters is blunt for good after a padlock.
+pub const BLUNTS: f64 = 0.15;
+
 /// On a container that has to be unlocked or broken into before it can be searched.
 #[derive(Component)]
 pub struct Locked {
@@ -79,6 +87,7 @@ impl Locked {
         match self.lock {
             Lock::Room(id) if crate::goods::is_marked(id) => format!("A red stag, and a steel door behind it. It takes the {key}, and nothing else."),
             Lock::Safe => format!("Locked. It takes the {key}, or a pickaxe and a lot of noise."),
+            Lock::Crate => format!("Locked. It takes the {key} or bolt cutters, or break it open with a hatchet or pickaxe."),
             _ => format!("Locked. It takes the {key}, or break it open with a hatchet or pickaxe."),
         }
     }
@@ -215,8 +224,8 @@ fn work_locks(
             continue;
         }
         let name = b.name.to_lowercase();
-        let label = if inv.count(l.lock.key()) > 0 {
-            format!("Unlock the {name}")
+        let label = if let Some(with) = opener(&inv, l.lock) {
+            if with == ItemId::BoltCutters { format!("Cut the padlock off the {name}") } else { format!("Unlock the {name}") }
         } else if l.holds < 1.0 {
             format!("{}: locked, giving way", b.name)
         } else {
@@ -260,6 +269,20 @@ mod tests {
             }
         }
         assert!(Lock::Safe.blows(ItemId::Hatchet).is_none());
+    }
+
+    #[test]
+    fn bolt_cutters_are_for_padlocks() {
+        let mut inv = Inventory::starter();
+        inv.pockets = crate::items::Grid::new(6, 4);
+        assert_eq!(opener(&inv, Lock::Crate), None);
+        assert!(inv.add(Item::new(ItemId::BoltCutters, 1)).is_none());
+        assert_eq!(opener(&inv, Lock::Crate), Some(ItemId::BoltCutters));
+        for l in [Lock::Safe, Lock::Cabinet, Lock::Room(ItemId::OfficeKey)] {
+            assert_eq!(opener(&inv, l), None);
+        }
+        assert!(inv.add(Item::new(ItemId::CrateKey, 1)).is_none());
+        assert_eq!(opener(&inv, Lock::Crate), Some(ItemId::CrateKey), "the key first: it doesn't go blunt");
     }
 
     #[test]

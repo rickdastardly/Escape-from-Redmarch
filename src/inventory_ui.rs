@@ -20,6 +20,8 @@ const CPX: f32 = 50.0;
 pub struct InvUi {
     pub held: Option<(Item, Option<(GridRef, u8, u8)>)>,
     pub dirty: bool,
+    /// Something to be put to use (uses.rs), by its number.
+    pub asked: Option<u32>,
     pub root: Option<Entity>,
     /// The cell under the mouse, for the item tooltip.
     pub hover: Option<(GridRef, u8, u8)>,
@@ -1968,6 +1970,7 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
         Category::Weapon | Category::Tool | Category::Helmet | Category::Armour | Category::Headset | Category::Mask | Category::Glasses if !in_loot => v.push((MenuAct::Equip, "Equip")),
         Category::Backpack | Category::Rig => v.extend([(MenuAct::Open, "Open"), (MenuAct::Use, "Equip")]),
         Category::Case => v.push((MenuAct::Open, "Open")),
+        _ if !in_loot => v.extend(crate::uses::verb(it.id).map(|w| (MenuAct::Use, w))),
         _ => {}
     }
     if !in_loot && !crate::guns::slots(it.id).is_empty() {
@@ -2098,6 +2101,10 @@ fn use_item(r: GridRef, x: u8, y: u8, inv: &mut Inventory, ui: &mut InvUi, mut l
     let Some(g) = grid_in(r, inv, lb.as_deref_mut()) else { return };
     let Some(i) = g.at(x, y) else { return };
     let it = g.items[i].item.clone();
+    if !far && crate::uses::verb(it.id).is_some() {
+        ui.asked = Some(it.uid);
+        return;
+    }
     match it.id.def().cat {
         Category::Medical => {
             if far {
@@ -2456,6 +2463,10 @@ fn examine_window(p: &mut ChildSpawnerCommands, it: &Item, r: GridRef, inv: &Inv
                 });
             }
         });
+        let after = crate::trade::wanted_by(it.id);
+        if !after.is_empty() {
+            w.spawn((Text::new(format!("WANTED BY:  {}", after.join(",  "))), font(11.0), TextColor(ACCENT), Node { margin: UiRect::top(px(4)), ..default() }));
+        }
         let uses = used_in(it.id);
         if !uses.is_empty() {
             w.spawn((Text::new(format!("USED IN:  {}", uses.join(",  "))), font(11.0), TextColor(MUTED), Node { margin: UiRect::top(px(4)), ..default() }));

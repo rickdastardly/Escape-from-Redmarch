@@ -897,6 +897,7 @@ fn church(b: &mut Builder, o: &Spot, nth: usize, rng: &mut StdRng, loot: &mut St
     b.slab(o.at(0.0, floor + 0.09, d - 2.4), Vec3::new(hw * 2.0 - 1.0, 0.18, 3.6), o.yaw, c.clone(), 3.0, true);
     b.slab(o.at(0.0, floor + 0.62, d - 1.9), Vec3::new(2.2, 0.9, 0.8), o.yaw, stone, tex, true);
     let up = floor + 0.18;
+    b.loose(o.at(0.55, floor + 1.07, d - 2.0), o.yaw + PI, LootTable::OnAltar);
     b.place("sideboard", o.at(-3.2, up, d - 2.6), o.yaw + PI * 0.5, Some(("Vestry sideboard", 5, 3, LootTable::Church, 1.3)), loot);
     b.place("stash", o.at(2.9, up, d - 1.6), o.yaw + 0.3, Some(("Hidden stash", 5, 3, LootTable::Stash, 0.9)), loot);
     if rng.random_bool(0.6) {
@@ -1479,5 +1480,27 @@ mod tests {
             }
         }
         assert!(seen.len() > 950, "{} different lots out of 995", seen.len());
+    }
+    /// There are computers to open up in offices, and nothing in a building goes by the same number
+    /// as something else in it.
+    #[test]
+    fn offices_have_computers() {
+        let (kit, t) = (crate::street::tests::plain_kit(), Terrain::generate(crate::terrain::SEED));
+        let (mut offices, mut some, mut all) = (0, 0, 0);
+        for s in REGION.sites.iter().filter(|s| matches!(s.build, Build::Hall { .. } | Build::Block { .. } | Build::Palace | Build::Keep)) {
+            let r = draw(s, &kit, &t, false, 0).recipe;
+            let mut seen = std::collections::HashSet::new();
+            assert!(r.numbers().all(|n| seen.insert(n)), "{:?} at {} has two of a number", s.build, s.at);
+            let at: Vec<Vec3> = r.searchable().filter(|(l, _)| *l == "Computer").map(|(_, at)| at).collect();
+            if r.searchable().any(|(l, _)| l == "Filing cabinet") {
+                offices += 1;
+                some += !at.is_empty() as usize;
+            }
+            if let Some(p) = at.first() {
+                println!("{} computers in {:?}, one at {p:.1}", at.len(), s.build);
+            }
+            all += at.len();
+        }
+        assert!(some * 10 > offices * 9 && all > 100, "{all} computers, in {some} of {offices} offices");
     }
 }

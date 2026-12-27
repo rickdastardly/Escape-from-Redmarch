@@ -480,6 +480,7 @@ pub fn hut(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
     b.place("weapon_crate", o.at(x - 0.45, y, 3.9), o.yaw - PI * 0.5, Some(("Gun crate", 6, 4, LootTable::Military, 0.9)), loot);
     let table = o.at(x - 0.7, y, 5.9);
     b.place("drawers", table, o.yaw - PI * 0.5, Some(("Drawers", 4, 3, LootTable::Office, 0.75)), loot);
+    b.on_top("drawers", table, o.yaw - PI * 0.5, LootTable::OnBunk);
     if rng.random_bool(0.6) {
         b.notice(o.at(x - 0.012, y + 1.6, 3.2), o.rot * Quat::from_rotation_y(-PI * 0.5), Vec2::new(0.5, 0.75), nth);
     }

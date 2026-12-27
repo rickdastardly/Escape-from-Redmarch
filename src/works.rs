@@ -203,6 +203,7 @@ pub fn works(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, (w, d, h): (f32
                     b.place("shelves", at, into, Some(("Stores", 4, 3, LootTable::Industrial, 0.75)), loot);
                     stock(b, at, into, &["toolbox", "jerrycan", "crate", "box"], 0.6, rng);
                     b.place("tool_chest", o.at(s * (hw - 0.85), y, z + 1.7), into, Some(("Tool chest", 4, 3, LootTable::Tools, 0.7)), loot);
+                    b.on_top("tool_chest", o.at(s * (hw - 0.85), y, z + 1.7), into, LootTable::OnBench);
                 }
                 4 => {
                     for q in 0..3 {

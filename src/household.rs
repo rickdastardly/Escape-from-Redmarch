@@ -45,6 +45,9 @@ const MAP: Cut = Cut(1536.0, 1792.0, 256.0, 256.0, 1.2);
 const CORK: Cut = Cut(1792.0, 512.0, 256.0, 256.0, 1.2);
 const PAPER: Cut = Cut(1792.0, 1792.0, 256.0, 256.0, 0.4);
 
+/// Where a computer stands on a desk, from the middle of its top.
+pub const DESK_COMPUTER: Vec3 = Vec3::new(0.0, 0.0, -0.14);
+
 fn picture(n: usize) -> Cut {
     Cut(1024.0 + 256.0 * (n % 4) as f32, 1280.0, 256.0, 256.0, 0.5)
 }
@@ -831,8 +834,73 @@ impl Joiner {
         self.hung(1.6, (0.46, 0.92), if eyes { EYES } else { BODY }, None);
     }
 
-    /// What's on somebody's desk. They sit on the +Z side of it.
-    pub fn desk_top(&mut self, y: f32, dice: &mut StdRng) {
+    /// An office computer, standing on the origin: a monitor on top of its case, and a keyboard and
+    /// a mouse on the +Z side, where they sit. (`Builder::computer` is what's in it.)
+    pub fn computer(&mut self, dice: &mut StdRng) {
+        let front = 0.19;
+        // The case, on its feet, with its drives, a button and a light that's out.
+        self.bx([0.0, 0.069, 0.0], [0.42, 0.118, 0.37], ENAMEL);
+        for (x, z) in [(-0.17, -0.15), (0.17, -0.15), (-0.17, 0.15), (0.17, 0.15)] {
+            self.bx([x, 0.005, z], [0.03, 0.01, 0.03], BLACK);
+        }
+        self.bx([0.0, 0.069, 0.186], [0.41, 0.108, 0.008], CHINA);
+        self.bx([0.1, 0.093, front], [0.15, 0.042, 0.004], ENAMEL);
+        self.bx([0.1, 0.093, front + 0.002], [0.13, 0.004, 0.003], BLACK);
+        self.bx([0.1, 0.045, front], [0.105, 0.028, 0.004], ENAMEL);
+        self.bx([0.1, 0.047, front + 0.002], [0.09, 0.004, 0.003], BLACK);
+        self.bx([0.14, 0.038, front + 0.003], [0.016, 0.006, 0.006], STEEL);
+        self.bx([-0.16, 0.05, front + 0.002], [0.026, 0.026, 0.006], STEEL);
+        self.bx([-0.125, 0.05, front], [0.008, 0.008, 0.004], PAINTS[1]);
+        for i in 0..6 {
+            self.bx([-0.105, 0.085 + i as f32 * 0.006, front + 0.002], [0.13, 0.002, 0.004], BLACK);
+        }
+        // The monitor, on a foot it turns on.
+        self.round(Vec3::new(0.0, 0.128, 0.0), &[(0.12, 0.0), (0.115, 0.012), (0.06, 0.028), (0.0, 0.028)], 14, ENAMEL);
+        let was = self.frame;
+        self.frame = was * Transform::from_xyz(0.0, 0.15, 0.0).with_rotation(Quat::from_rotation_y(dice.random_range(-0.22..0.22)) * Quat::from_rotation_x(-0.05));
+        self.bx([0.0, 0.16, 0.09], [0.37, 0.32, 0.12], ENAMEL);
+        self.bx([0.0, 0.16, -0.01], [0.33, 0.28, 0.1], ENAMEL);
+        self.bx([0.0, 0.15, -0.105], [0.24, 0.21, 0.1], ENAMEL);
+        self.bx([0.0, 0.175, 0.15], [0.31, 0.25, 0.004], BLACK);
+        self.drape(8, 8, SCREEN.all(), false, |u, v| {
+            let (p, q) = (u * 2.0 - 1.0, v * 2.0 - 1.0);
+            Vec3::new(p * 0.147, 0.175 - q * 0.117, 0.153 + 0.012 * (1.0 - p * p) * (1.0 - q * q))
+        });
+        for i in 0..4 {
+            self.bx([0.08 + i as f32 * 0.022, 0.025, 0.152], [0.013, 0.01, 0.006], STEEL);
+        }
+        for i in 0..5 {
+            self.bx([0.0, 0.3015, 0.0 - i as f32 * 0.012], [0.22, 0.003, 0.004], BLACK);
+        }
+        self.frame = was;
+        // The keyboard, about where it was pushed back to.
+        self.frame = was * Transform::from_xyz(dice.random_range(-0.02..0.02), 0.0, 0.325).with_rotation(Quat::from_rotation_y(dice.random_range(-0.12..0.12)) * Quat::from_rotation_x(0.06));
+        self.bx([0.0, 0.017, 0.0], [0.44, 0.022, 0.155], ENAMEL);
+        self.face(Vec3::new(0.0, 0.0285, 0.0), Vec3::X * 0.212, Vec3::NEG_Z * 0.069, BLACK.all(), false);
+        for row in 0..5 {
+            let z = -0.053 + row as f32 * 0.0265;
+            for k in 0..14 {
+                let x = (k as f32 - 6.5) * 0.0295;
+                // (The space bar.)
+                let wide = match (row, k) {
+                    (4, 4) => 0.0835,
+                    (4, 5..=8) => continue,
+                    _ => 0.0125,
+                };
+                self.face(Vec3::new(x + wide - 0.0125, 0.033, z), Vec3::X * wide, Vec3::NEG_Z * 0.011, if k == 0 || k == 13 { STONE.piece(0.05, 0.05, k) } else { CHINA.piece(0.05, 0.05, k + row) }, false);
+            }
+        }
+        self.frame = was;
+        self.rod(Vec3::new(0.0, 0.008, 0.18), Vec3::new(0.0, 0.012, 0.255), 0.004, BLACK);
+        // The mouse, and its wire.
+        let at = Vec3::new(0.285, 0.0, 0.33);
+        self.cut(at + Vec3::Y * 0.014, Vec3::new(0.058, 0.026, 0.1), Quat::from_rotation_x(0.08), ENAMEL, None);
+        self.bx([at.x, 0.0285, at.z - 0.028], [0.003, 0.004, 0.04], BLACK);
+        self.rod(at + Vec3::new(0.0, 0.006, -0.05), Vec3::new(0.24, 0.006, 0.02), 0.0025, BLACK);
+    }
+
+    /// What's on somebody's desk. They sit on the +Z side of it. `computer`: they had one.
+    pub fn desk_top(&mut self, y: f32, computer: bool, dice: &mut StdRng) {
         // A lamp on a bent arm.
         let s = if dice.random_bool(0.5) { 1.0f32 } else { -1.0 };
         let foot = Vec3::new(s * 0.56, y, -0.18);
@@ -846,11 +914,16 @@ impl Joiner {
         // Papers, some of them straight.
         for i in 0..dice.random_range(2..5) {
             let was = self.frame;
-            self.frame = was * Transform::from_xyz(-s * dice.random_range(0.25..0.5), y + 0.002 + i as f32 * 0.002, dice.random_range(-0.1..0.12)).with_rotation(Quat::from_rotation_y(dice.random_range(-0.6..0.6)));
+            self.frame = was * Transform::from_xyz(-s * if computer { dice.random_range(0.42..0.55) } else { dice.random_range(0.25..0.5) }, y + 0.002 + i as f32 * 0.002, dice.random_range(-0.1..0.12)).with_rotation(Quat::from_rotation_y(dice.random_range(-0.6..0.6)));
             self.face(Vec3::ZERO, Vec3::X * 0.105, Vec3::NEG_Z * 0.148, if i % 3 == 1 { PAPER.all() } else { CHINA.piece(0.2, 0.3, i) }, false);
             self.frame = was;
         }
-        if dice.random_bool(0.6) {
+        if computer {
+            let was = self.frame;
+            self.frame = was * Transform::from_translation(Vec3::Y * y + DESK_COMPUTER);
+            self.computer(dice);
+            self.frame = was;
+        } else if dice.random_bool(0.6) {
             // A typewriter.
             let was = self.frame;
             self.frame = was * Transform::from_xyz(0.0, y, 0.0).with_rotation(Quat::from_rotation_y(dice.random_range(-0.15..0.15)));
@@ -875,7 +948,7 @@ impl Joiner {
             }
         }
         if dice.random_bool(0.6) {
-            self.mug(Vec3::new(s * 0.36, y, 0.12), if dice.random_bool(0.5) { CHINA } else { PAINTS[1] });
+            self.mug(Vec3::new(s * if computer { 0.43 } else { 0.36 }, y, 0.12), if dice.random_bool(0.5) { CHINA } else { PAINTS[1] });
         }
     }
 
@@ -1277,7 +1350,7 @@ mod tests {
     #[test]
     fn made_the_right_way_out() {
         let dice = &mut StdRng::seed_from_u64(7);
-        let make: [(&str, usize, Box<dyn Fn(&mut Joiner, &mut StdRng)>); 26] = [
+        let make: [(&str, usize, Box<dyn Fn(&mut Joiner, &mut StdRng)>); 27] = [
             ("kitchen", 4200, Box::new(|j, d| j.kitchen(5, PAINTS[0], d))),
             ("fridge", 320, Box::new(|j, d| j.fridge(d))),
             ("table", 1300, Box::new(|j, d| j.table(1.2, WOOD, d))),
@@ -1294,7 +1367,8 @@ mod tests {
             ("blackboard", 220, Box::new(|j, _| j.blackboard(3.0))),
             ("map", 100, Box::new(|j, _| j.map())),
             ("notices", 80, Box::new(|j, _| j.notices())),
-            ("desk top", 1100, Box::new(|j, d| j.desk_top(0.8, d))),
+            ("desk top", 1100, Box::new(|j, d| j.desk_top(0.8, false, d))),
+            ("desk with a computer", 1500, Box::new(|j, d| j.desk_top(0.8, true, d))),
             ("bin", 420, Box::new(|j, d| j.bin(d))),
             ("globe", 900, Box::new(|j, _| j.globe(Vec3::ZERO))),
             ("bedside", 700, Box::new(|j, d| j.bedside(d))),
