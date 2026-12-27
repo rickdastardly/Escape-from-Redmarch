@@ -933,7 +933,13 @@ pub struct Limbs {
     still: bool,
     /// The hammer they're given the first time they need one.
     tool: Option<Entity>,
+    /// How they had themselves while they were still up, and how long they've been going down.
+    last: [Bone; N],
+    gone: f32,
 }
+
+/// How long it takes a body to give up what it was doing and fall.
+const LETS_GO: f32 = 0.26;
 
 /// What a hammer's made of: its handle and its head, along the way it points.
 #[derive(Resource)]
@@ -971,7 +977,7 @@ impl Limbs {
             e = up?;
         }
         let motion = Motion { clock: scav.index_u32() as f32 * 7.31 % 60.0, ..default() };
-        Some(Self { bones, base: (at.rotation, at.translation), motion, felt: (0, 0), since: 9.0, still: true, tool: None })
+        Some(Self { bones, base: (at.rotation, at.translation), motion, felt: (0, 0), since: 9.0, still: true, tool: None, last: [(Quat::IDENTITY, Vec3::ZERO); N], gone: LETS_GO })
     }
 }
 
@@ -1097,6 +1103,17 @@ fn move_bodies(
     for (who, root, mut s, mut held, limbs, rig, body) in &mut scavs {
         if s.dead {
             held.fall(root, &s, body, &terrain, &mut others, dt);
+            // They go down from however they were standing, not from the way the clip begins.
+            if let Some(mut l) = limbs.filter(|l| l.gone < LETS_GO) {
+                l.gone += dt;
+                let k = crate::terrain::smoothstep(0.0, LETS_GO, l.gone);
+                let l = &*l;
+                for (e, was) in l.bones.iter().zip(&l.last).skip(1) {
+                    if let Ok((mut t, _)) = others.get_mut(*e) {
+                        (t.rotation, t.translation) = (was.0.slerp(t.rotation, k), was.1.lerp(t.translation, k));
+                    }
+                }
+            }
             continue;
         }
         let (Some(mut l), Some(rig)) = (limbs, rig) else { continue };
@@ -1122,6 +1139,7 @@ fn move_bodies(
                 (t.rotation, t.translation) = sk.local[i];
             }
         }
+        (l.last, l.gone) = (sk.local, 0.0);
         let turn = Quat::from_rotation_y(s.yaw);
         let at = Transform { translation: root.translation + turn * gun.1, rotation: turn * gun.0, ..default() };
         s.muzzle = Some(at.transform_point(crate::ai::muzzle(s.weapon, &s.mods)));

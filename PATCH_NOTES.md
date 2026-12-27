@@ -27,6 +27,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Lanterns and candles waver**, and take a moment to catch and go out. Floodlights come up slowly.
 - **Sparks fly off steel.** Bullets and pickaxes ring on cars, gates and plated walls, throw sparks and leave a hole. A pickaxe strikes a few off rock too. Bullets leave splinters in crates now, not bullet holes in metal.
 - **Markets have customers.** They wander along the row, stop to look a stall over and move on, step round each other and out of your way, and get down when there's shooting.
+- **People go down from however they were standing.** Somebody shot while kneeling or aiming used to stand up straight for a moment before falling.
 - **What you drop falls** from your hands to the ground and settles there.
 - **You step up to the punch bag, the bench and the bar, and away again.** The bag goes on swinging after you've left it.
 - **You climb out of a truck** instead of being stood beside it all at once.

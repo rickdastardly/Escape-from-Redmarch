@@ -263,7 +263,7 @@
         ]),
         camp: (18.0, 17.0),
         foes: [
-            (at: (-2.5, -3.6), fight: true, raid: true, hp: 1000.0, gun: Some(Ak74m)),
+            (at: (-2.5, -3.6), fight: true, leash: Some(0.4), raid: true, hp: 1000.0, gun: Some(Ak74m)),
             (at: (7.0, 0.0), fight: true, raid: true, hp: 900.0, hit: (12, 19, 26, 0)),
             (at: (9.5, 3.0), fight: true, raid: true),
             (at: (11.0, -2.5), fight: true, raid: true),

@@ -2023,7 +2023,9 @@ fn animate(
                 let clip = [CLIP_DIE_BACK, CLIP_DIE_FRONT, CLIP_DIE_SIDE][s.fall as usize % 3];
                 if rig.clip != clip {
                     if let Ok((mut p, mut transitions)) = players.get_mut(rig.player) {
-                        transitions.play(&mut p, a.clips[clip], std::time::Duration::from_millis(140));
+                        // (From a crouch they're some of the way down already.)
+                        let low = ((1.60 - s.skull.y) / 0.42).clamp(0.0, 1.0);
+                        transitions.play(&mut p, a.clips[clip], std::time::Duration::from_millis(140)).seek_to(low * 0.36);
                         rig.clip = clip;
                     }
                 }
