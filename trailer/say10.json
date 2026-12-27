@@ -387,7 +387,7 @@
    "shot": "tripwire",
    "land": [
     "blast",
-    "51:0.3"
+    "51:0.5"
    ],
    "hit": true,
    "zoom": [

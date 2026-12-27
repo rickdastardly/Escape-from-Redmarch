@@ -97,7 +97,7 @@ class Shot:
             if self.files:
                 im = Image.open(self.files[i]).convert('RGB')
             else:
-                raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{(i + 0.25) / SRC:.4f}', '-i', self.film, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
+                raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{max(0, i - 0.25) / SRC:.4f}', '-i', self.film, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
                 im = Image.frombytes('RGB', (self.w, self.h), raw)
             g = T.get('grade', {})
             # "haze": the darkest a hazy view gets, taken back down to black.
