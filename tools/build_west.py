@@ -209,7 +209,14 @@ def m4():
     ribs = [box("pr", "rubber", (-0.0150, bore - 0.0930 + k * 0.0088, 0.2655), (0.0150, bore - 0.0890 + k * 0.0088, 0.2678), 0.0008) for k in range(12)]
     lever = slab("lever", po, [(0.1240, bore - 0.0370), (0.1700, bore - 0.0430), (0.1640, bore - 0.0490), (0.1300, bore - 0.0440)], -0.0060, 0.0060, 0.0014)
     loop = [box("slot", "hole", (-0.0170, bore - 0.0900, 0.2425), (0.0170, bore - 0.0620, 0.2465), 0.0)]
-    part("body", up, defl, door, hinge, fa, fa_b, top, low, ring, *fence, *catch, *sel, *pins, guard, grip, *grip_rib)
+    # What's stamped on it.
+    words = [letters('CARBINE', -1, 0.0142, bore - 0.0330, -0.1190, 0.0036),
+             letters('CAL 5.56 MM', -1, 0.0142, bore - 0.0400, -0.1190, 0.0036),
+             letters('SER W417732', -1, 0.0142, bore - 0.0480, -0.1190, 0.0044),
+             letters('SAFE', -1, 0.0116, bore - 0.0290, -0.0385, 0.0027),
+             letters('SEMI', -1, 0.0116, bore - 0.0195, -0.0125, 0.0027),
+             letters('AUTO', -1, 0.0116, bore - 0.0280, 0.0030, 0.0027)]
+    part("body", up, defl, door, hinge, fa, fa_b, top, low, ring, *fence, *catch, *sel, *pins, guard, grip, *grip_rib, *words)
     part("barrel", ba, hid, nut, a_fr, *ears, ear_foot, post, *bands, lug, sw, gas, hg, *seam, cap, delta)
     part("sight", base, *wings, eye, leaf, knob)
     part("stock", tube, spine, castle, butt, shell, pad, *ribs, lever, *loop)
@@ -279,9 +286,12 @@ def m1911():
         scales.append(spikes("cut", "walnut", tips, over * 0.00125, ax * 0.00135, Vector((s * 0.00055, 0, 0))))
         for y, z in ((bore - 0.0445, -0.0125), (bore - 0.1075, 0.0060)):
             scales.append(screw(st, s * 0.0146, y, z, 0.0034, s))
-    part("Slider1_m1911", sl, rear, front, ext)
+    stamp = [letters("AUTOMATIC  CAL .45", -1, 0.0116, bore - 0.0045, -0.1000, 0.0034)]
+    part("Slider1_m1911", sl, rear, front, ext, *stamp)
     part("Barrel_m1911", bush, barrel, hood, plug)
-    part("body", fr, spring, guard, tang, house, *grooves, ham, stop, safety, button, pivot, *scales)
+    # What's stamped on it.
+    words = [letters('No 921704', 1, 0.0098, bore - 0.0190, -0.0830, 0.0030)]
+    part("body", fr, spring, guard, tang, house, *grooves, ham, stop, safety, button, pivot, *scales, *words)
     part("trigger", trig)
     lean = turn(box("mag", "bright", (-0.0068, bore - 0.1260, -0.0190), (0.0068, bore - 0.0200, 0.0120), 0.0016), (1, 0, 0), 0, (0, 0, 0))
     m = slab("mag", "bright", [(-0.0290, bore - 0.0150), (0.0040, bore - 0.0170), (0.0310, bore - 0.1225), (-0.0045, bore - 0.1255)], -0.0066, 0.0066, 0.0014)
@@ -355,7 +365,10 @@ def mp5():
     butt = slab("butt", po, [(0.1980, bore + 0.0170), (0.2120, bore + 0.0190), (0.2220, bore + 0.0140), (0.2230, bore - 0.0820), (0.2150, bore - 0.0920), (0.2040, bore - 0.0880), (0.2010, bore - 0.0300), (0.1960, bore - 0.0140)], -0.0205, 0.0205, 0.0038, 3)
     ridges = [box("r", po, (-0.0180, bore - 0.0780 + k * 0.0085, 0.2215), (0.0180, bore - 0.0740 + k * 0.0085, 0.2242), 0.0008) for k in range(11)]
     sling = rod("sling", st, bend([(-0.0100, bore - 0.0030, -0.3180), (-0.0165, bore - 0.0050, -0.3200), (-0.0170, bore - 0.0180, -0.3200), (-0.0100, bore - 0.0190, -0.3180)], 5), 0.0013, 8)
-    part("body", rec, *grooves, *ribs, ct, capc, fs, hood, post, block, *cheeks, drum, eye, house, grip, guard, *sel, *marks, *pins, well, catch, hg, sling)
+    # What's stamped on it.
+    words = [letters('KAL 9 MM x 19', -1, 0.0148, bore - 0.0345, -0.1200, 0.0030),
+             letters('62 308314', -1, 0.0148, bore - 0.0410, -0.1200, 0.0038)]
+    part("body", rec, *grooves, *ribs, ct, capc, fs, hood, post, block, *cheeks, drum, eye, house, grip, guard, *sel, *marks, *pins, well, catch, hg, sling, *words)
     part("barrel", ba, *lugs)
     part("stock", cap, *bars, butt, *ridges)
     part("trigger", trig)
@@ -418,7 +431,10 @@ def sterling():
     frame = [rod("st_top", st, bend([(s * 0.0110, bore - 0.0100, 0.0780), (s * 0.0125, bore - 0.0150, 0.1500), (s * 0.0100, bore - 0.0160, 0.2540)], 6), 0.0046, 12) for s in (-1, 1)]
     strut = rod("strut", st, bend([(0, bore - 0.0140, 0.1200), (0, bore - 0.0500, 0.1900), (0, bore - 0.0900, 0.2500)], 6), 0.0050, 12)
     butt = slab("butt", st, [(0.2480, bore + 0.0080), (0.2570, bore + 0.0120), (0.2620, bore + 0.0060), (0.2640, bore - 0.0980), (0.2590, bore - 0.1060), (0.2510, bore - 0.1000), (0.2550, bore - 0.0400)], -0.0170, 0.0170, 0.0026, 3)
-    part("body", body, inside, nose, *screws, well, *press, collar, house, grip, guard, *sel, fbase, *ears, blade, rbase, *rears, eye, leaf)
+    # What's stamped on it.
+    words = [letters('GUN SUB-MACHINE 9 MM', -1, 0.0128, bore - 0.0230, -0.0480, 0.0028),
+             letters('KR 74119', -1, 0.0128, bore - 0.0300, -0.0480, 0.0038)]
+    part("body", body, inside, nose, *screws, well, *press, collar, house, grip, guard, *sel, fbase, *ears, blade, rbase, *rears, eye, leaf, *words)
     part("barrel", ba)
     part("stock", cap, *frame, strut, butt)
     part("trigger", trig)
@@ -502,7 +518,10 @@ def l85():
     ffoot = box("ffoot", st, (-0.0086, bore + 0.0500, -0.3030), (0.0086, bore + 0.0550, -0.2910), 0.0008)
     post = box("post", st, (-0.0009, bore + 0.0540, -0.2980), (0.0009, sy, -0.2962), 0.0002)
     sling = rod("sling", st, bend([(-0.0190, bore - 0.0500, 0.2960), (-0.0225, bore - 0.0560, 0.2960), (-0.0225, bore - 0.0760, 0.2960), (-0.0190, bore - 0.0800, 0.2960)], 5), 0.0014, 8)
-    part("body", up, *seams, low, *catch, grip, guard, *safe, *sel, *pins, foot, carry, *ears, bridge, eye, sling)
+    # What's stamped on it.
+    words = [letters('RIFLE 5.56 MM', -1, 0.0150, bore - 0.0255, 0.0250, 0.0034),
+             letters('UE 85 A 448213', -1, 0.0150, bore - 0.0320, 0.0250, 0.0030)]
+    part("body", up, *seams, low, *catch, grip, guard, *safe, *sel, *pins, foot, carry, *ears, bridge, eye, sling, *words)
     part("barrel", ba, gasb, plug, hid, mast, *fears, ffoot, post, hg, *lines, *ribs)
     part("stock", butt, pad, *ridges, cheek)
     part("trigger", trig)
@@ -569,7 +588,10 @@ def no4():
     plate = slab("plate", "brass", [(0.3190, bore - 0.0230), (0.3240, bore - 0.0220), (0.3245, bore - 0.0850), (0.3240, bore - 0.1470), (0.3190, bore - 0.1470)], -0.0205, 0.0205, 0.0016)
     disc = pin("disc", "brass", 0.0205, 0.0220, bore - 0.0800, 0.2600, 0.0120, 28, 0.0005)
     swv = rod("swv", st, bend([(-0.0100, bore - 0.1200, 0.2500), (-0.0160, bore - 0.1290, 0.2500), (-0.0160, bore - 0.1400, 0.2500), (0.0160, bore - 0.1400, 0.2500), (0.0160, bore - 0.1290, 0.2500), (0.0100, bore - 0.1200, 0.2500)], 5), 0.0016, 8)
-    part("body", body, ring, bridge, guard, catch, *safe, rs, *wings, eye, leaf, socket)
+    # What's stamped on it.
+    words = [letters('No 4  .303', -1, 0.0145, bore - 0.0055, -0.1000, 0.0032),
+             letters('K 20774', -1, 0.0145, bore - 0.0110, -0.1000, 0.0036)]
+    part("body", body, ring, bridge, guard, catch, *safe, rs, *wings, eye, leaf, socket, *words)
     part("wood", fore, top, *bands, *loops, butt, plate, disc, swv)
     part("barrel", ba, fsb, *ears, blade)
     part("trigger", trig)

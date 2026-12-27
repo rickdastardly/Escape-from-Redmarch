@@ -1682,11 +1682,22 @@ pub fn animate_view_model(
         let mut t = Transform { translation: hip.translation.lerp(ads.translation, a), rotation: hip.rotation.slerp(ads.rotation, a), ..default() };
         // The way up to the eye isn't a straight line: it dips into the shoulder first.
         let mid = 4.0 * a * (1.0 - a);
-        t.translation += Vec3::new(0.0, -0.013, 0.012) * mid;
+        t.translation += Vec3::new(0.004, -0.013, 0.012) * mid;
+        // Alive, even standing still: your chest lifts it and lets it down, never twice quite the
+        // same. Looking at your feet brings it in to you; looking up, it hangs a little lower.
+        if kind.is_gun() {
+            let loose = 1.0 - 0.88 * a;
+            let now = time.elapsed_secs();
+            let chest = (now * 1.45).sin() * 0.75 + (now * 0.83 + 1.3).sin() * 0.35;
+            t.translation += Vec3::new((now * 0.61).sin() * 0.0009, chest * 0.0021, (now * 1.45 - 0.9).sin() * 0.0011) * loose;
+            t.rotation *= Quat::from_euler(EulerRot::XYZ, chest * 0.0042 * loose, (now * 0.53 + 2.0).sin() * 0.003 * loose, (now * 0.71).sin() * 0.005 * loose);
+            let look = pitch.clamp(-1.2, 1.2);
+            t.translation += Vec3::new(0.0, -0.020 * look.max(0.0) + 0.012 * look.min(0.0), -0.030 * look.min(0.0)) * (1.0 - a);
+        }
         // Everything the springs have to say.
         let rig = &hands.rig;
         t.translation += rig.carry.x + rig.push.x * Vec3::new(1.0, 1.0, 1.0 - 0.25 * a);
-        t.rotation *= Quat::from_rotation_z(rig.roll.x + 0.05 * mid);
+        t.rotation *= Quat::from_rotation_z(rig.roll.x + 0.10 * mid);
         // Carried low across the body while running (or building), easing in and out.
         let low = if build.active { 1.0 } else { hands.run };
         if low > 0.001 {

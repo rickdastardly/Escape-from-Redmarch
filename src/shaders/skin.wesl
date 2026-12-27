@@ -49,6 +49,8 @@ fn fragment(
     var tag = 0u;
 @if(VERTEX_OUTPUT_INSTANCE_INDEX) {
     tag = get_tag(in.instance_index);
+    // (With this bit it's a pair of arms of your own, and says something else: see steady.rs.)
+    tag = select(tag, 0u, (tag & 0x40000000u) != 0u);
 }
     let own = vec4<f32>(f32(tag & 255u), f32((tag >> 6u) & 255u), f32((tag >> 12u) & 255u), f32((tag >> 16u) & 255u)) / 255.0;
 

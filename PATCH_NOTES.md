@@ -6,9 +6,19 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ### 27 Dec: the next build
 
+**How it looks**
+
+- **Every gun has a new finish.** Steel is dark and oiled with the odd rub down to bright metal, plastic is matt with a grain to it, wood is wood, and dirt sits in the corners. The more worn a gun is, the more of it you see along its edges.
+- **New wood** on the RPK-74, Saiga-12, AKS-74U, Stechkin, No. 4 and M1911: laminated birch on the Russian ones, walnut on the others. Nothing's cherry red any more.
+- **Makers' marks.** The M4A1, L85A2, MP5, Sterling, No. 4 and M1911 have their calibre and a serial number stamped on them, and safe, semi and auto are marked round the M4A1's selector.
+- **Colder light and more contrast**, and a crisper picture.
+- **It's cloudy more often than not now**, the first morning included. Settings, Sky has "Clear" if you'd rather have the sun.
+- **The gun in your hands breathes with you.** It rises and falls with your chest, comes in close when you look at your feet, and rolls into your shoulder on its way up to your eye.
+
 **Put right**
 
 - **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.
+- **The gun in your hands looks as worn as it is.** It could come out rusty when it was as good as new, and change as you moved.
 - **Grass next to a floor you've laid doesn't flicker**, and the patch you're standing in doesn't blink out while you lay it.
 
 **How things move**

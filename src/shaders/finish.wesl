@@ -74,7 +74,7 @@ fn fragment(
     var albedo = pbr_input.material.base_color.rgb;
     var rough = pbr_input.material.perceptual_roughness;
     var metal = pbr_input.material.metallic;
-    let worn = f32(get_tag(in.instance_index) & 255u) / 255.0;
+    let worn = f32((get_tag(in.instance_index) >> 24u) & 63u) / 63.0;
 
     // Where this is on the gun, in metres, whichever way it's held and however small it's drawn.
     let m = get_world_from_local(in.instance_index);
@@ -91,6 +91,26 @@ fn fragment(
     let wood = (1.0 - steel) * smoothstep(0.40, 0.62, warm) * smoothstep(0.008, 0.03, albedo.r);
     let plastic = (1.0 - steel) * (1.0 - wood);
 
+    // What tools/wear_guns.py marked: how far this sticks out for things to rub, and how tucked away
+    // it is. A picture it hasn't been over is 1 everywhere.
+    let mark = select(pbr_input.material.base_color.a, 0.5, pbr_input.material.base_color.a > 0.96);
+    let edge = saturate((mark - 0.5) * 2.5);
+    let tucked = saturate(1.0 - mark * 2.0);
+
+    // Moulded black is a dark grey you can see the shape of, never a hole in the picture.
+    albedo = max(albedo, vec3<f32>(0.0500, 0.0492, 0.0482) * plastic * how.x);
+    rough = mix(rough, max(rough, 0.56), plastic * how.x);
+    // Nor is blacked steel: oxide gives some of the light back, a touch blue.
+    // (And where a maker drew a neat white line along every edge, take it off: ours comes below, and
+    // it's never neat.)
+    let neat = steel * how.z * smoothstep(0.055, 0.12, grey);
+    albedo = mix(albedo, vec3<f32>(0.070, 0.071, 0.074), neat * how.x);
+    albedo = mix(albedo, albedo * 0.85 + vec3<f32>(0.098, 0.099, 0.102), steel * how.x);
+    metal = mix(metal, max(metal, 0.94), steel * how.x);
+    rough = mix(rough, clamp(rough, 0.40, 0.58), steel * how.x);
+    // Stocks are walnut, birch and beech in old varnish. None of them are red.
+    albedo = mix(albedo, vec3<f32>(albedo.r * 0.95, max(albedo.g, albedo.r * 0.47), max(albedo.b, albedo.r * 0.19)), wood * 0.85 * how.x);
+
     // Handling: broad patches that hands and slings have polished, and oil that's crept and dried.
     let hands = lumps(p * 26.0) * 0.6 + lumps(p * 71.0 + 5.0) * 0.4;
     let oil = smoothstep(0.52, 0.74, lumps(p * 47.0 + 19.0) * 0.65 + lumps(p * 160.0) * 0.35);
@@ -106,12 +126,26 @@ fn fragment(
     rough += how.x * (tooth * 0.16 + mottle * 0.14 + (0.5 - hands) * mix(0.30, 0.20, wood) - oil * (0.13 * steel + 0.05 * plastic));
     albedo = max(mix(albedo, mix(vec3<f32>(grey), albedo, 1.35) * 0.82, wood * how.x), vec3<f32>(0.004));
     // Hand-rubbed wood is deeper in colour where it's darker, not greyer.
-    albedo = mix(albedo, albedo * mix(vec3<f32>(1.0, 0.86, 0.72), vec3<f32>(1.04, 1.02, 0.98), hands), wood * 0.7 * how.x);
+    albedo = mix(albedo, albedo * mix(vec3<f32>(0.90, 0.84, 0.76), vec3<f32>(1.06, 1.04, 1.0), hands), wood * 0.7 * how.x);
+
+    // The lines a cutter or a belt left, along the length of it.
+    let drawn = (lumps(p * vec3<f32>(1500.0, 1500.0, 38.0)) - 0.5) * seen(0.0007, px);
+    rough += how.x * steel * drawn * 0.16;
+
+    // You can feel both: the pebble of moulded plastic and the tooth of blasted steel.
+    if (px < 0.0008) {
+        let at = p * mix(1350.0, 2100.0, steel);
+        let here = lumps(at);
+        let slope = vec3<f32>(lumps(at + vec3<f32>(0.35, 0.0, 0.0)), lumps(at + vec3<f32>(0.0, 0.35, 0.0)), lumps(at + vec3<f32>(0.0, 0.0, 0.35))) - here;
+        let world = m[0].xyz * slope.x + m[1].xyz * slope.y + m[2].xyz * slope.z;
+        let felt = (world - ng * dot(world, ng)) / sqrt(size2);
+        pbr_input.N = normalize(pbr_input.N - felt * how.x * seen(0.0009, px) * (0.55 * plastic + 0.16 * steel) * (1.0 - 0.5 * hands));
+    }
 
     // Dirt gathers where the light doesn't reach.
     let shade = 1.0 - saturate(dot(pbr_input.diffuse_occlusion, vec3<f32>(0.3333)));
     let bent = 1.0 - saturate(dot(pbr_input.N, ng));
-    let dirt = saturate(shade * 1.1 + bent * 0.9 - 0.12) * (0.35 + 0.65 * lumps(p * 210.0)) * (0.35 + 0.65 * worn);
+    let dirt = saturate(shade * 1.1 + bent * 0.9 * (1.0 - edge) + tucked * 0.8 - 0.12) * (0.35 + 0.65 * lumps(p * 210.0)) * (0.35 + 0.65 * worn);
     albedo = mix(albedo, vec3<f32>(0.030, 0.026, 0.020), dirt * 0.55 * how.x);
     rough = mix(rough, 0.86, dirt * 0.6 * how.x);
 
@@ -127,6 +161,14 @@ fn fragment(
         albedo = mix(albedo, mix(albedo * 1.7 + 0.015, vec3<f32>(0.42, 0.41, 0.39), steel), cut * mix(0.30, 0.62, steel));
         rough = mix(rough, mix(0.72, 0.30, steel), cut * 0.7);
     }
+
+    // Edges go first: through to bright steel, to pale scuffed plastic, or to the raw wood.
+    let ragged = lumps(p * 170.0 + 11.0) * 0.50 + lumps(p * 620.0) * 0.32 * mid + 0.16 * (1.0 - mid) + hands * 0.40 - 0.61;
+    let spent = sqrt(worn);
+    let bare = smoothstep(0.98 - 0.72 * spent, 1.14 - 0.66 * spent, edge + ragged * 0.95) * smoothstep(0.03, 0.12, edge) * how.x;
+    albedo = mix(albedo, steel * vec3<f32>(0.37, 0.36, 0.345) + plastic * (albedo * 1.8 + 0.022) + wood * (albedo * 1.9 + vec3<f32>(0.05, 0.032, 0.016)), bare * mix(0.60, 0.82, steel));
+    rough = mix(rough, mix(mix(0.50, 0.66, wood), 0.34, steel), bare * 0.8);
+    metal = mix(metal, 1.0, bare * steel);
 
     // Let go: rust, first as freckles and then in blooms.
     let neglect = smoothstep(0.50, 1.0, worn) * steel * how.y;

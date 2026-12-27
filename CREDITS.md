@@ -128,6 +128,7 @@ Guns (`assets/guns/`, normalised by `tools/build_gun.py`; item pictures rendered
 - VSS: "VSS Vintorez" by Artem Goyko, https://sketchfab.com/3d-models/vss-vintorez-18e1f60286d346728f650984f4ae70aa
 - PM pistol: "Makarov pistol" by FractalStructure, https://sketchfab.com/3d-models/makarov-pistol-706d9e315ed44f8ab140beb9c8325b4b
 - RPK-74, Saiga-12 and PP-19-01: made by us out of the pieces of the AK-74M above, reshaped, with new wood (`tools/build_family.py`). Stechkin APS: the same, from the PM pistol above.
+- All of them, and the AKM kit, have been changed by us since: worn edges and dirt worked into their pictures (`tools/wear_guns.py`) and new wood on some (`tools/make_wood.py`).
 
 The other downloads (more guns, pistols, tools) are listed with their licences in `docs/MODEL_SHORTLIST.md` and get credited here as each one goes into the game.
 
