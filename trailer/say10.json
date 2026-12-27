@@ -401,6 +401,7 @@
   {
    "at": "53:2",
    "shot": "hook_rounds",
+   "speed": 0.65,
    "until": "55:3",
    "zoom": [
     1.35,
