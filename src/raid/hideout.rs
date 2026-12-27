@@ -7,7 +7,7 @@
 
 #![allow(deprecated)]
 
-use super::{Ask, Raids, ask};
+use super::{Ask, Raids, ask, market::{Deal, STALLS}};
 use crate::{
     fonts,
     items::{Grid, Inventory, ItemId, ItemId::*},
@@ -106,7 +106,7 @@ impl Spot {
                 step(&[(MetalParts, 40), (SampleCase, 1), (GeigerCounter, 1), (WaterFilter, 2)], &[(Generator, 2), (Water, 2)], "Adrenaline and injectors"),
             ] },
             Intel => const { &[
-                step(&[(Wood, 40), (HandRadio, 1), (Batteries, 2)], &[], "Four ways out on every raid, not three"),
+                step(&[(Wood, 40), (HandRadio, 1), (Batteries, 2)], &[], "Four ways out on every raid, not three, and better prices"),
                 step(&[(IntelFolder, 2), (HandPhone, 2), (CircuitBoard, 2), (CopperWire, 3)], GEN, "Five ways out"),
                 step(&[(IntelFolder, 4), (LaptopComputer, 1), (HardDrive, 2), (CodeBook, 1)], &[(Generator, 3)], "Every way out there is"),
             ] },
@@ -292,6 +292,10 @@ pub enum Press {
     Shut,
     Look(Spot),
     Do(Work),
+    /// The traders, one of them, and something bought or sold.
+    Trade,
+    Stall(u8),
+    Deal(Deal),
 }
 
 /// Text that counts down to a time on the server's clock.
@@ -330,9 +334,12 @@ pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, scrolls: &mut c
     raids.said = None;
     match p {
         Press::Open => raids.looking = Some(raids.looking.unwrap_or(Spot::Workbench)),
-        Press::Shut => raids.looking = None,
+        Press::Shut => (raids.looking, raids.at) = (None, None),
         Press::Look(s) => (raids.looking, scrolls.0[5]) = (Some(s), 0.0),
         Press::Do(w) => if let Some(l) = line { ask(l, &Ask::Work(w)) },
+        Press::Trade => raids.at = Some(raids.at.unwrap_or(STALLS[0].who)),
+        Press::Stall(s) => (raids.at, scrolls.0[6], scrolls.0[7]) = (Some(s), 0.0, 0.0),
+        Press::Deal(d) => if let Some(l) = line { ask(l, &Ask::Deal(d)) },
     }
 }
 
@@ -362,11 +369,11 @@ pub fn tick(raids: Res<Raids>, mut menu: ResMut<Menu>, mut texts: Query<(&Until,
 
 const SHORT: Color = Color::srgb(0.80, 0.42, 0.34);
 
-fn press(p: &mut ChildSpawnerCommands, label: &str, w: Option<Work>) {
+pub fn press(p: &mut ChildSpawnerCommands, label: &str, w: Option<Press>) {
     let look = (Node { padding: UiRect::axes(px(16), px(6)), border: UiRect::left(px(3)), flex_shrink: 0.0, ..default() }, BorderColor::all(Color::NONE));
     let text = |c| (Text::new(label), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(1.5), TextColor(c));
     match w {
-        Some(w) => p.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Hide(Press::Do(w)), BackgroundColor(Color::NONE), look)).with_child(text(ACCENT)),
+        Some(w) => p.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Hide(w), BackgroundColor(Color::NONE), look)).with_child(text(ACCENT)),
         None => p.spawn(look).with_child(text(DIM.with_alpha(0.45))),
     };
 }
@@ -444,7 +451,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
                 let may = hide.may(Work::Build(on), inv, stash, now);
                 p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|r| {
                     r.spawn(small(format!("Level {}: {}", level + 1, next.gives), INK));
-                    press(r, if level == 0 { "BUILD" } else { "BUILD UP" }, may.is_ok().then_some(Work::Build(on)));
+                    press(r, if level == 0 { "BUILD" } else { "BUILD UP" }, may.is_ok().then_some(Press::Do(Work::Build(on))));
                 });
                 needs(p, next.needs, inv, stash, true);
                 for (o, l) in next.after.iter().filter(|(o, l)| hide.level(*o) < *l) {
@@ -455,7 +462,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
                 rule(p);
                 p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|r| {
                     r.spawn(small(format!("Petrol for {} hours, of {}. You have {} jerrycans, {CAN} hours each.", hide.fuel, hide.tank(), have(FuelCan, inv, stash)), INK));
-                    press(r, "FILL UP", hide.may(Work::Fuel, inv, stash, now).is_ok().then_some(Work::Fuel));
+                    press(r, "FILL UP", hide.may(Work::Fuel, inv, stash, now).is_ok().then_some(Press::Do(Work::Fuel)));
                 });
             }
             if on == Spot::Water && level > 0 {
@@ -467,7 +474,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
                         Some(t) => r.spawn((Until(t, "Another in "), Text::default(), fonts::regular(15.0), TextColor(DIM))),
                         None => r.spawn(small("Full".into(), DIM)),
                     };
-                    press(r, "TAKE", (n > 0).then_some(Work::Take(on)));
+                    press(r, "TAKE", (n > 0).then_some(Press::Do(Work::Take(on))));
                 });
             }
             if let Some(j) = hide.job(on) {
@@ -480,7 +487,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
                     } else {
                         r.spawn((Until(j.done, ""), Text::default(), fonts::regular(15.0), TextColor(DIM)));
                     }
-                    press(r, "TAKE", done.then_some(Work::Take(on)));
+                    press(r, "TAKE", done.then_some(Press::Do(Work::Take(on))));
                 });
                 p.spawn((Node { height: px(2), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)))).with_child((Filling(j.done, j.secs), Node { height: percent(100), ..default() }, BackgroundColor(ACCENT)));
             }
@@ -501,7 +508,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
                                 needs(r, c.needs, inv, stash, false);
                                 let power = if c.power > 0 { format!("   {} h petrol", c.power) } else { String::new() };
                                 r.spawn((small(format!("{}{power}", long(c.secs as u64)), DIM), Node { flex_shrink: 0.0, ..default() }));
-                                press(r, "MAKE", hide.may(w, inv, stash, now).is_ok().then_some(w));
+                                press(r, "MAKE", hide.may(w, inv, stash, now).is_ok().then_some(Press::Do(w)));
                             } else {
                                 r.spawn(small(format!("Level {}", c.level), DIM));
                             }

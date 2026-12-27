@@ -30,7 +30,9 @@ use crate::{
 use bevy::{input::InputSystems, platform::collections::HashMap, prelude::*};
 use serde::{Deserialize, Serialize};
 
+pub mod errands;
 pub mod hideout;
+pub mod market;
 mod trial;
 pub use trial::plugin as trial;
 
@@ -73,6 +75,8 @@ pub enum Ask {
     Door(Stocked, bool),
     /// Something in the hideout, out of a raid.
     Work(hideout::Work),
+    /// Something bought or sold.
+    Deal(market::Deal),
 }
 
 /// How a raid went for somebody.
@@ -98,7 +102,7 @@ pub struct Result {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tell {
     /// How things stand, out of a raid. `open`: whether there's a raid to be let into.
-    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, now: u64 },
+    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, now: u64 },
     /// Not just now, and why.
     Wait(String),
     Begin { at: [f32; 3], yaw: f32, exits: Vec<[f32; 2]>, left: f32, time: f32 },
@@ -173,6 +177,9 @@ pub struct Raids {
     hide: hideout::Hideout,
     pub looking: Option<hideout::Spot>,
     ahead: f64,
+    /// What you've bought and sold, and the trader you're with.
+    deals: market::Dealings,
+    pub at: Option<u8>,
     exits: Vec<Vec2>,
     /// Seconds until it closes.
     left: f32,
@@ -193,6 +200,11 @@ pub struct Raids {
 }
 
 impl Raids {
+    /// Whether there's something to collect for one of Rowan's tasks.
+    pub fn owed(&self) -> bool {
+        self.deals.owed()
+    }
+
     /// Whether there are raids to go on.
     pub fn there(&self) -> bool {
         self.call.is_some()
@@ -383,7 +395,7 @@ fn hear(
             }
         };
         match t {
-            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, now } => {
+            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, now } => {
                 reserve_uids_above(top(&mine).max(stash.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0)));
                 let held = ui.held.take();
                 drop(held);
@@ -398,7 +410,7 @@ fn hear(
                     b.grid = stash.clone();
                 }
                 raids.stash = Some(stash);
-                raids.hide = hide;
+                (raids.hide, raids.deals) = (hide, deals);
                 raids.set_clock(now);
                 raids.waiting = false;
                 if raids.inside && !raids.dead {
@@ -857,7 +869,7 @@ mod tests {
             let s = serde_json::to_string(a).unwrap();
             assert_eq!(serde_json::to_string(&serde_json::from_str::<Ask>(&s).unwrap()).unwrap(), s);
         }
-        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), now: 7 };
+        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), now: 7 };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::to_string(&serde_json::from_str::<Tell>(&s).unwrap()).unwrap(), s);
         // Nobody can say that something is "not a number" of anything.

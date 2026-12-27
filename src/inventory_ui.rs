@@ -769,7 +769,7 @@ pub struct Scroller(pub usize);
 /// How far down each list has been rolled (0 crafting, 1 a trader's goods, 2 yours for sale, 3 what you carry), so
 /// it stays put when it's rebuilt.
 #[derive(Resource, Default)]
-pub struct Scrolls(pub [f32; 6]);
+pub struct Scrolls(pub [f32; 8]);
 
 /// The crafting panel: headings to pick from, then a card per recipe, or per worn thing to mend.
 fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f32, near: Near) {

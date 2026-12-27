@@ -834,11 +834,14 @@ pub(crate) fn place_name(at: Vec2) -> String {
 }
 
 /// Out of a raid: how the last one went, what you've got on, and the way in.
-fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, down: f32) {
+fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer) {
     use crate::raid::Link;
     let up = raids.link == Link::Up && !raids.name.is_empty();
+    if let (true, Some(who)) = (up, raids.at) {
+        return crate::raid::market::page(root, raids, inv, who, scrolls, art);
+    }
     if let (true, Some(on)) = (up, raids.looking) {
-        return crate::raid::hideout::page(root, raids, inv, on, down);
+        return crate::raid::hideout::page(root, raids, inv, on, scrolls.0[5]);
     }
     let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c), Node { max_width: px(470), margin: UiRect::new(px(4), px(0), px(0), px(6)), ..default() });
     root.spawn((
@@ -849,7 +852,7 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
         p.spawn((Text::new("ONLINE"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK)));
         let how = match &raids.link {
             Link::Up if up && raids.tally[0] == 0 => format!("{}   No raids yet", raids.name),
-            Link::Up if up => format!("{}   {} raids, out of {} of them, {} killed", raids.name, raids.tally[0], raids.tally[1], raids.tally[2]),
+            Link::Up if up => format!("{}   Raids {}   Got out {}   Kills {}", raids.name, raids.tally[0], raids.tally[1], raids.tally[2]),
             Link::Down(why) => why.clone(),
             _ => "Getting through to the server...".into(),
         };
@@ -860,6 +863,10 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
             big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "ENTER THE CITY" }, Btn::Enter);
             big_button(p, "STASH AND GEAR", Btn::Stash);
             big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout::Press::Open));
+            big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout::Press::Trade));
+        }
+        if up && raids.owed() {
+            p.spawn(small("Rowan owes you for a task.".into(), ACCENT));
         }
         if let Some(s) = &raids.said {
             p.spawn(small(s.clone(), ACCENT));
@@ -951,7 +958,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>)) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>)) {
     if !menu.dirty {
         return;
     }
@@ -1052,7 +1059,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             });
         }
         Screen::Online => {
-            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, scrolls.0[5]));
+            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, &scrolls, &art));
         }
         Screen::Paused => {
             let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
