@@ -331,7 +331,7 @@ pub struct Settings {
     pub textures: u8,
     /// Overcast HDRI sky (off: clear procedural sky).
     pub overcast: bool,
-    /// Some days are cloudy and most aren't, whatever `overcast` says.
+    /// Most days are cloudy and some aren't, whatever `overcast` says.
     pub weather: bool,
     pub ambient_occlusion: bool,
     pub reflections: bool,

@@ -6,6 +6,17 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ### 27 Dec: the next build
 
+**How it looks**
+
+- **Every gun has a new finish.** Steel is dark and oiled with the odd rub down to bright metal, plastic is matt with a grain to it, wood is wood, and dirt sits in the corners. The more worn a gun is, the more of it you see along its edges.
+- **The M4A1 and MP5 have been reshaped.** The M4A1 has a railed handguard with ribbed covers and a proper grip pattern. The MP5 has its wide, grooved handguard, and a grip that fits your hand.
+- **New inventory pictures** of every gun, taken from the guns as they look now.
+- **New wood** on the RPK-74, Saiga-12, AKS-74U, Stechkin, No. 4 and M1911: laminated birch on the Russian ones, walnut on the others. Nothing's cherry red any more.
+- **Makers' marks.** The M4A1, L85A2, MP5, Sterling, No. 4 and M1911 have their calibre and a serial number stamped on them, and safe, semi and auto are marked round the M4A1's selector.
+- **Colder light and more contrast**, and a crisper picture.
+- **It's cloudy more often than not now**, the first morning included. Settings, Sky has "Clear" if you'd rather have the sun.
+- **The gun in your hands breathes with you.** It rises and falls with your chest, comes in close when you look at your feet, and rolls into your shoulder on its way up to your eye.
+
 **Things to find**
 
 - **97 new things to find**, each with its own picture, its own shape when it's lying about, and something written about it. Bolts, planks, pipe and cement; fuses, relays, processors and memory; syringes, antibiotics and a microscope; tea, sugar and bleach; pipe wrenches, bolt cutters and socket sets; sealed orders, microfilm, pearls and an enamelled egg.
@@ -31,10 +42,15 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **No more tasks that finish themselves.** A new game used to hand you 500 experience for a radio job that didn't exist yet, which took you straight to level 2.
 - **You can pick what's on a desk.** Looking at something small on top of a desk or a cabinet gets you that, not the drawers.
 - **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.
+- **The gun in your hands looks as worn as it is.** It could come out rusty when it was as good as new, and change as you moved.
+- **The L1A1's stock isn't black.** Half of it was inside out, so no light fell on it. Four bags and rigs, a hose and a compass had the same trouble.
+- **Bags on the ground look like bags.** Their straps hang down instead of standing up as if somebody were in them, and twelve of them have a back now, so you can't see inside.
+- **Your left hand holds the MP5 by its handguard**, not by the front sight.
 - **Grass next to a floor you've laid doesn't flicker**, and the patch you're standing in doesn't blink out while you lay it.
 
 **How things move**
 
+- **Cocking the MP5 and L1A1 looks right.** Your hand comes up from below to the handle, and your sleeve doesn't cross your eyes.
 - **Eating and drinking has something to see for all of it.** You bite, chew and tip up whatever it is, and it's the thing itself in your hand.
 - **A hammer in your hand while you build**, and it comes down when something goes up.
 - **Storage boxes open.** The lid lifts, you can see there are things in it, and it drops shut behind you.

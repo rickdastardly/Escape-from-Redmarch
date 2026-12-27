@@ -3,7 +3,7 @@
 //! camera: HDR, AgX, ambient occlusion, screen-space reflections and volumetric fog.
 
 use bevy::{
-    anti_alias::{fxaa::Fxaa, taa::TemporalAntiAliasing},
+    anti_alias::{contrast_adaptive_sharpening::ContrastAdaptiveSharpening, fxaa::Fxaa, taa::TemporalAntiAliasing},
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     core_pipeline::prepass::{DeferredPrepass, DepthPrepass, NormalPrepass},
@@ -111,7 +111,8 @@ pub struct Weather {
 
 /// It turns at midnight, when there's least to see of it. Everybody in a shared world has the same.
 fn turn_weather(settings: Res<crate::settings::Settings>, clock: Res<DayClock>, mut weather: ResMut<Weather>) {
-    let grey = clock.day > 1 && crate::carpentry::chance(clock.day, 1987) < 0.30;
+    // Grey more often than not, and always on the first morning: it's that sort of place.
+    let grey = clock.day <= 1 || crate::carpentry::chance(clock.day, 1987) < 0.62;
     let overcast = if settings.weather { grey } else { settings.overcast };
     if weather.overcast != overcast {
         weather.overcast = overcast;
@@ -170,8 +171,8 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
     ));
 }
 
-/// The colour grade: muted, like somewhere it's rained on for thirty years, with extra contrast (`punch`, 0 to 1) on cloudy days
-/// and hardly any at night, so that dark places stay readable. The contrast is a power curve around
+/// The colour grade: muted, like somewhere it's rained on for thirty years, a little cold, with extra contrast (`punch`, 0 to 1) on
+/// cloudy days and hardly any at night, so that dark places stay readable. The contrast is a power curve around
 /// a mid tone. Bevy's own `contrast` takes the same amount of light off every pixel, which turned
 /// everything below 4% grey, such as a shaded plinth, pure black.
 ///
@@ -181,14 +182,14 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
 /// `cold` (0 to 1) turns the light blue for cloudy nights, whose sky is a grey photo. It never quite
 /// reaches a neutral 0, because switching the white balance on and off rebuilds the shader.
 fn grading(punch: f32, cold: f32) -> ColorGrading {
-    const MID: f32 = 0.3;
+    const MID: f32 = 0.32;
     let power = 1.0 + 0.40 * punch;
     let gain = MID.powf(1.0 / power - 1.0);
-    let all = ColorGradingSection { saturation: 0.97 - 0.17 * punch.min(1.0), gamma: 1.0 / power, gain, ..default() };
+    let all = ColorGradingSection { saturation: 0.97 - 0.22 * punch.min(1.0), gamma: 1.0 / power, gain, ..default() };
     // Shade under a clear sky is lit by nothing but blue, and black steel and tarmac went navy in it.
     // The eye allows for that, so take some of it out. (Moonlight stays blue.)
     let shade = ColorGradingSection { saturation: 0.97 - 0.5 * punch.min(1.0), ..all };
-    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.98, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
+    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.96, exposure: -0.04 * punch.min(1.0), temperature: -0.0001 - 0.013 * punch.min(1.0) - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
 }
 
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
@@ -214,6 +215,8 @@ pub fn camera_components() -> impl Bundle {
             TemporalAntiAliasing::default(),
             Bloom { intensity: 0.08, ..Bloom::NATURAL },
             grading(1.0, 0.0),
+            // Smoothing from frame to frame takes the edge off fine detail; this gives it back.
+            ContrastAdaptiveSharpening { enabled: true, sharpening_strength: 0.35, denoise: false },
             Vignette { intensity: 0.18, radius: 0.95, smoothness: 3.5, ..default() },
             DistanceFog {
                 color: Color::NONE,

@@ -508,9 +508,11 @@ fn overhand() -> Quat {
     Quat::from_euler(EulerRot::YXZ, -0.9, 0.4, -1.3)
 }
 
-/// The hand turned palm in, to hook a handle on the gun's left side.
+/// The hand turned palm in, to hook a handle on the gun's left side. Your wrist does the turning:
+/// the elbow stays low, or your sleeve would go right across your eyes.
 fn sideways() -> Quat {
-    Quat::from_rotation_z(-0.9) * Quat::from_rotation_x(0.25)
+    let forearm = Vec3::new(-0.10, -0.27, 0.957).normalize();
+    Quat::from_rotation_arc(forearm, Vec3::new(-0.27, -0.56, 0.78).normalize()) * Quat::from_axis_angle(forearm, -0.9)
 }
 
 /// How a gun is brought up and tipped over to get at the magazine.
@@ -541,7 +543,7 @@ fn to_bolt(w: &Works) -> (Vec3, Vec3) {
     if w.pistol() {
         (Vec3::new(-0.07, 0.055, -0.03), Vec3::new(0.22, 0.42, 0.18))
     } else if w.by == By::Left {
-        (Vec3::new(-0.03, 0.09, -0.05), Vec3::new(0.26, -0.18, -0.42))
+        (Vec3::new(-0.05, 0.06, -0.05), Vec3::new(0.24, -0.18, -0.30))
     } else {
         let tip = Vec3::new(0.22, -0.16, 0.42);
         if w.hold.z > 0.0 { (held_up(w.bolt, tip, Vec3::new(0.02, -0.20, -0.52)), tip) } else { (Vec3::new(-0.10, 0.06, -0.055), tip) }

@@ -4,7 +4,7 @@
 //! bright metal, oil where hands have been, pores and varnish in wood, dirt in the corners, and
 //! rust when it's been let go. How much of each follows the condition the gun's in.
 
-use crate::{guns::{GunKit, PlayerGun}, items::Inventory};
+use crate::{guns::{GunKit, PlayerGun}, items::Inventory, steady::WORN};
 use bevy::{
     asset::embedded_asset,
     ecs::query::QueryData,
@@ -20,7 +20,8 @@ type GunMaterial = ExtendedMaterial<StandardMaterial, Finish>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 struct Finish {
-    /// x: how strongly it all shows. y: how readily it rusts.
+    /// x: how strongly it all shows. y: how readily it rusts. z: 1 if its maker drew a white line
+    /// round every edge, which comes off.
     #[uniform(100)]
     how: Vec4,
 }
@@ -62,7 +63,7 @@ impl MadeOfItem<'_, '_> {
     /// Make another piece of the same stuff, as worn as this one.
     pub fn put_on(&self, other: &mut EntityCommands) {
         match self.done {
-            Some((m, worn)) => other.insert((m.clone(), worn.clone())),
+            Some((m, worn)) => other.insert((m.clone(), MeshTag::new(worn.value & WORN))),
             None => other.insert(MeshMaterial3d(self.plain())),
         };
     }
@@ -74,6 +75,11 @@ struct Mine(Entity);
 
 /// How worn, out of 255, a gun in perfect order looks: it's still been carried.
 const FRESH: u32 = 40;
+
+/// That as it goes in a piece's tag. The rest of the tag is `steady.rs`'s.
+fn tagged(worn: u32) -> u32 {
+    worn.min(255) >> 2 << 24
+}
 
 pub struct FinishPlugin;
 
@@ -120,13 +126,14 @@ fn put_on(
             .or_insert_with(|| {
                 // The late ones are alloy and plastic: they scratch, but there's not much to rust.
                 let alloy = m.0.path().is_some_and(|p| ["m4.glb", "l85.glb", "attachments.glb"].iter().any(|n| p.path().ends_with(n)));
-                guns.add(GunMaterial { base: base.clone(), extension: Finish { how: Vec4::new(1.0, if alloy { 0.15 } else { 1.0 }, 0.0, 0.0) } })
+                let lined = m.0.path().is_some_and(|p| ["ak74m.glb", "rpk74.glb", "saiga12.glb", "vityaz.glb"].iter().any(|n| p.path().ends_with(n)));
+                guns.add(GunMaterial { base: base.clone(), extension: Finish { how: Vec4::new(1.0, if alloy { 0.15 } else { 1.0 }, lined as u8 as f32, 0.0) } })
             })
             .clone();
         // Other people's have seen some use, no two the same amount.
         let worn = if mine { FRESH } else { 70 + (kit.index_u32().wrapping_mul(2_654_435_761) >> 25) };
         let mut c = commands.entity(e);
-        c.remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(gun), Before(m.0.clone()), MeshTag::new(worn)));
+        c.remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(gun), Before(m.0.clone()), MeshTag::new(tagged(worn))));
         if mine {
             c.insert(Mine(kit));
         }
@@ -145,7 +152,8 @@ fn wear(inv: Res<Inventory>, kits: Query<&GunKit>, mut mine: Query<(&Mine, &mut 
     *last = now;
     for (m, mut tag) in &mut mine {
         if kits.get(m.0).is_ok_and(|k| k.gun == it.id) {
-            tag.set_if_neq(MeshTag::new(worn));
+            let rest = tag.value & !WORN;
+            tag.set_if_neq(MeshTag::new(rest | tagged(worn)));
         }
     }
 }
@@ -153,5 +161,5 @@ fn wear(inv: Res<Inventory>, kits: Query<&GunKit>, mut mine: Query<(&Mine, &mut 
 /// A piece that's been given its finish, for trying what looks for parts on.
 #[cfg(test)]
 pub fn finished() -> impl Bundle {
-    (Before(default()), MeshMaterial3d::<GunMaterial>(default()), MeshTag::new(FRESH))
+    (Before(default()), MeshMaterial3d::<GunMaterial>(default()), MeshTag::new(tagged(FRESH)))
 }
