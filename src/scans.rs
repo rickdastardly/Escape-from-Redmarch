@@ -31,7 +31,7 @@ pub struct Car {
     bonnet: f32,
     /// Still has windows: a second primitive in the mesh.
     glass: bool,
-    loot: (u8, u8, LootTable),
+    pub loot: (u8, u8, LootTable),
 }
 
 const fn car(id: &'static str, label: &'static str, body: Vec3, bonnet: f32, glass: bool, loot: (u8, u8, LootTable)) -> Car {

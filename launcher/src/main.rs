@@ -185,7 +185,11 @@ impl Launcher {
         self.film = None;
         self.ended = None;
         // (Handed over where nobody else on this computer can read it, and not on the command line.)
-        let way = world.and_then(|w| Some(look(&self.known).pass.as_ref()?.way_in(w))).into_iter().flatten();
+        let way: Vec<_> = match (&look(&self.known).pass, world) {
+            (Some(p), Some(w)) => p.way_in(w).into(),
+            (Some(p), None) => p.way_out().into(),
+            (None, _) => Vec::new(),
+        };
         match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).envs(way).spawn() {
             Ok(c) => {
                 self.game = Some((c, Instant::now()));

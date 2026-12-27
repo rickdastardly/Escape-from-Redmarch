@@ -30,17 +30,22 @@ fn asked() -> Option<(u64, f32)> {
 fn dry() -> Option<(String, String)> {
     let v = std::env::var("HOLDOUT_MONKEY").ok()?;
     let (a, only) = v.split_once(',').unwrap_or((&v, ""));
-    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo" | "beds" | "build").then(|| (a.to_string(), only.to_string()))
+    matches!(a, "tasks" | "walk" | "drive" | "drops" | "duo" | "beds" | "build" | "raid").then(|| (a.to_string(), only.to_string()))
+}
+
+/// Whether this is the server for online raids: a build of its own, unless it's been told to play.
+pub fn serving() -> bool {
+    cfg!(feature = "referee") && dry().is_none() && asked().is_none()
 }
 
 /// Whether it's one of the set rounds, which do their own saving.
 pub fn by_rote() -> bool {
-    dry().is_some()
+    dry().is_some() || serving()
 }
 
 /// Whether the game is playing itself, with nothing drawn.
 pub fn blind() -> bool {
-    asked().is_some() || dry().is_some()
+    asked().is_some() || dry().is_some() || serving()
 }
 
 /// The plugins, without a window or a graphics card if this is a monkey's run.
@@ -56,11 +61,14 @@ pub struct MonkeyPlugin;
 impl Plugin for MonkeyPlugin {
     fn build(&self, app: &mut App) {
         let (run, dry) = (asked(), dry());
-        if run.is_none() && dry.is_none() {
+        if !blind() {
             return;
         }
+        // (The server's one goes by the clock on the wall, and so does somebody playing on it.)
+        if (run.is_some() || dry.is_some()) && dry.as_ref().is_none_or(|d| d.0 != "raid") {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(STEP)));
+        }
         app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(STEP)))
             // What the player's card would say it can read.
             .insert_resource(bevy::image::CompressedImageFormatSupport(bevy::image::CompressedImageFormats::BC))
             .add_systems(Last, forget_pictures);
@@ -72,6 +80,11 @@ impl Plugin for MonkeyPlugin {
                 crate::dry_run::drive(app, secs.parse().unwrap_or(40.0), first.parse().unwrap_or(0))
             },
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
+            Some((how, part)) if how == "raid" => {
+                if crate::raid::OPEN {
+                    crate::raid::trial(app, part)
+                }
+            }
             Some((how, _)) if how == "beds" => crate::dry_run::beds(app),
             Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),
             Some((how, _)) if how == "build" => crate::dry_run::rethink(app),
@@ -89,14 +102,22 @@ impl Plugin for MonkeyPlugin {
     }
 }
 
-/// There's no graphics card to hand them to, so they'd fill the memory instead.
-fn forget_pictures(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<Assets<Image>>) {
+/// There's no graphics card to hand them to, so they'd fill the memory instead. (Nothing in the game
+/// looks at a picture again once it's made. Shapes are kept if they're marked as wanted.)
+fn forget_pictures(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<Assets<Image>>, mut shaped: MessageReader<AssetEvent<Mesh>>, mut shapes: ResMut<Assets<Mesh>>) {
     for e in events.read() {
-        if let AssetEvent::Added { id } = e
+        if let AssetEvent::Added { id } | AssetEvent::Modified { id } = e
             && let Some(i) = images.get_mut_untracked(*id)
-            && i.asset_usage == bevy::asset::RenderAssetUsages::RENDER_WORLD
         {
             i.data = None;
+        }
+    }
+    for e in shaped.read() {
+        if let AssetEvent::Added { id } | AssetEvent::Modified { id } = e
+            && let Some(m) = shapes.get_mut_untracked(*id)
+            && m.asset_usage == bevy::asset::RenderAssetUsages::RENDER_WORLD
+        {
+            _ = m.take_gpu_data();
         }
     }
 }

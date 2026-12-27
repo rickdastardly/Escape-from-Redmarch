@@ -36,6 +36,10 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Build the good stuff.** Sights out of an old camera or a microscope, night goggles out of a thermal core, suppressors out of pipe and an air filter, injectors out of what's in a laboratory.
 - **Eight more things to eat and drink**, from sardines to a day's rations. Eat and drink them like the rest.
 
+**Still being built**
+
+- **Online raids.** ONLINE is on the main menu, but it's locked for everybody until there's more of it. You'll go into a city with strangers, search it, and keep what you get out with. Single player and co-op are as they were.
+
 **Put right**
 
 - **Office chairs don't stick into the desks.** They're proper office chairs now, too.

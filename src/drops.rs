@@ -39,6 +39,12 @@ struct Lain;
 #[derive(Component)]
 pub struct Pack(Item);
 
+impl Pack {
+    pub fn item(&self) -> &Item {
+        &self.0
+    }
+}
+
 /// What can be seen of it, for telling when that changes.
 #[derive(Component)]
 struct Shown(Look);
@@ -131,7 +137,7 @@ impl Plugin for DropsPlugin {
 }
 
 /// Everything that's to go in one, in as few rows as it takes. (Nothing's ever left out.)
-fn hold_all(items: Vec<Item>) -> Grid {
+pub fn hold_all(items: Vec<Item>) -> Grid {
     let cells: usize = items.iter().map(|i| i.size()).map(|(w, h)| w as usize * h as usize).sum();
     let mut rows = (cells as f32 * 1.35 / 8.0).ceil().clamp(4.0, 60.0) as u8;
     loop {
@@ -147,7 +153,12 @@ fn bag(name: &str, at: Vec3, grid: Grid) -> impl Bundle {
     (Name::new(name.to_string()), Dropped, Transform::from_translation(at), Visibility::default(), LootBox { name: name.into(), grid, hidden: Vec::new(), search_t: 0.0 }, Interactable { kind: Interact::Loot, label: name.into(), radius: 0.6 })
 }
 
-const LOOSE: &str = "Dropped items";
+/// Something lying there that the raids' server knows about (raid.rs).
+pub fn lying(name: &str, at: Vec3, grid: Grid) -> impl Bundle {
+    (bag(name, at, grid), Lain)
+}
+
+pub const LOOSE: &str = "Dropped items";
 const GEAR: &str = "Your gear";
 const PACK: &str = "Your pack";
 
@@ -158,7 +169,7 @@ pub fn drop_at(commands: &mut Commands, at: Vec3, items: Vec<Item>) {
 }
 
 /// Everything out of your pockets, off your back and out of your hands.
-fn empty_out(inv: &mut Inventory) -> Vec<Item> {
+pub fn empty_out(inv: &mut Inventory) -> Vec<Item> {
     let mut all: Vec<Item> = inv.slots.iter_mut().filter_map(Option::take).collect();
     for (worn, grid) in [inv.rig.take(), inv.backpack.take()].into_iter().flatten() {
         all.push(worn);
@@ -573,12 +584,15 @@ fn name(mut bags: Query<(&LootBox, Option<&Pack>, Has<Yours>, &mut Interactable)
             (Some(p), _) => (Interact::Wear, format!("Put your {} back on", p.0.id.def().name.to_lowercase())),
             (_, [one]) if !yours => (Interact::Take, format!("Pick up {}", one.item.id.counted(one.item.count as u32))),
             (_, all) if yours => (Interact::Loot, format!("Get your gear back ({})", all.len())),
+            // (What's in it isn't known until it's opened, on a raid.)
+            (_, _) if b.name != LOOSE => (Interact::Loot, format!("Search {}", b.name.replacen("The ", "the ", 1).replacen("Body", "body", 1).replacen("Scav", "scav", 1))),
+            (_, []) => (Interact::Loot, "Search dropped items".into()),
             (_, all) => (Interact::Loot, format!("Pick up dropped items ({})", all.len())),
         };
     }
 }
 
-fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query<(), (With<Dropped>, Changed<LootBox>)>, all: Query<(Entity, &LootBox), (With<Dropped>, Without<Pack>)>) {
+fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query<(), (With<Dropped>, Changed<LootBox>)>, all: Query<(Entity, &LootBox), (With<Dropped>, Without<Pack>, Without<crate::raid::RaidBag>)>) {
     // (Not from under your hands.)
     if bags.is_empty() && !looting.is_changed() {
         return;

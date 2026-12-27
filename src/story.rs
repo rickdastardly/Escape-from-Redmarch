@@ -680,7 +680,7 @@ impl Plugin for StoryPlugin {
             .add_message::<Opened>()
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
-            .add_systems(Update, (track, practised, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
+            .add_systems(Update, (track, practised, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started).run_if(crate::raid::offline))
             .add_systems(Update, (in_sight, string_up, rig_people).chain());
     }
 }

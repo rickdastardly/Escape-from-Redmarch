@@ -425,10 +425,17 @@ fn contacts(
     scavs: Query<(Entity, &Transform, &Scav), Without<Player>>,
     players: Query<(&Transform, &Player)>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
-    settings: Res<Settings>,
+    (settings, kept): (Res<Settings>, Res<crate::save::Kept>),
     power: Option<Res<crate::power::Power>>,
     (colliders, terrain, ties): (Res<Colliders>, Res<Terrain>, Res<crate::factions::Ties>),
 ) {
+    if kept.online {
+        // On a raid it's your own eyes and ears.
+        gunshots.clear();
+        known.shots.clear();
+        known.known.clear();
+        return;
+    }
     let calm = |s: &Scav| s.riled <= 0.0 && !ties.hostile(s.side);
     let spotter = crate::folk::with_you(&ties, crate::folk::Knack::Lookout);
     let (Ok((me, player)), Ok(cam)) = (players.single(), camera.single()) else {

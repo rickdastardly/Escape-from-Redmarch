@@ -224,6 +224,7 @@ fn toggle(
     mut commands: Commands,
     player: Query<&Transform, With<Player>>,
     driving: Res<crate::drive::Driving>,
+    mut scrolls: ResMut<Scrolls>,
 ) {
     let open = binds.just_pressed(&keys, crate::settings::Action::Inventory);
     // Esc closes an open menu or examine window before the inventory itself.
@@ -253,6 +254,8 @@ fn toggle(
         ui.examine = None;
         ui.hover_gear = None;
         ui.held_slot = None;
+        // (The next box you open starts from its top.)
+        scrolls.0[4] = 0.0;
         // Put back anything still on the cursor (an equipped item goes back to its empty slot).
         if let Some((item, origin)) = ui.held.take() {
             let mut rest = Some(item);
@@ -415,7 +418,10 @@ fn rebuild(
                 column(p, &lb.name.to_uppercase(), auto(), 1.0, |t| {
                     t.spawn((Text::new(if lb.hidden.is_empty() { "SEARCHED" } else { "SEARCHING..." }), font(11.0), TextColor(if lb.hidden.is_empty() { MUTED } else { ACCENT })));
                 }, |c| {
-                    grid_node_hidden(c, &lb.grid, GridRef::Loot, &lb.hidden, fresh.uid);
+                    // (What you keep for raids is taller than the page.)
+                    c.spawn((Scroller(4), ScrollPosition(Vec2::new(0.0, scrolls.0[4])), Node { min_height: px(0), flex_shrink: 1.0, overflow: Overflow::scroll_y(), ..default() })).with_children(|c| {
+                        grid_node_hidden(c, &lb.grid, GridRef::Loot, &lb.hidden, fresh.uid);
+                    });
                     c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(8)), ..default() }).with_children(|r| {
                         button(r, if found > 0 { format!("TAKE ALL  ({found})") } else { "TAKE ALL".into() }, found > 0, ()).observe(on_take_all);
                         if lb.hidden.is_empty() {
@@ -765,7 +771,7 @@ pub struct Scroller(pub usize);
 /// How far down each list has been rolled (0 crafting, 1 a trader's goods, 2 yours for sale, 3 what you carry), so
 /// it stays put when it's rebuilt.
 #[derive(Resource, Default)]
-pub struct Scrolls(pub [f32; 4]);
+pub struct Scrolls(pub [f32; 8]);
 
 /// The crafting panel: headings to pick from, then a card per recipe, or per worn thing to mend.
 fn crafting(c: &mut ChildSpawnerCommands, inv: &Inventory, ui: &InvUi, scroll: f32, near: Near) {
@@ -2730,10 +2736,14 @@ fn on_craft(
     mut ui: ResMut<InvUi>,
     stations: Stations,
     mut notify: MessageWriter<Notify>,
-    (mut making, mut sfx): (ResMut<Making>, MessageWriter<crate::audio::Sfx>),
+    (mut making, mut sfx, kept): (ResMut<Making>, MessageWriter<crate::audio::Sfx>, Res<crate::save::Kept>),
     keys: Res<ButtonInput<KeyCode>>,
 ) {
     let Ok(b) = buttons.get(ev.event_target()) else { return };
+    if kept.online {
+        notify.write(Notify("There's no making things on a raid".into()));
+        return;
+    }
     let r = &RECIPES[b.0];
     ui.dirty = true;
     if !stations.near().can(r.station) {

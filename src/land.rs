@@ -362,6 +362,11 @@ pub struct Land {
     pub news: Vec<(Planted, f32)>,
     /// Every square in sight has its trees, as far as it goes.
     pub resting: bool,
+    /// How much further than usual to have the trunks and rocks standing (see `Town::wide`).
+    #[cfg_attr(not(feature = "referee"), allow(dead_code))]
+    pub wide: f32,
+    /// Everything's to be put out again as it was before anybody touched it.
+    again: bool,
 }
 
 impl Land {
@@ -375,6 +380,12 @@ impl Land {
         for q in self.patches.values_mut() {
             q.stale = true;
         }
+    }
+
+    /// As if nobody had ever been there.
+    pub fn afresh(&mut self) {
+        self.taken.clear();
+        self.again = true;
     }
 
     /// Whichever's standing there, if it's near enough to be.
@@ -455,13 +466,15 @@ pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<
     // (Filming on a slow machine can have the simpler trees begin nearer.)
     let swap = std::env::var("HOLDOUT_SWAP").ok().and_then(|v| v.parse().ok()).unwrap_or(swap);
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
-    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false });
+    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false, wide: 0.0, again: false });
 }
 
 /// Keep note of what's been taken, so it's still gone if you walk off and come back.
-fn remember(time: Res<Time>, mut land: ResMut<Land>, cut: Query<(&Planted, &ResourceNode), Added<Depleted>>, picked: Query<(&Planted, &FiberPlant), Changed<FiberPlant>>, mut back: RemovedComponents<Depleted>, nodes: Query<&Planted>, stumps: Query<(Entity, &Stump)>, mut commands: Commands, mut due: Local<f32>) {
+fn remember(time: Res<Time>, mut land: ResMut<Land>, cut: Query<(&Planted, &ResourceNode), Added<Depleted>>, picked: Query<(&Planted, &FiberPlant), Changed<FiberPlant>>, mut back: RemovedComponents<Depleted>, nodes: Query<&Planted>, stumps: Query<(Entity, &Stump)>, mut commands: Commands, mut due: Local<f32>, kept: Res<crate::save::Kept>) {
     let now = time.elapsed_secs();
     let note = |land: &mut Land, p: Planted, left: f32| {
+        // (A raid's over long before anything grows back.)
+        let left = if kept.online { 1e6 } else { left };
         land.news.push((p, left));
         if land.taken.insert(p, now + left).is_none()
             && let Some(q) = land.patches.get_mut(&p.square)
@@ -505,14 +518,16 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     let p = cam.translation().xz();
     let now = time.elapsed_secs();
     let hurry = !land.ready(p);
-    let Land { kit, patches, taken, camps, swap, thin, resting, .. } = &mut *land;
-    let reach = |r: usize| [SOLID, *swap + 8.0, FLOOR][r];
+    let again = std::mem::take(&mut land.again);
+    let Land { kit, patches, taken, camps, swap, thin, resting, wide, .. } = &mut *land;
+    *resting &= !again;
+    let reach = |r: usize| [SOLID + *wide, *swap + 8.0, FLOOR][r];
 
     patches.retain(|s, q| {
         let d = away(*s, p);
         // (The leaves before the trunks they hang on, which would take them down too.)
         for (r, laid) in q.rings.iter_mut().enumerate().rev() {
-            if d > reach(r) + 24.0 && laid.upto > 0 {
+            if (again || d > reach(r) + 24.0) && laid.upto > 0 {
                 for e in laid.things.drain(..) {
                     colliders.remove_entity(e);
                     commands.entity(e).despawn();
@@ -524,6 +539,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
             }
         }
         let keep = d < FAR + SQUARE;
+        q.stale |= again;
         if !keep && let Some(e) = q.far {
             commands.entity(e).despawn();
         }

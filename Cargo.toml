@@ -42,6 +42,11 @@ dev = ["bevy/dynamic_linking"]
 # Hardware ray-traced lighting (Bevy Solari). Needs a GPU with ray tracing support,
 # such as an NVIDIA RTX card. Toggle it in game with F8. Build with: cargo run --release --features rtx
 rtx = ["bevy/bevy_solari"]
+# The server that runs the online raids. Its code isn't kept with the game.
+referee = []
+# Opens the online raids in a build of your own while they're still locked (`READY` in src/raid.rs).
+# Never for a build that players get.
+online = []
 
 [build-dependencies]
 winresource = "0.1"

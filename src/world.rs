@@ -95,7 +95,7 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camps>()
             .add_systems(Startup, (init_assets, populate, crate::land::break_ground, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
-            .add_systems(Update, (regrow_nodes, regrow_fiber, crate::street::interior_light));
+            .add_systems(Update, (regrow_nodes.run_if(crate::raid::offline), regrow_fiber, crate::street::interior_light));
     }
 }
 

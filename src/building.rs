@@ -551,7 +551,7 @@ impl Plugin for BuildingPlugin {
             .init_resource::<Doorsteps>()
             .add_message::<StructureDamage>()
             .add_systems(Startup, (setup_assets, spawn_cabin).chain().in_set(crate::StartupSet::Late))
-            .add_systems(Update, (build_input, plan_placement, pull_down, update_ghost, place, rework).chain().run_if(crate::in_play))
+            .add_systems(Update, (build_input, plan_placement, pull_down, update_ghost, place, rework).chain().run_if(crate::in_play).run_if(crate::raid::offline))
             .add_message::<Better>()
             .add_message::<Hewn>()
             .add_systems(Update, bigger)

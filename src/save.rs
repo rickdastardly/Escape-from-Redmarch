@@ -305,6 +305,8 @@ pub struct Kept {
     pub sent: u8,
     /// You're off, once they've got there: seconds since you said so.
     pub leaving: Option<f32>,
+    /// On raids (raid.rs): what you've got is kept there, and nothing of it is saved here.
+    pub online: bool,
 }
 
 impl Kept {
@@ -316,7 +318,7 @@ impl Kept {
     /// Save, if there's a game under way, and then out.
     pub fn go(&mut self, req: &mut MessageWriter<SaveRequest>) {
         if self.leaving.is_none() {
-            if self.playing {
+            if self.playing && !self.online {
                 req.write(SaveRequest::Save { auto: true });
             }
             self.leaving = Some(0.0);
@@ -432,6 +434,9 @@ fn keys_and_autosave(
         // The main menu's Continue loads the last session; the showcase starts fresh.
         return;
     }
+    if kept.online {
+        return;
+    }
     // Straight into play with no menu to do it (HOLDOUT_SKIP_MENU).
     if kept.shared() && !kept.begun && !kept.waiting() && *mode == UiMode::Play {
         req.write(SaveRequest::Load);
@@ -475,6 +480,9 @@ fn save_game(
     (mut kept, line, friends): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
+    if kept.online {
+        return;
+    }
     if *mode == UiMode::Dead {
         notify.write(Notify("Can't save while dead".into()));
         return;

@@ -21,6 +21,7 @@ use crate::{
 };
 use ItemId::*;
 use bevy::prelude::*;
+use rand::rngs::StdRng;
 
 pub struct Chief {
     pub name: &'static str,
@@ -38,7 +39,7 @@ pub struct Chief {
     /// What's on them besides what they wear and shoot with.
     has: &'static [(ItemId, u16)],
     /// What people say as you come into town.
-    word: &'static str,
+    pub word: &'static str,
 }
 
 pub static CHIEFS: [Chief; 11] = [
@@ -153,20 +154,31 @@ fn walk(
     if !shown && !(55.0..NEAR).contains(&at.distance(me.xz())) || !place.stands(at) {
         return;
     }
-    let rng = &mut rng.0;
-    let Some(at) = room(at, 8.0, if shown { Vec2::splat(1e6) } else { me.xz() }, &terrain, &colliders, rng) else { return };
-    let face = |f: &str| Some(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{f}.glb"))));
-    let chief = spawn_for(&mut commands, &assets, &terrain, at, at, false, Role::Scav, Side::Loose, face(c.face), Some(c.gun), rng);
     let k = n as u8;
-    dress(&mut commands, chief, k);
+    let all = bring(&mut commands, &assets, &server, (&terrain, &colliders), k, at, if shown { Vec2::splat(1e6) } else { me.xz() }, &mut rng.0);
+    for e in all.into_iter().skip(1) {
+        commands.entity(e).insert(With(k));
+    }
+}
+
+/// The chief of that number, by `at` but not right by `clear_of`, and then whoever keeps them
+/// company. Nobody, if there's no room.
+#[allow(clippy::too_many_arguments)]
+pub fn bring(commands: &mut Commands, assets: &ScavAssets, server: &AssetServer, (terrain, colliders): (&Terrain, &Colliders), k: u8, at: Vec2, clear_of: Vec2, rng: &mut StdRng) -> Vec<Entity> {
+    let c = &CHIEFS[k as usize];
+    let Some(at) = room(at, 8.0, clear_of, terrain, colliders, rng) else { return Vec::new() };
+    let face = server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{}.glb", c.face)));
+    let chief = spawn_for(commands, assets, terrain, at, at, false, Role::Scav, Side::Loose, Some(face), Some(c.gun), rng);
+    dress(commands, chief, k);
     commands.entity(chief).insert(Name::new(c.name));
+    let mut all = vec![chief];
     for g in 0..c.company.0 {
         let by = at.xz() + Vec2::from_angle(g as f32 * 2.1) * 2.8;
-        if let Some(by) = room(by, 3.0, if shown { Vec2::splat(1e6) } else { me.xz() }, &terrain, &colliders, rng) {
-            let e = spawn_for(&mut commands, &assets, &terrain, by, by, false, Role::Guard(chief), Side::Loose, None, Some(c.company.1), rng);
-            commands.entity(e).insert(With(k));
+        if let Some(by) = room(by, 3.0, clear_of, terrain, colliders, rng) {
+            all.push(spawn_for(commands, assets, terrain, by, by, false, Role::Guard(chief), Side::Loose, None, Some(c.company.1), rng));
         }
     }
+    all
 }
 
 /// Make somebody the chief of that number: what they wear, carry and can take.
@@ -198,7 +210,7 @@ pub struct ChiefsPlugin;
 
 impl Plugin for ChiefsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, walk.run_if(resource_exists::<ScavAssets>.and_then(resource_exists::<WorldAssets>)));
+        app.add_systems(Update, walk.run_if(resource_exists::<ScavAssets>.and_then(resource_exists::<WorldAssets>)).run_if(crate::raid::offline));
     }
 }
 

@@ -175,6 +175,11 @@ pub struct Kept;
 #[derive(Component)]
 pub struct Refills(pub LootTable);
 
+/// What sort of things are kept in it, for filling it some other way than it was built with.
+#[derive(Component)]
+#[cfg_attr(not(feature = "referee"), allow(dead_code))]
+pub struct Holds(pub LootTable);
+
 /// What a finish is, and whether it casts a shadow.
 type Finish = (AssetId<StandardMaterial>, bool);
 
@@ -307,7 +312,7 @@ impl Recipe {
                 e.insert(Interactable { kind: Interact::Loot, label: format!("Search {}", l.label.to_lowercase()), radius: l.radius });
                 let id = site.map(|site| Stocked { site, nth: l.nth });
                 let was = id.and_then(|id| {
-                    e.insert(id);
+                    e.insert((id, Holds(l.table)));
                     if id.site < crate::town::ALWAYS {
                         e.insert(Refills(l.table));
                     }
@@ -335,7 +340,7 @@ impl Recipe {
             if b.grid.items.is_empty() && !always {
                 continue;
             }
-            let mut e = commands.spawn((Name::new("Loose"), crate::drops::Loose, id, at, Visibility::default(), b, Interactable { kind: Interact::Take, label: String::new(), radius: 0.16 }));
+            let mut e = commands.spawn((Name::new("Loose"), crate::drops::Loose, id, at, Visibility::default(), b, Holds(table), Interactable { kind: Interact::Take, label: String::new(), radius: 0.16 }));
             if always {
                 e.insert(Refills(table));
             }
