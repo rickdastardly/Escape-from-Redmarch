@@ -14,9 +14,9 @@ use crate::{
     terrain::Terrain,
     weapons::HandKind,
 };
-use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, gltf::{Gltf, GltfAssetLabel, GltfMesh}, prelude::*};
+use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, mesh::VertexAttributeValues, gltf::{Gltf, GltfAssetLabel, GltfMesh}, prelude::*};
 use serde::{Deserialize, Serialize};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::{collections::HashMap, f32::consts::{FRAC_PI_2, PI, TAU}};
 
 /// Things lying about.
 #[derive(Component)]
@@ -437,11 +437,36 @@ fn by_hand(mode: Res<UiMode>, mut focus: ResMut<crate::player::Focus>, colliders
     }
 }
 
+/// A pack with nobody in it: its straps, which go round a chest in the file, hang against its back.
+/// (In the chest's space: centimetres, up along +X, out in front along +Y.)
+fn straps_down(pack: &Mesh) -> Mesh {
+    /// Where the bag stops and the straps start, how flat they fall, and how far their loops sag.
+    const BACK: f32 = -11.0;
+    const FLAT: f32 = 0.17;
+    const SAG: f32 = 9.0;
+    let mut m = pack.clone();
+    let Some(VertexAttributeValues::Float32x3(at)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return m };
+    let low = at.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+    let strap: Vec<bool> = at.iter().map(|p| p[1] > BACK).collect();
+    for p in at.iter_mut().filter(|p| p[1] > BACK) {
+        let out = p[1] - BACK;
+        p[0] = (p[0] - SAG * (out / 30.0).min(1.0)).max(low);
+        p[1] = BACK + out * FLAT;
+    }
+    if let Some(VertexAttributeValues::Float32x3(n)) = m.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
+        for (n, _) in n.iter_mut().zip(strap).filter(|s| s.1) {
+            *n = Vec3::new(n[0], n[1] / FLAT, n[2]).normalize_or(Vec3::Y).to_array();
+        }
+    }
+    m
+}
+
 /// The thing itself, or a duffel bag.
 fn show(
     mut commands: Commands,
     (lying, scavs, props, server): (Res<Lying>, Option<Res<crate::ai::ScavAssets>>, Option<Res<crate::street::Masonry>>, Res<AssetServer>),
-    (gltfs, meshes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>),
+    (gltfs, meshes, mut shapes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>, ResMut<Assets<Mesh>>),
+    mut limp: Local<HashMap<AssetId<Mesh>, Handle<Mesh>>>,
     bags: Query<(Entity, &LootBox, Option<&Pack>, Option<&Shown>, Has<Loose>), (Or<(With<Dropped>, With<Loose>)>, Or<(Changed<LootBox>, Without<Shown>)>)>,
 ) {
     if bags.is_empty() {
@@ -501,7 +526,17 @@ fn show(
                         },
                     };
                     let slump = if rotation == flat { 0.55 } else { 1.0 };
-                    (crate::ai::worn_parts(*id, g, &meshes, &server), Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
+                    let mut parts = crate::ai::worn_parts(*id, g, &meshes, &server);
+                    if id.def().cat == Category::Backpack {
+                        for (mesh, _) in &mut parts {
+                            if !limp.contains_key(&mesh.id()) {
+                                let Some(m) = shapes.get(&*mesh).map(straps_down) else { continue };
+                                limp.insert(mesh.id(), shapes.add(m));
+                            }
+                            *mesh = limp[&mesh.id()].clone();
+                        }
+                    }
+                    (parts, Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
                 }
             }
             Look::Aid(name) => {

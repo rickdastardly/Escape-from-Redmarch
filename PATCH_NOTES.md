@@ -44,6 +44,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.
 - **The gun in your hands looks as worn as it is.** It could come out rusty when it was as good as new, and change as you moved.
 - **The L1A1's stock isn't black.** Half of it was inside out, so no light fell on it. Four bags and rigs, a hose and a compass had the same trouble.
+- **Bags on the ground look like bags.** Their straps hang down instead of standing up as if somebody were in them, and twelve of them have a back now, so you can't see inside.
 - **Your left hand holds the MP5 by its handguard**, not by the front sight.
 - **Grass next to a floor you've laid doesn't flicker**, and the patch you're standing in doesn't blink out while you lay it.
 
