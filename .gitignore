@@ -4,7 +4,8 @@
 /builds
 *.zip
 __pycache__/
-trailer/sound.wav
+sound.wav
+*.flac
 installer/target
 launcher/target
 assets/voices/.cache
