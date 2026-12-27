@@ -59,6 +59,20 @@ def spikes(name, mat, at, across, along, out):
     return _obj(bm, name, mat)
 
 
+def stipple(name, mat, rings_at, t0, t1, rows, cols, spread, size=0.0011, out=0.00045):
+    """Points moulded into both sides of a grip, following its shape. `rings_at(t)` is the ring that
+    far down it, as a function from an angle (0 is out to the right) to where that is."""
+    objs = []
+    for s in (0, math.pi):
+        tips = []
+        for i in range(rows):
+            for k in range(cols):
+                a = s + (((k + (i % 2) * 0.5) / (cols - 1)) - 0.5) * spread
+                tips.append(Vector(rings_at(t0 + (t1 - t0) * i / (rows - 1))(a)))
+        objs.append(spikes(name, mat, tips, Vector((0, 0, size)), Vector((0, size, 0)), Vector((out if s == 0 else -out, 0, 0))))
+    return objs
+
+
 def mag_shape(name, mat, top, down, wide, deep, curve, ribs=3, lean=0.0, floor=0.004):
     """A box magazine that bends forward: `top` is (y, z of its middle), `down` how long."""
     rings = []
@@ -137,22 +151,26 @@ def m4():
     for y, z, r in ((bore - 0.0215, -0.0395, 0.0021), (bore - 0.0280, -0.0600 + 0.012, 0.0021), (bore - 0.0215, 0.0185, 0.0036), (bore - 0.0225, -0.1480, 0.0036)):
         for s in (-1, 1):
             pins.append(pin("pin", st, *sorted((s * 0.0112, s * (0.0126 if r < 0.003 else 0.0158))), y, z, r, 16, 0.0004))
+    # The gap between the two halves, and the ribs that stiffen the well.
+    pins += [box("line", "hole", tuple(sorted((s * 0.0147, s * 0.01555)))[:1] + (bore - 0.0184, -0.1490), tuple(sorted((s * 0.0147, s * 0.01555)))[1:] + (bore - 0.0178, 0.0170), 0.0) for s in (-1, 1)]
+    pins += [slab("lip", al, [(-0.1530, bore - 0.0790), (-0.0850, bore - 0.0672), (-0.0850, bore - 0.0712), (-0.1530, bore - 0.0830)], *sorted((s * 0.0120, s * 0.0156)), 0.0010) for s in (-1, 1)]
     # Trigger and its guard.
     trig = rod("trigger", st, bend([(0, bore - 0.0370, -0.0455), (0, bore - 0.0470, -0.0480), (0, bore - 0.0560, -0.0490), (0, bore - 0.0640, -0.0530)], 5), 0.0030, 12)
     guard = slab("guard", al, [(-0.0830, bore - 0.0665), (-0.0830, bore - 0.0700), (-0.0600, bore - 0.0725), (-0.0300, bore - 0.0725), (-0.0140, bore - 0.0645), (-0.0140, bore - 0.0600), (-0.0310, bore - 0.0697), (-0.0600, bore - 0.0697), (-0.0800, bore - 0.0670)], -0.0058, 0.0058, 0.0008)
-    # The grip: leans back, a shelf for one finger, hollow at the bottom.
-    rings = []
-    for t in [i / 14 for i in range(15)]:
+    # The grip: leans back, a shelf for one finger, points moulded into the sides.
+    def held(t):
         y = bore - 0.0385 - 0.0930 * t
         zc = -0.0065 + 0.0290 * t + 0.004 * math.sin(math.pi * t)
         dep = 0.0225 - 0.0010 * math.sin(math.pi * t) + 0.0015 * t
         front = 0.0055 * math.exp(-((t - 0.40) / 0.05) ** 2)
         wid = 0.0118 + 0.0028 * math.sin(math.pi * min(t * 1.25, 1)) + 0.0006 * t
-        rings.append([(wid * math.copysign(abs(math.cos(a)) ** 0.72, math.cos(a)), y + 0.30 * (dep * math.sin(a)), zc + dep * math.copysign(abs(math.sin(a)) ** 0.85, math.sin(a)) - (front if math.sin(a) < -0.5 else 0)) for a in [2 * math.pi * i / 26 for i in range(26)]])
-    grip = loft("grip", po, rings, bevel=0.0012, limit=55)
-    grip_rib = [box("g", po, (s * 0.0143 - 0.0006, bore - 0.106, 0.0050 + k * 0.0036), (s * 0.0143 + 0.0006, bore - 0.064, 0.0062 + k * 0.0036), 0.0002) for s in (-1, 1) for k in range(5)]
-    for g in grip_rib:
-        turn(g, (1, 0, 0), 17, (0, bore - 0.085, 0.0110))
+        return lambda a: (wid * math.copysign(abs(math.cos(a)) ** 0.72, math.cos(a)), y + 0.30 * (dep * math.sin(a)), zc + dep * math.copysign(abs(math.sin(a)) ** 0.85, math.sin(a)) - (front if math.sin(a) < -0.5 else 0))
+    grip = loft("grip", po, [[held(i / 14)(2 * math.pi * k / 26) for k in range(26)] for i in range(15)], bevel=0.0012, limit=55)
+    grip_rib = stipple("points", po, held, 0.20, 0.86, 26, 11, 1.7)
+    # Ridges up the back of it, for the heel of your hand.
+    for i in range(12):
+        x, y, z = held(0.18 + 0.055 * i)(math.pi / 2)
+        grip_rib.append(box("ridge", po, (-0.0062, y - 0.0009, z - 0.0020), (0.0062, y + 0.0009, z + 0.0006), 0.0004))
     # Barrel, gas block with the front sight on it, and the flash hider.
     ba = round_z("barrel", st, [(-0.165, 0.0125), (-0.172, 0.0125), (-0.1725, 0.0098), (-0.366, 0.0098), (-0.367, 0.0094), (-0.402, 0.0094), (-0.4025, 0.0080), (-0.432, 0.0080), (-0.4325, 0.0092), (-0.5325, 0.0092)], B, 32, bevel=0.0004)
     hid = pipe_z("hider", st, -0.5745, -0.5310, 0.0109, 0.0046, B, 32, 0.0008)
@@ -174,27 +192,35 @@ def m4():
     lug = box("lug", st, (-0.0046, bore - 0.0245, -0.4170), (0.0046, bore - 0.0100, -0.3960), 0.0010)
     sw = rod("swivel", st, bend([(-0.010, bore - 0.0150, -0.3800), (-0.0145, bore - 0.0240, -0.3790), (-0.0125, bore - 0.0310, -0.3785), (0.0125, bore - 0.0310, -0.3785), (0.0145, bore - 0.0240, -0.3790), (0.010, bore - 0.0150, -0.3800)], 5), 0.0014, 8)
     gas = rod("gas_tube", "bright", bend([(0, bore + 0.0190, -0.165), (0, bore + 0.0190, -0.330), (0, bore + 0.0160, -0.356), (0, bore + 0.0150, -0.376)], 6), 0.0024, 10)
-    # Hand guards: two ribbed halves with holes along the top and the bottom.
-    prof = [(-0.1885, 0.0238), (-0.1920, 0.0262)]
-    z = -0.196
-    while z > -0.348:
-        prof += [(z, 0.0262), (z - 0.0010, 0.0251), (z - 0.0034, 0.0251), (z - 0.0044, 0.0262)]
-        z -= 0.0106
-    prof += [(-0.3560, 0.0258), (-0.3620, 0.0225)]
-    hg = round_z("hand", po, prof, (0, bore), 40, (0.98, 1.08), limit=50)
-    hg = cut(hg, pipe_z("hollow", "hole", -0.40, -0.15, 0.0218, 0.0001, (0, bore), 28, 0))
+    # Hand guards: an alloy frame with a sight rail down each side of it, covers clipped over three.
+    hz0, hz1 = -0.3600, -0.1935
+    c8 = [(0.0208 * math.cos(math.radians(22.5 + 45 * i)), 0.0208 * math.sin(math.radians(22.5 + 45 * i))) for i in range(8)]
+    hg = loft("hand", al, [[(x, bore + y, z) for x, y in c8] for z in (hz0, hz1)], bevel=0.0010)
+    hg = cut(hg, pipe_z("hollow", "hole", -0.40, -0.15, 0.0162, 0.0001, (0, bore), 28, 0))
+    # Slots between the rails to let the heat out.
     holes = []
-    for i in range(7):
-        for a in (90, 270):
-            holes.append(turn(pin("h", "hole", 0.012, 0.040, bore, -0.2110 - i * 0.0212, 0.0040, 14, 0), (0, 0, 1), a, (0, bore, 0)))
+    for i in range(6):
+        for a in (45, 135, 225, 315):
+            z = -0.2130 - i * 0.0255
+            holes.append(turn(box("h", "hole", (0.010, bore - 0.0030, z - 0.0085), (0.040, bore + 0.0030, z + 0.0085), 0.0), (0, 0, 1), a, (0, bore, 0)))
     hg = cut(hg, *holes)
-    seam = [box("seam", "hole", (s * 0.0258 - 0.0008, bore - 0.0004, -0.3560), (s * 0.0258 + 0.0008, bore + 0.0004, -0.1920), 0) for s in (-1, 1)]
+    seam = []
+    for a in (0, 90, 180, 270):
+        seam.append(turn(rail("side", al, hz0 + 0.001, hz1 - 0.001, bore + 0.0288), (0, 0, 1), a, (0, bore, 0)))
+        if a == 0:
+            continue
+        # A ribbed cover, softer on the hand, short enough to leave some rail at the front.
+        z0 = -0.3260
+        while z0 < -0.2060:
+            seam.append(turn(box("cover", po, (-0.0128, bore + 0.0225, z0), (0.0128, bore + 0.0312, z0 + 0.0098), 0.0013), (0, 0, 1), a, (0, bore, 0)))
+            z0 += 0.0106
+        seam.append(turn(box("cover_foot", po, (-0.0122, bore + 0.0220, -0.3268), (0.0122, bore + 0.0296, -0.2050), 0.0010), (0, 0, 1), a, (0, bore, 0)))
     cap = round_z("cap", st, [(-0.3700, 0.0190), (-0.3685, 0.0232), (-0.3600, 0.0240), (-0.3590, 0.0215)], B, 32, (0.98, 1.05), bevel=0.0006)
     delta = round_z("delta", al, [(-0.1730, 0.0205), (-0.1755, 0.0222), (-0.1790, 0.0262), (-0.1900, 0.0282), (-0.1925, 0.0278), (-0.1925, 0.0240)], B, 36, (0.98, 1.05), bevel=0.0006)
     # The rear sight: folded up, two wings and a ring to look through at the height of the post.
     sy = bore + 0.0660
     base = slab("sight_base", al, [(-0.0080, top_y - 0.0010), (0.0215, top_y - 0.0010), (0.0215, top_y + 0.0065), (0.0160, top_y + 0.0100), (-0.0010, top_y + 0.0100), (-0.0080, top_y + 0.0050)], -0.0135, 0.0135, 0.0012)
-    wings = [slab("wing", al, [(0.0010, top_y + 0.0060), (0.0150, top_y + 0.0060), (0.0120, sy + 0.0090), (0.0050, sy + 0.0090)], s * 0.0112 - 0.0016, s * 0.0112 + 0.0016, 0.0009) for s in (-1, 1)]
+    wings = [slab("wing", al, [(0.0000, top_y + 0.0060), (0.0150, top_y + 0.0060), (0.0136, top_y + 0.0130), (0.0112, sy + 0.0020), (0.0092, sy + 0.0078), (0.0066, sy + 0.0078), (0.0050, sy + 0.0020), (0.0026, top_y + 0.0130)], s * 0.0106 - 0.0011, s * 0.0106 + 0.0011, 0.0007) for s in (-1, 1)]
     eye = pipe_z("eye", st, 0.0066, 0.0096, 0.0090, 0.0060, (0, sy), 26, 0.0004)
     leaf = box("leaf", st, (-0.0032, top_y + 0.0060, 0.0066), (0.0032, sy - 0.0080, 0.0096), 0.0005)
     knob = pin("knob", al, 0.0128, 0.0190, top_y + 0.0060, 0.0085, 0.0062, 14, 0.0008)
@@ -317,6 +343,8 @@ def mp5():
     ribs = [slab("rib", pt, [(0.030, bore + 0.0130), (-0.060, bore + 0.0130), (-0.062, bore + 0.0112), (0.032, bore + 0.0112)], *sorted((s * 0.0112, s * 0.0136)), 0.0008) for s in (-1, 1)]
     # The tube the cocking handle runs in, over the barrel, and the handle folded out to the left.
     ct = pipe_z("cock_tube", pt, -0.3100, -0.1700, 0.0104, 0.0082, (0, bore + 0.0225), 28, 0.0006)
+    # Where it runs into the receiver there's a hump over the join.
+    hump = loft("hump", pt, [[(hw * math.cos(a), bore + 0.0010 + hy * max(math.sin(a), -0.05), z) for a in [math.radians(-10 + 200 * i / 20) for i in range(21)]] for z, hw, hy in ((-0.1800, 0.0168, 0.0330), (-0.1640, 0.0168, 0.0322), (-0.1520, 0.0169, 0.0262), (-0.1440, 0.0169, 0.0172))], bevel=0.0010)
     ct = cut(ct, box("slot", "hole", (-0.02, bore + 0.0205, -0.2900), (-0.004, bore + 0.0245, -0.1950)))
     capc = round_z("cap", pt, [(-0.3160, 0.0070), (-0.3130, 0.0100), (-0.3050, 0.0104)], (0, bore + 0.0225), 24, bevel=0.0006)
     knob = [rod("arm", st, [(-0.0060, bore + 0.0225, -0.2800), (-0.0260, bore + 0.0240, -0.2830)], 0.0032, 12), loft("knob", po, [[(-0.0200 - 0.0230 * t, bore + 0.0238 + (0.0058 + 0.0014 * math.sin(math.pi * t)) * math.cos(a), -0.2825 + (0.0062 + 0.0014 * math.sin(math.pi * t)) * math.sin(a)) for a in [2 * math.pi * i / 18 for i in range(18)]] for t in [k / 6 for k in range(7)]], bevel=0.0010)]
@@ -335,12 +363,14 @@ def mp5():
     eye = pipe_z("eye", st, 0.0325, 0.0350, 0.0078, 0.0052, (0, sy), 22, 0.0003)
     # Trigger housing and grip, one moulding.
     house = slab("house", po, [(-0.0900, bore - 0.0260), (0.0500, bore - 0.0260), (0.0500, bore - 0.0420), (0.0300, bore - 0.0450), (0.0180, bore - 0.0470), (-0.0900, bore - 0.0470)], -0.0148, 0.0148, 0.0022, 3)
-    rings = []
-    for t in [i / 14 for i in range(15)]:
+    def held(t):
         y, zc = bore - 0.0420 - 0.0900 * t, -0.0040 + 0.0265 * t
-        dep, wid = 0.0230 - 0.0022 * math.sin(math.pi * t) + 0.0020 * t * t, 0.0132 + 0.0022 * math.sin(math.pi * min(1.2 * t, 1))
-        rings.append([(wid * math.copysign(abs(math.cos(a)) ** 0.75, math.cos(a)), y + 0.28 * dep * math.sin(a), zc + dep * math.copysign(abs(math.sin(a)) ** 0.85, math.sin(a))) for a in [2 * math.pi * i / 26 for i in range(26)]])
-    grip = loft("grip", po, rings, bevel=0.0012, limit=55)
+        dep, wid = 0.0230 - 0.0022 * math.sin(math.pi * t) + 0.0034 * t * t, 0.0132 + 0.0030 * math.sin(math.pi * min(1.2 * t, 1))
+        # A shelf under the guard for the middle finger, and a lip at the bottom for the last.
+        front = 0.0042 * math.exp(-((t - 0.22) / 0.055) ** 2) + 0.0050 * math.exp(-((t - 0.99) / 0.07) ** 2)
+        return lambda a: (wid * math.copysign(abs(math.cos(a)) ** 0.75, math.cos(a)), y + 0.28 * dep * math.sin(a), zc + dep * math.copysign(abs(math.sin(a)) ** 0.85, math.sin(a)) - (front if math.sin(a) < -0.5 else 0))
+    grip = loft("grip", po, [[held(i / 18)(2 * math.pi * k / 26) for k in range(26)] for i in range(19)], bevel=0.0012, limit=55)
+    points = stipple("points", po, held, 0.16, 0.90, 30, 12, 1.8)
     guard = slab("guard", po, [(-0.0880, bore - 0.0460), (-0.0880, bore - 0.0640), (-0.0820, bore - 0.0740), (-0.0400, bore - 0.0770), (-0.0230, bore - 0.0730), (-0.0230, bore - 0.0690), (-0.0400, bore - 0.0728), (-0.0790, bore - 0.0700), (-0.0840, bore - 0.0620), (-0.0840, bore - 0.0460)], -0.0070, 0.0070, 0.0010)
     trig = rod("trigger", st, bend([(0, bore - 0.0450, -0.0480), (0, bore - 0.0540, -0.0500), (0, bore - 0.0630, -0.0505), (0, bore - 0.0690, -0.0550)], 5), 0.0031, 12)
     sel = [pin("sel", st, -0.0176, -0.0146, bore - 0.0355, 0.0030, 0.0078, 20, 0.0006), turn(box("lever", st, (-0.0182, bore - 0.0385, -0.0200), (-0.0160, bore - 0.0325, 0.0030), 0.0010), (1, 0, 0), -14, (0, bore - 0.0355, 0.0030)), pin("sel_r", st, 0.0146, 0.0160, bore - 0.0355, 0.0030, 0.0060, 20, 0.0005)]
@@ -350,15 +380,17 @@ def mp5():
     well = slab("well", pt, [(-0.1500, bore - 0.0260), (-0.0900, bore - 0.0260), (-0.0905, bore - 0.0590), (-0.1500, bore - 0.0540)], -0.0148, 0.0148, 0.0016)
     well = cut(well, slab("mouth", "hole", [(-0.1450, bore - 0.0420), (-0.1010, bore - 0.0420), (-0.1010, bore - 0.0700), (-0.1450, bore - 0.0700)], -0.0118, 0.0118))
     catch = slab("catch", st, [(-0.0985, bore - 0.0520), (-0.0905, bore - 0.0520), (-0.0890, bore - 0.0700), (-0.0920, bore - 0.0730), (-0.0975, bore - 0.0700)], -0.0070, 0.0070, 0.0010)
-    # The hand guard: slim, ribbed under the fingers.
-    prof = [(-0.1780, 0.0190), (-0.1820, 0.0222)]
-    z = -0.194
-    while z > -0.284:
-        prof += [(z, 0.0226), (z - 0.0014, 0.0212), (z - 0.0044, 0.0212), (z - 0.0058, 0.0226)]
-        z -= 0.0118
-    prof += [(-0.2920, 0.0226), (-0.2990, 0.0205)]
-    hg = round_z("hand", po, prof, (0, bore - 0.0065), 36, (0.90, 1.02), limit=50)
-    hg = cut(hg, round_z("c", "hole", [(-0.4, 0.0118), (-0.1, 0.0118)], (0, bore + 0.0225), 24), box("t", "hole", (-0.03, bore + 0.0120, -0.4), (0.03, bore + 0.05, -0.1)))
+    # The hand guard: a wide one, flat-sided, flaring at the front, with grooves along it.
+    def hand_at(z, w, h, y=-0.0065):
+        ring = []
+        for i in range(40):
+            a = 2 * math.pi * i / 40
+            ring.append((w * math.copysign(abs(math.cos(a)) ** 0.70, math.cos(a)), bore + y + h * math.copysign(abs(math.sin(a)) ** 0.80, math.sin(a)), z))
+        return ring
+    hg = loft("hand", po, [hand_at(-0.1775, 0.0205, 0.0215), hand_at(-0.1830, 0.0232, 0.0238), hand_at(-0.2350, 0.0240, 0.0250), hand_at(-0.2820, 0.0246, 0.0262), hand_at(-0.2930, 0.0266, 0.0284), hand_at(-0.2990, 0.0256, 0.0272)], bevel=0.0014, limit=40)
+    hg = cut(hg, round_z("c", "hole", [(-0.4, 0.0118), (-0.1, 0.0118)], (0, bore + 0.0225), 24), box("t", "hole", (-0.03, bore + 0.0135, -0.4), (0.03, bore + 0.05, -0.1)))
+    hg = cut(hg, *[box("g", po, tuple([min(s * 0.0226, s * 0.04), bore + y - 0.0011, -0.2800]), tuple([max(s * 0.0226, s * 0.04), bore + y + 0.0011, -0.1910]), 0.0) for s in (-1, 1) for y in (0.0065, 0.0005, -0.0055, -0.0115, -0.0175)])
+    hand_pin = pin("hand_pin", st, -0.0238, 0.0238, bore - 0.0240, -0.2965, 0.0024, 14, 0.0004)
     # The stock: a cap, two rails and a butt.
     cap = loft("end", po, [shape_at(0.0500, 0.0182), shape_at(0.0640, 0.0176)], bevel=0.0024, seg=3)
     bars = [slab("bar", st, [(-0.0600, bore + 0.0046), (0.2050, bore + 0.0046), (0.2050, bore - 0.0052), (-0.0600, bore - 0.0052)], *sorted((s * 0.0168, s * 0.0206)), 0.0010) for s in (-1, 1)]
@@ -368,7 +400,7 @@ def mp5():
     # What's stamped on it.
     words = [letters('KAL 9 MM x 19', -1, 0.0148, bore - 0.0345, -0.1200, 0.0030),
              letters('62 308314', -1, 0.0148, bore - 0.0410, -0.1200, 0.0038)]
-    part("body", rec, *grooves, *ribs, ct, capc, fs, hood, post, block, *cheeks, drum, eye, house, grip, guard, *sel, *marks, *pins, well, catch, hg, sling, *words)
+    part("body", rec, *grooves, *ribs, ct, capc, fs, hood, post, block, *cheeks, drum, eye, house, grip, guard, *points, hump, hand_pin, *sel, *marks, *pins, well, catch, hg, sling, *words)
     part("barrel", ba, *lugs)
     part("stock", cap, *bars, butt, *ridges)
     part("trigger", trig)

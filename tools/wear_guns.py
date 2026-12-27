@@ -30,6 +30,10 @@ SIZE = 2048
 # only the wood wants drawing again. How dark and how light it is, and how many layers in 15 cm.
 PLAIN = {"aks74u": ("pistol grip", "magazine"), "no4": (), "m1911": ()}
 WOOD = {"aks74u": ((0.17, 0.080, 0.042), (0.42, 0.235, 0.125), 84), "no4": ((0.125, 0.068, 0.038), (0.36, 0.215, 0.12), 0), "m1911": ((0.10, 0.050, 0.030), (0.29, 0.155, 0.085), 0)}
+# Wood its maker varnished nearly black: how much lighter to make it.
+LIGHTER = {"slr": 3.0}
+# The other choices of stock, grip and so on, in the files that hold more than one.
+SPARE = {"slr": ("furniture/black", "Magazine_30"), "ak_kit": ("stock/pt1", "grip/rk3", "mag/uspalm", "handguard/lider", "foregrip/", "mount/")}
 # How wide the rounding on an edge is, and how far in from it the wear can reach, in metres.
 ROUND, REACH = 0.00055, 0.0030
 
@@ -109,6 +113,16 @@ def repaint(name, old, place, moulded, orm, pbr, replace):
     return Image.fromarray(np.uint8(np.clip(out, 0, 1) * 255))
 
 
+def lighter(picture, k):
+    """The same picture with its wood `k` times as light, and brown instead of red."""
+    p = (np.asarray(picture, np.float32) / 255) ** 2.2
+    r = p[..., 0]
+    wood = smooth((r - p[..., 2]) / np.maximum(r, 0.002), 0.40, 0.70) * smooth(r, 0.003, 0.012)
+    new = np.minimum(np.dstack([r, np.maximum(p[..., 1], r * 0.50), np.maximum(p[..., 2], r * 0.24)]) * k, 0.45)
+    p += (new - p) * wood[..., None]
+    return Image.fromarray(np.uint8(np.clip(p, 0, 1) ** (1 / 2.2) * 255 + 0.5))
+
+
 def smooth(x, lo, hi):
     t = np.clip((x - lo) / (hi - lo), 0, 1)
     return t * t * (3 - 2 * t)
@@ -155,6 +169,12 @@ def bake(name):
         only = o.data.materials[o.data.polygons[0].material_index]
         o.data.materials.clear()
         o.data.materials.append(only)
+    # A choice of stocks or magazines all lie in the same place, each inside the other, and would mark
+    # each other as corners and dirt. Do the spare ones off to the side.
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.name.startswith(SPARE.get(name, ("-",))):
+            o.location.x += 1.0
+    bpy.context.view_layer.update()
     s = bpy.context.scene
     s.render.engine, s.cycles.device, s.cycles.samples = "CYCLES", "CPU", 8
     s.cycles.use_denoising = False
@@ -238,6 +258,8 @@ def bake(name):
         old = Image.open(io.BytesIO(view(j, b, j["images"][j["textures"][k]["source"]]["bufferView"])))
         assert old.mode == "RGB", f"{name} has been over the bench already: start from the one before"
         old = old.convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
+        if name in LIGHTER:
+            old = lighter(old, LIGHTER[name])
         if name in PLAIN:
             k2 = pbr["metallicRoughnessTexture"]["index"]
             orm = Image.open(io.BytesIO(view(j, b, j["images"][j["textures"][k2]["source"]]["bufferView"]))).convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)

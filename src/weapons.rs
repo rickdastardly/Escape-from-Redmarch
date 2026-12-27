@@ -596,7 +596,7 @@ fn spawn_view_models(
             // (The guns made from another's pieces are held just as that one is.)
             p.spawn(arms(match m.kind {
                 HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => "ak74m",
-                HandKind::M4 | HandKind::L85 | HandKind::Mp5 | HandKind::Sterling => "aks74u",
+                HandKind::M4 | HandKind::L85 | HandKind::Sterling => "aks74u",
                 HandKind::No4 => "vss",
                 HandKind::Stechkin | HandKind::M1911 => "makarov",
                 _ => m.path.trim_start_matches("guns/").trim_end_matches(".glb"),
