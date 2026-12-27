@@ -4,7 +4,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
-### 27 Dec: the next build
+### 27 Dec: every gun worn in, demo build 34
 
 **How it looks**
 
