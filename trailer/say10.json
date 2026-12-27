@@ -1,0 +1,604 @@
+{
+ "about": "The story trailer, cut to SAY10 from 0:45.64 of the song: fights and bosses on its heavy parts, everything else on the quiet ones. The song isn't kept here: put that stretch of it at `music.file`. TIMELINE=say10.json has cut.py read this.",
+ "bpm": 127.14,
+ "fps": 24,
+ "shape": 2.388,
+ "end": "60:0",
+ "footage": "../footage",
+ "music": {
+  "file": "../song/say10.flac",
+  "at": 2.4,
+  "gain": 1.0,
+  "under_voice": 0.45
+ },
+ "grade": {
+  "contrast": 1.12,
+  "colour": 0.92,
+  "shade": 0.6,
+  "moonlit": [
+   "goggles_down",
+   "goggles_fight",
+   "stoker_walks",
+   "stoker_fires",
+   "last_stand",
+   "apothecary_fight"
+  ],
+  "lift": {
+   "apothecary_fight": 1.35,
+   "stoker_fires": 1.25,
+   "stoker_walks": 1.12,
+   "stoker_duel": 0.92,
+   "stoker_falls": 0.92
+  },
+  "punch": {},
+  "haze": {
+   "aldous_rock": 70
+  }
+ },
+ "skip": {},
+ "clips": [
+  {
+   "at": 0.5,
+   "shot": "goggles_down",
+   "fade": 0.4,
+   "dark": [
+    0.3,
+    45,
+    53
+   ],
+   "zoom": [
+    1.0,
+    1.22
+   ]
+  },
+  {
+   "at": "2:0",
+   "shot": "orrin_dusk",
+   "zoom": [
+    1,
+    1.03
+   ]
+  },
+  {
+   "at": "3:1",
+   "shot": "aldous_rock",
+   "zoom": [
+    1,
+    1.03
+   ]
+  },
+  {
+   "at": "4:0",
+   "shot": "stoker_walks",
+   "hit": true,
+   "zoom": [
+    1.15,
+    1.5
+   ],
+   "centre": [
+    0.5,
+    0.6
+   ]
+  },
+  {
+   "at": "6:0",
+   "shot": "tripwire",
+   "land": [
+    "blast",
+    "8:0"
+   ]
+  },
+  {
+   "at": "8:1.5",
+   "shot": "orrin_fight",
+   "hit": true,
+   "from": 8
+  },
+  {
+   "at": "10:0",
+   "shot": "reave_fight",
+   "hit": true,
+   "zoom": [
+    1.15,
+    1.3
+   ],
+   "centre": [
+    0.5,
+    0.6
+   ],
+   "from": 4
+  },
+  {
+   "at": "11:2",
+   "shot": "saiga_close",
+   "zoom": [
+    1.25,
+    1.32
+   ],
+   "centre": [
+    0.5,
+    0.65
+   ],
+   "from": 6
+  },
+  {
+   "at": "13:0",
+   "shot": "frag_cinder",
+   "zoom": [
+    1.1,
+    1.2
+   ],
+   "centre": [
+    0.5,
+    0.55
+   ],
+   "land": [
+    "blast",
+    "14:0"
+   ]
+  },
+  {
+   "at": "14:2",
+   "shot": "stoker_fires",
+   "hit": true,
+   "zoom": [
+    1.25,
+    1.35
+   ],
+   "centre": [
+    0.6,
+    0.55
+   ],
+   "from": 6
+  },
+  {
+   "at": "16:0",
+   "shot": "mara_camp",
+   "speed": 0.8,
+   "fade": 0.3
+  },
+  {
+   "at": "18:2",
+   "shot": "fp_felling",
+   "from": 52
+  },
+  {
+   "at": "20:0",
+   "shot": "salvage_car",
+   "from": 30
+  },
+  {
+   "at": "21:2",
+   "shot": "crew_builds",
+   "zoom": [
+    1,
+    1.03
+   ]
+  },
+  {
+   "at": "23:0",
+   "shot": "build_fort"
+  },
+  {
+   "at": "24:2",
+   "shot": "gym_bag",
+   "from": 8
+  },
+  {
+   "at": "26:0",
+   "shot": "skills_page",
+   "zoom": [
+    1.25,
+    1.32
+   ],
+   "centre": [
+    0.62,
+    0.42
+   ]
+  },
+  {
+   "at": "28:0",
+   "shot": "market_dusk",
+   "zoom": [
+    1,
+    1.03
+   ]
+  },
+  {
+   "at": "29:2",
+   "shot": "dusk_pass",
+   "from": 10
+  },
+  {
+   "at": "30:2",
+   "shot": "banner_dusk",
+   "zoom": [
+    1,
+    1.03
+   ]
+  },
+  {
+   "at": "32:0",
+   "shot": "glasses_up",
+   "hit": true,
+   "zoom": [
+    1.0,
+    1.18
+   ],
+   "centre": [
+    0.5,
+    0.52
+   ],
+   "from": 16
+  },
+  {
+   "at": "34:0",
+   "shot": "avenue_war",
+   "hit": true,
+   "zoom": [
+    1.2,
+    1.32
+   ],
+   "centre": [
+    0.8,
+    0.62
+   ]
+  },
+  {
+   "at": "36:0",
+   "shot": "goggles_fight",
+   "hit": true,
+   "zoom": [
+    1.25,
+    1.35
+   ]
+  },
+  {
+   "at": "38:2",
+   "shot": "apothecary_fight",
+   "hit": true,
+   "zoom": [
+    1.2,
+    1.35
+   ],
+   "centre": [
+    0.48,
+    0.62
+   ],
+   "from": 4
+  },
+  {
+   "at": "40:0",
+   "shot": "l85_reload",
+   "from": 22
+  },
+  {
+   "at": "41:2",
+   "shot": "last_stand"
+  },
+  {
+   "at": "43:0",
+   "shot": "reave_fight",
+   "from": 30
+  },
+  {
+   "at": "44:0",
+   "shot": "stoker_duel",
+   "hit": true,
+   "zoom": [
+    1.55,
+    1.7
+   ],
+   "centre": [
+    0.5,
+    0.62
+   ],
+   "from": 4
+  },
+  {
+   "at": "46:0",
+   "shot": "stoker_falls",
+   "zoom": [
+    1.6,
+    1.75
+   ],
+   "centre": [
+    0.5,
+    0.62
+   ],
+   "from": 6
+  },
+  {
+   "at": "47:2",
+   "shot": "frag_cinder",
+   "land": [
+    "blast",
+    "47:3"
+   ],
+   "hit": true,
+   "zoom": [
+    1.2,
+    1.26
+   ]
+  },
+  {
+   "at": "48:0",
+   "shot": "orrin_fight",
+   "hit": true,
+   "from": 52
+  },
+  {
+   "at": "48:2",
+   "shot": "apothecary_fight",
+   "hit": true,
+   "zoom": [
+    1.35,
+    1.4
+   ],
+   "centre": [
+    0.5,
+    0.62
+   ],
+   "from": 60
+  },
+  {
+   "at": "49:0",
+   "shot": "saiga_close",
+   "hit": true,
+   "from": 36
+  },
+  {
+   "at": "49:2",
+   "shot": "goggles_fight",
+   "hit": true,
+   "zoom": [
+    1.4,
+    1.45
+   ],
+   "from": 74
+  },
+  {
+   "at": "50:0",
+   "shot": "stoker_fires",
+   "hit": true,
+   "from": 50
+  },
+  {
+   "at": "50:2",
+   "shot": "avenue_war",
+   "hit": true,
+   "from": 80
+  },
+  {
+   "at": "51:0",
+   "shot": "tripwire",
+   "land": [
+    "blast",
+    "51:0.3"
+   ],
+   "hit": true,
+   "zoom": [
+    1.1,
+    1.15
+   ]
+  },
+  {
+   "at": "51:2",
+   "shot": "reave_fight",
+   "hit": true,
+   "from": 70
+  },
+  {
+   "at": "52:0",
+   "shot": "last_stand",
+   "speed": 0.4,
+   "zoom": [
+    1.08,
+    1.14
+   ],
+   "from": 36
+  },
+  {
+   "at": "53:2",
+   "shot": "hook_rounds",
+   "until": "55:3",
+   "zoom": [
+    1.35,
+    1.42
+   ],
+   "centre": [
+    0.5,
+    0.86
+   ],
+   "from": 8
+  }
+ ],
+ "words": [
+  {
+   "at": "4:0.4",
+   "until": "5:3.5",
+   "text": "THE STOKER"
+  },
+  {
+   "at": "10:0.4",
+   "until": "11:1.6",
+   "text": "COLONEL REAVE"
+  },
+  {
+   "at": "21:2.4",
+   "until": "24:1.6",
+   "text": "BUILD IT WITH THEM"
+  },
+  {
+   "at": "26:0.4",
+   "until": "27:3.6",
+   "text": "31 SKILLS"
+  },
+  {
+   "at": "30:2.4",
+   "until": "31:3.6",
+   "text": "MAKE IT YOURS"
+  },
+  {
+   "at": "32:2.4",
+   "until": "33:3.8",
+   "text": "THE APOTHECARY"
+  }
+ ],
+ "title": {
+  "at": "56:0",
+  "until": 115.5,
+  "over": "ESCAPE FROM",
+  "name": "REDMARCH",
+  "line": "FREE DEMO  ·  WINDOWS  ·  MAC  ·  LINUX",
+  "small": "All footage from the game.   Music: “SAY10”, Marilyn Manson"
+ },
+ "voices": [
+  {
+   "at": 3.6,
+   "until": 11.0,
+   "file": "assets/voices/intro_3.ogg",
+   "gain": 1.1,
+   "words": "It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot."
+  },
+  {
+   "at": 11.1,
+   "until": 16.8,
+   "file": "assets/voices/intro_4.ogg",
+   "gain": 1.1,
+   "words": "It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly."
+  },
+  {
+   "at": "16:0.5",
+   "until": "19:0.5",
+   "file": "../song/mara1.wav",
+   "gain": 1.1,
+   "words": "You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it."
+  },
+  {
+   "at": "23:0",
+   "until": "25:1.5",
+   "file": "assets/voices/task_hp_m08_done.ogg",
+   "gain": 1.1,
+   "words": "Walls. It's a start. Nobody survives out here without four of them."
+  },
+  {
+   "at": "28:0",
+   "until": "31:2",
+   "file": "../song/kestrel.wav",
+   "gain": 1.1,
+   "words": "If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite."
+  },
+  {
+   "at": "52:1",
+   "until": "54:1",
+   "file": "assets/voices/trailer_4.ogg",
+   "words": "Nobody's walked out of here with rounds to spare."
+  }
+ ],
+ "sounds": [
+  {
+   "at": 0.0,
+   "file": "assets/audio/ambience/wind.ogg",
+   "gain": 0.5,
+   "until": 4.5,
+   "fade": 2.0
+  },
+  {
+   "at": 2.3,
+   "file": "assets/audio/weapons/foley/rifle/click.ogg",
+   "gain": 1.0
+  },
+  {
+   "at": "29:2",
+   "file": "assets/audio/world/truck/pull.ogg",
+   "gain": 0.5,
+   "until": "30:2",
+   "fade": 0.12
+  },
+  {
+   "at": "29:2",
+   "file": "assets/audio/world/truck/tyres.ogg",
+   "gain": 0.4,
+   "until": "30:2",
+   "fade": 0.12
+  }
+ ],
+ "cues": {
+  "player": {
+   "file": "assets/audio/weapons/shots/ak545/own_a_*.ogg",
+   "gain": 0.4,
+   "duck": 0.12
+  },
+  "scav": {
+   "file": "assets/audio/weapons/shots/akm/near_*.ogg",
+   "gain": 0.32,
+   "duck": 0.12
+  },
+  "blast": {
+   "file": "assets/audio/weapons/shots/blast/near_*.ogg",
+   "gain": 1.0,
+   "duck": 0.3
+  },
+  "press": {
+   "file": "assets/audio/weapons/foley/rifle/press_*.ogg",
+   "gain": 0.8
+  },
+  "click": {
+   "file": "assets/audio/weapons/foley/rifle/click.ogg",
+   "gain": 0.8
+  },
+  "mag_out": {
+   "file": "assets/audio/weapons/foley/rifle/mag_out.ogg",
+   "gain": 0.7
+  },
+  "mag_in": {
+   "file": "assets/audio/weapons/foley/rifle/mag_in.ogg",
+   "gain": 0.8
+  },
+  "bolt_back": {
+   "file": "assets/audio/weapons/foley/rifle/bolt_back_*.ogg",
+   "gain": 0.7
+  },
+  "bolt_home": {
+   "file": "assets/audio/weapons/foley/rifle/bolt_home.ogg",
+   "gain": 0.8
+  },
+  "build": {
+   "file": "assets/audio/impacts/wood/impact_wood_medium_*.ogg",
+   "gain": 0.7
+  },
+  "rummage": {
+   "file": "assets/audio/gear/rattle/*.ogg",
+   "gain": 0.5
+  },
+  "chop": {
+   "file": "assets/audio/impacts/wood/impact_wood_medium_*.ogg",
+   "gain": 0.8
+  },
+  "mine": {
+   "file": "assets/audio/impacts/stone/impact_mining_*.ogg",
+   "gain": 0.8
+  },
+  "crack": {
+   "file": "assets/audio/world/tree/crack*.ogg",
+   "gain": 1.0,
+   "duck": 0.3
+  },
+  "rubble": {
+   "file": "assets/audio/world/tree/rubble_*.ogg",
+   "gain": 1.0,
+   "duck": 0.3
+  },
+  "fall": {
+   "file": "assets/audio/world/tree/fall*.ogg",
+   "gain": 1.0,
+   "duck": 0.4
+  },
+  "thud": {
+   "file": "assets/audio/impacts/wood/impact_plank_medium_*.ogg",
+   "gain": 1.0,
+   "duck": 0.3
+  }
+ }
+}

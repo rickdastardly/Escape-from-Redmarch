@@ -369,6 +369,11 @@ fn mow(field: Option<ResMut<GrassField>>, new: Query<&Structure, Added<Structure
             let mid = (Vec2::new(s.0 as f32, s.1 as f32) + 0.5) * BED;
             if let Some(blades) = &b.blades {
                 let left: Vec<Blade> = blades.iter().filter(|b| (b.at.xz() + mid - *f).abs().max_element() > half).copied().collect();
+                // (Already mown, while its neighbour wasn't there yet: left alone, or the two of them
+                // take turns to come up again for as long as you stand there.)
+                if left.len() == blades.len() {
+                    continue;
+                }
                 b.blades = Some(Arc::new(left));
                 if let Some((_, e)) = &mut b.shown {
                     if let Some(e) = e.take() {

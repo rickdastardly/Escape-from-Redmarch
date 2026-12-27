@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(HERE)
-T = json.load(open(os.path.join(HERE, 'timeline.json'), encoding='utf-8'))
+T = json.load(open(os.path.join(HERE, os.environ.get('TIMELINE', 'timeline.json')), encoding='utf-8'))
 QUICK = '--quick' in sys.argv
 W, H = (960, 540) if QUICK else (1920, 1080)
 S = W / 1920
@@ -155,6 +155,9 @@ def picture(c, t):
     im = shot.frame(int(f))
     if c.get('speed', 1.0) < 0.99 and f % 1 > 0.05:
         im = Image.blend(im, shot.frame(int(f) + 1), f % 1)   # slow motion: between two frames
+    if 'dark' in c:   # "dark": [how bright, from this frame, back to normal by that one], for eyes that can't see yet
+        low, a, b = c['dark']
+        im = ImageEnhance.Brightness(im).enhance(low + (1 - low) * min(1, max(0, (f - a) / (b - a))))
     z0, z1 = c.get('zoom', [1.0, 1.0])
     z = z0 + (z1 - z0) * ease((t - c['at']) / max(0.01, c['end'] - c['at']))
     w, h = im.size

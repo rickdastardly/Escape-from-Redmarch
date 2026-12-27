@@ -158,6 +158,19 @@ fn walk(
     let face = |f: &str| Some(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{f}.glb"))));
     let chief = spawn_for(&mut commands, &assets, &terrain, at, at, false, Role::Scav, Side::Loose, face(c.face), Some(c.gun), rng);
     let k = n as u8;
+    dress(&mut commands, chief, k);
+    commands.entity(chief).insert(Name::new(c.name));
+    for g in 0..c.company.0 {
+        let by = at.xz() + Vec2::from_angle(g as f32 * 2.1) * 2.8;
+        if let Some(by) = room(by, 3.0, if shown { Vec2::splat(1e6) } else { me.xz() }, &terrain, &colliders, rng) {
+            let e = spawn_for(&mut commands, &assets, &terrain, by, by, false, Role::Guard(chief), Side::Loose, None, Some(c.company.1), rng);
+            commands.entity(e).insert(With(k));
+        }
+    }
+}
+
+/// Make somebody the chief of that number: what they wear, carry and can take.
+pub fn dress(commands: &mut Commands, chief: Entity, k: u8) {
     commands.queue(move |w: &mut World| {
         if let Some(mut s) = w.get_mut::<Scav>(chief) {
             let c = &CHIEFS[k as usize];
@@ -179,14 +192,6 @@ fn walk(
         });
         w.flush();
     });
-    commands.entity(chief).insert(Name::new(c.name));
-    for g in 0..c.company.0 {
-        let by = at.xz() + Vec2::from_angle(g as f32 * 2.1) * 2.8;
-        if let Some(by) = room(by, 3.0, if shown { Vec2::splat(1e6) } else { me.xz() }, &terrain, &colliders, rng) {
-            let e = spawn_for(&mut commands, &assets, &terrain, by, by, false, Role::Guard(chief), Side::Loose, None, Some(c.company.1), rng);
-            commands.entity(e).insert(With(k));
-        }
-    }
 }
 
 pub struct ChiefsPlugin;

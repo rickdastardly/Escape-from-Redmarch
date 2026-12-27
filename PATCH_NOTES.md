@@ -29,7 +29,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **New kit**
 
-- **Injectors. Five of them. Courser for running, Ox for carrying, Clot to stop every bleed, Hawk for steady hands and sharp ears, Mend to close you up. Each is very good for a minute or few, and then you pay for it.
+- **Injectors.** Five of them. Courser for running, Ox for carrying, Clot to stop every bleed, Hawk for steady hands and sharp ears, Mend to close you up. Each is very good for a minute or few, and then you pay for it.
 - **Night goggles.** Wear them over your eyes and press O. A dark street turns green and readable. By day they're a white wall.
 - **Field glasses.** Hold P to look eight times closer. They tell you how far it is.
 - **Tripwire mines.** Three and a half seconds on your knees and there's a wire across the doorway. You can pick them up again. They don't know whose side you're on.
