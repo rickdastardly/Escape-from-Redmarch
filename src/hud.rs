@@ -244,7 +244,7 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
                     });
                 }
             });
-            p.spawn((DeathText(8), Text::new("Your gear is still on your body. Go back and get it."), font(15.0), TextColor(Color::NONE)));
+            p.spawn((DeathText(8), Text::new(""), font(15.0), TextColor(Color::NONE)));
             p.spawn((DeathText(9), Text::new("Space to get up at the shelter"), font(15.0), TextColor(Color::NONE)));
         });
 }
@@ -540,6 +540,8 @@ fn death_screen(
             },
             3 => o.downed.to_string(),
             4 => crate::menu::place_name(at),
+            8 if kept.online => "What you had is lying there, for whoever gets to it.".into(),
+            8 => "Your gear is still on your body. Go back and get it.".into(),
             9 if kept.online => "Space to go back".into(),
             9 => match friends.can_help(o.over) {
                 Some((who, left)) => format!("{who} can still get you up, for another {}:{:02}. Space to get up at the shelter instead", left as u32 / 60, left as u32 % 60),

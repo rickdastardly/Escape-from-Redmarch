@@ -555,6 +555,13 @@ fn hear(
                 *mode = UiMode::Dead;
             }
             Tell::Over(r) => {
+                // (For the last screen: by the server's clock and count.)
+                let more = r.secs as f32 - outing.secs;
+                outing.secs += more;
+                if let Some(h) = &mut outing.hit {
+                    h.2 += more;
+                }
+                outing.downed = r.kills + r.scavs;
                 raids.last = Some(r);
                 if !raids.dead {
                     leave(&mut commands, &mut raids, &mut menu, &mut mode, &mut looting, &boxes.iter().map(|b| (b.0, b.3.is_some())).collect::<Vec<_>>());
