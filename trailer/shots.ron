@@ -264,10 +264,10 @@
         camp: (18.0, 17.0),
         foes: [
             (at: (-2.5, -3.6), fight: true, raid: true, hp: 1000.0, gun: Some(Ak74m)),
-            (at: (7.0, 0.0), fight: true, raid: true),
+            (at: (7.0, 0.0), fight: true, raid: true, hp: 900.0, hit: (12, 19, 26, 0)),
             (at: (9.5, 3.0), fight: true, raid: true),
             (at: (11.0, -2.5), fight: true, raid: true),
-            (at: (6.0, 5.0), fight: true, raid: true),
+            (at: (6.0, 5.0), fight: true, raid: true, hp: 900.0, hit: (40, 47, 54, 0)),
             (at: (13.0, 2.0), fight: true, raid: true),
         ],
         decoy: Some((18.4, 14.3)),
@@ -566,7 +566,7 @@
     ),
     // A wire across a lane in Saint Orrin, and somebody in a hurry.
     (
-        name: "tripwire", time: 0.44, clear: Some(0.6), warm: 72, frames: 130,
+        name: "tripwire", time: 0.44, clear: Some(0.6), warm: 72, frames: 190,
         from: Some(((0.0, -6950.0), 0.2)),
         view: Rail([
             (at: (94.6, 1.5, 0.34), look: (98.6, 0.1, 0.52), lens: Some(40.0)),
@@ -645,16 +645,18 @@
     ),
     // Down a Saint Orrin lane, on the holo sight.
     (
-        name: "orrin_fight", time: 0.44, clear: Some(0.6), warm: 40, frames: 110,
+        name: "orrin_fight", time: 0.44, clear: Some(0.6), warm: 40, frames: 96,
         from: Some(((0.0, -6950.0), 0.2)),
-        view: Fp(at: (84.0, 0.8), look: (100.0, 0.0, 1.3), gun: Some(M4), ads: true),
+        view: Rail([
+            (at: (94.9, -3.3, 0.95), look: (99.2, 0.5, 1.25), lens: Some(30.0)),
+            (at: (95.5, -3.0, 0.90), look: (99.2, 0.5, 1.22), lens: Some(30.0)),
+        ]),
         camp: (98.0, 0.0),
-        parts: [HoloSight, HandStop, Brake556],
         foes: [
-            (at: (-1.0, 0.8), fight: true, leash: Some(1.2), raid: true, target: true, hp: 200.0, gun: Some(Ak74m)),
-            (at: (4.5, -1.8), fight: true, leash: Some(1.2), raid: true, hp: 180.0, gun: Some(Rifle)),
+            (at: (0.2, 0.9), fight: true, leash: Some(0.6), raid: true, hp: 900.0, gun: Some(Ak74m), hit: (22, 58, 64, 70)),
+            (at: (3.0, -0.9), fight: true, leash: Some(0.8), raid: true, hp: 900.0, gun: Some(Rifle)),
         ],
-        fire: [(10, 32), (50, 78)],
+        decoy: Some((82.0, 1.2)),
     ),
     // Up close with a Saiga, in Cinderbrook.
     (

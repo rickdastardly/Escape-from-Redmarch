@@ -467,6 +467,8 @@ impl Plugin for TrailerPlugin {
         let shots: Vec<usize> = if want.trim() == "all" { (0..plans().len()).collect() } else { want.split(',').filter_map(|w| plans().iter().position(|p| p.name == w.trim().split(':').next().unwrap_or_default())).collect() };
         let out = std::env::var("HOLDOUT_TRAILER_OUT").unwrap_or_else(|_| "footage".into());
         info!("trailer: filming {:?} into {out}", shots.iter().map(|&i| &plans()[i].name).collect::<Vec<_>>());
+        // (There's a fight filmed on the shelter's own doorstep, where there never is one in the game.)
+        app.insert_resource(crate::haven::Haven(Vec2::splat(1.0e6)));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps())))
             .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0 })
             .add_systems(Update, hold_still.before(direct))
@@ -488,7 +490,7 @@ fn open_fire(mut commands: Commands, st: Res<Trailer>, fx: Option<Res<crate::wea
     use crate::ballistics::{Bullet, round, spawn_bullet};
     let (Some((_, now)), Some(fx), Ok(me)) = (st.last, fx, me.single()) else { return };
     for (e, f) in &st.foes {
-        if !f.hit.contains(&now) {
+        if now == 0 || !f.hit.contains(&now) {
             continue;
         }
         let Ok((t, mut s)) = scavs.get_mut(*e) else { continue };
