@@ -68,6 +68,7 @@ THINGS = {
     "Beet": (one_of(G["beetroot"], 11), (0, 0, 0), 0.200, 0.60, 0.0),
     "Glasses": (eyepieces(G["fieldglasses"]), (-90, 0, 0), 0.165, 0.55, 0.1),
     "Mine": (G["tripmine"], (0, 0, 0), 0.240, 0.55, 0.15),
+    "Spanner": (dark(G["spanner"]), (0, 0, 0), 0.255, 0.38, 0.45, 0.062),
     "Hammer": (dark(G["hammer"]), (0, 0, 90), 0.310, 0.40, 0.35, 0.085),
 }
 if ONLY_THESE: THINGS = {k: v for k, v in THINGS.items() if k in ONLY_THESE}

@@ -754,23 +754,38 @@ fn get_in(
     mut trucks: Query<(&mut Truck, &Transform), Without<Player>>,
     mut driving: ResMut<Driving>,
     mut inv: ResMut<Inventory>,
+    (mut medic, mut finished): (ResMut<crate::health::Medic>, MessageReader<crate::health::Finished>),
     (mut players, mut hands, mut build): (Query<(&mut Player, &Transform)>, ResMut<crate::weapons::Hands>, ResMut<crate::building::BuildState>),
     (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
 ) {
+    for f in finished.read() {
+        let Ok((mut t, at)) = trucks.get_mut(f.on) else { continue };
+        match f.id {
+            ItemId::FuelCan if inv.count(ItemId::FuelCan) > 0 => {
+                inv.take(ItemId::FuelCan, 1);
+                t.fuel = (t.fuel + CAN).min(t.make().tank);
+                notify.write(Notify(format!("You empty a jerrycan into the tank ({:.0} litres)", t.fuel)));
+            }
+            ItemId::Spanner if inv.count(ItemId::MetalParts) >= PARTS => {
+                inv.take(ItemId::MetalParts, PARTS);
+                t.hp = if players.iter().any(|p| p.0.knack.top.mechanic) { 100.0 } else { (t.hp + 45.0).min(100.0) };
+                sfx.write(Sfx { kind: SfxKind::Latch, at: Some(at.translation) });
+                notify.write(Notify(format!("You patch the engine up ({:.0}%)", t.hp)));
+            }
+            _ => {}
+        }
+    }
     for Use(what, kind) in uses.read().copied() {
         let Ok(e) = parents.get(what).map(|c| c.parent()) else { continue };
-        let Ok((mut t, at)) = trucks.get_mut(e) else { continue };
+        let Ok((mut t, _)) = trucks.get_mut(e) else { continue };
         t.theirs = false;
         match kind {
             Interact::Refuel => {
                 let tank = t.make().tank;
                 if t.fuel > tank - CAN * 0.4 {
                     notify.write(Notify("The tank's full".into()));
-                } else if inv.count(ItemId::FuelCan) > 0 {
-                    inv.take(ItemId::FuelCan, 1);
-                    t.fuel = (t.fuel + CAN).min(tank);
-                    sfx.write(Sfx { kind: SfxKind::Pour, at: Some(at.translation) });
-                    notify.write(Notify(format!("You empty a jerrycan into the tank ({:.0} litres)", t.fuel)));
+                } else if let Some(uid) = inv.first_of(ItemId::FuelCan) {
+                    medic.work = Some((ItemId::FuelCan, uid, e));
                 } else {
                     notify.write(Notify("You need a jerrycan. They turn up in garages and at filling stations.".into()));
                 }
@@ -778,11 +793,8 @@ fn get_in(
             Interact::Mend => {
                 if t.hp > 92.0 {
                     notify.write(Notify("It's as good as it's going to get".into()));
-                } else if inv.count(ItemId::MetalParts) >= PARTS {
-                    inv.take(ItemId::MetalParts, PARTS);
-                    t.hp = if players.iter().any(|p| p.0.knack.top.mechanic) { 100.0 } else { (t.hp + 45.0).min(100.0) };
-                    sfx.write(Sfx { kind: SfxKind::Build, at: Some(at.translation) });
-                    notify.write(Notify(format!("You patch the engine up ({:.0}%)", t.hp)));
+                } else if let Some(uid) = inv.first_of(ItemId::MetalParts).filter(|_| inv.count(ItemId::MetalParts) >= PARTS) {
+                    medic.work = Some((ItemId::Spanner, uid, e));
                 } else {
                     notify.write(Notify(format!("You need {PARTS} metal parts to patch it up")));
                 }

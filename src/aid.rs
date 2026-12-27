@@ -5,6 +5,7 @@
 //! hand's mesh has the middle of whatever it holds at its origin.
 
 use crate::{
+    audio::SfxKind,
     guns::{ARMS, ViewArms},
     health::Medic,
     items::ItemId,
@@ -218,6 +219,41 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             }
             a.left = Some(l);
         }
+        FuelCan => {
+            // Up on to the lip of the filler, tipped further as it empties, shaken, and away.
+            let k = ramp(u, 0.0, 0.15) * (1.0 - ramp(u, 0.88, 1.0));
+            let tip = ramp(u, 0.14, 0.30) * (1.0 - ramp(u, 0.82, 0.92));
+            let glug = (u * 88.0).sin() * 0.018 * tip * (1.0 - ramp(u, 0.55, 0.75));
+            let shake = ((u - 0.70) * 105.0).sin() * 0.05 * ramp(u, 0.70, 0.73) * (1.0 - ramp(u, 0.80, 0.83));
+            let lean = tip * (0.95 + 0.42 * ramp(u, 0.32, 0.72)) + glug + shake;
+            let at = Vec3::new(0.09, -0.13, -0.50) + Vec3::new(0.0, 0.05, -0.05) * tip + Vec3::new(0.04, -0.42, 0.06) * (1.0 - k);
+            // (Its spout's at one end of the handle: that end goes away from you.)
+            let can = Quat::from_rotation_x(-lean) * Quat::from_rotation_y(-FRAC_PI_2);
+            a.held = Some(("Jerrycan", can));
+            a.right = hand(RIGHT_REST, at, Vec3::new(-0.42, 0.10, -0.90), 1.2);
+            // The other's under its back end, lifting.
+            let under = at + can * Vec3::new(0.10, -0.33, 0.02) + Vec3::new(-0.09, 0.0, 0.0);
+            a.left = Some(hand(LEFT_REST, under, Vec3::new(0.62, 0.30, -0.72), 0.3));
+        }
+        Spanner => {
+            // On to the nut, four pulls round, off again for another; the free hand keeps the part still.
+            let k = ramp(u, 0.0, 0.12) * (1.0 - ramp(u, 0.90, 1.0));
+            let v = ((u - 0.12) / 0.76).clamp(0.0, 1.0) * 5.0;
+            let (n, f) = (v.floor().min(4.0), (v - v.floor().min(4.0)).min(1.0));
+            // Pull, then lift off and back.
+            let pull = ramp(f, 0.08, 0.52) * (1.0 - ramp(f, 0.62, 0.98));
+            let off = ramp(f, 0.55, 0.66) * (1.0 - ramp(f, 0.90, 1.0));
+            // (He moves along to the next after three.)
+            let along = ramp(v, 2.55, 2.95);
+            let nut = Vec3::new(-0.02 + 0.07 * along, -0.10 - 0.02 * along, -0.50) + Vec3::Z * 0.03 * off;
+            let turn = 0.55 - 1.05 * pull + 0.06 * n * (1.0 - along);
+            let shaft = Vec3::new(turn.sin(), -turn.cos(), 0.30).normalize();
+            let at = nut + shaft * 0.15 + Vec3::new(0.08, -0.36, 0.05) * (1.0 - k);
+            a.held = Some(("Spanner", Quat::from_rotation_arc(Vec3::Y, -shaft)));
+            a.right = hand(RIGHT_REST, at, Vec3::new(-0.45, 0.40, -0.80), 0.35 - 0.5 * pull);
+            let hold = Vec3::new(-0.13, -0.13, -0.47) + Vec3::new(-0.08, -0.34, 0.05) * (1.0 - k);
+            a.left = Some(hand(LEFT_REST, hold, Vec3::new(0.50, 0.42, -0.75), 0.4));
+        }
         // (Only to be looked at: `follow` has it in your hand while you build.)
         Hammer => return Some(hammer(1.0, u, 0.0)),
         // (`u` is how far up they are: night.rs says.)
@@ -256,6 +292,15 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
         _ => return None,
     }
     Some(a)
+}
+
+/// The noises a job makes on the way, and how far through each comes.
+pub fn sounds(id: ItemId) -> &'static [(f32, SfxKind)] {
+    match id {
+        ItemId::FuelCan => &[(0.20, SfxKind::Pour)],
+        ItemId::Spanner => &[(0.16, SfxKind::Click), (0.31, SfxKind::Click), (0.46, SfxKind::Click), (0.61, SfxKind::Click), (0.76, SfxKind::Build)],
+        _ => &[],
+    }
 }
 
 /// The hammer you have in your hand while you build: `up` is how far out it is, and `t` seconds since
@@ -336,7 +381,7 @@ fn furnish(
     server: Res<AssetServer>,
     (gltfs, nodes, gltf_meshes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     mut meshes: ResMut<Assets<Mesh>>,
-    mut mats: ResMut<Assets<StandardMaterial>>,
+    (mut mats, mut images): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
     root: Query<Entity, With<ViewRoot>>,
     sleeves: Query<&MeshMaterial3d<StandardMaterial>, With<ViewArms>>,
 ) {
@@ -362,7 +407,10 @@ fn furnish(
             for (g, name) in [(Grip::Thin, "aid_thin"), (Grip::Mid, "aid_mid"), (Grip::Wide, "aid_wide")] {
                 p.spawn((g, arm(name), Visibility::Hidden));
             }
-            for (name, parts) in pieces(0).into_iter().chain(pieces(2)) {
+            // The can's the one that stands about in garages, held by the middle bar of its handle.
+            let (can, size) = crate::street::prop(&crate::models::JERRYCAN, |_: &str| true, None);
+            let can = (meshes.add(can.translated_by(Vec3::new(0.0, 0.015 - size.y, 0.0))), mats.add(crate::models::material(&crate::models::JERRYCAN.tex, &mut images, Color::WHITE)));
+            for (name, parts) in pieces(0).into_iter().chain(pieces(2)).chain([("Jerrycan".to_string(), vec![can])]) {
                 p.spawn((Thing(name), Transform::default(), Visibility::Hidden)).with_children(|t| {
                     for (mesh, mat) in parts {
                         t.spawn((Mesh3d(mesh), MeshMaterial3d(mat), NotShadowCaster));
@@ -465,7 +513,10 @@ fn show(
             // The medkit's held by its edge, and turned about its middle.
             let middle = if thing.0 == "Medkit" { Vec3::NEG_X * 0.072 } else { Vec3::ZERO };
             // (The glasses are held by one side, and stay level however the wrist is.)
-            let to = if thing.0 == "Glasses" {
+            let to = if matches!(thing.0.as_str(), "Jerrycan" | "Spanner") {
+                // (These go by the world in front of you, not by the wrist.)
+                Transform::from_rotation(a.right.rotation.inverse() * turn)
+            } else if thing.0 == "Glasses" {
                 let back = a.right.rotation.inverse();
                 Transform { translation: back * Vec3::NEG_X * 0.048, rotation: back * turn, ..default() }
             } else {
@@ -491,7 +542,7 @@ mod tests {
     use super::*;
     use ItemId::*;
 
-    const JOBS: [ItemId; 30] = [Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
+    const JOBS: [ItemId; 32] = [FuelCan, Spanner, Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
 
     /// Hands come from out of sight, move without jumping while you can see them, and leave again.
     #[test]
@@ -544,9 +595,9 @@ mod tests {
         };
         let (things, wraps) = (names(THINGS) + &names(SNACKS), names(WRAPS));
         for id in JOBS.into_iter().chain([FieldGlasses]) {
-                assert!(things.contains("\"name\":\"Hammer\""));
+            assert!(things.contains("\"name\":\"Hammer\""));
             for i in 0..=100 {
-                if let Some((name, _)) = act(id, i as f32 / 100.0).unwrap().held {
+                if let Some((name, _)) = act(id, i as f32 / 100.0).unwrap().held.filter(|h| h.0 != "Jerrycan") {
                     assert!(things.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {THINGS}");
                 }
             }

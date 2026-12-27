@@ -169,7 +169,7 @@
     // 12b. A fort going up in the clearing, piece by piece, as the camera comes round it.
     (
         name: "build_fort",
-        time: 0.46,
+        time: 0.31, clear: Some(0.5),
         warm: 12, frames: 72,
         view: Rail([
             (at: (22.6, 10.6, 2.0), look: (13.6, 3.4, 1.9)),

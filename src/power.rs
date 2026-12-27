@@ -5,6 +5,7 @@ use crate::{
     Interactable, Notify,
     building::{BuildAssets, Piece, Structure},
     carpentry::FLOODS,
+    health::Finished,
     items::{Inventory, ItemId},
 };
 use bevy::prelude::*;
@@ -38,9 +39,25 @@ pub enum Turn {
     Dry,
 }
 
+/// The can that would go in: one does when most of it fits.
+pub fn takes_a_can(s: &Structure, inv: &Inventory) -> Option<u32> {
+    inv.first_of(ItemId::FuelCan).filter(|_| s.fill < TANK - CAN * 0.6)
+}
+
+/// A can's been emptied into one.
+fn poured(mut finished: MessageReader<Finished>, mut inv: ResMut<Inventory>, mut q: Query<&mut Structure>, mut notify: MessageWriter<Notify>) {
+    for f in finished.read().filter(|f| f.id == ItemId::FuelCan) {
+        if let Ok(mut s) = q.get_mut(f.on)
+            && s.piece == Piece::Generator
+            && use_generator(&mut s, &mut inv) == Turn::Poured
+        {
+            notify.write(Notify("The generator's tank takes the lot".into()));
+        }
+    }
+}
+
 pub fn use_generator(s: &mut Structure, inv: &mut Inventory) -> Turn {
-    // A can goes in when most of it fits.
-    if inv.count(ItemId::FuelCan) > 0 && s.fill < TANK - CAN * 0.6 {
+    if takes_a_can(s, inv).is_some() {
         inv.take(ItemId::FuelCan, 1);
         s.fill = (s.fill + CAN).min(TANK);
         return Turn::Poured;
@@ -249,7 +266,7 @@ pub struct PowerPlugin;
 
 impl Plugin for PowerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Power>().add_systems(Update, (run, beams, halos, cans).chain().run_if(resource_exists::<BuildAssets>));
+        app.init_resource::<Power>().add_systems(Update, (poured, run, beams, halos, cans).chain().run_if(resource_exists::<BuildAssets>));
     }
 }
 

@@ -409,6 +409,9 @@ pub fn use_time(id: ItemId) -> Option<f32> {
         _ if crate::pens::which(id).is_some() => 1.5,
         // (Not medicine, but done the same way: kneeling over it with both hands.)
         ItemId::TripMine => 3.5,
+        // Emptying a can into something, and spannering an engine back together.
+        ItemId::FuelCan => 4.6,
+        ItemId::Spanner => 5.2,
         ItemId::Water | ItemId::LakeWater | ItemId::PineTea => 2.8,
         ItemId::CannedStew | ItemId::HotStew => 3.6,
         ItemId::Crackers | ItemId::Chocolate | ItemId::Jerky => 2.6,
@@ -421,7 +424,7 @@ pub fn use_time(id: ItemId) -> Option<f32> {
 
 /// Things that go down in one go, however badly hurt your arms are.
 fn swallowed(id: ItemId) -> bool {
-    matches!(id, ItemId::Painkillers | ItemId::TripMine) || crate::inventory_ui::effects(id).is_some()
+    matches!(id, ItemId::Painkillers | ItemId::TripMine | ItemId::FuelCan | ItemId::Spanner) || crate::inventory_ui::effects(id).is_some()
 }
 
 /// Whether `id` does anything for `p` right now.
@@ -528,6 +531,16 @@ pub struct Medic {
     pub request: Option<(u32, Option<Part>)>,
     /// A key for it is down.
     pub pick: Option<Pick>,
+    /// Set by whatever's to be worked on (a truck, a generator): do it with this, which uses up
+    /// the item with that uid. `Finished` says when it's done.
+    pub work: Option<(ItemId, u32, Entity)>,
+}
+
+/// A job on something other than yourself has been seen through.
+#[derive(Message, Clone, Copy)]
+pub struct Finished {
+    pub id: ItemId,
+    pub on: Entity,
 }
 
 /// Choosing what to treat, while the key's held.
@@ -584,6 +597,8 @@ pub struct Job {
     pub part: Option<Part>,
     pub t: f32,
     pub total: f32,
+    /// What it's being done to, if that isn't you, and where you stood when you began.
+    pub on: Option<(Entity, Vec3)>,
 }
 
 impl Job {
@@ -603,6 +618,8 @@ impl Job {
             ItemId::Water | ItemId::LakeWater | ItemId::PineTea => "Drinking".into(),
             ItemId::CannedStew | ItemId::HotStew | ItemId::Crackers => "Eating".into(),
             ItemId::TripMine => "Setting a tripwire".into(),
+            ItemId::FuelCan => "Emptying the jerrycan".into(),
+            ItemId::Spanner => "Mending the engine".into(),
             _ => "Working".into(),
         }
     }
@@ -674,7 +691,7 @@ pub struct HealthPlugin;
 
 impl Plugin for HealthPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Body>().init_resource::<Medic>().add_systems(Update, medic);
+        app.init_resource::<Body>().init_resource::<Medic>().add_message::<Finished>().add_systems(Update, medic);
     }
 }
 
@@ -690,7 +707,7 @@ pub(crate) fn medic(
     mut inv: ResMut<Inventory>,
     (mut hands, mut vitals): (ResMut<Hands>, ResMut<Vitals>),
     players: Query<&Player>,
-    (place, mut wires): (Query<&GlobalTransform, With<Player>>, MessageWriter<crate::trips::Set>),
+    (place, mut wires, mut finished): (Query<&GlobalTransform, With<Player>>, MessageWriter<crate::trips::Set>, MessageWriter<Finished>),
     (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>),
 ) {
     use crate::settings::Action;
@@ -735,25 +752,44 @@ pub(crate) fn medic(
     if let Some((id, uid, part)) = start {
         if let Some(t) = use_time(id) {
             let total = t * players.single().map_or(1.0, |p| p.knack.treat) * if swallowed(id) || id == ItemId::Adrenaline || crate::pens::which(id).is_some() { 1.0 } else { body.clumsy() };
-            medic.job = Some(Job { uid, id, part, t: 0.0, total });
+            medic.job = Some(Job { uid, id, part, t: 0.0, total, on: None });
             hands.leave_off();
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Rummage, at: None });
         }
     }
+    let me = place.single().map(|t| t.translation()).unwrap_or_default();
+    if let Some((id, uid, on)) = medic.work.take()
+        && medic.job.is_none_or(|j| j.on.is_none())
+    {
+        medic.job = Some(Job { uid, id, part: None, t: 0.0, total: use_time(id).unwrap_or(3.0), on: Some((on, me)) });
+        hands.leave_off();
+        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Rummage, at: None });
+    }
     let Some(mut job) = medic.job else { return };
     // Firing, reloading or breaking into a run drops what you're doing.
     let ran = players.single().is_ok_and(|p| p.sprinting);
-    if ran || mouse.just_pressed(MouseButton::Left) || binds.just_pressed(&keys, Action::Reload) || inv.find(job.uid).is_none() {
+    let left = job.on.is_some_and(|(_, from)| from.distance(me) > 0.9);
+    if ran || left || mouse.just_pressed(MouseButton::Left) || binds.just_pressed(&keys, Action::Reload) || inv.find(job.uid).is_none() {
         medic.job = None;
-        notify.write(Notify(if crate::inventory_ui::effects(job.id).is_some() { "Put away" } else { "Treatment interrupted" }.into()));
+        notify.write(Notify(if crate::inventory_ui::effects(job.id).is_some() { "Put away" } else if job.on.is_some() { "You leave it for now" } else { "Treatment interrupted" }.into()));
         return;
     }
+    let was = job.t / job.total;
     job.t += time.delta_secs();
     medic.job = Some(job);
+    for (at, kind) in crate::aid::sounds(job.id) {
+        if (was..job.t / job.total).contains(at) {
+            sfx.write(crate::audio::Sfx { kind: *kind, at: None });
+        }
+    }
     if job.t < job.total {
         return;
     }
     medic.job = None;
+    if let Some((on, _)) = job.on {
+        finished.write(Finished { id: job.id, on });
+        return;
+    }
     if job.id == ItemId::TripMine {
         if let (Ok(me), Ok(p)) = (place.single(), players.single()) {
             wires.write(crate::trips::Set { at: me.translation() + Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z * 1.3, yaw: p.yaw, yours: true });

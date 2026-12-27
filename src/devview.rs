@@ -544,7 +544,7 @@ fn look(
                 uid
             });
             // So long that it barely moves on.
-            medic.job = Some(crate::health::Job { uid, id, part: None, t: u * 1000.0, total: 1000.0 });
+            medic.job = Some(crate::health::Job { uid, id, part: None, t: u * 1000.0, total: 1000.0, on: None });
         }
     } else if val("aid").is_none() && medic.job.is_some_and(|j| j.total == 1000.0) {
         medic.job = None;

@@ -1040,7 +1040,7 @@ pub(crate) fn interact(
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
     (mut structures, mut locks, mut rooms): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>, Query<&mut crate::locks::RoomDoor>),
     (mut truck, mut train, mut doors): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>),
-    (mut commands, fed, held): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>),
+    (mut commands, fed, held, mut medic): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>, ResMut<crate::health::Medic>),
 ) {
     if *mode != UiMode::Play {
         return;
@@ -1134,6 +1134,11 @@ pub(crate) fn interact(
             Interact::Generator => {
                 let Ok(mut s) = structures.get_mut(*e) else { return };
                 use crate::power::Turn;
+                // (A can takes a while to empty: `power::poured` has the rest of it.)
+                if let Some(uid) = crate::power::takes_a_can(&s, &inv) {
+                    medic.work = Some((ItemId::FuelCan, uid, *e));
+                    return;
+                }
                 notify.write(Notify(
                     match crate::power::use_generator(&mut s, &mut inv) {
                         Turn::Poured => "You pour a jerrycan into the tank",
