@@ -382,7 +382,7 @@ fn clock_text(clock: Res<DayClock>, mut q: Query<&mut Text, With<ClockText>>) {
 
 fn notify_text(n: Res<Notifications>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut task: Query<&mut Node, (With<crate::story::Tracker>, Without<NotifyText>)>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
     // Under the mini map in play; just above the bottom line over a full screen.
-    let low = matches!(*mode, UiMode::Inventory | UiMode::Bench | UiMode::Trade);
+    let low = matches!(*mode, UiMode::Inventory | UiMode::Journal | UiMode::Bench | UiMode::Trade);
     for mut p in &mut place {
         let (top, bottom, right) = if low { (auto(), px(44), px(34)) } else { (px(crate::minimap::below(&settings)), auto(), px(22)) };
         if p.top != top {

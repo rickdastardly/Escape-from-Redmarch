@@ -21,6 +21,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Lying down and getting up** starts slowly and settles, slower with a lot on your back.
 - **A hand comes up for the night goggles**, field glasses are lifted to your eyes in both hands, and setting a tripwire shows you staking it out.
 - **Everybody else has weight as well.** They get going, stop and turn instead of doing it all at once, keep in step from a walk to a run, and go on for a pace or two when they're shot on the run.
+- **Messages move to the bottom of the screen while the map, tasks or skills are open**, instead of lying across them.
 - **Dropped food, field glasses and tripwires** lie there as themselves.
 
 ---
