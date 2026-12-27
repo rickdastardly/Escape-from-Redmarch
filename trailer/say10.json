@@ -518,6 +518,56 @@
    "gain": 0.4,
    "until": "30:2",
    "fade": 0.12
+  },
+  {
+   "at": "23:0.5",
+   "file": "assets/audio/impacts/wood/impact_plank_medium_1.ogg",
+   "gain": 0.45
+  },
+  {
+   "at": "23:1",
+   "file": "assets/audio/impacts/wood/impact_plank_medium_4.ogg",
+   "gain": 0.45
+  },
+  {
+   "at": "23:1.5",
+   "file": "assets/audio/impacts/wood/impact_wood_medium_2.ogg",
+   "gain": 0.45
+  },
+  {
+   "at": "23:2",
+   "file": "assets/audio/impacts/metal/impact_tin_medium_5.ogg",
+   "gain": 0.25
+  },
+  {
+   "at": "23:2.5",
+   "file": "assets/audio/impacts/metal/impact_metal_medium_3.ogg",
+   "gain": 0.25
+  },
+  {
+   "at": "23:3",
+   "file": "assets/audio/impacts/metal/impact_tin_medium_1.ogg",
+   "gain": 0.25
+  },
+  {
+   "at": "23:3.5",
+   "file": "assets/audio/impacts/wood/impact_wood_medium_4.ogg",
+   "gain": 0.45
+  },
+  {
+   "at": "24:0",
+   "file": "assets/audio/impacts/wood/impact_plank_medium_2.ogg",
+   "gain": 0.45
+  },
+  {
+   "at": "24:0.5",
+   "file": "assets/audio/impacts/wood/impact_plank_medium_5.ogg",
+   "gain": 0.45
+  },
+  {
+   "at": "24:1",
+   "file": "assets/audio/impacts/wood/impact_wood_medium_3.ogg",
+   "gain": 0.45
   }
  ],
  "cues": {
