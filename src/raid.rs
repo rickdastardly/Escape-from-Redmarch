@@ -224,6 +224,17 @@ pub struct Used {
     pub part: Option<Part>,
 }
 
+/// Whether players can go online. Turn it on when the raid server's up, a raid's been played on it from
+/// two real PCs, and at least half of what's planned for online is in. The launcher, the environment
+/// and the settings can't open it: it's this, or a build of your own with `--features online`.
+const READY: bool = false;
+pub const OPEN: bool = READY || cfg!(any(feature = "online", feature = "referee"));
+
+/// The way to the raids, if they're open. Without one nothing's ever dialled.
+fn way(call: Option<Call>) -> Option<Call> {
+    call.filter(|_| OPEN)
+}
+
 /// Whether you're playing online just now.
 pub fn online(kept: Res<Kept>) -> bool {
     kept.online
@@ -238,7 +249,7 @@ pub struct RaidPlugin;
 impl Plugin for RaidPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Used>().init_resource::<Gone>();
-        let call = Call::raids();
+        let call = way(Call::raids());
         let there = call.is_some();
         app.insert_resource(Raids { call, ..default() });
         if !there {
@@ -884,6 +895,23 @@ pub fn how_it_went(r: &Result) -> (&'static str, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the launcher says about where the raids are gets nobody in before they're ready.
+    #[test]
+    fn nobody_goes_online_until_its_ready() {
+        let call = Call::new("wss://somewhere/raid".into(), "pass".into(), "raids".into());
+        assert!(call.is_some());
+        assert_eq!(way(call.clone()).is_some(), OPEN);
+        if cfg!(not(any(feature = "online", feature = "referee"))) {
+            assert_eq!(OPEN, READY);
+        }
+        // And with no way there, dialling does nothing.
+        let mut world = World::new();
+        let (mut raids, mut kept) = (Raids::default(), Kept::default());
+        dial(&mut world.commands(), &mut raids, &mut kept, &Inventory::starter());
+        world.flush();
+        assert!(!kept.online && raids.link == Link::None && !world.contains_resource::<Line>());
+    }
 
     #[test]
     fn words_come_through_as_they_went() {

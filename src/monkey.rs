@@ -80,7 +80,11 @@ impl Plugin for MonkeyPlugin {
                 crate::dry_run::drive(app, secs.parse().unwrap_or(40.0), first.parse().unwrap_or(0))
             },
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
-            Some((how, part)) if how == "raid" => crate::raid::trial(app, part),
+            Some((how, part)) if how == "raid" => {
+                if crate::raid::OPEN {
+                    crate::raid::trial(app, part)
+                }
+            }
             Some((how, _)) if how == "beds" => crate::dry_run::beds(app),
             Some((how, _)) if how == "drops" => crate::dry_run::belongings(app),
             Some((how, _)) if how == "build" => crate::dry_run::rethink(app),

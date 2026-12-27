@@ -420,8 +420,10 @@ fn buttons(
             }
             Btn::Quit => kept.go(&mut save),
             Btn::Online => {
-                crate::raid::dial(&mut commands, &mut raids, &mut kept, &inv);
-                menu.go(Screen::Online);
+                if raids.there() {
+                    crate::raid::dial(&mut commands, &mut raids, &mut kept, &inv);
+                    menu.go(Screen::Online);
+                }
             }
             Btn::Enter => {
                 crate::raid::enter(line.as_deref(), &mut raids);
@@ -1002,6 +1004,13 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     if raids.there() && !kept.shared() {
                         big_button(p, "ONLINE", Btn::Online);
                         p.spawn((Text::new("Into a city with other people. Keep what you get out with"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                    }
+                    if !crate::raid::OPEN && !kept.shared() {
+                        // (Not a button: there's nothing to press until it's ready.)
+                        p.spawn(Node { padding: UiRect::new(px(19), px(14), px(5), px(5)), ..default() }).with_children(|t| {
+                            t.spawn((Text::new("ONLINE"), fonts::with(&fonts::TITLE_MEDIUM, 30.0), LetterSpacing::Px(3.0), TextColor(DIM.with_alpha(0.45))));
+                        });
+                        p.spawn((Text::new("Being built. Not open yet"), fonts::regular(14.0), TextColor(DIM), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
                     big_button(p, "SETTINGS", Btn::Settings);
                     if last.is_some() {
