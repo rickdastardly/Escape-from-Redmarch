@@ -9,7 +9,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 **Put right**
 
 - **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.
-- **Grass next to a floor you've laid doesn't flicker.**
+- **Grass next to a floor you've laid doesn't flicker**, and the patch you're standing in doesn't blink out while you lay it.
 
 **How things move**
 

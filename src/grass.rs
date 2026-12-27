@@ -100,6 +100,8 @@ struct Bed {
     blades: Option<Arc<Vec<Blade>>>,
     coming: Option<Task<(Arc<Vec<Blade>>, usize, Option<Mesh>)>>,
     shown: Option<(usize, Option<Entity>)>,
+    /// Its blades have changed since it was drawn.
+    stale: bool,
 }
 
 #[derive(Resource)]
@@ -319,7 +321,7 @@ fn grow(
         }
         let want = level(d);
         // (Not back to a coarser one until you're well past the line.)
-        if b.shown.is_none_or(|(have, _)| want < have || level((d - 3.0).max(0.0)) > have) {
+        if b.stale || b.shown.is_none_or(|(have, _)| want < have || level((d - 3.0).max(0.0)) > have) {
             wanted.push((d, *s, want));
         }
         true
@@ -339,6 +341,7 @@ fn grow(
     for (_, s, level) in wanted.into_iter().take(HANDS - busy) {
         let b = field.beds.entry(s).or_default();
         let (known, terrain) = (b.blades.clone(), terrain.clone());
+        b.stale = false;
         b.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
             let blades = known.unwrap_or_else(|| Arc::new(plant(&terrain, s)));
             let m = mesh(&blades, level);
@@ -375,12 +378,8 @@ fn mow(field: Option<ResMut<GrassField>>, new: Query<&Structure, Added<Structure
                     continue;
                 }
                 b.blades = Some(Arc::new(left));
-                if let Some((_, e)) = &mut b.shown {
-                    if let Some(e) = e.take() {
-                        commands.entity(e).despawn();
-                    }
-                    b.shown = None;
-                }
+                // (What's there stays until the mown one is ready, or the whole bed blinks out.)
+                b.stale = true;
             }
         }
         later

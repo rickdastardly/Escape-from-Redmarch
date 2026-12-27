@@ -13,9 +13,19 @@ machinery: two data files say everything, and two programs do the work.
 
 Changing either data file never needs a compile.
 
+There can be more than one edit. `TIMELINE=say10.json python3 trailer/cut.py …` cuts that one in place
+of `timeline.json`. (Its song isn't in this folder: `say10.json` looks for it in `../song` beside
+the project.)
+
 In `shots.ron`, a scav with `fight: true` stands in the open and shoots, where the camera can see
 him. With `free: true` in its place he fights as he would in the game: behind cover, leaning out,
-coming round the side.
+coming round the side. `leash: Some(4.0)` keeps him within that many metres of where he was put, and
+`chief: Some(0)` makes him one of the city chiefs, in all they wear.
+
+You can be shown doing things, too: `goggles`, `glasses`, `swap`, `reload` and `jump` each take the saved
+frame it happens on, `gym` puts you at a piece of training kit, `skills: true` opens the journal
+and lets them climb, and `wires` strings tripwires. `build_fort` puts a fort up piece by piece; film
+it on its own, since any shot in the same run with `base: true` stands a house in front of it.
 
 ## 1. Film
 
