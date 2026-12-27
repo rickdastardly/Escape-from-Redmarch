@@ -357,6 +357,8 @@ fn also(kind: LootTable) -> (u8, f32, &'static [(ItemId, u16)]) {
         LootTable::Bookcase => (3, 0.55, &[(Paperback, 14), (WritingPaper, 6), (PhotoAlbum, 5), (StampAlbum, 3), (PrayerBook, 3), (SurveyMap, 3), (FieldDiary, 3), (ChessSet, 2), (TinGlobe, 2), (PlayingCards, 4), (ChinaCat, 2), (VinylRecord, 4), (CodeBook, 1), (OldCoins, 2), (BrassCompass, 1), (FlashDrive, 1)]),
         LootTable::Office => (3, 0.6, &[(WritingPaper, 9), (RubberStamp, 7), (FlashDrive, 5), (HardDrive, 5), (HandPhone, 5), (LaptopComputer, 2), (PowerCord, 6), (Scissors, 4), (Glue, 4), (OfficeKey, 3), (CellKey, 1), (SurveyMap, 3), (SealedOrders, 1), (Microfilm, 1), (CodeBook, 1), (Cigarettes, 5), (Lighter, 3), (MemorySticks, 2), (CoolingFan, 2), (PowerSupply, 1), (Processor, 1), (KeyCase, 1), (OldWhisky, 1), (OatBar, 3)]),
         LootTable::Computer => (2, 0.62, &[(MemorySticks, 9), (HardDrive, 9), (CoolingFan, 9), (PowerSupply, 6), (PowerCord, 7), (Capacitors, 6), (Processor, 3), (GraphicsCard, 1), (FlashDrive, 4), (SignalCable, 3)]),
+        LootTable::Gaming => (3, 0.72, &[(GraphicsCard, 5), (Processor, 5), (MemorySticks, 8), (CoolingFan, 9), (PowerSupply, 7), (HardDrive, 6), (PowerCord, 4), (EnergyDrink, 5), (HandheldGame, 3), (FlashDrive, 2)]),
+        LootTable::Servers => (5, 0.72, &[(HardDrive, 10), (MemorySticks, 9), (PowerSupply, 7), (CoolingFan, 7), (Processor, 4), (SignalCable, 7), (Fuses, 5), (FlashDrive, 4), (PowerCell, 1), (CodeBook, 1), (GraphicsCard, 1)]),
         LootTable::Classroom => (3, 0.55, &[(WritingPaper, 10), (Glue, 7), (Scissors, 7), (Paperback, 6), (TinGlobe, 3), (SchoolKey, 4), (OatBar, 5), (AppleJuice, 5), (HandheldGame, 4), (PlayingCards, 3), (Chocolate, 3), (HandPhone, 4), (Thermometer, 2), (TestTubes, 2), (Cigarettes, 3), (Whetstone, 1), (BrassCompass, 1)]),
         LootTable::Laboratory => (4, 0.68, &[(TestTubes, 9), (Reagent, 8), (Syringes, 7), (SurgicalSpirit, 6), (Peroxide, 6), (RubberGloves, 6), (Microscope, 2), (SampleCase, 2), (Thermometer, 5), (Antibiotics, 5), (SalineBottle, 6), (XrayPlates, 3), (FilterCartridge, 3), (WardKey, 2), (Defibrillator, 1), (MendPen, 1), (ClotPen, 2), (MemorySticks, 1), (FlashDrive, 2), (Stethoscope, 2)]),
         LootTable::Locker => (3, 0.6, &[(BootPolish, 8), (MessTin, 7), (RationPack, 5), (GunOil, 6), (CleaningKit, 5), (PlayingCards, 6), (Razor, 5), (Towel, 5), (Soap, 4), (Cigarettes, 6), (PhotoAlbum, 3), (Medal, 2), (FieldDiary, 3), (BarracksKey, 2), (Paperback, 3), (SurveyMap, 1), (BrassCompass, 1), (FilterCartridge, 3), (FieldGlasses, 1), (OldWhisky, 1)]),
@@ -581,6 +583,8 @@ mod tests {
         for (id, here, there) in [
             (Lemonade, LootTable::Fridge, LootTable::Office),
             (RubberStamp, LootTable::Office, LootTable::Kitchen),
+            (GraphicsCard, LootTable::Gaming, LootTable::Computer),
+            (SignalCable, LootTable::Servers, LootTable::Computer),
             (MemorySticks, LootTable::Computer, LootTable::Classroom),
             (TestTubes, LootTable::Laboratory, LootTable::MedCabinet),
             (Bolts, LootTable::Tools, LootTable::Bedroom),

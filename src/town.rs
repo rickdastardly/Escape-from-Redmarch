@@ -1501,6 +1501,13 @@ mod tests {
             }
             all += at.len();
         }
+        let find = |of: &str, sites: &mut dyn Iterator<Item = &Site>| -> Vec<Vec3> {
+            sites.filter_map(|s| draw(s, &kit, &t, false, 0).recipe.searchable().find(|(l, _)| *l == of).map(|(_, at)| at)).collect()
+        };
+        let racks = find("Server rack", &mut REGION.sites.iter().filter(|s| matches!(s.build, Build::Hall { .. })));
+        let games = find("Gaming computer", &mut REGION.sites.iter().filter(|s| matches!(s.build, Build::House { .. })).take(400));
+        println!("racks {racks:.1?}, gaming {} {:.0?}", games.len(), games.first());
+        assert!(racks.len() > 2 && games.len() > 10, "{} buildings with servers, {} homes with somewhere to play", racks.len(), games.len());
         assert!(some * 10 > offices * 9 && all > 100, "{all} computers, in {some} of {offices} offices");
     }
 }

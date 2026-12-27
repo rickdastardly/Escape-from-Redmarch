@@ -24,6 +24,7 @@ mod camp;
 mod campworks;
 mod carto;
 mod cinema;
+mod computers;
 mod coop;
 mod cities;
 mod chiefs;

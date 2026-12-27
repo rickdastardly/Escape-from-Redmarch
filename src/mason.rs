@@ -5,6 +5,7 @@
 
 use crate::{
     Interact, Interactable,
+    computers::Rig,
     dress::Dressed,
     ground::Ground,
     items::{Item, LootBox, LootTable, roll_loot_in, ItemId},
@@ -600,20 +601,25 @@ impl<'a> Builder<'a> {
         i
     }
 
-    /// A computer on a desk, `at` the desk top under it (`household::Joiner::computer`). It has dice
-    /// and a number of its own, so that everything else in the building stays as it was.
-    pub fn computer(&mut self, at: Vec3, yaw: f32) {
+    /// What's in a computer, standing at `at` (`household::deliver` draws it). It has dice and a
+    /// number of its own, so that everything else in the building stays as it was.
+    pub fn computer(&mut self, rig: Rig, at: Vec3, yaw: f32) {
         if self.shell {
             return;
         }
         let spot = (at.x.to_bits() as u64) << 32 ^ (at.z.to_bits() as u64) ^ (at.y.to_bits() as u64).rotate_left(23);
         let rng = &mut StdRng::seed_from_u64(spot ^ (self.batch as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let half = Vec3::new(0.22, 0.25, 0.21);
         self.computers += 1;
-        let loot = Loot { label: "Computer".into(), grid: (4, 2), table: LootTable::Computer, items: roll_loot_in(LootTable::Computer, Some(self.land), rng), radius: 0.38, nth: COMPUTERS + self.computers - 1 };
-        let at = at + Vec3::Y * half.y;
-        let i = self.thing(Thing { prop: None, at: Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), name: "Computer", loot: Some(loot), lock: None, metal: true, door: None, nth: 0 });
-        self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
+        let (solid, (table, grid)) = (rig.solid(), rig.loot());
+        let (turn, (middle, half)) = (Quat::from_rotation_y(yaw), solid[0]);
+        let radius = (half.max_element() * 1.2).min(0.8);
+        let loot = Loot { label: rig.label().into(), grid, table, items: roll_loot_in(table, Some(self.land), rng), radius, nth: COMPUTERS + self.computers - 1 };
+        // (`player::focus` looks for a thing a little above where it is.)
+        let from = at + turn * middle - Vec3::Y * radius * 0.6;
+        let i = self.thing(Thing { prop: None, at: Transform::from_translation(from).with_rotation(turn), name: "Computer", loot: Some(loot), lock: None, metal: true, door: None, nth: 0 });
+        for (c, half) in solid {
+            self.out.solids.push((Some(i), at + turn * c, Shape::Box { half, yaw }, ColKind::Prop));
+        }
     }
 
     /// Something to search that's drawn already, its middle at `at`: a fridge, a run of cupboards.

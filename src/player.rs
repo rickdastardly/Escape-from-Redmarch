@@ -1034,10 +1034,10 @@ pub(crate) fn focus(
     }
     let wall = colliders.raycast(o, d, reach);
     // What you're looking straight at counts wherever on it you look: a door is taller than the
-    // reach of its handle.
-    if best.is_none()
-        && let Some(w) = &wall
+    // reach of its handle. (But not before something small that's lying on it.)
+    if let Some(w) = &wall
         && let Some((e, _, it, _)) = w.entity.and_then(|e| things.get(e).ok()).filter(|q| !matches!(q.3, Some(Visibility::Hidden)))
+        && (best.is_none() || wide >= it.radius * 0.7)
     {
         best = Some((w.dist, e, it.kind, it.label.clone()));
     }

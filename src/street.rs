@@ -8,6 +8,7 @@
 
 use crate::{
     Interact, Interactable, WorldRng,
+    computers::Rig,
     items::{LootBox, LootTable, roll_loot},
     locks::Lock,
     mason::{Builder, Prop},
@@ -220,6 +221,8 @@ pub struct Kit {
     /// Everything there is in a home, on one sheet (`household.rs`), and wallpapers, a metre to
     /// the repeat.
     pub things: Handle<StandardMaterial>,
+    /// And every computer (`computers.rs`).
+    pub computers: Handle<StandardMaterial>,
     pub papers: Vec<Handle<StandardMaterial>>,
 }
 
@@ -664,6 +667,20 @@ pub fn spawn_street(
             ..default()
         })
     };
+    let computers = {
+        let shine = image::load_from_memory(include_bytes!("../assets/textures/home/computers_shine.png")).expect("a picture").into_rgba8();
+        let shine = images.add(crate::procgen::image_with_mips(shine.width(), shine.pixels().map(|p| p.0).collect(), false));
+        mats.add(StandardMaterial {
+            base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/home/computers.png"), &mut images)),
+            metallic_roughness_texture: Some(shine),
+            emissive_texture: Some(sheet_of(include_bytes!("../assets/textures/home/computers_glow.png"), &mut images)),
+            emissive: LinearRgba::gray(0.55),
+            perceptual_roughness: 1.0,
+            metallic: 1.0,
+            reflectance: 0.4,
+            ..default()
+        })
+    };
     let papers = [&include_bytes!("../assets/textures/home/paper0.png")[..], include_bytes!("../assets/textures/home/paper1.png"), include_bytes!("../assets/textures/home/paper2.png")]
         .map(|png| mats.add(StandardMaterial { base_color_texture: Some(sheet_of(png, &mut images)), perceptual_roughness: 0.92, reflectance: 0.2, ..default() }))
         .to_vec();
@@ -744,7 +761,7 @@ pub fn spawn_street(
     }
     // The map on a planning table.
     wares.push(mats.add(StandardMaterial { base_color_texture: Some(sheet_of(include_bytes!("../assets/textures/weather/map.png"), &mut images)), perceptual_roughness: 0.9, reflectance: 0.2, ..default() }));
-    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, papers };
+    let kit = Kit { concrete, roof, bricks, roofs, fascias, frames, rollers, terracotta, planks, sheet, paint, floors, ceiling, frame, glass, glazed, stained: crate::landmarks::stained(&mut mats), skirting, signs, renders, upvc, dark_room, curtains, linen, sacking, pipe, awnings, steel, streaks, grime, notices, stag, flame, plinth, indoor, props, paving: (paving, paving_m), kerb, yard: (yard, yard_m), ironwork, weeds, weed_mat: mats_weeds, boards, sheets, cladding, stone, bark: world.bark_mat.clone(), rocks, rock, chalk, trim, wire: wire.clone(), wares, things, computers, papers };
     let mut b = Builder::new(&kit, Vec3::new((X0 + X1) * 0.5, y, ROAD_Z), false);
     let len = X1 - X0;
     let mid = (X0 + X1) * 0.5;
@@ -2347,7 +2364,24 @@ fn furnish(b: &mut Builder, pl: &Plot, at: &dyn Fn(Vec3) -> Vec3, yaw: f32, door
             let desk = b.kit.props["desk"].size;
             let dx = -inner + HALL + 0.15 + desk.x * 0.5;
             b.place("desk", at(Vec3::new(dx, 0.0, ACROSS - 0.1 - desk.z * 0.5)), face_street, Some(("Desk", 4, 2, LootTable::Desk, 0.9)), loot_rng);
-            b.loose(at(Vec3::new(dx + 0.3, desk.y, ACROSS - 0.1 - desk.z * 0.5)), face_street, LootTable::OnDesk);
+            let top = Vec3::new(dx, desk.y, ACROSS - 0.1 - desk.z * 0.5);
+            // Some of them had a computer on it, and some of those were for more than letters.
+            let p = at(top);
+            let home = at(Vec3::ZERO);
+            let dice = &mut StdRng::seed_from_u64((home.x.to_bits() as u64) << 32 | home.z.to_bits() as u64);
+            let side = if dice.random_bool(0.5) { 1.0 } else { -1.0 };
+            let rig = match dice.random_range(0..10) {
+                0..=2 => Some(Rig::Gaming(side)),
+                3 | 4 => Some(Rig::Office(side)),
+                _ => None,
+            };
+            if let Some(rig) = rig {
+                let mut j = Joiner::default();
+                j.rig(Vec3::ZERO, rig);
+                crate::household::deliver(b, j, Transform::from_translation(p).with_rotation(Quat::from_rotation_y(face_street)));
+            }
+            // (What's left out is over to the side then, clear of the keys.)
+            b.loose(at(top + if rig.is_some() { Vec3::new(side * 0.5, 0.0, -0.3) } else { Vec3::X * 0.3 }), face_street, LootTable::OnDesk);
             taken.push((Vec2::new(dx - desk.x * 0.5, ACROSS - 0.9), Vec2::new(dx + desk.x * 0.5, ACROSS + 0.1)));
             taken.push((Vec2::new(-inner + HALL - 0.1, ACROSS - 0.1), Vec2::new(inner, ACROSS + 0.1)));
             if let Some(marked) = shut {
@@ -2493,7 +2527,7 @@ pub(crate) mod tests {
         }
         add("shelves", &m::SHELVES, Some(1.9));
         add("cupboard", &m::CUPBOARD, Some(1.9));
-        Kit { concrete: Handle::default(), roof: Handle::default(), bricks: vec![(h(), 1.0); 12], roofs: vec![(h(), 1.0); 12], fascias: vec![h(); 16], frames: vec![h(); 16], rollers: vec![(h(), 1.0); 12], terracotta: Handle::default(), planks: Handle::default(), sheet: Handle::default(), paint: std::array::from_fn(|_| h()), floors: std::array::from_fn(|_| (h(), 1.0)), ceiling: Handle::default(), frame: Handle::default(), glass: Handle::default(), glazed: Handle::default(), stained: vec![h(); 16], skirting: Handle::default(), signs: HashMap::new(), renders: vec![(h(), 1.0); 12], upvc: Handle::default(), dark_room: Handle::default(), curtains: vec![h(); 16], linen: vec![h(); 16], sacking: Handle::default(), pipe: Handle::default(), awnings: vec![h(); 16], steel: vec![h(); 16], streaks: Handle::default(), grime: Handle::default(), notices: Handle::default(), stag: Handle::default(), flame: Handle::default(), plinth: Handle::default(), indoor: Handle::default(), props, paving: (h(), 1.0), kerb: Handle::default(), yard: (h(), 1.0), ironwork: HashMap::new(), weeds: vec![Mesh::from(Cuboid::default())], weed_mat: Handle::default(), boards: Handle::default(), sheets: vec![(h(), 1.0); 12], cladding: vec![(h(), 1.0); 12], stone: vec![(h(), 1.0); 12], bark: Handle::default(), rocks: [vec![], vec![]], rock: Handle::default(), chalk: Handle::default(), trim: Handle::default(), wire: Handle::default(), wares: vec![h(); 16], things: Handle::default(), papers: vec![h(); 16] }
+        Kit { concrete: Handle::default(), roof: Handle::default(), bricks: vec![(h(), 1.0); 12], roofs: vec![(h(), 1.0); 12], fascias: vec![h(); 16], frames: vec![h(); 16], rollers: vec![(h(), 1.0); 12], terracotta: Handle::default(), planks: Handle::default(), sheet: Handle::default(), paint: std::array::from_fn(|_| h()), floors: std::array::from_fn(|_| (h(), 1.0)), ceiling: Handle::default(), frame: Handle::default(), glass: Handle::default(), glazed: Handle::default(), stained: vec![h(); 16], skirting: Handle::default(), signs: HashMap::new(), renders: vec![(h(), 1.0); 12], upvc: Handle::default(), dark_room: Handle::default(), curtains: vec![h(); 16], linen: vec![h(); 16], sacking: Handle::default(), pipe: Handle::default(), awnings: vec![h(); 16], steel: vec![h(); 16], streaks: Handle::default(), grime: Handle::default(), notices: Handle::default(), stag: Handle::default(), flame: Handle::default(), plinth: Handle::default(), indoor: Handle::default(), props, paving: (h(), 1.0), kerb: Handle::default(), yard: (h(), 1.0), ironwork: HashMap::new(), weeds: vec![Mesh::from(Cuboid::default())], weed_mat: Handle::default(), boards: Handle::default(), sheets: vec![(h(), 1.0); 12], cladding: vec![(h(), 1.0); 12], stone: vec![(h(), 1.0); 12], bark: Handle::default(), rocks: [vec![], vec![]], rock: Handle::default(), chalk: Handle::default(), trim: Handle::default(), wire: Handle::default(), wares: vec![h(); 16], computers: Handle::default(), things: Handle::default(), papers: vec![h(); 16] }
     }
 
     /// In at the front door of every kind of home, down the hall and out at the back, and within

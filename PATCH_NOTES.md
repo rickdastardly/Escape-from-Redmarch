@@ -11,7 +11,9 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **97 new things to find**, each with its own picture, its own shape when it's lying about, and something written about it. Bolts, planks, pipe and cement; fuses, relays, processors and memory; syringes, antibiotics and a microscope; tea, sugar and bleach; pipe wrenches, bolt cutters and socket sets; sealed orders, microfilm, pearls and an enamelled egg.
 - **Things are where you'd look for them.** Fridges have drinks in them, filing cabinets have paper and rubber stamps, lockers in barracks have boot polish and gun oil, vestries have candlesticks and prayer books, and the backs of cars have motor oil and rope. Kitchens, bedrooms, bookcases, classrooms, laboratories, evidence boxes, bins and cargo each have their own too.
 - **Things are left out.** There might be a stamp on a desk, a hacksaw on a workbench, a teapot on a table or a thermometer by a hospital bed. Look at it and take it.
-- **Search the computers.** There are PCs on the desks in offices, on front desks and on some teachers' desks. Open one up for memory, a hard drive, a power supply or a fan, and if you're lucky a processor or a graphics card.
+- **Search the computers.** Offices have flat screens and black towers on their desks, and so do front desks and some teachers. Open one up for memory, a hard drive, a power supply or a fan, and if you're lucky a processor or a graphics card. A few are still switched on.
+- **Gaming PCs.** Some homes have one, with lights in it if there's still power. They're the place to look for a graphics card or a processor.
+- **Server racks.** Station houses, council offices and big police stations have one or two. There's more in them than in anything on a desk.
 - **Each territory has more of something.** Fish, rope and salt on the Merrow Coast, electronics on the Varn Flats, medicine in the Wells, army stores in the Marches, timber in the Weald.
 - **No two games have the same loot.** It used to be in the same cupboards every time you started again. Now and then somebody's been there first, and now and then nobody ever has. In a game you've already saved, whatever you've opened stays as you left it.
 - **More to make.** Pipe and bolts break down for metal, planks for wood, a tub of powder goes a long way at a workbench, and there's a surgical kit to be had out of scissors, spirit, syringes and gloves.
@@ -25,6 +27,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Put right**
 
+- **Office chairs don't stick into the desks.** They're proper office chairs now, too.
 - **No more tasks that finish themselves.** A new game used to hand you 500 experience for a radio job that didn't exist yet, which took you straight to level 2.
 - **You can pick what's on a desk.** Looking at something small on top of a desk or a cabinet gets you that, not the drawers.
 - **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.

@@ -2355,6 +2355,15 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
             maybe(0.25, Item::new(CopperWire, 1), &mut out);
             maybe(0.03, Item::new(IntelFolder, 1), &mut out);
         }
+        LootTable::Gaming => {
+            maybe(0.35, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.2, Item::new(CopperWire, 1), &mut out);
+        }
+        LootTable::Servers => {
+            maybe(0.6, Item::new(CircuitBoard, 2), &mut out);
+            maybe(0.5, Item::new(CopperWire, 2), &mut out);
+            maybe(0.08, Item::new(IntelFolder, 1), &mut out);
+        }
         LootTable::Classroom => {
             maybe(0.3, Item::new(Batteries, 2), &mut out);
             maybe(0.3, Item::new(Crackers, 1), &mut out);
@@ -2514,6 +2523,10 @@ pub enum LootTable {
     Office,
     /// What's inside an office computer.
     Computer,
+    /// And inside one somebody saved up for.
+    Gaming,
+    /// A rack of servers.
+    Servers,
     /// A teacher's desk, with what was taken off the class.
     Classroom,
     /// The cupboard the nurses had to sign for.
@@ -2549,9 +2562,9 @@ impl LootTable {
     }
 
     #[cfg(test)]
-    pub const ALL: [LootTable; 39] = {
+    pub const ALL: [LootTable; 41] = {
         use LootTable::*;
-        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Computer, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk]
+        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Computer, Gaming, Servers, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk]
     };
 }
 
