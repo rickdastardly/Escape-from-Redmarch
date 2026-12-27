@@ -223,8 +223,8 @@ fn pick_up(
 }
 
 /// New ones land a step in front of you, not under your boots, and lie on whatever's there.
-fn settle(mut commands: Commands, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(Entity, &mut Transform, Has<Yours>, Has<Lain>), (Added<Dropped>, Without<Shown>)>) {
-    for (e, mut t, yours, lain) in &mut new {
+fn settle(mut commands: Commands, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(Entity, &mut Transform, Has<Yours>, Has<Lain>, Has<Pack>), (Added<Dropped>, Without<Shown>)>) {
+    for (e, mut t, yours, lain, pack) in &mut new {
         let mut hand = None;
         let mut p = t.translation;
         if let Ok((me, pl)) = player.single()
@@ -234,7 +234,9 @@ fn settle(mut commands: Commands, terrain: Res<Terrain>, colliders: Res<Collider
         {
             let ahead = Quat::from_rotation_y(pl.yaw) * Vec3::NEG_Z;
             let chest = me.translation + Vec3::Y * 0.7;
-            hand = Some(me.translation + Vec3::Y * (pl.eye() - 0.55).max(0.25) + ahead * 0.22);
+            // (A pack slides off your shoulder instead, out to the side.)
+            let off = if pack { ahead.cross(Vec3::Y) * 0.36 - Vec3::Y * 0.15 } else { Vec3::ZERO };
+            hand = Some(me.translation + Vec3::Y * (pl.eye() - 0.55).max(0.25) + ahead * 0.22 + off);
             let room = colliders.raycast(chest, ahead, 1.2).map_or(1.2, |h| h.dist);
             p = me.translation + ahead * (room - 0.35).clamp(0.0, 0.8);
             // Beside what's there already, not in it.

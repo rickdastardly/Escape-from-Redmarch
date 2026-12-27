@@ -38,6 +38,8 @@
 //! - `who=<Sit|Warm|Work|Cook|Guard>` puts the nearest person at the nearest place to do that, and you
 //!   in front of them, `round=<radians>` further round
 //! - `press=<KeyF>` holds a key down (`Digit4` with a medkit on it)
+//! - `live` leaves the game to itself once you're in place, so that a key does all it would, and `stay`
+//!   doesn't put you anywhere. `step=<s>` lets no more time than that go by between pictures
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
@@ -240,7 +242,8 @@ fn truck(
     }
     let all = crate::drive::doors(&trucks, &things);
     let of = |k: &str| val(k).and_then(|v| v.parse::<usize>().ok()).and_then(|i| all.get(i).copied());
-    if let Some((_, _, m)) = of("bytruck=") {
+    let live = line.split_whitespace().any(|w| w == "live") && *n > 10;
+    if let Some((_, _, m)) = of("bytruck=").filter(|_| !live) {
         if driving.truck.is_some() {
             *driving = default();
         }
@@ -274,7 +277,7 @@ fn truck(
 fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: ResMut<Inventory>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
-    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyO, KeyCode::KeyP, KeyCode::Digit4, KeyCode::Digit5].into_iter().find(|k| format!("{k:?}") == w));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyO, KeyCode::KeyP, KeyCode::KeyN, KeyCode::Tab, KeyCode::Space, KeyCode::Digit4, KeyCode::Digit5].into_iter().find(|k| format!("{k:?}") == w));
     // (Once whatever else the line asks for is done.)
     if line != was.0 {
         *was = (line, 0);
@@ -457,6 +460,12 @@ fn look(
     clock.t = hour / 24.0;
     let has = |w: &str| words.contains(&w);
     let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
+    // `step=<s>`: no more time than that between one picture and the next, however long it takes to draw.
+    vtime.set_max_delta(std::time::Duration::from_secs_f32(val("step").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.25)));
+    // `live`: once you're in place, the game's left to itself.
+    if has("live") && *last == line && *frames > 3 {
+        return;
+    }
     if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("health") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
         for (e, v) in hidden.drain(..) {
             if let Ok((_, mut u)) = ui.get_mut(e) {
@@ -737,7 +746,7 @@ fn look(
     rtx.enabled = has("rtx") && rtx.supported;
     let up = val("up").and_then(|u| u.parse::<f32>().ok()).unwrap_or(0.0);
     // By a pickup, `truck` puts you there.
-    if val("bytruck").is_none() {
+    if val("bytruck").is_none() && !has("stay") {
         tr.translation = Vec3::new(x, terrain.height(x, z) + 0.1 + up, z);
         tr.rotation = Quat::from_rotation_y(yaw);
         (p.yaw, p.pitch, p.vel) = (yaw, pitch, Vec3::ZERO);

@@ -420,7 +420,7 @@ fn step_up(
     };
     let u = (t / GET_ON).min(1.0);
     let k = u * u * (3.0 - 2.0 * u);
-    let now = Transform { translation: from.translation.lerp(there.translation, k), rotation: from.rotation.slerp(there.rotation, k), ..there };
+    let now = Transform { translation: from.translation.lerp(there.translation, k), rotation: crate::player::look_round(from.rotation, there.rotation, k), ..there };
     was.1 = now;
     was.2 = (u < 1.0).then_some((from, t + time.delta_secs()));
     let back = me.rotation.inverse();

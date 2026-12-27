@@ -118,6 +118,8 @@ pub struct Player {
     /// Getting out of a truck: from your feet to where your eyes were at the wheel (less your height),
     /// and seconds since.
     pub climb_out: Option<(Vec3, f32)>,
+    /// Where your eyes belong on your shoulders, from your feet: they're elsewhere as you lie down or climb out.
+    pub eyes_at: Vec3,
     /// The last landing: how fast you were falling, and how long ago.
     pub landed: (f32, f32),
     /// Your knees giving, metres, and your head tipping as you set off and stop, radians.
@@ -170,6 +172,7 @@ impl Default for Player {
             gun_turn: Quat::IDENTITY,
             step: 0.0,
             climb_out: None,
+            eyes_at: Vec3::ZERO,
             landed: (0.0, 9.0),
             knees: default(),
             tip: default(),
@@ -371,6 +374,14 @@ pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::n
     let climbed = p.recoil.x - was;
     p.yaw += climbed.x;
     p.pitch = (p.pitch + climbed.y).clamp(-FRAC_PI_2 + 0.05, FRAC_PI_2 - 0.05);
+}
+
+/// Partway from looking one way to looking another, as a head does it: round, and up or down, each
+/// on its own. (Turned the shortest way instead, the skyline tips right over halfway.)
+pub fn look_round(from: Quat, to: Quat, k: f32) -> Quat {
+    let (a, b) = (from.to_euler(EulerRot::YXZ), to.to_euler(EulerRot::YXZ));
+    let near = |a: f32, b: f32| a + (b - a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) * k - std::f32::consts::PI * k;
+    Quat::from_euler(EulerRot::YXZ, near(a.0, b.0), near(a.1, b.1), near(a.2, b.2))
 }
 
 /// What you'd climb if you jumped at it now: something solid between knee and chest height just
@@ -784,7 +795,8 @@ pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query
         out = Quat::from_rotation_y(-p.yaw) * climbing(from, t / OUT);
         p.climb_out = (t < OUT).then_some((from, t + dt));
     }
-    ct.translation = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees, 0.0) + shake + out;
+    p.eyes_at = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees, 0.0) + shake;
+    ct.translation = p.eyes_at + out;
     let roll = Quat::from_rotation_z(bob_x * 0.15 + shake.x * 2.0 - lean * LEAN_ROLL + heave * 0.05 - side.clamp(-1.0, 1.0) * 0.009);
     let ahead = Quat::from_rotation_x(p.pitch - heave * 0.12 + tip) * roll;
     ct.rotation = Quat::from_rotation_y(p.glance.x) * Quat::from_rotation_x(p.pitch + p.glance.y - heave * 0.12 + tip) * roll;
@@ -1217,6 +1229,18 @@ pub(crate) fn interact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_round_keeps_the_skyline_level() {
+        let from = Quat::from_euler(EulerRot::YXZ, 3.0, -0.3, 0.0);
+        let to = Quat::from_euler(EulerRot::YXZ, -0.4, 1.1, 0.0);
+        for i in 0..=20 {
+            let k = i as f32 / 20.0;
+            let q = look_round(from, to, k);
+            assert!((q * Vec3::X).y.abs() < 1e-3, "tipped over at {k}");
+        }
+        assert!(look_round(from, to, 0.0).angle_between(from) < 1e-3 && look_round(from, to, 1.0).angle_between(to) < 1e-3);
+    }
     use crate::physics::{ColKind, Collider, Shape};
 
     #[test]

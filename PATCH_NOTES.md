@@ -32,6 +32,10 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **You step up to the punch bag, the bench and the bar, and away again.** The bag goes on swinging after you've left it.
 - **You climb out of a truck** instead of being stood beside it all at once.
 - **You lie down to sleep.** You sit, lie back and look up before your eyes close, and get up again when you wake.
+- **Your head stays level as you lie down.** It used to tip right over sideways on the way, on a bed or on the bench, with your own shoulders in front of your eyes.
+- **A better blow with the pickaxe.** Both hands show on the handle from the wind-up to the hit. Your arm was in front of them before.
+- **Your pack slides off your shoulder** when you drop it.
+- **Your gun stays down until you're out of the cab.**
 - **Everybody else has weight as well.** They get going, stop and turn instead of doing it all at once, keep in step from a walk to a run, and go on for a pace or two when they're shot on the run.
 - **Messages move to the bottom of the screen while the map, tasks or skills are open**, instead of lying across them.
 - **Dropped food, field glasses and tripwires** lie there as themselves.

@@ -272,7 +272,7 @@ fn lying(standing: &Transform, down: &Transform, lay: f32) -> Transform {
     let (sink, back) = (ease(0.0, 0.72), ease(0.22, 1.0));
     let mut at = standing.translation.lerp(down.translation, back);
     at.y = standing.translation.y + (down.translation.y - standing.translation.y) * sink;
-    Transform { translation: at, rotation: standing.rotation.slerp(down.rotation, back), ..*standing }
+    Transform { translation: at, rotation: crate::player::look_round(standing.rotation, down.rotation, back), ..*standing }
 }
 
 /// Lies you down as your eyes close, and gets you up again.
