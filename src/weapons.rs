@@ -275,6 +275,12 @@ pub struct Hands {
     pub aiming: bool,
     /// A round is stuck: nothing fires until it's cleared.
     pub jam: bool,
+    /// What kind of jam it is.
+    pub fault: crate::faults::Fault,
+    /// How hot each gun has got.
+    pub barrels: crate::faults::Barrels,
+    /// Held out blind: round to the side (-1 to 1) and over the top (0 to 1).
+    pub blind: Vec2,
     /// Working the action to clear it, or checking the magazine: seconds left.
     pub clear: Option<f32>,
     pub check: Option<f32>,
@@ -358,7 +364,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, fault: default(), barrels: default(), blind: Vec2::ZERO, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
     }
 }
 
@@ -638,6 +644,14 @@ pub fn hip_pose(kind: HandKind) -> Transform {
     }
 }
 
+/// How far out a gun held blind is from your eye, as you face it. `blind` is as in `Hands`.
+pub fn blind_reach(blind: Vec2) -> Vec3 {
+    Vec3::new(0.46 * blind.x, 0.38 * blind.y - 0.06 * blind.x.abs(), 0.0)
+}
+
+/// Degrees added to a gun's cone of fire when you can't see what it's pointing at.
+const BLIND_CONE: f32 = 5.5;
+
 /// The view model's pose when aiming, looking through whatever sight is fitted.
 fn ads_pose(kind: HandKind, held: Option<&Item>) -> Transform {
     let sight = held.and_then(|i| crate::guns::sight_line(i.id, &i.mods));
@@ -758,6 +772,15 @@ fn handle_gun(
     let up = if p.knack.top.quick_up && !p.sprinting { 26.0 } else { 9.0 };
     hands.run = ease(hands.run, if p.sprinting { 1.0 } else { 0.0 }, up / (0.6 + 0.6 * heft));
     hands.busy = ease(hands.busy, if medic.job.is_some() || sight.glasses || build.active || p.vault.is_some() || p.climb_out.is_some_and(|c| c.1 < 0.35) || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
+    // Held out over what you're behind, or round the side of it with a lean key.
+    let on = |a: crate::settings::Action| binds.pressed(&keys, a);
+    let out = g.is_some() && on(crate::settings::Action::BlindFire) && !build.active && !p.sprinting && p.prone < 0.3 && hands.run < 0.3 && hands.busy < 0.3 && p.glance.abs().max_element() < 0.2 && crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing;
+    let side = on(crate::settings::Action::LeanRight) as i8 as f32 - on(crate::settings::Action::LeanLeft) as i8 as f32;
+    let to = if !out { Vec2::ZERO } else if side != 0.0 { Vec2::X * side } else { Vec2::Y };
+    let b = hands.blind + (to - hands.blind) * (1.0 - (-dt * 11.0 / (0.6 + 0.6 * heft)).exp());
+    hands.blind = if to == Vec2::ZERO && b.length() < 0.01 { Vec2::ZERO } else { b };
+    p.blind = hands.blind;
+    hands.barrels.cool(dt);
     hands.known = (hands.known - dt).max(0.0);
     hands.seen = (hands.seen - dt).max(0.0);
     let motion = Motion {
@@ -781,6 +804,14 @@ fn handle_gun(
         let (_, rot, eye) = c.to_scale_rotation_translation();
         let aside = hip_pose(hands.kind).translation * (1.0 - hands.ads);
         let ahead = rot * Vec3::NEG_Z;
+        if hands.blind.length() > 0.3 {
+            // It's where your arms are that counts, and they have to get there.
+            let off = rot * blind_reach(hands.blind);
+            if colliders.raycast(eye, off.normalize(), off.length() + 0.08).is_some() {
+                return g.length;
+            }
+            return colliders.raycast(eye + off, ahead, g.length + 0.04).map_or(0.0, |h| g.length + 0.04 - h.dist);
+        }
         [Vec3::ZERO, rot * Vec3::new(aside.x, aside.y, 0.0)]
             .into_iter()
             .filter_map(|o| colliders.raycast(eye + o, ahead, g.length + 0.04))
@@ -915,7 +946,7 @@ pub(crate) fn aim_and_fire(
         Some(_) => hands.away = None,
         None => hands.raise = (hands.raise + dt / draw_secs(kind, stats.as_ref())).min(1.0),
     }
-    let free = crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing && hands.busy < 0.3;
+    let free = crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing && hands.busy < 0.3 && hands.blind.length() < 0.1;
     if mouse.just_pressed(MouseButton::Right) {
         hands.sights_on = !hands.sights_on;
     }
@@ -971,7 +1002,7 @@ pub(crate) fn aim_and_fire(
         if *t <= 0.0 {
             hands.clear = None;
             hands.jam = false;
-            if let Some(it) = inv.find_mut(uid) {
+            if let Some(it) = inv.find_mut(uid).filter(|_| hands.fault.costs_one()) {
                 it.loaded = it.loaded.saturating_sub(1);
             }
             notify.write(Notify("Cleared".into()));
@@ -1095,7 +1126,7 @@ pub(crate) fn aim_and_fire(
     let asked = hands.next_mag.take().filter(|m| inv.find(*m).is_some_and(|i| mags::goes_in(held.id, i.id)));
     let want_reload = binds.just_pressed(&keys, Action::Reload) || asked.is_some() || hands.next_round.is_some_and(|r| held.round() != Some(r) || held.loaded < cap);
     if hands.jam && (work || want_reload) {
-        hands.reload_total = 1.25 * body.clumsy() * player.knack.clear;
+        hands.reload_total = hands.fault.secs() * body.clumsy() * player.knack.clear;
         hands.clear = Some(hands.reload_total);
         return;
     }
@@ -1162,7 +1193,7 @@ pub(crate) fn aim_and_fire(
     if hands.jam {
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
-            notify.write(Notify(format!("Jammed. {} clears it", crate::settings::key_name(binds.key(Action::CheckMag)))));
+            notify.write(Notify(format!("{}. {} clears it", hands.fault.name(), crate::settings::key_name(binds.key(Action::CheckMag)))));
         }
         return;
     }
@@ -1177,16 +1208,22 @@ pub(crate) fn aim_and_fire(
         return;
     }
     let rng = &mut rng.0;
-    if !player.knack.top.no_jams && rng.random::<f32>() < jam_chance(held.condition) * player.knack.wear {
+    let heat = hands.barrels.of(uid);
+    let jams = !player.knack.top.no_jams && rng.random::<f32>() < (jam_chance(held.condition) + crate::faults::seizes(heat)) * player.knack.wear;
+    if jams {
         hands.jam = true;
-        sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
-        notify.write(Notify(format!("Jammed! {} clears it", crate::settings::key_name(binds.key(Action::CheckMag)))));
-        return;
+        hands.fault = crate::faults::Fault::pick(kind, heat, rng);
+        notify.write(Notify(format!("{}! {} clears it", hands.fault.name(), crate::settings::key_name(binds.key(Action::CheckMag)))));
+        // (Some of them only show once the round's gone.)
+        if !hands.fault.after() {
+            sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
+            return;
+        }
     }
     if let Some(it) = inv.find_mut(uid) {
         it.loaded -= 1;
         it.known = None;
-        it.condition = (it.condition - SHOT_WEAR * player.knack.wear).max(0.02);
+        it.condition = (it.condition - SHOT_WEAR * player.knack.wear * crate::faults::widened(heat)).max(0.02);
     }
     hands.cooldown = stats.interval;
     hands.kick = 1.0;
@@ -1195,13 +1232,18 @@ pub(crate) fn aim_and_fire(
     let Ok(ct) = cam.single() else { return };
     let cartridge = held.round().unwrap_or(ItemId::Ammo9);
     let round = crate::ballistics::round(cartridge);
-    empties.write(crate::gunfeel::Ejected(cartridge));
+    if !jams {
+        empties.write(crate::gunfeel::Ejected(cartridge));
+    }
+    hands.barrels.fired(uid, crate::faults::warms(kind, round.damage * round.pellets as f32, stats.loud < 50.0));
     let speed = round.speed * stats.barrel;
 
     // Out of the muzzle, where it was on screen when you pulled the trigger, towards the spot the
     // sights are set for: the barrel lies below them, so up close you hit a little low. From the
     // hip it crosses your eye line sooner.
-    let cone = (stats.spread + (stats.spread_hip - stats.spread) * (1.0 - hands.ads) * (1.0 + player.moving * 0.15) * player.sway()).to_radians();
+    let blind = hands.blind.length().min(1.0);
+    let cone = stats.spread * crate::faults::widened(heat) + (stats.spread_hip - stats.spread) * (1.0 - hands.ads) * (1.0 + player.moving * 0.15) * player.sway();
+    let cone = (cone + BLIND_CONE * blind).to_radians();
     let a = rng.random_range(0.0..std::f32::consts::TAU);
     let r = rng.random::<f32>().sqrt() * cone;
     let eye = ct.translation();
@@ -1211,7 +1253,14 @@ pub(crate) fn aim_and_fire(
     let muzzle = muzzles.iter().find(|(_, parent)| vms.get(parent.parent()).is_ok_and(|v| v.0 == kind)).map(|(g, _)| g.translation()).unwrap_or(eye);
     // (Poked through something thin, it still has to go through it.)
     let out = muzzle - eye;
-    let origin = if colliders.raycast(eye, out.normalize_or(Vec3::NEG_Z), out.length()).is_some() { eye } else { muzzle };
+    let origin = if blind > 0.3 {
+        // From where your arms have got it to: what you're behind is between it and your eye.
+        eye + ct.rotation() * (blind_reach(hands.blind) + Vec3::NEG_Z * 0.3)
+    } else if colliders.raycast(eye, out.normalize_or(Vec3::NEG_Z), out.length()).is_some() {
+        eye
+    } else {
+        muzzle
+    };
     let aim = barrel(origin, eye + sight * Vec3::NEG_Z * meet, sight, crate::ballistics::elevation(&round, speed, meet)) * Quat::from_rotation_y(r * a.cos()) * Quat::from_rotation_x(r * a.sin());
     *fired += 1;
     for n in 0..round.pellets {
@@ -1241,7 +1290,8 @@ pub(crate) fn aim_and_fire(
     let stance = stance * (1.0 + (legs - 1.0) * player.prone.max(player.rest));
     let tired = 1.0 + 0.35 * (1.0 - vitals.arms / 100.0);
     let hold = stance * tired * player.knack.kick * round.kick * (0.8 + 0.2 * body.shakes().min(2.5)) * if hands.ads > 0.5 { 0.8 } else { 1.0 };
-    let climb = (stats.rise * hold * match n { 0 => 1.0, 1..=3 => 1.15, 4..=9 => 0.72, _ => 0.45 }).to_radians();
+    // (Held out blind, it's your wrists that take it and not your shoulder or your eye.)
+    let climb = (stats.rise * hold * match n { 0 => 1.0, 1..=3 => 1.15, 4..=9 => 0.72, _ => 0.45 }).to_radians() * (1.0 - 0.7 * blind);
     let side = -stats.drift * (n.min(6) as f32 / 6.0) + stats.wander * (0.7 + 0.08 * n.min(8) as f32) * rng.random_range(-1.0..1.0f32);
     let side = (side * hold).to_radians();
     // (Enough practice and all of it settles.)
@@ -1251,7 +1301,7 @@ pub(crate) fn aim_and_fire(
     player.recoil.knock(Vec2::new(side * 0.5, climb * 0.5), 3.2, 0.72);
     let grip = Hold { ergo: (stats.ergo + player.knack.ergo).min(100.0), heft: stats.heft, handgun: kind.is_handgun() };
     // Away from your shoulder and cheek it jumps about a good deal more.
-    let loose = 1.0 - hands.ads;
+    let loose = 1.0 - hands.ads + 1.2 * blind;
     let flip = (stats.flip * hold * (1.0 + 0.75 * loose)).to_radians();
     hands.rig.kick(stats.shove * hold * (1.0 + 0.35 * loose), flip, flip * rng.random_range(-0.3..0.3f32), rng.random_range(-1.0..1.0f32), &grip);
     player.shake = player.shake.max(0.12 + stats.rise * 0.1);
@@ -1708,6 +1758,14 @@ pub fn animate_view_model(
             let stride = (bob).sin() * 0.018 * low;
             t.translation += Vec3::new(-0.05 + stride, -0.06 - (0.5 + 0.5 * (bob * 2.0).cos()) * 0.014, 0.04) * low;
             t.rotation = t.rotation.slerp(t.rotation * Quat::from_euler(EulerRot::XYZ, -0.35, 0.6, 0.2), low);
+        }
+        // Held out at arm's length: laid over on its side above your head, or canted round a corner.
+        let (side, over) = (hands.blind.x, hands.blind.y);
+        if hands.blind != Vec2::ZERO && kind.is_gun() {
+            let k = hands.blind.length().min(1.0);
+            let to = Vec3::new(0.06 * over + 0.30 * side, 0.15 * over - 0.08 * side.abs(), -0.42 * over - 0.50 * side.abs()) / (over + side.abs()).max(k);
+            t.translation = t.translation.lerp(to, k);
+            t.rotation *= Quat::from_euler(EulerRot::ZYX, 0.9 * over - 0.5 * side, 0.0, 0.15 * over);
         }
         // Something in front of the muzzle: drawn straight back first, then tipped up out of the
         // way, or down if you're looking up.

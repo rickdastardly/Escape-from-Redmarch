@@ -4,6 +4,25 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 29 Dec: fights that go wrong, next build
+
+**Guns**
+
+- **Fire without showing your head.** Hold X to put the gun up over whatever you're behind and shoot blind. Hold a lean key as well to put it round that side. It kicks like a mule and goes nowhere near where you'd like, but they do keep their heads down.
+- **Barrels get hot.** A few magazines without a rest and your shots start to spread, the muzzle smokes and the gun wears faster. The display by your ammo tells you. Leave it to cool, and it lasts longer without a suppressor on.
+- **Four ways to jam.** A dud, a case caught in the bolt, two rounds trying to go in at once, or a bolt stuck fast. Each has its own way of being put right, with its own hands, and some take a lot longer than others. A worn gun or a hot one does it more. T clears it, as before.
+
+**Fighting**
+
+- **Scavs fire blind too.** Pinned down behind something low, some of them put the gun over the top and let go without looking.
+- **A near miss from a grenade leaves you reeling.** Your sight swims, your hands shake and your ears ring for a while. So does a bullet that your helmet stopped.
+
+**Looks**
+
+- **Vests, packs and helmets up close.** Cloth is woven, webbing has gone pale where it rubs, mud has dried in the seams and paint has come off the edges. Everybody's has had a different life.
+
+---
+
 ### 27 Dec: every gun worn in, demo build 34
 
 **How it looks**

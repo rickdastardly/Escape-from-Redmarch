@@ -579,6 +579,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (k(A::Sprint), "Hold your breath, aiming"),
             (k(A::Reload), "Change magazine"),
             (k(A::CheckMag), "Check magazine, clear a jam"),
+            (k(A::BlindFire), "Fire blind (hold)"),
             (k(A::CheckChamber), "Check the chamber"),
             (k(A::Inspect), "Look over your gun"),
             (k(A::FireMode), "Single or automatic"),

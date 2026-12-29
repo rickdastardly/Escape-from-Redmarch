@@ -916,7 +916,7 @@ fn tell(
     let seat = driving.truck.and_then(|e| trucks.get(e).ok()).map(|t| (t.n as u16, driving.ride));
     let held = inv.hand_item();
     let gun = held.filter(|i| i.id.magazine().is_some());
-    let ready = gun.is_some() && !p.sprinting && (hands.ads > 0.2 || p.since_shot < 2.5);
+    let ready = gun.is_some() && !p.sprinting && (hands.ads > 0.2 || hands.blind.length() > 0.5 || p.since_shot < 2.5);
     let me = Me {
         when: time.elapsed_secs_f64(),
         pose: Pose {
@@ -930,6 +930,7 @@ fn tell(
             raised: ready,
             reload: [hands.reload.unwrap_or(0.0), hands.reload_total],
             shots: *shots,
+            blind: hands.blind.length() > 0.5,
             rest: None,
         },
         gun: held.map(|i| i.id),
@@ -1376,7 +1377,7 @@ mod tests {
     use super::*;
 
     fn pose(x: f32) -> Pose {
-        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0, rest: None }
+        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0, blind: false, rest: None }
     }
 
     /// Words late by up to 80 ms, a fifth of them lost and some out of order: a friend running
@@ -1459,7 +1460,7 @@ mod tests {
                 shots += 1;
                 say(&line, &Word::Shot(Shot { who: 0, from: [spot[0], spot[1] + 1.45, spot[2] - 0.8], ways: vec![[0.0, 5.0, -850.0]], round: ItemId::Ammo545, gun: ItemId::Ak74m, loud: 150.0 }), false);
             }
-            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots, rest: None };
+            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots, blind: false, rest: None };
             say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![ItemId::WeaponLight], down: false, seat, asleep: false, worn: vec![ItemId::AssaultHelmet, ItemId::PlateCarrier, ItemId::RaidPack], light: true }), true);
             std::thread::sleep(std::time::Duration::from_millis(50));
         }

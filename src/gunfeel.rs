@@ -567,7 +567,7 @@ fn blasts(
 /// Smoke curls off the muzzle after a burst.
 fn wisps(
     mut commands: Commands,
-    (world, clock, time, hands): (Res<WorldAssets>, Res<DayClock>, Res<Time>, Res<Hands>),
+    (world, clock, time, hands, inv): (Res<WorldAssets>, Res<DayClock>, Res<Time>, Res<Hands>, Res<crate::items::Inventory>),
     mut fires: ResMut<Assets<FireMaterial>>,
     players: Query<&Player>,
     muzzles: Query<(&GlobalTransform, &ChildOf), With<crate::weapons::Muzzle>>,
@@ -577,12 +577,14 @@ fn wisps(
 ) {
     let Ok(p) = players.single() else { return };
     let dt = time.delta_secs();
+    // A barrel that's really hot goes on smoking for as long as it stays that way.
+    let heat = inv.hands.map_or(0.0, |uid| 13.0 * crate::faults::hot(hands.barrels.of(uid)));
     if p.since_shot < dt * 1.5 {
         hot.0 = (hot.0 + 1.0).min(14.0);
         hot.1 = 0.22;
         return;
     }
-    hot.0 = (hot.0 - dt * 3.0).max(0.0);
+    hot.0 = (hot.0 - dt * 3.0).max(heat);
     hot.1 -= dt;
     if hot.0 < 1.5 || hot.1 > 0.0 {
         return;

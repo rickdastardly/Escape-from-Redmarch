@@ -382,6 +382,12 @@ pub enum Doing {
     Seat,
     /// Working the action to throw out a bad round.
     Rack,
+    /// The same, once.
+    Cycle,
+    /// The magazine out, the action worked, and the magazine back.
+    Strip,
+    /// Wrenching at a bolt that won't come, until it does.
+    Wrench,
 }
 
 /// What's being done at this moment, and how far through it is, from 0 to 1.
@@ -398,7 +404,7 @@ pub fn doing(h: &Hands) -> (Doing, f32) {
     } else if let Some(t) = h.chamber {
         (Doing::Chamber, part(t))
     } else if let Some(t) = h.clear {
-        (Doing::Rack, part(t))
+        (h.fault.cure(), part(t))
     } else {
         (Doing::Nothing, 0.0)
     }
@@ -670,6 +676,8 @@ pub fn moments(gun: HandKind, doing: Doing) -> Vec<Moment> {
             let whole = 0.4 + 0.55 * n;
             (0..n as usize).map(|i| m((0.2 + 0.55 * (i as f32 + 0.46)) / whole, "press", 0.6, [0.0, 0.03, -0.10], 0.2, 0.04)).collect()
         }
+        // (The same movements as a reload with an empty gun.)
+        Doing::Strip => moments(gun, Doing::Swap { dry: true, fast: false }),
         Doing::Swap { dry, .. } if pistol => {
             let mut c = vec![m(0.07, "mag_out", 0.6, [0.0, 0.05, 0.0], -0.3, 0.05), m(0.66, "mag_in", 0.8, [0.0, 0.34, 0.02], 0.5, 0.30)];
             if dry {
@@ -696,6 +704,8 @@ pub fn moments(gun: HandKind, doing: Doing) -> Vec<Moment> {
         Doing::Seat => vec![m(0.42, "mag_in", 0.8, [0.02, 0.24, 0.05], -1.0, 0.16), m(0.57, "press", 0.45, [0.0, 0.22, 0.0], 0.3, 0.10)],
         Doing::Chamber => vec![back(0.32, 0.25), home(0.70, 0.35)],
         Doing::Rack => vec![back(0.28, 1.0), home(0.42, 1.0), back(0.56, 1.0), home(0.70, 1.0)],
+        Doing::Cycle => vec![back(0.40, 1.0), home(0.56, 1.0)],
+        Doing::Wrench => vec![back(0.28, 0.45), back(0.44, 0.6), back(0.64, 1.0), home(0.78, 1.0)],
     }
 }
 
@@ -817,16 +827,26 @@ fn peek(w: &Works, u: f32, shells: bool) -> Pose {
     p
 }
 
-/// Working the action by hand, twice, to throw out a bad round.
-fn rack(w: &Works, u: f32, shells: bool) -> Pose {
+/// Working the action by hand to clear a jam: twice, once, or wrenching at it, as `how` says. The
+/// bolt starts from where the jam left it.
+fn rack(w: &Works, u: f32, shells: bool, how: Doing, left: f32) -> Pose {
     let mut p = Pose::still(w.hold);
     let pull = |a: f32| ramp(u, a, a + 0.12) * (1.0 - ramp(u, a + 0.15, a + 0.19));
-    let both = pull(0.26) + pull(0.54);
-    p.back = both.clamp(0.35 * (1.0 - ramp(u, 0.3, 0.4)), 1.0);
+    let both = match how {
+        Doing::Cycle => pull(0.38),
+        // Two heaves that hardly shift it, and one that does.
+        Doing::Wrench => 0.16 * pull(0.24) + 0.34 * pull(0.42) + pull(0.62),
+        _ => pull(0.26) + pull(0.54),
+    };
+    let first = match how { Doing::Cycle => 0.42, Doing::Wrench => 0.68, _ => 0.30 };
+    p.back = both.clamp(left * (1.0 - ramp(u, first, first + 0.1)), 1.0);
     let (lift, tip) = to_bolt(w);
     let k = ramp(u, 0.0, 0.20) * (1.0 - ramp(u, 0.78, 1.0));
     p.lift = lift * k + Vec3::new(0.0, -0.006, 0.016) * both;
-    p.tip = tip * k + Vec3::new(0.05, 0.0, 0.05) * both;
+    // (What the bolt won't give, the gun does.)
+    let heave = if how == Doing::Wrench { pull(0.24) + pull(0.42) } else { 0.0 };
+    p.lift += Vec3::new(0.0, -0.010, 0.030) * heave;
+    p.tip = tip * k + Vec3::new(0.05, 0.0, 0.05) * both + Vec3::new(0.07, 0.02, 0.06) * heave;
     if !shells {
         let on = ramp(u, 0.0, 0.24) * (1.0 - ramp(u, 0.76, 1.0));
         p.reach = if w.by == By::Right { 0.0 } else { on };
@@ -851,7 +871,8 @@ pub fn pose(h: &Hands, hip: Transform) -> Option<Pose> {
         (Doing::Chamber, u) => peek(&w, u, shells),
         (Doing::Out, u) => swap(&w, u * GONE, false, false),
         (Doing::Seat, u) => swap(&w, COMES + u * (1.0 - COMES), false, false),
-        (Doing::Rack, u) => rack(&w, u, shells),
+        (Doing::Strip, u) => swap(&w, u * 1.25, true, false),
+        (how @ (Doing::Rack | Doing::Cycle | Doing::Wrench), u) => rack(&w, u, shells, how, h.fault.open()),
     })
 }
 
@@ -939,8 +960,8 @@ pub fn animate(
         bolted(&mut p, &w, since);
     }
     if hands.jam && !busy {
-        p.back = p.back.max(0.35);
-    } else if kind.is_handgun() && loaded == 0 && !matches!(what, Doing::Swap { .. } | Doing::Rack) {
+        p.back = p.back.max(hands.fault.open());
+    } else if kind.is_handgun() && loaded == 0 && !matches!(what, Doing::Swap { .. } | Doing::Rack | Doing::Cycle | Doing::Strip | Doing::Wrench) {
         // The slide stays back on an empty magazine.
         p.back = 1.0;
     }
@@ -1042,7 +1063,7 @@ mod tests {
                 assert!(last.mag.translation.length() < 1e-3 && last.mag.rotation.angle_between(Quat::IDENTITY) < 1e-3);
             }
             let hip = crate::weapons::hip_pose(kind);
-            for (name, last) in [("look", look(&w, 1.0, hip, RIFLE_GRIP)), ("rack", rack(&w, 1.0, false)), ("peek", peek(&w, 1.0, false))] {
+            for (name, last) in [("look", look(&w, 1.0, hip, RIFLE_GRIP)), ("rack", rack(&w, 1.0, false, Doing::Rack, 0.55)), ("cycle", rack(&w, 1.0, false, Doing::Cycle, 0.0)), ("wrench", rack(&w, 1.0, false, Doing::Wrench, 0.1)), ("peek", peek(&w, 1.0, false))] {
                 assert!(last.reach < 1e-3 && last.back < 1e-3 && last.mag.translation.length() < 1e-3, "{kind:?} {name} ends at {last:?}");
             }
         }

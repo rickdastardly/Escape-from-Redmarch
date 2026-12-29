@@ -91,6 +91,8 @@ pub struct Scav {
     pub mods: Vec<ItemId>,
     /// Rounds snapping past keep heads down: over 1 they stop shooting back. Fades quickly.
     pub suppress: f32,
+    /// Seconds left of holding the gun up over what they're behind and firing without looking.
+    pub blind: f32,
     /// Hit in the leg: slower from then on. Hit in the arm: worse shots.
     pub lame: f32,
     pub shaky: f32,
@@ -194,6 +196,8 @@ pub struct Pose {
     /// Seconds of a reload still to go, and how long it takes altogether.
     pub reload: [f32; 2],
     pub shots: u32,
+    /// Firing over something with their head down.
+    pub blind: bool,
     /// Sat down, or busy with something.
     pub rest: Option<crate::campworks::Act>,
 }
@@ -297,6 +301,7 @@ impl Scav {
             keeps: None,
             mods: Vec::new(),
             suppress: 0.0,
+            blind: 0.0,
             lame: 0.0,
             shaky: 0.0,
             flinch: 0.0,
@@ -350,6 +355,8 @@ impl Scav {
             Hold::Heal
         } else if self.reload_t > 0.0 {
             Hold::Reload
+        } else if self.blind > 0.0 && self.aiming {
+            Hold::Blind
         } else if self.aiming || self.raised {
             Hold::Aim
         } else if let Some(act) = self.at_rest() {
@@ -1520,13 +1527,28 @@ fn act(
                 } else if s.suppress > 0.7 || s.reload_t > 0.0 || healing {
                     s.crouch = true;
                 }
+                // Pinned behind something low, some put the gun over the top and let go without looking.
+                let hidden = holding && !s.out && s.cover.is_some_and(|c| c.low && pos.with_y(c.at.y).distance(c.at) < 0.4);
+                let able = hidden && !healing && s.reload_t <= 0.0 && s.throw.is_none() && s.mag > 2 && s.last_seen.is_some() && (4.0..45.0).contains(&dist);
+                if !able {
+                    s.blind = 0.0;
+                } else if s.blind > 0.0 {
+                    s.blind -= dt;
+                    if s.blind <= 0.0 {
+                        (s.fire_cd, s.burst) = (rng.random_range(1.0..2.2), 0);
+                    }
+                } else if (0.6..1.6).contains(&s.suppress) && s.fire_cd <= 0.0 && rng.random::<f32>() < 0.5 * dt {
+                    (s.blind, s.fire_cd, s.burst) = (rng.random_range(1.1..1.9), 0.45, 0);
+                }
+                let blind = s.blind > 0.0;
                 // Out of sight but not forgotten: with friends on the move, somebody keeps your
                 // head down by shooting at where you were.
                 let pinning = skill.team && !s.sees && holding && s.out && fighting > 1 && s.flank == 0.0 && s.lost_t > 0.6 && s.mag > 4 && (9.0..55.0).contains(&dist) && s.last_seen.is_some();
                 // Shooting.
                 s.fire_cd -= dt;
                 // Pinned down, they wait for a gap.
-                if (s.sees || pinning) && s.fire_cd <= 0.0 && s.reload_t <= 0.0 && s.suppress < 1.0 && !healing && s.throw.is_none() && s.up > 0.9 && (holding || dist < 10.0) {
+                let ready = if blind { true } else { (s.sees || pinning) && s.suppress < 1.0 && s.up > 0.9 && (holding || dist < 10.0) };
+                if ready && s.fire_cd <= 0.0 && s.reload_t <= 0.0 && !healing && s.throw.is_none() {
                     let kind = HandKind::from_item(s.weapon);
                     let g = gun(kind);
                     let parts = crate::guns::combined(&s.mods);
@@ -1534,7 +1556,9 @@ fn act(
                     let round = crate::ballistics::round(s.weapon.rounds().first().copied().unwrap_or(ItemId::Ammo762));
                     let muzzle = barrel(&s, pos, &colliders);
                     let mut aim = mark.eye - Vec3::Y * if mark.prone > 0.5 { 0.05 } else { 0.35 };
-                    if pinning {
+                    if blind {
+                        aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.0;
+                    } else if pinning {
                         aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.25;
                         if s.burst == 0 && rng.random::<f32>() < 0.3 {
                             s.shout = Some("pin");
@@ -1543,7 +1567,7 @@ fn act(
                     // They hold over for the drop and lead a runner, though not perfectly.
                     let speed = round.speed * g.barrel;
                     let (drop, eta) = crate::ballistics::drop_at(&round, speed, muzzle.distance(aim));
-                    aim += Vec3::Y * drop + if pinning { Vec3::ZERO } else { mark.vel.with_y(0.0) * eta * 0.75 };
+                    aim += Vec3::Y * drop + if pinning || blind { Vec3::ZERO } else { mark.vel.with_y(0.0) * eta * 0.75 };
                     let mut spread = (2.2 + dist * 0.05 + mark.moving * 0.4 - (s.engaged_t * 0.4).min(1.4)).max(0.8);
                     spread += 0.6 * mark.crouch + 0.5 * mark.prone + 0.5 * mark.lean.abs() + 2.2 * s.suppress + s.shaky;
                     if s.role != Role::Scav {
@@ -1551,6 +1575,9 @@ fn act(
                     }
                     if pinning {
                         spread += 1.2;
+                    }
+                    if blind {
+                        spread += 6.0;
                     }
                     spread *= skill.spread;
                     let base_dir = (aim - muzzle).normalize();
@@ -1584,7 +1611,10 @@ fn act(
                     }
                     s.burst += 1;
                     let burst_len = if g.auto { rng.random_range(2..5) } else if round.pellets > 1 { 1 } else { 2 };
-                    if s.burst >= burst_len {
+                    if blind {
+                        // (Until their arms come down.)
+                        s.fire_cd = if g.auto { g.interval } else { rng.random_range(0.3..0.45) };
+                    } else if s.burst >= burst_len {
                         s.burst = 0;
                         // Shot said, and usually back behind it before you answer.
                         if s.out && rng.random::<f32>() < 0.65 {
@@ -1791,13 +1821,14 @@ impl Scav {
     }
 
     pub fn pose(&self, at: Vec3) -> Pose {
-        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, rest: self.at_rest() }
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, blind: self.blind > 0.0, rest: self.at_rest() }
     }
 
     pub fn stand(&mut self, p: &Pose) {
         (self.yaw, self.pitch, self.look, self.speed) = (p.yaw, p.pitch, Vec2::from_array(p.look), p.speed);
         (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
         [self.reload_t, self.reload_all] = p.reload;
+        self.blind = p.blind as u8 as f32;
         self.posted = p.rest.is_some();
         self.post = p.rest.map(|act| crate::campworks::Post { at: Vec2::ZERO, yaw: p.yaw, act });
     }
@@ -2374,6 +2405,8 @@ mod tests {
         frames: u32,
         hidden: u32,
         peeks: u32,
+        /// Times one of them put his gun over the top without looking.
+        blind: u32,
         shots: usize,
         close: u32,
         /// How near any of them came to you.
@@ -2387,6 +2420,12 @@ mod tests {
     /// `secs` of scavs, each starting `at` a place, against someone standing at `you`.
     /// `HOLDOUT_FIGHT=<file>` writes down who was where.
     fn fight(c: Colliders, t: Terrain, you: Vec3, at: &[Vec3], secs: f32, seed: u64, told: bool) -> Fight {
+        fight_under(c, t, you, at, secs, seed, told, 0.0)
+    }
+
+    /// The same, with rounds passing so close that they never feel less than `fire` of it.
+    #[allow(clippy::too_many_arguments)]
+    fn fight_under(c: Colliders, t: Terrain, you: Vec3, at: &[Vec3], secs: f32, seed: u64, told: bool, fire: f32) -> Fight {
         let ground = |p: Vec3| p.with_y(t.height(p.x, p.z));
         let you = ground(you);
         let yaw = |p: Vec3| (p - you).x.atan2((p - you).z);
@@ -2414,8 +2453,13 @@ mod tests {
         let mut log = String::new();
         let mut end = Fight { nearest: f32::MAX, ..default() };
         let mut out = vec![false; all.len()];
+        let mut blind = vec![false; all.len()];
         let mut going = vec![(Vec3::ZERO, 0.0f32); all.len()];
         for f in 0..(secs / 0.05) as u32 {
+            for e in &all {
+                let mut s = app.world_mut().get_mut::<Scav>(*e).unwrap();
+                s.suppress = s.suppress.max(fire);
+            }
             let t0 = std::time::Instant::now();
             app.update();
             end.slowest = end.slowest.max(t0.elapsed().as_secs_f32() * 1000.0);
@@ -2427,6 +2471,9 @@ mod tests {
                 end.hidden += (s.cover.is_some() && !s.sees) as u32;
                 end.peeks += (s.out && !out[i]) as u32;
                 out[i] = s.out;
+                end.blind += (s.blind > 0.0 && !blind[i]) as u32;
+                blind[i] = s.blind > 0.0;
+                assert!(s.blind <= 0.0 || s.cover.is_some_and(|c| c.low) && !s.out, "firing blind from nowhere");
                 end.close += now.iter().enumerate().any(|(j, q)| j != i && q.0.distance(*p) < 0.7) as u32;
                 // Meaning to be somewhere else, and not getting any nearer to it.
                 let to = s.cover.filter(|c| p.distance(c.at) > 2.0);
@@ -2444,30 +2491,32 @@ mod tests {
         end
     }
 
+    /// A street to fight in.
+    fn street() -> Colliders {
+        let mut c = Colliders::default();
+        let mut n = 0;
+        let mut put = |at: Vec3, half: Vec3, kind| {
+            n += 1;
+            c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
+        };
+        // Shops down both sides with alleys between them, two cars and a barrel in the road.
+        for z in [0.0, 14.0, 28.0, 42.0] {
+            for side in [-1.0, 1.0] {
+                put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
+                put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+                put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+            }
+        }
+        put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
+        put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
+        put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
+        c
+    }
+
     /// Four of them against someone standing in a street, for a minute: they get behind things, lean
     /// out, shoot, and keep clear of each other.
     #[test]
     fn a_fight() {
-        let street = || {
-            let mut c = Colliders::default();
-            let mut n = 0;
-            let mut put = |at: Vec3, half: Vec3, kind| {
-                n += 1;
-                c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
-            };
-            // Shops down both sides with alleys between them, two cars and a barrel in the road.
-            for z in [0.0, 14.0, 28.0, 42.0] {
-                for side in [-1.0, 1.0] {
-                    put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
-                    put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
-                    put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
-                }
-            }
-            put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
-            put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
-            put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
-            c
-        };
         let four = [Vec3::new(-6.0, 0.0, 30.0), Vec3::new(-2.0, 0.0, 33.0), Vec3::new(3.0, 0.0, 31.0), Vec3::new(7.0, 0.0, 34.0)];
         // Four fights: how one of them goes has a lot of luck in it, and whether anybody charges.
         let ends: Vec<_> = (4..8).map(|seed| fight(street(), Terrain::flat(), Vec3::ZERO, &four, 60.0, seed, false)).collect();
@@ -2477,6 +2526,14 @@ mod tests {
         }
         let (hidden, frames) = ends.iter().fold((0, 0), |n, e| (n.0 + e.hidden, n.1 + e.frames));
         assert!(hidden * 4 > frames, "out in the open: {ends:?}");
+    }
+
+    /// Kept down behind a car, they put their guns over the top of it instead of their heads.
+    #[test]
+    fn pinned_down_they_fire_blind() {
+        let two = [Vec3::new(-4.0, 0.0, 30.0), Vec3::new(4.0, 0.0, 26.0), Vec3::new(0.5, 0.0, 31.0)];
+        let ends: Vec<_> = (40..43).map(|seed| fight_under(street(), Terrain::flat(), Vec3::ZERO, &two, 60.0, seed, false, 1.1)).collect();
+        assert!(ends.iter().map(|e| e.blind).sum::<u32>() > 2 && ends.iter().map(|e| e.shots).sum::<usize>() > 6, "{ends:?}");
     }
 
     /// The same on Market Row as it really is, from a few places.

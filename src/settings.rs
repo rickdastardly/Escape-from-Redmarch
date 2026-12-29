@@ -74,13 +74,16 @@ pub enum Action {
     // Added 26 Dec.
     Goggles,
     Glasses,
+    // Added 29 Dec.
+    /// Hold the gun out over what you're behind, or round it with a lean key.
+    BlindFire,
 }
 
 /// What an action is bound to when it isn't bound to anything (no keyboard has this key).
 pub const NONE: KeyCode = KeyCode::Abort;
 
 impl Action {
-    pub const ALL: [Action; 50] = [
+    pub const ALL: [Action; 51] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -104,6 +107,7 @@ impl Action {
         Action::Inspect,
         Action::DropPack,
         Action::FireMode,
+        Action::BlindFire,
         Action::ZeroUp,
         Action::ZeroDown,
         Action::Light,
@@ -185,6 +189,7 @@ impl Action {
             Action::Light => "Weapon light / laser",
             Action::Goggles => "Night goggles, up or down",
             Action::Glasses => "Field glasses (hold)",
+            Action::BlindFire => "Fire blind (hold, lean for the side)",
         }
     }
 
@@ -240,6 +245,8 @@ impl Action {
             Action::Light => KeyL,
             Action::Goggles => KeyO,
             Action::Glasses => KeyP,
+            // (X takes a piece down in build mode, where you can't fire.)
+            Action::BlindFire => KeyX,
         }
     }
 }

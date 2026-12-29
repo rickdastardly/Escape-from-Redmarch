@@ -796,7 +796,7 @@ mod tests {
                 assert!(loud < 50.0 || files(folder, "near") > 1, "{folder} near");
                 assert!(folder.ends_with("pistol") || files(folder, "far") > 1, "{folder} far");
             }
-            for doing in [Doing::Swap { dry: true, fast: false }, Doing::Swap { dry: false, fast: true }, Doing::Look, Doing::Chamber, Doing::Out, Doing::Seat, Doing::Rack, Doing::Shells(3.0)] {
+            for doing in [Doing::Swap { dry: true, fast: false }, Doing::Swap { dry: false, fast: true }, Doing::Look, Doing::Chamber, Doing::Out, Doing::Seat, Doing::Rack, Doing::Cycle, Doing::Strip, Doing::Wrench, Doing::Shells(3.0)] {
                 if (g == HandKind::Mr133) != matches!(doing, Doing::Shells(_)) && !matches!(doing, Doing::Look | Doing::Chamber | Doing::Rack) {
                     continue;
                 }

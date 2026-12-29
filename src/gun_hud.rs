@@ -157,14 +157,14 @@ fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'
         Doing::Out => return Some((format!("Pressing rounds in: {} of {cap}", it.loaded), PALE)),
         Doing::Look if h.known <= 0.0 => "Checking",
         Doing::Chamber if h.seen <= 0.0 => "Checking the chamber",
-        Doing::Rack => "Clearing it",
+        Doing::Rack | Doing::Cycle | Doing::Strip | Doing::Wrench => "Clearing it",
         _ => "",
     };
     if !busy.is_empty() {
         return Some((busy.into(), DIM));
     }
     if h.jam {
-        return Some((format!("{} to clear it", key(Action::CheckMag)), RED));
+        return Some((format!("{}   {} to clear it", h.fault.name(), key(Action::CheckMag)), RED));
     }
     if h.seen > 0.0 {
         return Some(if it.loaded > 0 { (format!("{round} in the chamber"), BRASS) } else { ("Chamber empty".into(), RED) });
@@ -176,6 +176,9 @@ fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'
         let f = it.loaded as f32 / cap as f32;
         let words = if f >= 1.0 { "Magazine full" } else if f > 0.75 { "Nearly full" } else if f > 0.55 { "Over half left" } else if f > 0.4 { "About half left" } else if f > 0.15 { "Less than half left" } else { "Almost empty" };
         return Some((words.into(), BRASS));
+    }
+    if h.barrels.of(it.uid) > 0.72 {
+        return Some(("Barrel very hot".into(), AMBER));
     }
     steady.then(|| ("Gun rested, steady".into(), DIM))
 }
@@ -219,7 +222,7 @@ fn show(
         Row::Spares => cap.is_some() && (hands.known > 0.0 || count_all) && (loose > 0 || !spares.is_empty()),
         Row::Spare(99) => true,
         Row::Spare(i) => i < spares.len(),
-        Row::Bar => matches!(busy, Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat | Doing::Rack),
+        Row::Bar => matches!(busy, Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat | Doing::Rack | Doing::Cycle | Doing::Strip | Doing::Wrench),
     };
     for (r, mut node) in &mut rows {
         let d = if shown(*r) { Display::Flex } else { Display::None };
@@ -288,7 +291,7 @@ mod tests {
         h.seen = 1.0;
         assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "7.62 in the chamber");
         h.jam = true;
-        assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "T to clear it");
+        assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "Dud round   T to clear it");
         (h.jam, h.seen, ak.loaded) = (false, 0.0, 0);
         // Nothing tells you an AK's empty until it clicks.
         assert_eq!(note(&h, &ak, 30, false, key), None);

@@ -202,6 +202,8 @@ pub enum Hold {
     Carry,
     /// In the shoulder.
     Aim,
+    /// Held up over whatever they're behind, with their head down.
+    Blind,
     Reload,
     /// Set across a knee, dressing a wound.
     Heal,
@@ -754,6 +756,7 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     let mut fold = (0.24 + 0.08 * low + 0.16 * c.shaken.min(1.0)) * w + m.bend.x.x + m.lean.x.y;
     fold += match c.hold {
         Hold::Heal => 0.28,
+        Hold::Blind => 0.20,
         Hold::Reload => 0.10,
         Hold::Throw => -0.22 * wound + 0.34 * thrown,
         Hold::Rest(Act::Sit) => 0.10 + 0.05 * (t * 0.21).sin(),
@@ -774,6 +777,7 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     // Eyes on it, whatever the rest is doing. (The hips turning is not to turn the head.)
     let gaze = match c.hold {
         Hold::Heal => Vec2::new(-0.15, -0.50),
+        Hold::Blind => Vec2::new(0.18, -0.55),
         Hold::Reload => Vec2::new(0.10, -0.32) * ramp(c.reload, 0.05, 0.2) * (1.0 - ramp(c.reload, 0.7, 0.9)),
         // Into the fire, mostly.
         Hold::Rest(Act::Sit) => Vec2::new(0.5 * m.look.x, -0.30 + 0.12 * (t * 0.27).sin()),
@@ -809,6 +813,8 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             let rot = sway * Quat::from_rotation_x(m.pitch);
             (rot, if handgun { head + rot * PISTOL } else { head + Quat::from_rotation_x(m.pitch) * NOTCH + rot * GRIP })
         }
+        // Up past the head, at arm's length and none too steady.
+        Hold::Blind => (sway * sway * about(-0.05, -0.12, 0.12), sk.pos(HEAD) + Vec3::new(0.10, if handgun { 0.30 } else { 0.27 }, if handgun { -0.30 } else { -0.10 })),
         Hold::Reload => {
             // Brought in and canted, so that the left hand can get at the magazine.
             let at = if handgun { Vec3::new(0.06, -0.06, -0.33) } else { Vec3::new(0.13, -0.17, -0.24) };
@@ -1291,6 +1297,7 @@ mod tests {
             Bit { spin: 1.4, ..bit(1.4, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, ..aim }, fire: 0.35, ..bit(1.6, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, hold: Hold::Reload, ..aim }, ..bit(3.2, Vec2::ZERO) },
+            Bit { cue: Cue { crouch: true, hold: Hold::Blind, ..aim }, fire: 0.1, ..bit(1.6, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, hold: Hold::Heal, ..aim }, ..bit(3.0, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, ..aim }, ..bit(1.2, Vec2::new(-1.4, 0.5)) },
             Bit { hit: Some((Vec3::Z, 1.0, Part::Chest)), ..bit(1.2, Vec2::ZERO) },

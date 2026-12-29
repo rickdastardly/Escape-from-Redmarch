@@ -19,6 +19,8 @@
 //! - `carry=<Item+Item>` swaps your pack or your rig for that one, `open=<case>` opens one with a few
 //!   things in it, `bedload` fills the bed of the nearest pickup
 //! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
+//! - `blind=<over|left|right>` holds the gun out blind, `jam=<dud|stovepipe|doublefeed|stuck>` jams it that way
+//!   (with `clearjam=` it's being put right), `hot=<0..1>` heats its barrel, and `dazed=<0..1>` as if by a blast
 //! - `pinned=<0..1>` as if rounds were passing close
 //! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
 //! - `draw=<0..1>` that far through bringing up what's in your hands, `swing=<s>` that long into a
@@ -508,6 +510,26 @@ fn look(
             if let Some(it) = inv.find_mut(uid).filter(|_| has("dry")) {
                 it.loaded = 0;
             }
+        }
+    }
+    {
+        use crate::faults::Fault;
+        let kind = [Fault::Dud, Fault::Stovepipe, Fault::DoubleFeed, Fault::Stuck].into_iter().find(|f| val("jam").is_some_and(|v| format!("{f:?}").eq_ignore_ascii_case(v)));
+        if let Some(f) = kind {
+            (hands.jam, hands.fault) = (true, f);
+        }
+        match val("blind") {
+            Some("left") => hands.blind = Vec2::NEG_X,
+            Some("right") => hands.blind = Vec2::X,
+            Some(_) => hands.blind = Vec2::Y,
+            None => {}
+        }
+        if let (Some(h), Some(uid)) = (val("hot").and_then(|v| v.parse::<f32>().ok()), inv.hands) {
+            let now = hands.barrels.of(uid);
+            hands.barrels.fired(uid, h - now);
+        }
+        if let Some(d) = val("dazed").and_then(|v| v.parse().ok()) {
+            p.dazed = d;
         }
     }
     if let Some(left) = part("clearjam") {
