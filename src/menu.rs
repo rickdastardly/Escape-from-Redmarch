@@ -89,6 +89,10 @@ impl Menu {
     pub(crate) fn loads_save(&self) -> bool {
         self.load_save
     }
+    /// Whether a game's been started, or a new one's on its way up.
+    pub(crate) fn under_way(&self) -> bool {
+        self.started || self.arriving || self.screen == Screen::Loading && !self.load_save
+    }
     /// Draw it again: something it shows has changed.
     pub(crate) fn touch(&mut self) {
         self.dirty = true;
@@ -960,7 +964,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>)) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art, solo): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>, Option<Res<crate::save::solo::Solo>>)) {
     if !menu.dirty {
         return;
     }
@@ -975,7 +979,11 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
         Screen::Intro => {}
         Screen::Main => {
             // (With friends there's one world, and it isn't kept here.)
-            let last = if kept.shared() { None } else { crate::save::peek() };
+            use crate::save::solo::Standing;
+            let stands = solo.as_ref().map(|s| s.standing());
+            // (Until the server's said, there's no telling which game it is.)
+            let asking = !kept.shared() && stands == Some(Standing::Asking);
+            let last = if kept.shared() || asking { None } else { crate::save::peek() };
             let side = menu.side;
             commands.spawn((MenuRoot, GlobalZIndex(50), Node { ..full.clone() })).with_children(|root| {
                 root.spawn((
@@ -993,11 +1001,19 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     if let Some(l) = &last {
                         big_button(p, "RESUME", Btn::Continue);
                         let place = place_name(l.at);
-                        p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                        p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(2)), ..default() }));
+                        let safe = match stands {
+                            Some(Standing::There) => "Saved on the server and on this PC",
+                            Some(_) => "Can't reach your game on the server. Playing from this PC",
+                            None => "Saved on this PC only. Log in on the launcher to save it on the server too",
+                        };
+                        p.spawn((Text::new(safe), fonts::regular(14.0), TextColor(DIM), Node { margin: UiRect::new(px(20), px(0), px(0), px(8)), ..default() }));
                     }
                     if kept.shared() {
                         big_button(p, "PLAY TOGETHER", Btn::Continue);
                         p.spawn((Text::new("Your world with friends, as you all left it"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                    } else if asking {
+                        p.spawn((Text::new("Getting your game from the server..."), fonts::regular(17.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(6), px(12)), ..default() }));
                     } else {
                         big_button(p, "NEW GAME", Btn::NewGame);
                     }

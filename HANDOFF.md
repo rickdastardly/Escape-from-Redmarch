@@ -98,6 +98,8 @@ The sounds are recordings in `assets/audio/`, one folder per kind (`footsteps/co
 
 ### Save and load (`save.rs`)
 
+**Your own game is on the server too** (`src/save/solo.rs`), if you're logged in on the launcher. It uses a world like the shared ones, named "Single player" with only you in it: the launcher makes it (`Pass::alone` in `launcher/src/net.rs`), leaves it off the Co-op page, and hands it to the game in `REDMARCH_SOLO` and `REDMARCH_SOLO_NAME`. The game still pauses, and saves to the file first. `saves/holdout.ron.sync` says whose game the file is and which save both places have. `choose` decides between them when they differ, and the one that isn't played is kept as `saves/holdout-kept-day<n>-<n>.ron`. The tests there run against a stand-in for the server.
+
 F5 saves, F9 loads, autosave every 3 minutes while playing. The last save loads automatically on start (`HOLDOUT_NEW=1` for a fresh world; never during the showcase). The file is RON at `saves/holdout.ron`, written to a temp file then renamed.
 
 Kept: day and time, player position and look, health, energy and hydration, the whole inventory (with loaded rounds), respawn point, and every player-built piece with its damage and storage contents. `Structure` now carries its `Plan` so pieces can be rebuilt exactly. Not kept: trees, rocks, loot crates and scavs, which start fresh.

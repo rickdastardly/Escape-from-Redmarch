@@ -6,12 +6,16 @@
 //! What you've looted, felled and picked is noted too, and which camps you've cleared (saves from
 //! before the big map start all that fresh).
 //!
-//! The file is human-readable RON at `saves/holdout.ron`, next to where the game was started.
+//! The file is human-readable RON at `saves/holdout.ron`, next to where the game was started. If
+//! you're logged in on the launcher, your own game is kept on the server as well (save/solo.rs).
+
+pub mod solo;
 
 use crate::{
     Notify, UiMode,
     building::{BaseGrid, BuildAssets, Make, Piece, Plan, Slot, Structure, destroy, spawn_made},
     items::{Grid, Inventory, LootBox, reserve_uids_above},
+    line::Call,
     physics::Colliders,
     player::{Player, SpawnPoint, Vitals},
     skills::Skills,
@@ -79,6 +83,14 @@ struct SaveFile {
     /// It was saved on the wide map. (See `widen`.)
     #[serde(default)]
     wide: bool,
+    /// When it was saved, in milliseconds since 1970, which is also how one save is told from
+    /// another (save/solo.rs). 0 if it's from before that was kept.
+    #[serde(default)]
+    saved: u64,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64)
 }
 
 /// The map was made wider in demo build 30, and everything outside Hollow Pines went further out.
@@ -392,8 +404,14 @@ pub struct SavePlugin;
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Kept { world: crate::line::Call::asked().map(|c| c.world), ..default() });
-        app.add_message::<SaveRequest>().add_systems(Update, (close, keys_and_autosave, save_game, load_game, leave).chain());
+        app.insert_resource(Kept { world: Call::asked().map(|c| c.world), ..default() });
+        // (Not in a shared world, which has a line of its own.)
+        if Call::asked().is_none()
+            && let Some(solo) = solo::Solo::asked()
+        {
+            app.insert_resource(solo);
+        }
+        app.add_message::<SaveRequest>().add_systems(Update, (solo::attend, close, keys_and_autosave, save_game, load_game, leave).chain());
     }
 }
 
@@ -404,12 +422,12 @@ fn close(mut asked: MessageReader<bevy::window::WindowCloseRequested>, mut kept:
     }
 }
 
-/// Out of a shared world only once it's safely on the server, or it's plain that it won't be.
-fn leave(mut kept: ResMut<Kept>, time: Res<Time<Real>>, mut exit: MessageWriter<bevy::app::AppExit>) {
-    let sent = kept.sent;
+/// Out only once the game's safely on the server, or it's plain that it won't be.
+fn leave(mut kept: ResMut<Kept>, solo: Option<Res<solo::Solo>>, time: Res<Time<Real>>, mut exit: MessageWriter<bevy::app::AppExit>) {
+    let sending = kept.sent > 0 || solo.is_some_and(|s| s.busy());
     let Some(t) = &mut kept.leaving else { return };
     *t += time.delta_secs();
-    if *t > 0.3 && sent == 0 || *t > 5.0 {
+    if *t > 0.3 && !sending || *t > 5.0 {
         exit.write(bevy::app::AppExit::Success);
     }
 }
@@ -477,7 +495,7 @@ fn save_game(
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
     (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
     (bags, ties, ledger): (crate::drops::Bags, Res<crate::factions::Ties>, Res<crate::ledger::Ledger>),
-    (mut kept, line, friends): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>),
+    (mut kept, line, friends, solo): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>, Option<ResMut<solo::Solo>>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if kept.online {
@@ -516,6 +534,7 @@ fn save_game(
         ties: Some(ties.clone()),
         ledger: ledger.clone(),
         wide: true,
+        saved: now(),
     };
     if let (true, Some(line), Some((world, own))) = (kept.shared() && kept.begun, line, halves(&file)) {
         if friends.yours() {
@@ -536,6 +555,9 @@ fn save_game(
             error!("Save failed: {e}");
             notify.write(Notify("Save failed (see log)".into()));
         }
+    }
+    if let Some(mut solo) = solo.filter(|_| !kept.shared()) {
+        solo.send(&file);
     }
 }
 
@@ -588,6 +610,7 @@ fn load_game(
             ties: None,
             ledger: ledger.clone(),
             wide: true,
+            saved: 0,
         };
         match kept.parts.take() {
             Some((world, own)) => whole(&now, unpack(&world), unpack(&own)),
@@ -805,6 +828,7 @@ mod tests {
             ties: None,
             ledger: crate::ledger::Ledger::default(),
             wide: true,
+            saved: 0,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();
