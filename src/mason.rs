@@ -242,6 +242,11 @@ impl Recipe {
         self.things.iter().filter(|t| t.loot.is_some()).count()
     }
 
+    /// Everything in it to search: what sort of thing, what it's called, where, and what it's shut with.
+    pub fn chests(&self) -> impl Iterator<Item = (LootTable, &str, Vec3, Option<Lock>)> + '_ {
+        self.things.iter().filter_map(|t| t.loot.as_ref().map(|l| (l.table, l.label.as_str(), t.at.translation, t.lock)))
+    }
+
     /// Put it up. `site`: which one it is, if what's taken from it is to be remembered, and what
     /// was in a container when it was last seen. Returns everything it's made of.
     pub fn raise(self, commands: &mut Commands, meshes: &mut Assets<Mesh>, colliders: &mut Colliders, kit: &Kit, site: Option<u64>, then: &dyn Fn(Stocked, &str, u8, u8) -> Option<(LootBox, bool)>) -> Vec<Entity> {

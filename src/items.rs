@@ -2561,7 +2561,6 @@ impl LootTable {
         !self.lying() && !matches!(self, Safe | Marked | Locked | Fuel | Till | Scav | Bin | Laboratory)
     }
 
-    #[cfg(test)]
     pub const ALL: [LootTable; 41] = {
         use LootTable::*;
         [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Computer, Gaming, Servers, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk]

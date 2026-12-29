@@ -26,18 +26,18 @@ use rand::rngs::StdRng;
 pub struct Chief {
     pub name: &'static str,
     pub city: &'static str,
-    face: &'static str,
-    gun: ItemId,
-    mods: &'static [ItemId],
-    vest: ItemId,
-    hat: Option<ItemId>,
-    also: &'static [ItemId],
-    hp: f32,
-    frags: u8,
+    pub face: &'static str,
+    pub gun: ItemId,
+    pub mods: &'static [ItemId],
+    pub vest: ItemId,
+    pub hat: Option<ItemId>,
+    pub also: &'static [ItemId],
+    pub hp: f32,
+    pub frags: u8,
     /// How many keep them company, and with what.
-    company: (usize, ItemId),
+    pub company: (usize, ItemId),
     /// What's on them besides what they wear and shoot with.
-    has: &'static [(ItemId, u16)],
+    pub has: &'static [(ItemId, u16)],
     /// What people say as you come into town.
     pub word: &'static str,
 }

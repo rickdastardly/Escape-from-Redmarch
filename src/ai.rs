@@ -264,7 +264,7 @@ impl Role {
 }
 
 /// The middle of Market Row, where the Sexton walks.
-const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
+pub const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
 
 impl Scav {
     /// Everything they've got on that shows.
