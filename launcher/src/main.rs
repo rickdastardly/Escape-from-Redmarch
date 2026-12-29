@@ -90,6 +90,8 @@ struct Launcher {
     game: Option<(Child, Instant)>,
     /// They've pressed Play, and it's waiting to hear where their game's kept.
     wants: Option<Instant>,
+    /// Why they can't play just now.
+    cant: Option<[&'static str; 2]>,
     /// What to say about how the game ended, if it didn't end well.
     ended: Option<&'static str>,
     job: Option<Arc<Job>>,
@@ -150,6 +152,7 @@ impl Launcher {
             quiet: false,
             game: None,
             wants: None,
+            cant: None,
             ended: None,
             job: None,
             by_itself: !flagged("update-by-hand"),
@@ -188,14 +191,53 @@ impl Launcher {
         self.film = film::Film::open(&picture, &sound, if self.quiet { 0.0 } else { 0.8 });
     }
 
-    /// Play on your own. Somebody who's logged in has their game on the server, so if the launcher's
-    /// only just opened it's worth a moment to find out where.
+    /// Play on your own. That game's on the server, so there's nothing to play until it's known
+    /// where. (Builds before 35 keep it on the computer.)
     fn play_alone(&mut self, ctx: &egui::Context) {
-        if kept().exists() && !look(&self.known).asked {
-            self.wants = Some(Instant::now());
-            ctx.request_repaint();
-        } else {
+        self.cant = None;
+        let (pass, alone, open, asked) = {
+            let k = look(&self.known);
+            (k.pass.is_some(), k.alone.is_some(), matches!(k.site, Some(Some(_))), k.asked)
+        };
+        if !self.at_least(35) || pass && alone {
             self.play(ctx, None);
+        } else if pass || !asked {
+            self.wants = Some(Instant::now());
+            if pass {
+                self.ask(ctx, |known| {
+                    let Some(pass) = look(known).pass.clone() else { return Ok(()) };
+                    let mut w = pass.worlds()?;
+                    let a = pass.alone(&mut w)?;
+                    let mut k = look(known);
+                    (k.worlds, k.alone) = (w, Some(a));
+                    Ok(())
+                });
+            }
+            ctx.request_repaint();
+        } else if open {
+            self.go(Page::Account);
+            self.cant = Some(["Log in to play", "Your game is kept on the server, so it's there on any computer."]);
+        } else {
+            self.cant = Some(AWAY_NOW);
+        }
+    }
+
+    /// They've pressed Play and it's finding out where their game is.
+    fn waited(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.wants else { return };
+        let (pass, alone, asked, busy) = {
+            let k = look(&self.known);
+            (k.pass.is_some(), k.alone.is_some(), k.asked, k.busy)
+        };
+        if pass && alone {
+            self.play(ctx, None);
+        } else if asked && !pass {
+            self.wants = None;
+            self.play_alone(ctx);
+        } else if since.elapsed() > Duration::from_secs(25) || asked && !busy {
+            (self.wants, self.cant) = (None, Some(AWAY_NOW));
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 
@@ -204,14 +246,14 @@ impl Launcher {
         self.film = None;
         self.ended = None;
         // (Handed over where nobody else on this computer can read it, and not on the command line.)
-        self.wants = None;
+        (self.wants, self.cant) = (None, None);
         let (pass, alone) = {
             let k = look(&self.known);
             (k.pass.clone(), k.alone)
         };
         let way: Vec<_> = match (&pass, world) {
             (Some(p), Some(w)) => p.way_in(w).into(),
-            (Some(p), None) => p.way_out().into_iter().chain(alone.into_iter().flat_map(|w| p.way_home(w))).collect(),
+            (Some(p), None) => p.way_out().into_iter().chain(alone.map(|w| p.way_home(w))).collect(),
             (None, _) => Vec::new(),
         };
         match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).envs(way).spawn() {
@@ -358,6 +400,7 @@ impl Launcher {
             };
             let mut k = look(known);
             k.alone = alone;
+            k.asked = true;
             (k.pass, k.friends, k.worlds, k.look, k.two) = (Some(pass), friends, worlds, face, false);
             Ok(())
         });
@@ -389,9 +432,15 @@ impl Launcher {
 
     /// Whether this copy of the game is one that can be played with friends.
     fn together(&self) -> bool {
-        THE_GAME.build_here(&self.dir).and_then(|b| b.split('.').next()?.parse::<u32>().ok()).is_some_and(|b| b >= 31)
+        self.at_least(31)
+    }
+
+    fn at_least(&self, build: u32) -> bool {
+        THE_GAME.build_here(&self.dir).and_then(|b| b.split('.').next()?.parse::<u32>().ok()).is_some_and(|b| b >= build)
     }
 }
+
+const AWAY_NOW: [&str; 2] = ["The server isn't answering", "Your game is kept there, so there's nothing to play until it's back. Try again in a minute."];
 
 /// Which launcher this is. The number goes up with every one that's released, and the same file goes
 /// on the release as `launcher.txt`.
@@ -557,13 +606,7 @@ impl eframe::App for Launcher {
                 }
             }
         }
-        if let Some(since) = self.wants {
-            if look(&self.known).asked || since.elapsed() > Duration::from_secs(10) {
-                self.play(ctx, None);
-            } else {
-                ctx.request_repaint_after(Duration::from_millis(100));
-            }
-        }
+        self.waited(ctx);
         if self.fresh.load(Ordering::Relaxed) && self.game.is_none() && self.job.as_ref().is_some_and(|j| j.now() == Stage::Done) {
             self.fresh.store(false, Ordering::Relaxed);
             if std::process::Command::new(self.dir.join(work::LAUNCHER)).current_dir(&self.dir).spawn().is_ok() {
@@ -1371,6 +1414,10 @@ impl Launcher {
             return;
         }
         match (&now, self.ended) {
+            _ if self.cant.is_some() => {
+                let [a, b] = self.cant.unwrap_or_default();
+                words(a, b);
+            }
             (_, Some(e)) => {
                 words(e, "");
                 let x = pos2(EDGE, mid + 14.0);

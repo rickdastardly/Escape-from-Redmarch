@@ -38,11 +38,10 @@ impl Call {
         Self::new(url, pass, world)
     }
 
-    /// Where your own game's kept, if you're logged in, and whose it is.
-    pub fn solo() -> Option<(Self, String)> {
+    /// Where your own game's kept, if you're logged in.
+    pub fn solo() -> Option<Self> {
         let get = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let (url, pass, who) = (get("REDMARCH_SOLO")?, get("REDMARCH_PASS")?, get("REDMARCH_SOLO_NAME")?);
-        Some((Self::new(url, pass, "solo".into())?, who))
+        Self::new(get("REDMARCH_SOLO")?, get("REDMARCH_PASS")?, "solo".into())
     }
 
     /// The way to the raids, if the launcher gave it.

@@ -278,11 +278,10 @@ impl Pass {
         own(worlds).ok_or(Trouble::Said(NOBODY.into()))
     }
 
-    /// Where the game keeps what they do on their own. It's the same line as a shared world's, but
-    /// they play as they always have.
-    pub fn way_home(&self, world: i64) -> [(&'static str, String); 2] {
+    /// Where the game they play on their own is kept. It's the same line as a shared world's.
+    pub fn way_home(&self, world: i64) -> (&'static str, String) {
         let [line, ..] = self.way_in(world);
-        [("REDMARCH_SOLO", line.1), ("REDMARCH_SOLO_NAME", self.name.clone())]
+        ("REDMARCH_SOLO", line.1)
     }
 
     /// Where the game goes to play in a world, and what it shows at the door.
@@ -349,8 +348,7 @@ mod tests {
         let w = |id, name: &str, mine, people: &[&str]| World { id, name: name.into(), mine, people: people.iter().map(|p| p.to_string()).collect(), ..Default::default() };
         let mut all = vec![w(9, ALONE, true, &["Somebody"]), w(4, ALONE, true, &["Somebody", "Ann"]), w(3, ALONE, false, &["Ann", "Somebody"]), w(2, "Ours", true, &["Somebody"]), w(7, ALONE, true, &["Somebody"])];
         assert_eq!(p.alone(&mut all), Ok(7));
-        let [line, who] = p.way_home(7);
-        assert_eq!((line.1.as_str(), who.1.as_str()), ("wss://a.b/play?world=7", "Somebody"));
+        assert_eq!(p.way_home(7), ("REDMARCH_SOLO", "wss://a.b/play?world=7".to_string()));
     }
 
     #[test]
