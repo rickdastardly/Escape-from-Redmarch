@@ -1,67 +1,67 @@
-intro_1|7.75|In twenty thirty-one, Russia crossed the line no one believed it would cross. The war that followed lasted eleven days.
-intro_2|6.45|The bombs fell on the cities, the ports, the places we thought were safe. What the blasts didn't take, the fallout did.
-intro_3|7.25|It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot.
+intro_1|6.65|In twenty thirty-one, Russia crossed the line no one believed it would cross. The war that followed lasted eleven days.
+intro_2|6.75|The bombs fell on the cities, the ports, the places we thought were safe. What the blasts didn't take, the fallout did.
+intro_3|6.75|It began in Redmarch, the borderland where the first shots were fired. For thirty years it was fenced off and left to rot.
 intro_4|5.55|It is twenty sixty-three. The residue has settled. The air is breathable again. Mostly.
 intro_5|6.25|You wake in a shelter under the pines. The generator is dead, and the door is open for the first time in years.
-intro_6|4.85|People still live out here. Some will share their fire. Most will shoot first.
-intro_7|6.55|Far to the west, past eight territories of ruin, lies the Respite: the last place humanity still calls home.
-intro_8|4.85|Scavenge what you can. Find the ones worth trusting. Find a way out.
-title|1.50|Escape from Redmarch.
-mara_hello_1|1.79|Back in one piece. Good.
-mara_hello_2|2.92|Sit by the fire a minute. You look half dead.
-mara_hello_3|1.43|Anything I can do for you?
-mara_nothing|4.15|Nothing new for you yet. Rest, then go and see what the forest gives up.
-corwin_hello_1|2.32|Customer! Or a robber. Which is it today?
-corwin_hello_2|2.98|Back again? Business is slow, so talk.
-corwin_nothing|3.63|Nothing for you right now. Come back when the world's changed a bit.
-varley_hello_1|2.44|Close enough. Hands. Good. What is it?
-varley_hello_2|2.39|You walk louder than you think. Sit down.
-varley_hello_3|2.95|Still in one piece. I'll put that on the inventory.
-varley_nothing|4.15|Nothing today. Clean your weapon. It's never the wrong time.
-trailer_1|3.45|They say there's still a way out. West, past the last gate.
-trailer_2|2.24|And between you and it, there's Redmarch.
-trailer_3|2.69|Take what you need. Count what you've got left.
-trailer_4|2.95|Nobody's walked out of here with rounds to spare.
-sexton_spot_1|2.97|This is my street. Nobody walks it for free.
-sexton_spot_2|2.88|Dig another hole, boys. We've got company.
-sexton_hit_1|1.63|Is that all you brought?
-sexton_hit_2|1.67|You'll be buried for that.
-sexton_search_1|2.07|Come out, and I'll make it quick.
-sexton_search_2|2.07|Everyone ends up in my yard.
-market_a_1|3.28|Morning, traveller. Mind the mud. What have you brought me?
-market_a_2|3.93|If it's got a price, I know it. If it hasn't, I'll think of one.
-market_a_3|3.70|Park it round the front, love. We'll have a look in the back together.
-market_b_1|3.37|Fair weights and no questions. What'll it be?
-market_b_2|3.54|You've come a long way with that lot. Let's make it worth the petrol.
-market_b_3|3.60|No shooting, no spitting, no credit. Welcome to the market.
-market_c_1|2.93|Oh good, a customer. An actual one, with money.
-market_c_2|2.78|Have a look, have a feel, don't put it in your pocket.
-market_c_3|3.83|The next market along pays more for that. But you're here, aren't you?
-market_d_1|2.90|Everything here fell off a lorry. Most of it, I pushed.
-market_d_2|2.26|Take your time. The road's not going anywhere.
-market_d_3|3.18|You look like you know what a thing's worth. That's a shame.
-magda_hello_1|2.28|Boots off the bench. What have you got?
-magda_hello_2|3.23|Still breathing? Then sit, and tell me the rest of it.
-magda_nothing|3.39|Nothing doing today. Even rust takes a day off.
-tallow_hello_1|1.96|Ah. My favourite entry in the book.
-tallow_hello_2|1.90|In or out, you're letting the warm go.
-tallow_nothing|2.78|The books balance. It won't last. Try me tomorrow.
-hester_hello_1|2.20|Tide's turning. Talk while you walk.
-hester_hello_2|2.72|There you are. Tea's in the pot, it's older than you.
-hester_nothing|3.43|Slack water. Nothing moving today. Enjoy it.
-quill_hello_1|4.35|You weren't followed? You were. No. No, that's a goat.
-quill_hello_2|3.11|I was just leaving. I'm always just leaving.
-quill_nothing|4.35|Not today. Today I'm an honest man. It's horrible.
-lammas_hello_1|2.70|You may approach. Slowly.
-lammas_hello_2|4.65|You're late. I hadn't said a time. You are still late.
-lammas_nothing|4.65|I have no need of you today. It is not an insult.
-imre_hello_1|2.98|Hear them? Flat again. The fourth one's always flat.
-imre_hello_2|3.44|Come and sit. I've saved you the good stone.
-imre_nothing|3.63|Nothing now. Listen to the bells, they do it for nothing.
-sedge_hello_1|3.53|You're dripping on my floor. Good. It's used to it.
-sedge_hello_2|2.48|Hello, my love. Have you eaten? You haven't.
-sedge_nothing|4.01|Nothing today, love. Go and put your feet up on something dry.
-crispin_hello_1|2.00|Mind the anchor. And the other anchor.
+intro_6|4.25|People still live out here. Some will share their fire. Most will shoot first.
+intro_7|6.65|Far to the west, past eight territories of ruin, lies the Respite: the last place humanity still calls home.
+intro_8|4.95|Scavenge what you can. Find the ones worth trusting. Find a way out.
+title|1.75|Escape from Redmarch.
+mara_hello_1|1.74|Back in one piece. Good.
+mara_hello_2|2.29|Sit by the fire a minute. You look half dead.
+mara_hello_3|1.54|Anything I can do for you?
+mara_nothing|3.70|Nothing new for you yet. Rest, then go and see what the forest gives up.
+corwin_hello_1|3.14|Customer! Or a robber. Which is it today?
+corwin_hello_2|3.11|Back again? Business is slow, so talk.
+corwin_nothing|3.91|Nothing for you right now. Come back when the world's changed a bit.
+varley_hello_1|2.29|Close enough. Hands. Good. What is it?
+varley_hello_2|2.51|You walk louder than you think. Sit down.
+varley_hello_3|2.51|Still in one piece. I'll put that on the inventory.
+varley_nothing|3.69|Nothing today. Clean your weapon. It's never the wrong time.
+trailer_1|3.88|They say there's still a way out. West, past the last gate.
+trailer_2|2.27|And between you and it, there's Redmarch.
+trailer_3|3.44|Take what you need. Count what you've got left.
+trailer_4|2.55|Nobody's walked out of here with rounds to spare.
+sexton_spot_1|2.54|This is my street. Nobody walks it for free.
+sexton_spot_2|2.38|Dig another hole, boys. We've got company.
+sexton_hit_1|1.54|Is that all you brought?
+sexton_hit_2|1.46|You'll be buried for that.
+sexton_search_1|1.70|Come out, and I'll make it quick.
+sexton_search_2|2.05|Everyone ends up in my yard.
+market_a_1|2.92|Morning, traveller. Mind the mud. What have you brought me?
+market_a_2|4.03|If it's got a price, I know it. If it hasn't, I'll think of one.
+market_a_3|3.21|Park it round the front, love. We'll have a look in the back together.
+market_b_1|3.01|Fair weights and no questions. What'll it be?
+market_b_2|4.35|You've come a long way with that lot. Let's make it worth the petrol.
+market_b_3|3.31|No shooting, no spitting, no credit. Welcome to the market.
+market_c_1|3.39|Oh good, a customer. An actual one, with money.
+market_c_2|3.07|Have a look, have a feel, don't put it in your pocket.
+market_c_3|4.65|The next market along pays more for that. But you're here, aren't you?
+market_d_1|3.10|Everything here fell off a lorry. Most of it, I pushed.
+market_d_2|2.36|Take your time. The road's not going anywhere.
+market_d_3|2.79|You look like you know what a thing's worth. That's a shame.
+magda_hello_1|2.58|Boots off the bench. What have you got?
+magda_hello_2|3.16|Still breathing? Then sit, and tell me the rest of it.
+magda_nothing|2.74|Nothing doing today. Even rust takes a day off.
+tallow_hello_1|2.28|Ah. My favourite entry in the book.
+tallow_hello_2|1.99|In or out, you're letting the warm go.
+tallow_nothing|3.40|The books balance. It won't last. Try me tomorrow.
+hester_hello_1|2.83|Tide's turning. Talk while you walk.
+hester_hello_2|3.73|There you are. Tea's in the pot, it's older than you.
+hester_nothing|3.39|Slack water. Nothing moving today. Enjoy it.
+quill_hello_1|2.99|You weren't followed? You were. No. No, that's a goat.
+quill_hello_2|2.26|I was just leaving. I'm always just leaving.
+quill_nothing|2.85|Not today. Today I'm an honest man. It's horrible.
+lammas_hello_1|2.11|You may approach. Slowly.
+lammas_hello_2|3.92|You're late. I hadn't said a time. You are still late.
+lammas_nothing|3.10|I have no need of you today. It is not an insult.
+imre_hello_1|3.21|Hear them? Flat again. The fourth one's always flat.
+imre_hello_2|2.75|Come and sit. I've saved you the good stone.
+imre_nothing|3.45|Nothing now. Listen to the bells, they do it for nothing.
+sedge_hello_1|2.97|You're dripping on my floor. Good. It's used to it.
+sedge_hello_2|3.51|Hello, my love. Have you eaten? You haven't.
+sedge_nothing|3.95|Nothing today, love. Go and put your feet up on something dry.
+crispin_hello_1|2.36|Mind the anchor. And the other anchor.
 crispin_hello_2|2.82|If you've come about the boat, I never had it.
 crispin_nothing|2.46|Nothing on the bottom today but the bottom.
 strand_hello_1|3.42|Report. Oh. It's you. Report anyway.
@@ -94,7 +94,7 @@ rowan_nothing|4.05|The wood's quiet. When it stops being quiet, I'll want you.
 posy_hello_1|2.84|You're letting the heat out. In or out, love, in or out.
 posy_hello_2|3.55|There's bread. There's always bread. Sit down before you fall down.
 posy_nothing|4.95|Oven's lit, flour's in, nobody's shot at me since Tuesday. Go on, take a roll.
-bark_a_spot_1|2.17|Contact! Contact, front!
+bark_a_spot_1|2.45|Contact! Contact, front!
 bark_a_spot_2|1.54|There! Behind the car!
 bark_a_spot_3|1.76|I see one! Right there!
 bark_b_spot_1|1.76|Movement! Watch it!
@@ -119,7 +119,7 @@ bark_h_spot_1|2.02|Company! Look alive!
 bark_h_spot_2|1.84|That's not one of ours!
 bark_h_spot_3|1.72|Drop them! Drop them now!
 bark_a_search_1|0.99|Where'd they go?
-bark_a_search_2|2.34|Come on out. We only want your boots.
+bark_a_search_2|2.76|Come on out. We only want your boots.
 bark_a_search_3|1.60|They can't have gone far.
 bark_b_search_1|1.35|Check the doorways.
 bark_b_search_2|2.32|Quiet. Quiet! Listen.
@@ -463,7 +463,7 @@ task_hh_17_done|4.75|I've painted over him. I'll paint him back tomorrow. I just
 task_hp_m01_brief|7.25|The shelter's air is stale and the generator is dead. You'll want a fire before dark. Take the hatchet and chop some wood.
 task_hp_m01_done|6.85|Warmth, and light. Out past the trees to the north-east, someone else's smoke is rising.
 task_hp_m02_brief|5.95|A thin line of smoke over the lake, north-east of the shelter. Someone keeps a fire there. Go carefully.
-task_hp_m02_done|7.15|Easy. Lower that. You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it.
+task_hp_m02_done|5.95|Easy. Lower that. You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it.
 task_hp_m03_brief|7.95|If you want to sit by my fire, make yourself useful. I need firewood, and cloth for dressings. Twist plant fibre into cloth if you have to.
 task_hp_m03_done|4.04|Good. You work, you eat. That's the only rule out here worth keeping.
 task_hp_m04_brief|11.15|One of mine has a wound that's turning. I need a proper medkit, and the only place left that might have one is a pharmacy on Market Row, south down the dirt track. Scavs hold that street. Go careful.
@@ -472,10 +472,10 @@ task_hp_m05_brief|6.25|While I work on him, keep the scavs off the track between
 task_hp_m05_done|3.07|Quieter already. You're steadier with that pistol than you look.
 task_hp_m06_brief|9.55|I've had this field radio for years. Dead as a stone. Find me a circuit board and some batteries and I think I can get it talking. Electronics turn up in shops and flats.
 task_hp_m06_done|3.59|Hold on. There. Hear that? Someone's out there, broadcasting.
-task_hp_m07_brief|13.05|This is Kestrel, on the Signal Hill band. If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite. The Ferryman takes the ones who are vouched for. Head west. Stay off the roads. Kestrel out.
+task_hp_m07_brief|12.05|This is Kestrel, on the Signal Hill band. If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite. The Ferryman takes the ones who are vouched for. Head west. Stay off the roads. Kestrel out.
 task_hp_m07_done|9.05|The Respite. I thought it was a story they told children. If that convoy's real, you'll need to be ready for the road. You can't go west with a pistol and good intentions.
 task_hp_m08_brief|8.85|You can't sleep at my fire forever. Find a spot with cover and water, and start building. Foundation first, then walls. Press G to build.
-task_hp_m08_done|4.15|Walls. It's a start. Nobody survives out here without four of them.
+task_hp_m08_done|4.25|Walls. It's a start. Nobody survives out here without four of them.
 task_hp_m09_brief|5.55|Put a sleeping bag down so you wake up somewhere you know, and a box to keep your things in. Scavs don't knock.
 task_hp_m09_done|2.83|Now it's a home. A cold one, but a home.
 task_hp_m10_brief|5.45|You'll want to make your own bullets. Build a workbench. Everything worth having out here gets made on one.

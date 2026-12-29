@@ -359,7 +359,7 @@ def rehearse(company, ear, bits, done, at_once=12, rounds=5):
         for b in bits:
             who, text = b
             shout = CAST[who].get("shout")
-            wanted = 3 if shout else 2 if len(text) < 60 else 1
+            wanted = 2 if len(text) < 60 else 1
             if good.get(b, 0) < wanted:
                 left.append(b)
         if not left:
