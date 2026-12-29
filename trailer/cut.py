@@ -243,6 +243,17 @@ def sound(p):
     return _heard[p]
 
 
+def said(v):
+    """A voice's sound: all of it, or the `part` between two times, with the ends softened."""
+    s = sound(v['file'])
+    if 'part' in v:
+        s = s[int(v['part'][0] * SR): int(v['part'][1] * SR)].copy()
+        n = int(0.02 * SR)
+        s[:n] *= np.linspace(0, 1, n)[:, None]
+        s[-n:] *= np.linspace(1, 0, n)[:, None]
+    return s
+
+
 def pick(pattern, n):
     """One of the files a pattern matches, a different one each time."""
     all_ = sorted(glob.glob(path(pattern)))
@@ -270,7 +281,7 @@ def mix():
     duck = np.ones(len(out), np.float32)
 
     def lay(p, t, gain, till=None, fade=0.0):
-        s, i = sound(p), int(t * SR)
+        s, i = sound(p) if isinstance(p, str) else p, int(t * SR)
         s = s[: max(0, len(out) - i)]
         if till is not None:
             s = s[: max(0, int((till - t) * SR))]
@@ -285,10 +296,10 @@ def mix():
         if j > i:
             duck[i:j] = np.minimum(duck[i:j], 1 - how * np.linspace(1, 0, j - i) ** 0.5)
 
-    voices = [(when(v['at']), v['file'], v.get('gain', 1.0)) for v in T['voices']]
+    voices = [(when(v['at']), said(v), v.get('gain', 1.0)) for v in T['voices']]
     for t, p, _ in voices:
         # Down just before they speak, held there, and up again once they've finished.
-        i, j = max(0, int((t - 0.12) * SR)), min(len(out), int((t + len(sound(p)) / SR + 0.45) * SR))
+        i, j = max(0, int((t - 0.12) * SR)), min(len(out), int((t + len(p) / SR + 0.45) * SR))
         k = np.arange(j - i) / SR
         curve = np.clip(np.minimum(k / 0.12, (j - i) / SR / 0.45 - k / 0.45), 0, 1)
         duck[i:j] = np.minimum(duck[i:j], 1 - T['music']['under_voice'] * curve * curve * (3 - 2 * curve))
@@ -346,7 +357,7 @@ def check():
         if not os.path.exists(path(v['file'])):
             bad.append(f"{when(v['at']):6.2f}  {v['file']}: no such recording")
             continue
-        long, room = len(sound(v['file'])) / SR, when(v['until']) - when(v['at'])
+        long, room = len(said(v)) / SR, when(v['until']) - when(v['at'])
         (bad if long > room + 0.05 else note).append(f"{when(v['at']):6.2f}  {os.path.basename(v['file'])}: {long:.2f} s of {room:.2f}")
     for p in [T['music']['file']] + [s['file'] for s in T['sounds']]:
         if not os.path.exists(path(p)):

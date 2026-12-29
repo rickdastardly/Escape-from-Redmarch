@@ -957,7 +957,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("TEXTURES AND SKY", "Poly Haven and ambientCG (CC0)"),
     ("SOUND (CC0)", "Free Firearm Sound Library by Ben Jaszczak, Kenney, Warfork, rubberduck, garsipal"),
     ("SKILL ICONS", "Lorc, Delapouite and others, game-icons.net (CC-BY 3.0)"),
-    ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
+    ("VOICES, TYPE, ENGINE", "VCTK Corpus (CC-BY-4.0), Chatterbox (MIT), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
 fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>)) {

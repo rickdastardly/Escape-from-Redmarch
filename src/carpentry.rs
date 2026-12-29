@@ -790,8 +790,8 @@ pub fn shape(piece: Piece, make: Make, depth: f32) -> Vec<(Stuff, Mesh)> {
             f.bag(Vec3::new(0.0, 0.12, -0.8), Vec3::new(0.5, 0.13, 0.3), 0.0, Vec3::new(0.15, 0.125, 0.088));
         }
         Piece::Sandbags => {
-            // Six courses laid like brick, the bottom ones two deep.
-            for row in 0..6 {
+            // Seven courses laid like brick, the bottom ones two deep: enough to kneel behind.
+            for row in 0..7 {
                 let y = 0.08 + row as f32 * 0.152;
                 let (n, off) = if row % 2 == 0 { (4, 0.0) } else { (3, 0.0) };
                 let deep: &[f32] = if row < 3 { &[-0.13, 0.13] } else { &[0.0] };
@@ -1261,7 +1261,7 @@ pub fn boxes(piece: Piece, depth: f32) -> Vec<(Vec3, Vec3)> {
             .collect(),
         Piece::Storage => vec![(Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.52, 0.3, 0.32))],
         Piece::Workbench => vec![(Vec3::new(0.0, 0.47, 0.0), Vec3::new(0.85, 0.47, 0.4))],
-        Piece::Sandbags => vec![(Vec3::new(0.0, 0.47, 0.0), Vec3::new(0.95, 0.47, 0.25))],
+        Piece::Sandbags => vec![(Vec3::new(0.0, 0.55, 0.0), Vec3::new(0.95, 0.55, 0.25))],
         Piece::Stakes => vec![(Vec3::new(0.0, 0.45, 0.0), Vec3::new(1.1, 0.45, 0.3))],
         Piece::Lantern => vec![(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.06, 1.0, 0.06))],
         Piece::RainBarrel => vec![(Vec3::new(0.0, 0.45, 0.0), Vec3::new(0.29, 0.45, 0.29))],

@@ -87,12 +87,27 @@ pub struct Scav {
     pub follows: bool,
     /// Where they live. They'll fight for it, but they've work to do: they don't go looking for one.
     pub keeps: Option<Vec3>,
+    /// Holding this place: they fight from cover no further than this from here.
+    pub holds: Option<(Vec2, f32)>,
     /// Parts on their gun (guns.rs).
     pub mods: Vec<ItemId>,
     /// Rounds snapping past keep heads down: over 1 they stop shooting back. Fades quickly.
     pub suppress: f32,
     /// Seconds left of holding the gun up over what they're behind and firing without looking.
     pub blind: f32,
+    /// A quick step out of the line of fire: which way, and seconds left of it (below zero, seconds since).
+    dash: (Vec3, f32),
+    /// The hits and the near misses they've already reacted to.
+    minded: (u32, f32),
+    /// Fighting in the open: which way they're stepping (0 is planted, to shoot), and for how long.
+    strafe: (f32, f32),
+    /// On the way from one bit of cover to the next, while the others keep heads down for them.
+    bound: bool,
+    /// Down on a knee to lean out this time, and how many times they've leaned out from here.
+    knee: bool,
+    leaned: u8,
+    /// The gun's down off the eye, stock still in the shoulder: nothing to shoot at just now.
+    ready: bool,
     /// Hit in the leg: slower from then on. Hit in the arm: worse shots.
     pub lame: f32,
     pub shaky: f32,
@@ -198,6 +213,8 @@ pub struct Pose {
     pub shots: u32,
     /// Firing over something with their head down.
     pub blind: bool,
+    /// Gun up, but off the eye.
+    pub ready: bool,
     /// Sat down, or busy with something.
     pub rest: Option<crate::campworks::Act>,
 }
@@ -299,9 +316,17 @@ impl Scav {
             foe: None,
             follows: false,
             keeps: None,
+            holds: None,
             mods: Vec::new(),
             suppress: 0.0,
             blind: 0.0,
+            dash: (Vec3::ZERO, -9.0),
+            minded: (0, 0.0),
+            strafe: (0.0, 0.0),
+            bound: false,
+            knee: false,
+            leaned: 0,
+            ready: false,
             lame: 0.0,
             shaky: 0.0,
             flinch: 0.0,
@@ -357,6 +382,8 @@ impl Scav {
             Hold::Reload
         } else if self.blind > 0.0 && self.aiming {
             Hold::Blind
+        } else if self.ready && self.aiming {
+            Hold::Ready
         } else if self.aiming || self.raised {
             Hold::Aim
         } else if let Some(act) = self.at_rest() {
@@ -1241,6 +1268,8 @@ fn act(
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
     let taken: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(e, _, s)| s.cover.map(|c| (e, c.at))).chain(others.iter().copied()).collect();
+    // Who's crossing open ground just now, and for which side.
+    let crossing: Vec<(Entity, Side)> = scavs.iter().filter(|(_, _, s)| !s.dead && s.bound && s.mode == Mode::Engage).map(|(e, _, s)| (e, s.side)).collect();
     // The seats and jobs that are taken.
     let mut busy: Vec<Vec2> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(_, _, s)| s.post.map(|p| p.at)).collect();
     let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
@@ -1368,6 +1397,7 @@ fn act(
                 }
             }
             Mode::Search => {
+                (s.ready, s.bound) = (false, false);
                 speed = 2.6;
                 let target = s.last_seen.unwrap_or(s.home);
                 let d = (target - pos).with_y(0.0);
@@ -1395,9 +1425,12 @@ fn act(
                 } else {
                     (want, going) = (d.normalize(), Some(target));
                     // The last few steps with the gun up, ready for you.
-                    s.aiming = d.length() < 12.0;
+                    s.aiming = d.length() < 16.0;
                     if s.aiming {
-                        speed = 1.9;
+                        speed = 2.1;
+                        // Gun to one side and then the other, into whatever they're passing.
+                        let a = s.yaw_to(d) + 0.55 * (time.elapsed_secs() * 1.7 + e.index_u32() as f32).sin().clamp(-0.8, 0.8);
+                        face = Some(Vec3::new(-a.sin(), 0.0, -a.cos()));
                     }
                 }
                 s.crouch = false;
@@ -1407,6 +1440,24 @@ fn act(
                 face = Some(to_player);
                 speed = 2.8;
                 let flat = to_player.with_y(0.0).normalize_or_zero();
+                let aside = Vec3::new(-flat.z, 0.0, flat.x);
+                // Soldiers, chiefs and raiders have been taught this. The rest have picked it up.
+                let trained = s.role != Role::Scav || s.raid || s.chief.is_some() || matches!(s.side, Side::Garrison);
+                let covered = skill.team && crossing.iter().any(|c| c.0 != e && c.1 == s.side);
+                // Shot at, they don't stand there: a quick step out of the way, gun still up.
+                s.dash.1 -= dt;
+                let stung = s.hits != s.minded.0 || s.suppress > s.minded.1 + 0.3;
+                s.minded = (s.hits, s.suppress);
+                let hidden = s.cover.is_some_and(|c| !s.out && pos.with_y(c.at.y).distance(c.at) < 0.5);
+                if (stung || s.engaged_t < 0.1 && s.sees) && !hidden && s.dash.1 < -1.1 && s.heal_t <= 0.0 && s.perch.is_none() && rng.random::<f32>() < if trained { 0.85 } else { 0.55 } {
+                    let first = if rng.random::<bool>() { 1.0 } else { -1.0 };
+                    // (Back towards their cover, if they've just leaned out of it.)
+                    let first = s.cover.filter(|_| s.out).map_or(first, |c| (c.at - pos).dot(aside).signum());
+                    let free = |way: Vec3| colliders.raycast(pos + Vec3::Y * 0.9, way, 1.9).is_none();
+                    if let Some(way) = [first, -first].into_iter().map(|k| (aside * k - flat * 0.25).normalize_or_zero()).find(|w| free(*w)) {
+                        s.dash = (way, rng.random_range(0.35..0.6));
+                    }
+                }
                 // If they were sent to take the place, they won't trade shots across it all day: now and then
                 // one goes in while the others keep you busy.
                 let fit = s.hp > 55.0 && s.suppress < 0.5 && s.heal_t <= 0.0 && s.reload_t <= 0.0 && s.rush <= 0.0;
@@ -1428,6 +1479,10 @@ fn act(
                         s.shout = Some("heal");
                     }
                 }
+                // One moves at a time, and only once the last one's in.
+                if covered && s.cover_t <= 0.0 && s.cover.is_some() && !s.bound {
+                    s.cover_t = 0.4;
+                }
                 if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(mark.at) < 6.0)) {
                     // With someone else keeping you busy, some of them come round the side.
                     let friends = fighting - 1;
@@ -1435,9 +1490,12 @@ fn act(
                     // Sent to take the place off you, they come on from cover to cover: most of them, most of the time.
                     let on = if s.raid && friends > 0 && s.hp > 45.0 && rng.random::<f32>() < 0.65 { (dist - 9.0).clamp(0.0, 11.0) } else { 0.0 };
                     let around = pos + Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * on.max(7.0 * s.flank.abs());
-                    let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6);
+                    let holds = s.holds;
+                    let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6) || holds.is_some_and(|(at, far)| c.xz().distance(at) > far);
                     s.cover = find_cover(around, 14.0, mark.eye, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, mark.eye, &colliders, &terrain, full));
-                    s.cover_t = rng.random_range(6.0..12.0) + 3.0 * s.flank.abs();
+                    s.cover_t = if trained { rng.random_range(5.0..9.0) } else { rng.random_range(7.0..12.0) } + 3.0 * s.flank.abs();
+                    s.leaned = 0;
+                    s.bound = s.cover.is_some_and(|c| c.at.distance(pos) > 3.0);
                     if s.flank != 0.0 && rng.random::<f32>() < 0.5 {
                         s.shout = Some("flank");
                     }
@@ -1449,23 +1507,43 @@ fn act(
                 }
                 let mut holding = false;
                 if let Some(c) = s.cover {
+                    let was_out = s.out;
                     s.peek(&c, dt, pos, rng);
+                    if s.out && !was_out {
+                        // Never twice at the same height, or for the same time: sometimes it's only a look.
+                        s.leaned += 1;
+                        s.knee = !c.low && rng.random::<f32>() < 0.45;
+                        if rng.random::<f32>() < 0.25 {
+                            s.peek_t = rng.random_range(0.5..0.8);
+                        }
+                        // They've seen where you shoot from. Somewhere else, after this one.
+                        if trained && s.leaned > 2 {
+                            s.cover_t = s.cover_t.min(s.peek_t + 0.5);
+                        }
+                    }
+                    if s.out && covered {
+                        // Somebody's running: stay on the gun until they're in.
+                        s.peek_t = s.peek_t.max(0.4);
+                    }
                     let d = (if s.out { c.peek } else { c.at } - pos).with_y(0.0);
                     if d.length() > 0.25 {
                         want = d.normalize();
                         let there = pos.with_y(c.at.y).distance(c.at) < c.at.distance(c.peek) + 0.4;
-                        speed = if there { 1.9 } else { 3.8 };
+                        // A short way, they go gun up and shooting. Further, head down and run.
+                        let fighting = s.sees && d.length() < 6.0 && s.suppress < 0.9 && s.reload_t <= 0.0;
+                        speed = if there { 2.2 } else if fighting { 2.9 } else { 4.7 };
                         going = (!there).then_some(c.at);
                         // (Shuffling out and back, the rifle stays up.)
                         holding = there;
-                        if d.length() > 2.5 {
+                        if d.length() > 2.5 && !fighting {
                             face = None;
                         }
                     } else {
                         holding = true;
                     }
                     if holding {
-                        s.crouch = c.low && !s.out;
+                        s.bound = false;
+                        s.crouch = if s.out { s.knee && (s.sees || s.lost_t < 0.5) } else { c.low };
                         // You've got round it: time to find somewhere better.
                         if s.sees && !s.out && d.length() < 0.25 {
                             s.cover_t -= dt * 6.0;
@@ -1487,15 +1565,28 @@ fn act(
                         (want, going) = (d.normalize(), Some(at));
                     }
                 } else if dist < 8.0 {
-                    // Backing off, and facing you.
-                    (want, speed) = (-flat, 2.2);
+                    // Backing off to one side, and facing you.
+                    (want, speed) = ((aside * if e.index_u32() % 2 == 0 { 0.7 } else { -0.7 } - flat).normalize_or_zero(), 2.8);
                 } else {
-                    // Caught in the open: down on a knee, or never still for long.
+                    // Caught in the open: a few steps one way, plant, shoot, a few the other.
                     holding = true;
-                    if !s.crouch {
-                        want = Vec3::new(-flat.z, 0.0, flat.x) * if (s.engaged_t * 1.2 + e.index_u32() as f32).sin() > 0.0 { 1.0 } else { -1.0 };
-                        speed = 1.5;
+                    s.crouch = false;
+                    s.strafe.1 -= dt;
+                    if s.strafe.1 <= 0.0 {
+                        let planted = s.strafe.0 != 0.0 && rng.random::<f32>() < 0.45;
+                        s.strafe = if planted { (0.0, rng.random_range(0.35..0.8)) } else { (if rng.random::<bool>() { 1.0 } else { -1.0 }, rng.random_range(0.5..1.2)) };
                     }
+                    if s.strafe.0 != 0.0 && colliders.raycast(pos + Vec3::Y * 0.9, aside * s.strafe.0, 1.0).is_some() {
+                        s.strafe.0 *= -1.0;
+                    }
+                    // (Closer if it's a long shot, further back if you're on top of them.)
+                    let nearer = if dist > 24.0 { 0.45 } else if dist < 12.0 { -0.45 } else { 0.0 };
+                    want = (aside * s.strafe.0 + flat * nearer * s.strafe.0.abs()).normalize_or_zero();
+                    speed = if trained { 2.7 } else { 2.2 };
+                }
+                if s.dash.1 > 0.0 {
+                    (want, speed, face, holding, going) = (s.dash.0, 3.1, Some(to_player), true, None);
+                    s.crouch = false;
                 }
                 if s.rush > 0.0 && dist > 3.5 {
                     // You're busy with your gun: now.
@@ -1520,11 +1611,13 @@ fn act(
                     holding = false;
                 }
                 // (Any time they face you and aren't running, it's with the gun up.)
-                s.aiming = holding || face.is_some() && speed <= 2.4 && !healing;
+                s.aiming = holding || face.is_some() && speed <= 3.3 && !healing;
+                // Nothing to shoot at from down here: the gun comes off the eye, and goes back up on the way out.
+                s.ready = holding && !s.out && !s.sees && s.dash.1 <= 0.0 && s.cover.is_some();
                 s.raised = s.sees && dist < 14.0 && face.is_some() && !healing;
                 if !holding {
                     s.crouch = false;
-                } else if s.suppress > 0.7 || s.reload_t > 0.0 || healing {
+                } else if s.dash.1 <= 0.0 && (s.suppress > 0.7 && s.cover.is_some() || s.reload_t > 0.0 && s.cover.is_some() || healing) {
                     s.crouch = true;
                 }
                 // Pinned behind something low, some put the gun over the top and let go without looking.
@@ -1543,11 +1636,11 @@ fn act(
                 let blind = s.blind > 0.0;
                 // Out of sight but not forgotten: with friends on the move, somebody keeps your
                 // head down by shooting at where you were.
-                let pinning = skill.team && !s.sees && holding && s.out && fighting > 1 && s.flank == 0.0 && s.lost_t > 0.6 && s.mag > 4 && (9.0..55.0).contains(&dist) && s.last_seen.is_some();
+                let pinning = skill.team && !s.sees && holding && s.out && fighting > 1 && s.flank == 0.0 && (s.lost_t > 0.6 || covered) && s.mag > 4 && (9.0..55.0).contains(&dist) && s.last_seen.is_some();
                 // Shooting.
                 s.fire_cd -= dt;
                 // Pinned down, they wait for a gap.
-                let ready = if blind { true } else { (s.sees || pinning) && s.suppress < 1.0 && s.up > 0.9 && (holding || dist < 10.0) };
+                let ready = if blind { true } else { (s.sees || pinning) && s.suppress < 1.0 && s.up > 0.9 && (holding || s.aiming) };
                 if ready && s.fire_cd <= 0.0 && s.reload_t <= 0.0 && !healing && s.throw.is_none() {
                     let kind = HandKind::from_item(s.weapon);
                     let g = gun(kind);
@@ -1576,10 +1669,13 @@ fn act(
                     if pinning {
                         spread += 1.2;
                     }
+                    // On the move it goes wide.
+                    spread += 0.55 * s.speed.min(3.3);
                     if blind {
                         spread += 6.0;
                     }
-                    spread *= skill.spread;
+                    // (They fire a good deal more than they used to: this keeps what it costs you about the same.)
+                    spread *= skill.spread * 1.12;
                     let base_dir = (aim - muzzle).normalize();
                     let jitter = Quat::from_euler(EulerRot::YXZ, rng.random_range(-1.0..1.0f32) * spread.to_radians(), rng.random_range(-1.0..1.0f32) * spread.to_radians(), 0.0);
                     let dir = jitter * base_dir;
@@ -1608,9 +1704,13 @@ fn act(
                         s.reload_t = rng.random_range(2.6..3.8);
                         s.reload_all = s.reload_t;
                         s.shout = Some("reload");
+                        if s.cover.is_none() {
+                            s.cover_t = 0.0;
+                        }
                     }
                     s.burst += 1;
-                    let burst_len = if g.auto { rng.random_range(2..5) } else if round.pellets > 1 { 1 } else { 2 };
+                    // Long bursts close up or for a friend on the move; two or three, or one at a time, further out.
+                    let burst_len = if g.auto { if dist < 11.0 || covered { rng.random_range(5..9) } else if dist > 38.0 { rng.random_range(1..3) } else { rng.random_range(2..5) } } else if round.pellets > 1 { 1 } else { 2 };
                     if blind {
                         // (Until their arms come down.)
                         s.fire_cd = if g.auto { g.interval } else { rng.random_range(0.3..0.45) };
@@ -1620,7 +1720,7 @@ fn act(
                         if s.out && rng.random::<f32>() < 0.65 {
                             s.peek_t = s.peek_t.min(0.3);
                         }
-                        s.fire_cd = rng.random_range(0.7..1.9) * if pinning { 1.4 } else { 1.0 };
+                        s.fire_cd = if covered { rng.random_range(0.3..0.7) } else { rng.random_range(0.5..1.5) * if pinning { 1.4 } else { 1.0 } };
                     } else {
                         s.fire_cd = if g.auto { g.interval } else { 0.35 };
                     }
@@ -1694,8 +1794,8 @@ fn act(
         // Not shoulder to shoulder.
         for (o, at) in &others {
             let apart = (pos - *at).with_y(0.0);
-            if *o != e && apart.length() < 0.9 {
-                let push = apart.normalize_or(if e.index_u32() > o.index_u32() { Vec3::X } else { Vec3::NEG_X }) * (0.9 - apart.length()) * 1.5;
+            if *o != e && apart.length() < 1.15 {
+                let push = apart.normalize_or(if e.index_u32() > o.index_u32() { Vec3::X } else { Vec3::NEG_X }) * (1.15 - apart.length()) * 1.6;
                 want = (want + push).clamp_length_max(1.0);
             }
         }
@@ -1775,7 +1875,8 @@ fn act(
             while dyaw > std::f32::consts::PI { dyaw -= std::f32::consts::TAU; }
             while dyaw < -std::f32::consts::PI { dyaw += std::f32::consts::TAU; }
             let mut round = Spring { x: 0.0, v: s.turning };
-            round.step(dyaw, 1.45, 1.0, dt);
+            // (Quicker on to somebody to shoot at than out for a stroll.)
+            round.step(dyaw, if s.aiming && s.mode == Mode::Engage { 2.5 } else { 1.45 }, 1.0, dt);
             (s.yaw, s.turning) = (s.yaw + round.x, round.v);
         } else {
             s.turning = 0.0;
@@ -1820,8 +1921,13 @@ impl Scav {
         self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (matches!(a, Act::Sit | Act::Build) || self.pack.is_none()))
     }
 
+    /// The way to face to look along `d`.
+    fn yaw_to(&self, d: Vec3) -> f32 {
+        if d.xz().length_squared() < 1e-6 { self.yaw } else { (-d.x).atan2(-d.z) }
+    }
+
     pub fn pose(&self, at: Vec3) -> Pose {
-        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, blind: self.blind > 0.0, rest: self.at_rest() }
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, blind: self.blind > 0.0, ready: self.ready, rest: self.at_rest() }
     }
 
     pub fn stand(&mut self, p: &Pose) {
@@ -1829,6 +1935,7 @@ impl Scav {
         (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
         [self.reload_t, self.reload_all] = p.reload;
         self.blind = p.blind as u8 as f32;
+        self.ready = p.ready;
         self.posted = p.rest.is_some();
         self.post = p.rest.map(|act| crate::campworks::Post { at: Vec2::ZERO, yaw: p.yaw, act });
     }
@@ -2408,6 +2515,10 @@ mod tests {
         /// Times one of them put his gun over the top without looking.
         blind: u32,
         shots: usize,
+        /// Damage that would have found you, a minute.
+        harm: f32,
+        /// Frames stood still in plain sight of you.
+        idle: u32,
         close: u32,
         /// How near any of them came to you.
         nearest: f32,
@@ -2464,12 +2575,22 @@ mod tests {
             app.update();
             end.slowest = end.slowest.max(t0.elapsed().as_secs_f32() * 1000.0);
             end.shots += app.world_mut().resource_mut::<Messages<Gunshot>>().drain().count();
+            let flying: Vec<(Entity, Vec3, Vec3, f32)> = app.world_mut().query::<(Entity, &Bullet)>().iter(app.world()).map(|(e, b)| (e, b.pos, b.vel, b.round.damage)).collect();
+            for (e, at, way, hurt) in flying {
+                let t = (you - at).with_y(0.0).dot(way) / way.with_y(0.0).length_squared().max(1e-3);
+                let by = at + way * t - Vec3::Y * 4.9 * t * t - you;
+                if t > 0.0 && by.xz().length() < 0.24 && (0.0..1.75).contains(&by.y) {
+                    end.harm += hurt * 60.0 / secs;
+                }
+                app.world_mut().despawn(e);
+            }
             let now: Vec<(Vec3, &Scav)> = all.iter().map(|e| (app.world().get::<Transform>(*e).unwrap().translation, app.world().get::<Scav>(*e).unwrap())).collect();
             for (i, (p, s)) in now.iter().enumerate() {
                 end.frames += 1;
                 end.nearest = end.nearest.min(p.distance(you));
                 end.hidden += (s.cover.is_some() && !s.sees) as u32;
                 end.peeks += (s.out && !out[i]) as u32;
+                end.idle += (s.sees && s.speed < 0.3 && s.cover.is_none_or(|c| p.distance(c.at) > 2.5)) as u32;
                 out[i] = s.out;
                 end.blind += (s.blind > 0.0 && !blind[i]) as u32;
                 blind[i] = s.blind > 0.0;

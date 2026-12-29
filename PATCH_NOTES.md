@@ -14,8 +14,17 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Fighting**
 
+- **They move like they've been trained.** One runs for the next bit of cover while the others keep your head down, and nobody goes until the last one's in. Shot at, they step out of the way with the gun still up. In the open they take a few steps, plant their feet, shoot and move again.
+- **They don't lean out the same way twice.** High, then on a knee, then only for a look, and the better ones find a new spot after a few. Bursts are long close up and short at a distance, and shooting on the move sends them wide.
+- **Guns come down between shots.** Behind cover the gun is held low and ready, and comes up on the way out. Searching for you, they sweep it from side to side.
+- **You can kneel behind sandbags.** They're a row higher now, and scavs use them for cover too.
 - **Scavs fire blind too.** Pinned down behind something low, some of them put the gun over the top and let go without looking.
 - **A near miss from a grenade leaves you reeling.** Your sight swims, your hands shake and your ears ring for a while. So does a bullet that your helmet stopped.
+
+**Voices**
+
+- **Everyone sounds like a person.** Every line in the game has been said again, by new voices that take after real people, most of them from around Britain and Ireland. No two people you meet share one.
+- **So do the people shooting at you.** Eight new voices that shout like they mean it.
 
 **Looks**
 

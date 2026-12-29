@@ -202,6 +202,8 @@ pub enum Hold {
     Carry,
     /// In the shoulder.
     Aim,
+    /// Off the eye and pointing at the ground ahead, stock still in the shoulder.
+    Ready,
     /// Held up over whatever they're behind, with their head down.
     Blind,
     Reload,
@@ -415,7 +417,7 @@ impl Motion {
         // Sideways it's a shuffle: short, quick steps.
         let aside = (turn.inverse() * self.vel).x.abs() / speed.max(0.3);
         self.side += (ramp(aside, 0.45, 0.95) - self.side) * (c.dt * 9.0).min(1.0);
-        let rate = c.beat.map_or((0.90 + 0.42 * speed) * (1.0 + 0.12 * self.low.x) * (1.0 + 0.65 * self.side), |b| b.1.max(0.2));
+        let rate = c.beat.map_or((0.90 + 0.42 * speed) * (1.0 + 0.12 * self.low.x) * (1.0 + 0.65 * self.side * (1.0 - 0.7 * ramp(speed, 2.0, 3.2))), |b| b.1.max(0.2));
         // Longer strides than a leg can keep hold of are running: both feet off the ground in between.
         self.duty = if c.beat.is_some() { (OVER * rate / speed.max(0.1)).clamp(0.28, DUTY) } else { DUTY };
         let duty = self.duty;
@@ -666,7 +668,8 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     m.lag.x -= Vec3::new(turned * 0.35, 0.0, -turned * 0.25);
     m.lag.x = m.lag.x.clamp(Vec3::splat(-0.6), Vec3::splat(0.6));
     m.shift.shove(-push * Vec3::new(0.10, 0.0, 0.08));
-    m.lean.step(Vec2::new(v.x, -v.z) * 0.030 * w + Vec2::new(push.x, -push.z) * if dt > 0.0 { 0.0022 / dt } else { 0.0 }, 1.7, 0.8, dt);
+    // Into the way they're going, and hard into a change of it.
+    m.lean.step(Vec2::new(v.x, -v.z) * 0.038 * w + Vec2::new(push.x, -push.z) * if dt > 0.0 { 0.0034 / dt } else { 0.0 }, 1.7, 0.8, dt);
 
     // ---- Feet ----
     let clip = LEG.map(|l| (sk.at[l + 2], sk.at[l + 3].0, sk.at[l].0 * Vec3::Y));
@@ -810,9 +813,12 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             (moved * sway * about(yaw, pitch, 0.0), chest.1 + moved * off)
         }
         Hold::Aim => {
-            let rot = sway * Quat::from_rotation_x(m.pitch);
+            // (Going sideways, the gun tips a little the way they're going.)
+            let rot = sway * Quat::from_rotation_x(m.pitch) * Quat::from_rotation_z(-0.028 * v.x.clamp(-3.3, 3.3) * w);
             (rot, if handgun { head + rot * PISTOL } else { head + Quat::from_rotation_x(m.pitch) * NOTCH + rot * GRIP })
         }
+        // Up again in no time.
+        Hold::Ready => (sway * about(0.16, -0.58, 0.10), chest.1 + if handgun { Vec3::new(0.03, -0.17, -0.34) } else { Vec3::new(0.12, -0.13, -0.25) }),
         // Up past the head, at arm's length and none too steady.
         Hold::Blind => (sway * sway * about(-0.05, -0.12, 0.12), sk.pos(HEAD) + Vec3::new(0.10, if handgun { 0.30 } else { 0.27 }, if handgun { -0.30 } else { -0.10 })),
         Hold::Reload => {
@@ -1297,6 +1303,12 @@ mod tests {
             Bit { spin: 1.4, ..bit(1.4, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, ..aim }, fire: 0.35, ..bit(1.6, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, hold: Hold::Reload, ..aim }, ..bit(3.2, Vec2::ZERO) },
+            bit(0.6, Vec2::new(3.1, 0.3)),
+            bit(0.7, Vec2::new(-2.7, 0.0)),
+            bit(0.5, Vec2::ZERO),
+            bit(1.0, Vec2::new(-1.6, 2.4)),
+            Bit { cue: Cue { hold: Hold::Ready, ..aim }, ..bit(0.9, Vec2::ZERO) },
+            Bit { cue: Cue { crouch: true, hold: Hold::Ready, ..aim }, ..bit(0.9, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, hold: Hold::Blind, ..aim }, fire: 0.1, ..bit(1.6, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, hold: Hold::Heal, ..aim }, ..bit(3.0, Vec2::ZERO) },
             Bit { cue: Cue { crouch: true, ..aim }, ..bit(1.2, Vec2::new(-1.4, 0.5)) },

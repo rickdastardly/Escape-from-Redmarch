@@ -136,7 +136,12 @@ The other downloads (more guns, pistols, tools) are listed with their licences i
 
 ## Voices (`assets/voices/`)
 
-All spoken lines (narration, everyone you meet, the radio, what fighters shout) are synthesised offline by `tools/make_voices.py`. [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through `kokoro-onnx` (MIT) sets what each of the cast sounds like, every one a blend of its presets. [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) by Kyutai (model CC-BY-4.0, code MIT) through `sherpa-onnx` (Apache 2.0) performs the lines, and Moonshine (MIT) checks every word is there. No real person's voice was copied. No noise or crackle is added; the radio voice is only band-limited.
+All spoken lines (narration, everyone you meet, the radio, what fighters shout) are made offline by `tools/make_voices.py`. [Chatterbox](https://github.com/resemble-ai/chatterbox) by Resemble AI (MIT) says them, and everybody in the game takes after a different recording of a real person who gave it for speech work like this:
+
+- [CSTR VCTK Corpus](https://datashare.ed.ac.uk/handle/10283/3443) by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: used as the pattern for new speech; the recordings themselves aren't in the game.
+- Voice donations gathered by Kyutai for [Unmute](https://unmute.sh), CC0.
+
+Both come from Kyutai's [tts-voices](https://huggingface.co/kyutai/tts-voices), cleaned of noise there. None of the people recorded had any part in the game, or in what its characters say. Moonshine (MIT) through `sherpa-onnx` (Apache 2.0) checks every word is there, and UTMOS22 (SaruLab, MIT) how natural it sounds. No noise or crackle is added; the radio voice is only band-limited.
 
 ## Type (`assets/fonts/`)
 
