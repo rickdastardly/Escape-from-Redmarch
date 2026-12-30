@@ -20,6 +20,8 @@ for d in "$T"/textures/pbr/*/; do id=$(basename "$d"); echo "$used" | grep -qx "
 rm -f "$T"/textures/pbr/{contact_sheet.jpg,manifest.json,README.md}
 # The ones with no relief are for sheds: 2K is plenty. (Copied first: the source's own stay 4K.)
 for id in $(grep -o 'set("[A-Za-z0-9_]*", [0-9.]*, 0\.0)' "$S/src/surface.rs" | cut -d'"' -f2); do python3 "$S/tools/ktx_half.py" "$T/textures/pbr/$id"/*.ktx2; done
+# One bare concrete that a few blocks have, to make room for the new guns and finds: 2K over three metres.
+python3 "$S/tools/ktx_half.py" "$T"/textures/pbr/concrete_layers/*.ktx2
 # Boulders: 2K as well.
 python3 "$S/tools/ktx_half.py" "$T"/models/rock_moss_set_0?/*.ktx2
 find "$T/models" \( -name '*.bin' -o -name '*.gltf' \) -delete
