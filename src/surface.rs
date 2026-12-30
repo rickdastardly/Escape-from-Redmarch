@@ -163,7 +163,6 @@ pub const BOARDS_GREY: Set4k = Set4k { tint: [1.35, 1.33, 1.3], ..set("wood_plan
 const SHUFFLE: [f32; 4] = [0.37, 0.21, 0.68, 0.55];
 /// Painted render in all states: sound (tint it), stained, and off the brick in places.
 pub const RENDER_SOUND: Set4k = Set4k { shifts: SHUFFLE, ..set("painted_plaster_wall", 2.0, 0.004) };
-pub const RENDER_BRICK: Set4k = Set4k { shifts: SHUFFLE, ..set("damaged_plaster", 1.85, 0.008) };
 pub const RENDER_OCHRE: Set4k = Set4k { shifts: SHUFFLE, ..set("rough_plaster_broken", 1.5, 0.008) };
 pub const RENDER_MOULD: Set4k = Set4k { shifts: SHUFFLE, ..set("concrete_wall_003", 3.0, 0.004) };
 pub const RENDER_BARE: Set4k = Set4k { shifts: SHUFFLE, ..set("plastered_wall_03", 4.0, 0.004) };
@@ -304,6 +303,13 @@ impl SurfaceKit<'_> {
         let Some(mut m) = self.materials.get_mut(&worn.material) else { return false };
         m.extension.road = Vec4::new(z, half, zebra, 0.0);
         true
+    }
+
+    /// Old render that has come off a lot more of the wall than usual (`more` of about 0.05).
+    pub fn broken(&mut self, plain: &Handle<StandardMaterial>, more: f32) {
+        if let Some(mut m) = self.surfaces.worn.get(&plain.id()).and_then(|w| self.materials.get_mut(&w.material)) {
+            m.extension.road.x = more;
+        }
     }
 
     /// Paint that chips, over rust if it's `metal` and grey wood if not.

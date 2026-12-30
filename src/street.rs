@@ -456,10 +456,12 @@ pub fn spawn_street(
     // With the 4K textures in, scanned render in every state: sound and painted, blown and patched,
     // mouldy, and fallen off the brick. Two blocks of flats are bare cast concrete.
     let painted = |t: [f32; 3]| (sf::Set4k { tint: t, ..sf::RENDER_SOUND }, sf::Wear::RENDER);
+    // (Limewash nobody has touched up, and half of it on the pavement.)
+    const FALLING: [f32; 3] = [0.90, 0.86, 0.77];
     let scanned: Vec<_> = [
         painted([1.0, 0.93, 0.72]), // cream
         (sf::CONCRETE_CAST, sf::Wear::CONCRETE_WALL),
-        (sf::RENDER_BRICK, sf::Wear::RENDER),
+        painted(FALLING),
         painted([0.62, 0.74, 0.62]), // sage
         painted([0.80, 0.80, 0.74]), // stone
         (sf::CONCRETE_LAYERS, sf::Wear::CONCRETE_WALL),
@@ -471,7 +473,13 @@ pub fn spawn_street(
         painted([1.05, 1.05, 1.0]), // chalk
     ]
     .into_iter()
-    .filter_map(|(set, finish)| worn.set(&set, finish, &mut mats))
+    .filter_map(|(set, finish)| {
+        let wall = worn.set(&set, finish, &mut mats)?;
+        if set.tint == FALLING {
+            worn.broken(&wall.0, 0.075);
+        }
+        Some(wall)
+    })
     .collect();
     if !scanned.is_empty() {
         renders = scanned;

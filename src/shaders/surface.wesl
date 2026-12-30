@@ -237,7 +237,7 @@ fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32,
     let off = abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.12);
     f.colour *= 1.0 - 0.62 * line(off, 0.0035, px) * smoothstep(0.50, 0.62, lumps(p * 0.19 + 3.0));
 
-    let hold = 0.655;
+    let hold = 0.655 - surface.road.x;
     let whole = letting_go(p, high, hold);
     let soft = max(fwidth(whole), 0.002);
     if (whole < -0.16) {
