@@ -24,7 +24,15 @@ GUNS = {
     "no4": ((576, 192), ()), "rpk74": ((576, 192), ()), "saiga12": ((480, 192), ()),
     "slr": ((480, 192), ("furniture/black", "Magazine_30")), "stechkin": ((192, 96), ()),
     "sterling": ((384, 192), ()), "vityaz": ((384, 192), ()), "vss": ((480, 192), ()), "rifle": ((480, 192), KIT),
+    # src/armoury.rs
+    "tt33": ((192, 96), ()), "m9": ((192, 96), ()), "deagle": ((192, 96), ()), "skorpion": ((288, 192), ()), "mp40": ((384, 192), ()),
+    "ppsh": ((480, 192), ()), "ump": ((384, 192), ()), "mp7": ((384, 192), ()), "thompson": ((480, 192), ()), "uzi": ((288, 192), ()),
+    "mac10": ((288, 192), ()), "m870": ((480, 192), ()), "m1014": ((480, 192), ()), "coach": ((480, 96), ()), "mosin": ((576, 96), ()),
+    "kar98": ((576, 96), ()), "sv98": ((576, 192), ()), "sks": ((576, 96), ()), "garand": ((576, 192), ()), "m14": ((576, 192), ()),
+    "svd": ((576, 192), ()), "aug": ((384, 192), ()), "famas": ((384, 192), ()), "hk416": ((480, 192), ()), "m16": ((576, 192), ()),
+    "ak15": ((480, 192), ()), "ak104": ((480, 192), ()), "m249": ((576, 288), ()), "mg3": ((576, 288), ()),
 }
+FILES = {"rifle": "ak_kit", "ak15": "ak12", "ak104": "ak105", "mac10": "mac11"}
 
 
 def lamp(at, energy, size, mid):
@@ -39,7 +47,7 @@ for name, ((w, h), without) in GUNS.items():
     if ONLY and name not in ONLY:
         continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, ("ak_kit" if name == "rifle" else name) + ".glb"))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, FILES.get(name, name) + ".glb"))
     objs = []
     for o in [o for o in bpy.data.objects if o.type == "MESH"]:
         on, up = False, o

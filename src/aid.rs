@@ -177,7 +177,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             a.right.rotation = Quat::from_rotation_x(1.2 * m) * a.right.rotation;
             a.left = None;
         }
-        Crackers | Chocolate | Jerky | Potatoes | Cabbage | Beetroot | OatBar => {
+        Crackers | Chocolate | Jerky | Potatoes | Cabbage | Beetroot | OatBar | Noodles | RyeLoaf | FarmCheese | SausageRing => {
             // Three bites, and a chew after each with it held a little way off.
             let k = ramp(u, 0.0, 0.16) * (1.0 - ramp(u, 0.86, 1.0));
             let bite = |at: f32| ramp(u, at - 0.10, at) * (1.0 - ramp(u, at + 0.02, at + 0.11));
@@ -195,6 +195,10 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
                 Cabbage => ("Cabbage", Grip::Wide, Quat::IDENTITY),
                 Beetroot => ("Beet", Grip::Wide, Quat::from_rotation_x(PI)),
                 OatBar => ("oatbar", Grip::Thin, Quat::from_rotation_y(0.35)),
+                Noodles => ("noodles", Grip::Thin, Quat::from_rotation_y(0.35)),
+                RyeLoaf => ("ryeloaf", Grip::Wide, Quat::IDENTITY),
+                FarmCheese => ("farmcheese", Grip::Wide, Quat::IDENTITY),
+                SausageRing => ("sausagering", Grip::Thin, Quat::from_rotation_y(0.35)),
                 _ => ("Crackers", Grip::Mid, Quat::IDENTITY),
             };
             a.grip = grip;
@@ -273,7 +277,7 @@ fn act(id: ItemId, u: f32) -> Option<Act> {
             a.held = Some(("Glasses", level));
             a.left = Some(hand(LEFT_REST, at + Vec3::new(-0.066, -0.012, 0.0), Vec3::new(0.42, 0.62, -0.66), -0.5));
         }
-        Water | LakeWater | PineTea | CannedStew | HotStew | Peaches | MilkTin | Honey | Lemonade | Sardines | TomatoSoup | AppleJuice | BrownAle | Gherkins | RationPack | EnergyDrink => {
+        Water | LakeWater | PineTea | CannedStew | HotStew | Peaches | MilkTin | Honey | Lemonade | Sardines | TomatoSoup | AppleJuice | BrownAle | Gherkins | RationPack | EnergyDrink | PeaTin | JamJar | Moonshine | Cordial => {
             // Up to your mouth and tipped back, further as it empties.
             let k = ramp(u, 0.0, 0.16) * (1.0 - ramp(u, 0.86, 1.0));
             let m = ramp(u, 0.20, 0.36) * (1.0 - ramp(u, 0.74, 0.86));
@@ -395,7 +399,7 @@ fn furnish(
     if files.0.iter().any(|f| !server.is_loaded_with_dependencies(f.id())) {
         return;
     }
-    let eaten: Vec<&str> = crate::goods::GOODS.iter().filter(|g| crate::goods::feeds(g.id).is_some()).filter_map(|g| crate::icons::file(g.id)).collect();
+    let eaten: Vec<&str> = crate::goods::GOODS.iter().chain(crate::finds::FINDS).filter(|g| crate::goods::feeds(g.id).is_some()).filter_map(|g| crate::icons::file(g.id)).collect();
     let pieces = |file: usize| -> Vec<(String, Vec<(Handle<Mesh>, Handle<StandardMaterial>)>)> {
         let Some(g) = gltfs.get(&files.0[file]) else { return Vec::new() };
         let path = [THINGS, WRAPS, SNACKS, FINDS][file];
@@ -551,7 +555,7 @@ mod tests {
     use super::*;
     use ItemId::*;
 
-    const JOBS: [ItemId; 40] = [Sardines, TomatoSoup, OatBar, AppleJuice, BrownAle, Gherkins, RationPack, EnergyDrink, FuelCan, Spanner, Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
+    const JOBS: [ItemId; 48] = [Noodles, RyeLoaf, FarmCheese, SausageRing, PeaTin, JamJar, Moonshine, Cordial, Sardines, TomatoSoup, OatBar, AppleJuice, BrownAle, Gherkins, RationPack, EnergyDrink, FuelCan, Spanner, Chocolate, Jerky, Potatoes, Cabbage, Beetroot, Peaches, MilkTin, Honey, Lemonade, TripMine, CourserPen, OxPen, ClotPen, HawkPen, MendPen, Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, LakeWater, PineTea, CannedStew, HotStew, Crackers];
 
     /// Hands come from out of sight, move without jumping while you can see them, and leave again.
     #[test]

@@ -115,9 +115,9 @@ fn small(id: ItemId) -> Option<(&'static str, Vec3, f32)> {
     })
 }
 
-/// Everything from the first of them on is in there.
+/// Everything from the first of them on is in there, but for what goes on or in a gun (kit.rs).
 fn in_finds(id: ItemId) -> bool {
-    id as usize >= ItemId::Bolts as usize
+    id as usize >= ItemId::Bolts as usize && crate::kit::trusted(id).is_none()
 }
 
 /// Whether it lies there as itself.

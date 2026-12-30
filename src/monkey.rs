@@ -101,7 +101,7 @@ impl Plugin for MonkeyPlugin {
         app
             .insert_resource(Monkey { rng: StdRng::seed_from_u64(seed), seed, left: (mins * 60.0 / STEP) as u32, frame: 0, held: Vec::new(), at: Vec2::new(640.0, 360.0), modes: default() })
             .add_systems(First, act.after(bevy::ecs::message::MessageUpdateSystems))
-            .add_systems(Last, (watch, piling_up, (tasks_can_be_done, everywhere_has_loot, every_key_has_a_door).run_if(resource_added::<crate::street::Masonry>)));
+            .add_systems(Last, (watch, piling_up, (tasks_can_be_done, everywhere_has_loot, every_key_has_a_door, web_guide).run_if(resource_added::<crate::street::Masonry>)));
     }
 }
 
@@ -355,6 +355,52 @@ fn every_key_has_a_door(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>)
             None => error!("MONKEY key {key:?} opens nothing"),
         }
     }
+}
+
+/// For the website's guides: `HOLDOUT_WEBGUIDE=guide.json` writes out every locked and marked room,
+/// everything good there is to search, where the ones who run the cities turn up, and how likely
+/// each rare thing is to be in what.
+fn web_guide(kit: Res<crate::street::Masonry>, terrain: Res<Terrain>, homes: Res<crate::homes::Homes>, haven: Res<crate::haven::Haven>) {
+    use crate::items::{LootTable as L, Rarity};
+    let Ok(file) = std::env::var("HOLDOUT_WEBGUIDE") else { return };
+    let r = &*crate::region::REGION;
+    let (mut rooms, mut chests) = (Vec::new(), Vec::new());
+    for s in &r.sites {
+        let up = |at: Vec3| at.y - terrain.height(s.at.x, s.at.y);
+        let what = format!("{:?}", s.build).split([' ', '{', '(']).next().unwrap_or_default().to_string();
+        for (key, at, _) in crate::town::doors_at(s, &kit.0, &terrain) {
+            rooms.push(format!("[\"{key:?}\",{:?},{:.1},{:.1},{:.1},{what:?}]", key.def().name, at.x, at.z, up(at)));
+        }
+        for (table, label, at, lock) in crate::town::chests_at(s, &kit.0, &terrain) {
+            if matches!(table, L::Marked | L::Safe | L::Military | L::Locked | L::Laboratory | L::Evidence | L::Servers) {
+                chests.push(format!("[\"{table:?}\",{label:?},{:.1},{:.1},{:.1},{what:?},\"{}\"]", at.x, at.z, up(at), lock.map_or_else(String::new, |l| format!("{:?}", l.key()))));
+            }
+        }
+    }
+    let bosses: Vec<String> = crate::chiefs::CHIEFS.iter().map(|c| {
+        let city = crate::story::Spot::In(c.city.into());
+        let doors: Vec<String> = homes.within(&city).map(|h| h.0).filter(|p| !haven.holds(*p, 20.0)).map(|p| format!("[{:.0},{:.0}]", p.x, p.y)).collect();
+        let has: Vec<String> = c.has.iter().map(|(id, n)| format!("[{:?},{n}]", id.def().name)).collect();
+        format!("{{\"name\":{:?},\"city\":{:?},\"gun\":{:?},\"vest\":{:?},\"hat\":{:?},\"hp\":{:.0},\"frags\":{},\"with\":[{},{:?}],\"has\":[{}],\"at\":[{}]}}", c.name, c.city, c.gun.def().name, c.vest.def().name, c.hat.map_or("", |h| h.def().name), c.hp, c.frags, c.company.0, c.company.1.def().name, has.join(","), doors.join(","))
+    }).collect();
+    let mut dice = StdRng::seed_from_u64(7);
+    let mut odds: std::collections::BTreeMap<String, Vec<String>> = default();
+    const ROLLS: u32 = 20_000;
+    for table in L::ALL {
+        let mut n: std::collections::HashMap<ItemId, u32> = default();
+        for _ in 0..ROLLS {
+            let mut got: Vec<ItemId> = crate::items::roll_loot_in(table, Some(0), &mut dice).iter().map(|i| i.id).filter(|i| i.rarity() == Rarity::Rare).collect();
+            got.sort_by_key(|i| format!("{i:?}"));
+            got.dedup();
+            got.into_iter().for_each(|i| *n.entry(i).or_default() += 1);
+        }
+        for (id, n) in n {
+            odds.entry(format!("\"{id:?}\":[{:?},{}", id.def().name, id.value())).or_default().push(format!("[\"{table:?}\",{:.4}]", n as f32 / ROLLS as f32));
+        }
+    }
+    let odds: Vec<String> = odds.into_iter().map(|(k, v)| format!("{k},[{}]]", v.join(","))).collect();
+    std::fs::write(&file, format!("{{\"rooms\":[{}],\"chests\":[{}],\"bosses\":[{}],\"sexton\":[{:.0},{:.0}],\"odds\":{{{}}}}}\n", rooms.join(","), chests.join(","), bosses.join(","), crate::ai::ROW.x, crate::ai::ROW.z, odds.join(","))).unwrap();
+    info!("MONKEY guide written to {file}");
 }
 
 /// What there's more of than five minutes in, by what it's made of.

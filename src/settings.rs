@@ -74,6 +74,9 @@ pub enum Action {
     // Added 26 Dec.
     Goggles,
     Glasses,
+    // Added 29 Dec.
+    /// Hold the gun out over what you're behind, or round it with a lean key.
+    BlindFire,
     // Added 30 Dec.
     /// The list of ways out, in an online raid.
     WaysOut,
@@ -83,7 +86,7 @@ pub enum Action {
 pub const NONE: KeyCode = KeyCode::Abort;
 
 impl Action {
-    pub const ALL: [Action; 51] = [
+    pub const ALL: [Action; 52] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -107,6 +110,7 @@ impl Action {
         Action::Inspect,
         Action::DropPack,
         Action::FireMode,
+        Action::BlindFire,
         Action::ZeroUp,
         Action::ZeroDown,
         Action::Light,
@@ -189,6 +193,7 @@ impl Action {
             Action::Light => "Weapon light / laser",
             Action::Goggles => "Night goggles, up or down",
             Action::Glasses => "Field glasses (hold)",
+            Action::BlindFire => "Fire blind (hold, lean for the side)",
             Action::WaysOut => "Ways out (online raids)",
         }
     }
@@ -245,6 +250,8 @@ impl Action {
             Action::Light => KeyL,
             Action::Goggles => KeyO,
             Action::Glasses => KeyP,
+            // (X takes a piece down in build mode, where you can't fire.)
+            Action::BlindFire => KeyX,
             // (Upgrade has it too, and only in build mode: there's no building on a raid.)
             Action::WaysOut => KeyU,
         }

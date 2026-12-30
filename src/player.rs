@@ -125,6 +125,10 @@ pub struct Player {
     /// Your knees giving, metres, and your head tipping as you set off and stop, radians.
     pub knees: Spring<f32>,
     pub tip: Spring<f32>,
+    /// Reeling from a blast or a knock on the helmet (daze.rs), 0 to 1.
+    pub dazed: f32,
+    /// The gun held out blind: round to the side (-1 to 1) and over the top (0 to 1).
+    pub blind: Vec2,
 }
 
 impl Default for Player {
@@ -176,6 +180,8 @@ impl Default for Player {
             landed: (0.0, 9.0),
             knees: default(),
             tip: default(),
+            dazed: 0.0,
+            blind: Vec2::ZERO,
         }
     }
 }
@@ -209,7 +215,7 @@ impl Player {
     /// How steady your stance is for shooting: 1 standing, less is better.
     pub fn sway(&self) -> f32 {
         let s = 1.0 - 0.3 * self.crouch;
-        (s + (0.4 - s) * self.prone) * (1.0 - 0.7 * self.rest) * (1.0 + 0.9 * self.pinned)
+        (s + (0.4 - s) * self.prone) * (1.0 - 0.7 * self.rest) * (1.0 + 0.9 * self.pinned) * (1.0 + 1.6 * self.dazed)
     }
 }
 
@@ -336,7 +342,7 @@ fn cursor_lock(mode: Res<UiMode>, showcase: Option<Res<crate::showcase::Showcase
 
 pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::night::Sight>, binds: Res<crate::settings::Binds>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
     let Ok(mut p) = q.single_mut() else { return };
-    let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8) * sight.steadier();
+    let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8) * sight.steadier() * (1.0 - 0.4 * p.dazed);
     let dt = time.delta_secs();
     let turn = Vec2::new(-motion.delta.x, -motion.delta.y) * sens;
     if p.hold_glance || binds.pressed(&keys, crate::settings::Action::FreeLook) && p.ads < 0.1 {
@@ -418,7 +424,24 @@ pub fn vault_ahead(colliders: &Colliders, terrain: &Terrain, pos: Vec3, fwd: Vec
     None
 }
 
+/// Going from `pos` to `to` over what's in between, if it's low enough and there's nothing above it.
+pub fn vault_to(colliders: &Colliders, pos: Vec3, to: Vec3) -> Option<Vault> {
+    let way = (to - pos).with_y(0.0);
+    let (far, way) = (way.length(), way.normalize_or_zero());
+    let solid = |h: f32| colliders.raycast(pos + Vec3::Y * h, way, far + 0.1).is_some();
+    if far < 0.3 || solid(1.25) || solid(1.6) {
+        return None;
+    }
+    let high = (0..18).map(|i| 1.2 - 0.05 * i as f32).find(|h| solid(*h))?;
+    Some(Vault { from: pos, over: pos.y + high + 0.06, to, t: 0.0, secs: 0.42 + 0.3 * high + 0.12 * (far - 0.8).max(0.0) })
+}
+
 impl Vault {
+    /// The top of it, halfway across: somewhere to put a hand.
+    pub fn top(&self) -> Vec3 {
+        self.from.lerp(self.to, 0.5).with_y(self.over - 0.06)
+    }
+
     /// Where you are `t` seconds in: up first, then across, then down.
     pub fn at(&self) -> Vec3 {
         let k = (self.t / self.secs).clamp(0.0, 1.0);
@@ -595,7 +618,8 @@ fn movement(
     let mut lean = 0.0;
     if held(Action::LeanLeft) { lean -= 1.0; }
     if held(Action::LeanRight) && !e_busy { lean += 1.0; }
-    if p.sprinting || build.active {
+    // (With the gun held out by itself, your head stays where it is.)
+    if p.sprinting || build.active || p.blind != Vec2::ZERO {
         lean = 0.0;
     }
     if lean != 0.0 {
@@ -795,11 +819,14 @@ pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query
         out = Quat::from_rotation_y(-p.yaw) * climbing(from, t / OUT);
         p.climb_out = (t < OUT).then_some((from, t + dt));
     }
-    p.eyes_at = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees, 0.0) + shake;
+    p.eyes_at = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees - p.blind.y * 0.08 * (1.0 - p.prone), 0.0) + shake;
     ct.translation = p.eyes_at + out;
     let roll = Quat::from_rotation_z(bob_x * 0.15 + shake.x * 2.0 - lean * LEAN_ROLL + heave * 0.05 - side.clamp(-1.0, 1.0) * 0.009);
+    // Dazed, your head goes its own way.
+    let swim = crate::daze::swim(t, p.dazed);
+    let (roll, tip) = (roll * Quat::from_rotation_z(swim.z), tip + swim.y);
     let ahead = Quat::from_rotation_x(p.pitch - heave * 0.12 + tip) * roll;
-    ct.rotation = Quat::from_rotation_y(p.glance.x) * Quat::from_rotation_x(p.pitch + p.glance.y - heave * 0.12 + tip) * roll;
+    ct.rotation = Quat::from_rotation_y(p.glance.x + swim.x) * Quat::from_rotation_x(p.pitch + p.glance.y - heave * 0.12 + tip) * roll;
     // The gun stays pointing where the body does.
     p.gun_turn = ct.rotation.inverse() * ahead;
 }
@@ -865,7 +892,7 @@ fn under_fire(
     }
     let low = p.crouch.max(p.prone).max(p.rest);
     p.pinned = if *mode == UiMode::Dead { 0.0 } else { (p.pinned - time.delta_secs() * (0.28 + 0.30 * low)).max(0.0) };
-    let want = base + 0.62 * p.pinned * p.pinned.sqrt();
+    let want = base + 0.62 * p.pinned * p.pinned.sqrt() + 0.4 * p.dazed;
     if (dark.intensity - want).abs() > 1e-4 {
         dark.intensity = want;
     }
@@ -939,6 +966,9 @@ fn take_damage(
         let (dmg, through, plate) = crate::ballistics::through_armour(&mut inv, d.part, d.amount, d.pen, luck, p.knack.plate);
         if through || !p.knack.top.no_bruise {
             crate::health::shot(&mut body, d.part, dmg, through, &mut rng);
+        }
+        if d.part == Part::Head && !through {
+            p.dazed = p.dazed.max(crate::daze::by_helmet(d.amount) * p.knack.shaken.max(0.5));
         }
         deeds.write(if through { Deed::Hurt(dmg) } else { Deed::Stopped });
         v.health = body.overall();

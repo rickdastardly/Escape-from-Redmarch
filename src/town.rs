@@ -1271,6 +1271,11 @@ pub fn boxes_at(site: &Site, kit: &Kit, t: &Terrain) -> usize {
     p.recipe.boxes() + p.extras.iter().filter(|e| matches!(e, Extra::Car { .. })).count()
 }
 
+/// What there is to search at a site, where it is and what it's shut with.
+pub fn chests_at(site: &Site, kit: &Kit, t: &Terrain) -> Vec<(crate::items::LootTable, String, Vec3, Option<crate::locks::Lock>)> {
+    draw(site, kit, t, false, 0).recipe.chests().map(|(table, label, at, lock)| (table, label.to_string(), at, lock)).collect()
+}
+
 /// The locked rooms in what stands there.
 pub fn doors_at(site: &Site, kit: &Kit, t: &Terrain) -> Vec<(crate::items::ItemId, Vec3, f32)> {
     draw(site, kit, t, false, 0).recipe.doors().collect()

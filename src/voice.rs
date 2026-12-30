@@ -1,6 +1,6 @@
 //! Spoken lines and subtitles.
 //!
-//! Every line is voiced offline with Kokoro (Apache 2.0) by `tools/make_voices.py`, which writes
+//! Every line is voiced offline, after recordings of real people (CREDITS.md), by `tools/make_voices.py`, which writes
 //! `assets/voices/<id>.ogg` and a manifest (`id|seconds|text`) that is compiled in here for
 //! subtitles and timing. The audio loads at runtime from `assets/voices`.
 //!

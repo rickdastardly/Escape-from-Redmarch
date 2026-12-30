@@ -294,7 +294,7 @@ pub fn chip(r: &mut ChildSpawnerCommands, art: &BodyArt, icon: u8, col: Color, t
 fn working(medic: Res<Medic>, hands: Res<Hands>, errands: Res<crate::errands::Errands>, mode: Res<UiMode>, mut boxes: Query<&mut Visibility, With<WorkBox>>, mut text: Query<&mut Text, With<WorkText>>, mut bar: Query<&mut Node, With<WorkBar>>) {
     let job = medic.job.map(|j| (format!("{}   {:.1}s", j.text(), (j.total - j.t).max(0.0)), j.t / j.total));
     // Clearing a jam gets the same bar; reloads and checks are plain to see in your hands.
-    let job = job.or_else(|| hands.clear.map(|t| ("Clearing the jam".to_string(), 1.0 - t / 1.25)));
+    let job = job.or_else(|| hands.clear.map(|t| ("Clearing the jam".to_string(), 1.0 - t / hands.reload_total.max(0.01))));
     let job = job.or_else(|| errands.busy());
     let show = job.is_some() && *mode == UiMode::Play;
     for mut v in &mut boxes {

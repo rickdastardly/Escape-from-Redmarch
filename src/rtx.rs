@@ -55,7 +55,7 @@ impl Plugin for RtxPlugin {
         if !crate::monkey::blind() {
             app.add_plugins(bevy::solari::prelude::SolariPlugins)
                 .init_resource::<solari::RtMeshCache>()
-                .add_systems(Update, (solari::tag_raytracing_meshes, solari::tag_surfaces, solari::spawn_fire_proxies).run_if(|s: Res<RtxState>| s.enabled))
+                .add_systems(Update, (solari::tag_raytracing_meshes, solari::tag_surfaces, solari::tag_trees, solari::spawn_fire_proxies).run_if(|s: Res<RtxState>| s.enabled))
                 .add_systems(Update, (solari::apply_camera, solari::forget));
         }
     }
@@ -253,6 +253,27 @@ mod solari {
             let copy = cache.map.entry(mesh.0.id()).or_insert_with(|| meshes.get(&mesh.0).and_then(rt_copy).map(|m| meshes.add(m)));
             if let Some(copy) = copy.clone() {
                 commands.entity(e).with_child((SurfaceProxy, RaytracingMesh3d(copy), MeshMaterial3d(worn.ray_traced.clone()), Transform::default()));
+            }
+        }
+    }
+
+    /// Nor can it read a tree that moves (sway.rs). It gets the trunk, standing still. (Needles are
+    /// cut out of pictures, which it can't see through.)
+    pub fn tag_trees(
+        mut commands: Commands,
+        mut cache: ResMut<RtMeshCache>,
+        mut meshes: ResMut<Assets<Mesh>>,
+        world: Res<crate::world::WorldAssets>,
+        q: Query<(Entity, &Mesh3d, &MeshMaterial3d<crate::sway::SwayMaterial>), Without<SkipRt>>,
+    ) {
+        for (e, mesh, mat) in &q {
+            commands.entity(e).insert(SkipRt);
+            if mat.id() != world.bark_sway.id() {
+                continue;
+            }
+            let copy = cache.map.entry(mesh.0.id()).or_insert_with(|| meshes.get(&mesh.0).and_then(rt_copy).map(|m| meshes.add(m)));
+            if let Some(copy) = copy.clone() {
+                commands.entity(e).with_child((SurfaceProxy, RaytracingMesh3d(copy), MeshMaterial3d(world.bark_mat.clone()), Transform::default()));
             }
         }
     }

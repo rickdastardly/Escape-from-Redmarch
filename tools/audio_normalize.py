@@ -51,13 +51,14 @@ RULES = {
     "items": dict(loud=-26, peak=-4.0, longest=1.0, channels=1, rumble=90),
     "ui": dict(loud=-24, peak=-4.0, longest=4.0, channels=2, rumble=40),
     "world": dict(loud=-22, peak=-2.0, longest=30.0, channels=1, rumble=35, loop=True),
+    "thunder": dict(loud=-15, peak=-1.5, longest=16.0, channels=2, rumble=26, hush=-60),
     "ambience": dict(loud=-26, peak=-3.0, longest=180.0, channels=2, rumble=30, loop=True),
 }
 FOLDERS = [
     "footsteps/concrete", "footsteps/dirt", "footsteps/metal", "footsteps/grass", "footsteps/litter",
     "footsteps/gravel", "footsteps/mud", "footsteps/wood", "footsteps/water",
     "gear/cloth", "gear/rattle", "weapons/shots", "weapons/foley", "impacts", "items", "ui",
-    "world/fire", "world/generator", "ambience",
+    "world/fire", "world/generator", "ambience", "thunder",
 ]
 
 

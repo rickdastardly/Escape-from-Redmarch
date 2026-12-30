@@ -65,22 +65,34 @@ enum Case {
     R51,
     P919,
     P918,
+    P44,
+    P46,
+    P25,
+    R3006,
+    R792,
+    R54,
     Shell,
 }
 
-const CASES: [Case; 10] = [Case::R303, Case::R556, Case::P45, Case::R51, Case::R762, Case::R545, Case::R939, Case::P919, Case::P918, Case::Shell];
+const CASES: [Case; 16] = [Case::P44, Case::P46, Case::P25, Case::R3006, Case::R792, Case::R54, Case::R303, Case::R556, Case::P45, Case::R51, Case::R762, Case::R545, Case::R939, Case::P919, Case::P918, Case::Shell];
 
 impl Case {
     fn of(round: ItemId) -> Self {
         match round {
             ItemId::Ammo762 | ItemId::Ammo762Ap => Case::R762,
             ItemId::Ammo545 | ItemId::Ammo545Ap => Case::R545,
-            ItemId::Ammo556 => Case::R556,
-            ItemId::Ammo45 => Case::P45,
+            ItemId::Ammo556 | ItemId::Ammo556Ap | ItemId::Ammo556Hp => Case::R556,
+            ItemId::Ammo45 | ItemId::Ammo45Ap => Case::P45,
             ItemId::Ammo303 => Case::R303,
             ItemId::Ammo9x39 => Case::R939,
-            ItemId::Ammo762x51 => Case::R51,
-            ItemId::Ammo12g | ItemId::Ammo12gSlug => Case::Shell,
+            ItemId::Ammo762x51 | ItemId::Ammo762x51Ap => Case::R51,
+            ItemId::Ammo12g | ItemId::Ammo12gSlug | ItemId::Ammo12gFlechette => Case::Shell,
+            ItemId::Ammo44 => Case::P44,
+            ItemId::Ammo46 => Case::P46,
+            ItemId::Ammo762x25 => Case::P25,
+            ItemId::Ammo3006 => Case::R3006,
+            ItemId::Ammo792 => Case::R792,
+            ItemId::Ammo54R | ItemId::Ammo54RAp => Case::R54,
             ItemId::Ammo9x18 => Case::P918,
             _ => Case::P919,
         }
@@ -105,6 +117,13 @@ impl Case {
             Case::R303 => bottle(5.85, 4.3, 45.0, 56.4, BRASS),
             Case::P45 => bottle(6.05, 6.05, 17.0, 22.8, BRASS),
             Case::P918 => bottle(4.95, 4.95, 13.0, 18.1, BRASS),
+            Case::P44 => bottle(6.5, 5.8, 26.0, 32.6, BRASS),
+            Case::P46 => bottle(4.0, 2.6, 23.0, 30.5, BRASS),
+            Case::P25 => bottle(4.95, 4.2, 18.0, 25.1, BRASS),
+            Case::R3006 => bottle(6.0, 4.3, 49.0, 63.3, BRASS),
+            Case::R792 => bottle(5.95, 4.5, 46.0, 57.0, BRASS),
+            // (With a rim, which none of the others have.)
+            Case::R54 => vec![(0.0, 7.2, STEEL), (1.5, 7.2, STEEL), (1.6, 6.2, STEEL), (39.0, 5.8, STEEL), (42.0, 4.3, STEEL), (53.7, 4.3, STEEL)],
             Case::Shell => vec![(0.0, 11.2, BRASS), (1.6, 11.2, BRASS), (1.7, 10.4, BRASS), (16.0, 10.4, BRASS), (16.05, 10.2, RED), (62.0, 10.2, RED), (65.0, 9.8, RED)],
         }
     }
@@ -123,11 +142,17 @@ impl Case {
             Case::P45 => (32.0, 1.0),
             Case::R303 => (78.0, 2.4),
             Case::P918 => (25.0, 1.0),
+            Case::P44 => (40.9, 2.0),
+            Case::P46 => (38.5, 1.5),
+            Case::P25 => (34.9, 1.5),
+            Case::R3006 => (84.8, 4.0),
+            Case::R792 => (82.0, 4.0),
+            Case::R54 => (77.2, 4.0),
             Case::Shell => return vec![(65.2, 9.0, Vec3::new(0.42, 0.028, 0.02)), (65.0, 0.5, Vec3::new(0.36, 0.024, 0.018))],
         };
         let &(len, r, _) = self.profile().last().unwrap();
         let (r, from) = (r - 0.35, len + straight);
-        let blunt = if matches!(self, Case::P919 | Case::P918) { 0.0 } else { 0.25 };
+        let blunt = if matches!(self, Case::P919 | Case::P918 | Case::P25) { 0.0 } else { 0.25 };
         let mut v = vec![(len, r, COPPER), (from, r, COPPER)];
         for i in 1..=7 {
             let t = i as f32 / 7.0;
@@ -402,18 +427,21 @@ fn strikes(
 
 /// Where the ejection port is on each gun, in its view model, and which way it throws.
 fn port(kind: HandKind) -> Option<(Vec3, Vec3)> {
-    let model = crate::arsenal::MODELS.iter().find(|m| m.kind == kind);
+    let model = crate::arsenal::model(kind);
+    if let Some(g) = crate::armoury::of(kind) {
+        let (at, way) = g.throws();
+        return Some((model?.grip() + at, way));
+    }
     Some(match kind {
         HandKind::Rifle => (crate::arsenal::RIFLE_GRIP + Vec3::new(0.02, 0.05, -0.10), Vec3::new(2.6, 1.1, -0.9)),
         // The old service pistol really does throw them out to the left.
         HandKind::Pistol => (crate::arsenal::PISTOL_GRIP + Vec3::new(-0.012, 0.045, -0.03), Vec3::new(-1.7, 1.6, 0.5)),
-        HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
+        HandKind::Makarov | HandKind::Stechkin => (model?.grip() + Vec3::new(0.01, 0.025, -0.025), Vec3::new(1.6, 1.7, 0.5)),
         HandKind::Mr133 => (model?.grip() + Vec3::new(0.022, model?.muzzle.y - 0.008, -0.12), Vec3::new(1.9, 0.7, 0.3)),
         HandKind::Vss => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.2, 1.0, -0.4)),
         HandKind::Slr => (model?.grip() + Vec3::new(0.02, model?.muzzle.y + 0.012, -0.155), Vec3::new(2.9, 1.2, 0.5)),
         HandKind::L85 => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, 0.11), Vec3::new(2.6, 1.2, -1.1)),
-        HandKind::No4 => (model?.grip() + Vec3::new(0.01, model?.muzzle.y + 0.012, -0.09), Vec3::new(1.5, 1.9, 0.9)),
-        HandKind::Ak74m | HandKind::Aks74u | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz | HandKind::M4 | HandKind::Mp5 | HandKind::Sterling => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
+        HandKind::Ak74m | HandKind::Aks74u | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => (model?.grip() + Vec3::new(0.02, model?.muzzle.y, -0.10), Vec3::new(2.7, 1.1, -1.0)),
         _ => return None,
     })
 }
@@ -433,7 +461,7 @@ fn eject(
 ) {
     let rng = &mut rng.0;
     for f in fired.read() {
-        later.push((if hands.kind == HandKind::Mr133 { 0.38 } else if hands.kind == HandKind::No4 { 0.56 } else { 0.0 }, f.0));
+        later.push((if hands.kind.pump() { 0.38 } else if hands.kind.bolt() { 0.56 } else if hands.kind.breaks() { 0.5 } else { 0.0 }, f.0));
     }
     let dt = time.delta_secs();
     let ready: Vec<ItemId> = {
@@ -567,7 +595,7 @@ fn blasts(
 /// Smoke curls off the muzzle after a burst.
 fn wisps(
     mut commands: Commands,
-    (world, clock, time, hands): (Res<WorldAssets>, Res<DayClock>, Res<Time>, Res<Hands>),
+    (world, clock, time, hands, inv): (Res<WorldAssets>, Res<DayClock>, Res<Time>, Res<Hands>, Res<crate::items::Inventory>),
     mut fires: ResMut<Assets<FireMaterial>>,
     players: Query<&Player>,
     muzzles: Query<(&GlobalTransform, &ChildOf), With<crate::weapons::Muzzle>>,
@@ -577,12 +605,14 @@ fn wisps(
 ) {
     let Ok(p) = players.single() else { return };
     let dt = time.delta_secs();
+    // A barrel that's really hot goes on smoking for as long as it stays that way.
+    let heat = inv.hands.map_or(0.0, |uid| 13.0 * crate::faults::hot(hands.barrels.of(uid)));
     if p.since_shot < dt * 1.5 {
         hot.0 = (hot.0 + 1.0).min(14.0);
         hot.1 = 0.22;
         return;
     }
-    hot.0 = (hot.0 - dt * 3.0).max(0.0);
+    hot.0 = (hot.0 - dt * 3.0).max(heat);
     hot.1 -= dt;
     if hot.0 < 1.5 || hot.1 > 0.0 {
         return;
@@ -608,7 +638,7 @@ mod tests {
             let vol: f32 = idx.chunks(3).map(|t| v(t[0]).dot(v(t[1]).cross(v(t[2]))) / 6.0).sum();
             assert!(vol > 0.0, "{c:?} is inside out");
             let tall = pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max) * 2.0;
-            assert!((0.018..0.080).contains(&tall), "{c:?} is {tall} m long");
+            assert!((0.018..0.086).contains(&tall), "{c:?} is {tall} m long");
         }
     }
 

@@ -116,7 +116,15 @@ fn put_on(
     plain: Res<Assets<StandardMaterial>>,
     mut made: ResMut<Made>,
     mut guns: ResMut<Assets<GunMaterial>>,
+    time: Res<Time>,
+    mut due: Local<f32>,
 ) {
+    // One that nothing's made of any more goes, and its pictures with it.
+    *due -= time.delta_secs();
+    if *due < 0.0 {
+        *due = 5.0;
+        made.0.retain(|_, h| !matches!(h, Handle::Strong(h) if std::sync::Arc::strong_count(h) == 1));
+    }
     for (e, m) in &new {
         let Some((kit, mine)) = parents.iter_ancestors(e).find_map(|a| kits.get(a).ok().map(|mine| (a, mine))) else { continue };
         let Some(base) = plain.get(&m.0).filter(|b| solid(b)) else { continue };
@@ -125,7 +133,7 @@ fn put_on(
             .entry(m.id())
             .or_insert_with(|| {
                 // The late ones are alloy and plastic: they scratch, but there's not much to rust.
-                let alloy = m.0.path().is_some_and(|p| ["m4.glb", "l85.glb", "attachments.glb"].iter().any(|n| p.path().ends_with(n)));
+                let alloy = m.0.path().is_some_and(|p| ["m4.glb", "l85.glb", "attachments.glb", "parts.glb", "hk416.glb", "m16.glb", "aug.glb", "famas.glb", "mp7.glb", "ump.glb", "mp5.glb"].iter().any(|n| p.path().ends_with(n)));
                 let lined = m.0.path().is_some_and(|p| ["ak74m.glb", "rpk74.glb", "saiga12.glb", "vityaz.glb"].iter().any(|n| p.path().ends_with(n)));
                 guns.add(GunMaterial { base: base.clone(), extension: Finish { how: Vec4::new(1.0, if alloy { 0.15 } else { 1.0 }, lined as u8 as f32, 0.0) } })
             })
