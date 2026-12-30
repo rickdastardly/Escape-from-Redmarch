@@ -10,7 +10,7 @@
 //!   (head turned, gun not)
 //! - `give=<Item+Item>` puts things in your bags, `calm` keeps scavs away
 //! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>` (`page=1` swaps, `2` services),
-//!   `laid` has those flat on the ground with their guns up,
+//!   `laid` has those flat on the ground with their guns up, `over=0.9` climbing over something that high,
 //!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
 //!   `skills` the journal's Skills tab with some practice put in
 //! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
@@ -683,6 +683,11 @@ fn look(
                 (s.yaw, s.awareness) = (yaw + 2.5 + side * 0.9, 0.0);
                 if has("laid") {
                     s.yaw = yaw + 1.9 + side * 0.5;
+                }
+                if let Some(high) = val("over").and_then(|v| v.parse().ok()) {
+                    // From left to right, each a bit further along.
+                    t.translation = s.halfway_over(at - ahead * Vec3::X * 0.55, at + ahead * Vec3::X * 0.55, high, 0.2 + 0.2 * n as f32);
+                    t.rotation = Quat::from_rotation_y(s.yaw);
                 }
             } else {
                 s.hp = 0.0;

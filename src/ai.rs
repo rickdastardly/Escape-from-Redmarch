@@ -60,6 +60,8 @@ pub struct Scav {
     peek_t: f32,
     /// The way round whatever's between them and where they're going.
     route: crate::nav::Route,
+    /// Going over a wall or through a window.
+    vault: Option<crate::player::Vault>,
     pub cover_t: f32,
     /// Crouched behind cover (lower profile, crouched aim pose).
     pub crouch: bool,
@@ -274,6 +276,15 @@ impl Role {
 pub const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
 
 impl Scav {
+    /// Stuck `k` of the way over something `high` metres, to look at them (devview.rs). Where that is.
+    pub fn halfway_over(&mut self, from: Vec3, to: Vec3, high: f32, k: f32) -> Vec3 {
+        // (A second of it takes an hour.)
+        let v = crate::player::Vault { from, to, over: from.y + high + 0.06, t: k * 3600.0, secs: 3600.0 };
+        self.yaw = self.yaw_to(to - from);
+        self.vault = Some(v);
+        v.at()
+    }
+
     /// Everything they've got on that shows.
     pub fn wearing(&self) -> Vec<ItemId> {
         self.vest.map(|v| v.0).into_iter().chain(self.helmet.map(|h| h.0)).chain(self.pack).chain(self.also.iter().copied()).collect()
@@ -313,6 +324,7 @@ impl Scav {
             prone: false,
             down: 0.0,
             prone_t: 0.0,
+            vault: None,
             aiming: false,
             vest: None,
             helmet: None,
@@ -388,6 +400,8 @@ impl Scav {
         let prone = self.prone || crate::devview::laid();
         let hold = if crate::devview::laid() {
             Hold::Aim
+        } else if self.vault.is_some() {
+            Hold::Ready
         } else if self.throw.is_some() {
             Hold::Throw
         } else if self.heal_t > 0.0 && self.aiming {
@@ -414,7 +428,7 @@ impl Scav {
             dt,
             pos,
             yaw: self.yaw,
-            step: self.aiming || prone || matches!(hold, Hold::Rest(_)),
+            step: self.aiming || prone || self.vault.is_some() || matches!(hold, Hold::Rest(_)),
             crouch: self.crouch,
             prone,
             hold,
@@ -432,6 +446,7 @@ impl Scav {
             lean,
             beat: None,
             hips: None,
+            climb: self.vault.map(|v| (v.t / v.secs, v.top())),
         }
     }
 }
@@ -1324,6 +1339,23 @@ fn act(
             continue;
         }
         s.raised = false;
+        // Halfway over something, there's nothing else they can do.
+        if let Some(v) = s.vault.as_mut() {
+            v.t += dt;
+            let v = *v;
+            let way = (v.to - v.from).with_y(0.0);
+            tr.translation = if v.t < v.secs { v.at() } else { v.to };
+            let off = crate::limbs::wrap(s.yaw_to(way) - s.yaw);
+            s.yaw += off * (1.0 - (-dt * 12.0).exp());
+            tr.rotation = Quat::from_rotation_y(s.yaw);
+            s.speed = way.length() / v.secs;
+            s.going = way.normalize_or_zero() * 1.8;
+            (s.aiming, s.crouch, s.ready, s.prone, s.out) = (false, false, false, false, false);
+            (s.stuck, s.turning) = (0.0, 0.0);
+            s.fire_cd = s.fire_cd.max(0.35);
+            s.vault = (v.t < v.secs).then_some(v);
+            continue;
+        }
         // Down on their front, only while there's a fight on and something to be said for it.
         let was_prone = std::mem::take(&mut s.prone);
         s.prone_t -= dt;
@@ -1827,7 +1859,18 @@ fn act(
         }
         // Round corners and through doorways. Raiders come through what they can't get round.
         if let Some(at) = going.filter(|_| s.sidestep <= 0.0) {
+            // In a fight, or looking for one, the short way: over what's in between. (Raiders on your
+            // base have to come through it.)
+            s.route.climbs = matches!(s.mode, Mode::Engage | Mode::Search) && !s.raid && s.lame < 0.35 && s.perch.is_none();
             let way = s.route.steer(pos, at, dt, &mut nav, (&colliders, &terrain));
+            if way.is_some() && s.route.at_a_wall() {
+                if s.down > 0.05 || s.throw.is_some() || s.reload_t > 0.0 || s.heal_t > 0.0 {
+                    // (With their hands full, or still getting up, it has to wait.)
+                    speed = 0.0;
+                } else {
+                    s.vault = s.route.climb(pos, &mut nav, (&colliders, &terrain)).map(|v| crate::player::Vault { secs: v.secs * 1.35, ..v });
+                }
+            }
             if let Some(way) = way.filter(|_| s.route.whole || !s.raid) {
                 want = way;
                 if s.mode != Mode::Engage {
@@ -2622,6 +2665,8 @@ mod tests {
         /// Times any of them went to ground, and frames they were moving faster than anybody crawls.
         flat: u32,
         slid: u32,
+        /// Times any of them went over a wall.
+        climbs: u32,
         /// How near any of them came to you.
         nearest: f32,
         /// The longest any of them went getting nowhere, seconds.
@@ -2671,6 +2716,7 @@ mod tests {
         let mut out = vec![false; all.len()];
         let mut blind = vec![false; all.len()];
         let mut flat = vec![false; all.len()];
+        let mut over = vec![false; all.len()];
         let mut going = vec![(Vec3::ZERO, 0.0f32); all.len()];
         for f in 0..(secs / 0.05) as u32 {
             for e in &all {
@@ -2703,6 +2749,8 @@ mod tests {
                 end.flat += (s.prone && !flat[i]) as u32;
                 end.slid += (s.down >= 1.0 && s.prone && s.speed > 1.0) as u32;
                 flat[i] = s.prone;
+                end.climbs += (s.vault.is_some() && !over[i]) as u32;
+                over[i] = s.vault.is_some();
                 assert!(s.blind <= 0.0 || s.cover.is_some_and(|c| c.low) && !s.out, "firing blind from nowhere");
                 end.close += now.iter().enumerate().any(|(j, q)| j != i && q.0.distance(*p) < 0.7) as u32;
                 // Meaning to be somewhere else, and not getting any nearer to it.
@@ -2802,6 +2850,19 @@ mod tests {
             let end = fight(Colliders::read_back(walls), Terrain::generate(crate::terrain::SEED), you, &[from], 40.0, 30 + n as u64, true);
             assert!(end.nearest < 8.0 && end.shots > 0, "{n}: {end:?}");
         }
+    }
+
+    /// A long garden wall between them and where they think you are, and a fence in front of you: over
+    /// the one and round the other.
+    #[test]
+    fn they_come_over_walls() {
+        let mut c = Colliders::default();
+        c.add(block(Vec3::new(0.0, 0.45, 14.0), Vec3::new(45.0, 0.45, 0.15), ColKind::Masonry));
+        c.add(block(Vec3::new(1.0, 1.2, 6.0), Vec3::new(9.0, 1.2, 0.1), ColKind::Masonry));
+        let three = [Vec3::new(-4.0, 0.0, 27.0), Vec3::new(1.0, 0.0, 25.0), Vec3::new(5.0, 0.0, 28.0)];
+        // (Not raiders: those come through things. And it's too early in the game for them to shoot.)
+        let end = fight_under(c, Terrain::flat(), Vec3::ZERO, &three, 40.0, 60, true, 0.0, |s| s.raid = false);
+        assert!(end.climbs > 1 && end.nearest < 4.0, "{end:?}");
     }
 
     /// They come for you while your gun's in pieces, unless they're hurt, or told to go easy.

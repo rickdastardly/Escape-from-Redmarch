@@ -424,7 +424,24 @@ pub fn vault_ahead(colliders: &Colliders, terrain: &Terrain, pos: Vec3, fwd: Vec
     None
 }
 
+/// Going from `pos` to `to` over what's in between, if it's low enough and there's nothing above it.
+pub fn vault_to(colliders: &Colliders, pos: Vec3, to: Vec3) -> Option<Vault> {
+    let way = (to - pos).with_y(0.0);
+    let (far, way) = (way.length(), way.normalize_or_zero());
+    let solid = |h: f32| colliders.raycast(pos + Vec3::Y * h, way, far + 0.1).is_some();
+    if far < 0.3 || solid(1.25) || solid(1.6) {
+        return None;
+    }
+    let high = (0..18).map(|i| 1.2 - 0.05 * i as f32).find(|h| solid(*h))?;
+    Some(Vault { from: pos, over: pos.y + high + 0.06, to, t: 0.0, secs: 0.42 + 0.3 * high + 0.12 * (far - 0.8).max(0.0) })
+}
+
 impl Vault {
+    /// The top of it, halfway across: somewhere to put a hand.
+    pub fn top(&self) -> Vec3 {
+        self.from.lerp(self.to, 0.5).with_y(self.over - 0.06)
+    }
+
     /// Where you are `t` seconds in: up first, then across, then down.
     pub fn at(&self) -> Vec3 {
         let k = (self.t / self.secs).clamp(0.0, 1.0);
