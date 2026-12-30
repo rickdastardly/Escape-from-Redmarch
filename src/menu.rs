@@ -36,7 +36,7 @@ pub struct Menu {
     t: f32,
     tab: u8,
     rebinding: Option<Action>,
-    dirty: bool,
+    pub(crate) dirty: bool,
     /// The world you share couldn't be got from the server.
     unreached: bool,
     load_save: bool,
@@ -142,10 +142,10 @@ pub(crate) enum Btn {
     SaveGame,
     /// Raids: the screen for them, in, what you keep, and out again.
     Online,
-    Enter,
     Stash,
     Offline,
     Hide(crate::raid::hideout::Press),
+    Raid(crate::raid::Pick),
     Back,
     Tab(u8),
     Side(Side),
@@ -234,12 +234,16 @@ fn bound_for(player: Query<&Transform, With<crate::player::Player>>, mut lines: 
 }
 
 /// And for somebody on the way into a raid.
-const RAID_TIPS: [&str; 6] = [
-    "The green flags are the ways out. Stand by one until the count runs down.",
-    "Be out before the clock is. When the city closes, whoever's still in it loses what they have.",
+const RAID_TIPS: [&str; 10] = [
+    "Not every way out is open to everybody. Yours are the ones across the map from where you came in.",
+    "Be out before the clock is. When it closes, whoever's still in it loses what they have.",
     "What's in your prison pocket is still yours if you're killed.",
     "Everybody else in there is after the same shelves. Listen before you open a door.",
     "Leave what you can't stand to lose in your stash.",
+    "Green smoke means somebody's come for you. No smoke, no way out.",
+    "A driver leaves a minute after the first of you has paid, whoever's still running for it.",
+    "Some ways out need the power put on first. The switch is never next to them.",
+    "Going in as a scav costs you nothing, and the others won't shoot until you do.",
     "Wood, stone and ore count too. Take a hatchet or a pickaxe in, and carry out what you cut.",
 ];
 
@@ -436,8 +440,8 @@ fn buttons(
                     menu.go(Screen::Online);
                 }
             }
-            Btn::Enter => {
-                crate::raid::enter(line.as_deref(), &mut raids);
+            Btn::Raid(p) => {
+                crate::raid::chose(p, line.as_deref(), &mut raids);
                 menu.dirty = true;
             }
             Btn::Stash => {
@@ -717,7 +721,7 @@ fn tick(
             }
         }
         if menu.drop.take().is_some() {
-            notify.write(crate::Notify("You're in. Take what you can carry, and get to a way out before the city closes.".into()));
+            notify.write(crate::Notify("You're in. Take what you can carry, and get to one of your ways out before the time's up.".into()));
         } else if menu.load_save {
             save.write(crate::save::SaveRequest::Load);
         } else {
@@ -852,9 +856,12 @@ pub(crate) fn place_name(at: Vec2) -> String {
 }
 
 /// Out of a raid: how the last one went, what you've got on, and the way in.
-fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer) {
+fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
     use crate::raid::Link;
     let up = raids.link == Link::Up && !raids.name.is_empty();
+    if let (true, Some(pick)) = (up, raids.choosing) {
+        return crate::raid::choose_page(root, raids, pick, sheets, materials);
+    }
     if let (true, Some(who)) = (up, raids.at) {
         return crate::raid::market::page(root, raids, inv, who, scrolls, art);
     }
@@ -876,9 +883,9 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
         };
         p.spawn(small(how, DIM));
         if up {
-            p.spawn(small("Cinderbrook. 30 minutes, up to 8 people. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
+            p.spawn(small("Eight maps, each with its own ways out. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
             p.spawn(Node { height: px(14), ..default() });
-            big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "ENTER THE CITY" }, Btn::Enter);
+            big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "GO ON A RAID" }, Btn::Raid(crate::raid::Pick::Open));
             big_button(p, "STASH AND GEAR", Btn::Stash);
             big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout::Press::Open));
             big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout::Press::Trade));
@@ -976,7 +983,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "VCTK Corpus (CC-BY-4.0), Chatterbox (MIT), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art, solo): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>, Option<Res<crate::save::solo::Solo>>)) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art, solo): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>, Option<Res<crate::save::solo::Solo>>), (sheets, mut materials): (Res<crate::minimap::Sheets>, ResMut<Assets<crate::minimap::MapMaterial>>)) {
     if !menu.dirty {
         return;
     }
@@ -1033,9 +1040,9 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     }
                     if raids.there() && !kept.shared() {
                         big_button(p, "ONLINE", Btn::Online);
-                        p.spawn((Text::new("Into a city with other people. Keep what you get out with"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                        p.spawn((Text::new(if crate::raid::OPEN { "Into a city with other people. Keep what you get out with" } else { "Only you can see this, as the owner. It isn't open yet" }), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
-                    if !crate::raid::OPEN && !kept.shared() {
+                    if !crate::raid::OPEN && !raids.there() && !kept.shared() {
                         // (Not a button: there's nothing to press until it's ready.)
                         p.spawn(Node { padding: UiRect::new(px(19), px(14), px(5), px(5)), ..default() }).with_children(|t| {
                             t.spawn((Text::new("ONLINE"), fonts::with(&fonts::TITLE_MEDIUM, 30.0), LetterSpacing::Px(3.0), TextColor(DIM.with_alpha(0.45))));
@@ -1098,7 +1105,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             });
         }
         Screen::Online => {
-            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, &scrolls, &art));
+            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, &scrolls, &art, (&sheets, &mut materials)));
         }
         Screen::Paused => {
             let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
@@ -1151,7 +1158,8 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                 .with_children(|p| {
                     // (Into a raid it isn't where the shelter is.)
                     let raid = menu.drop.is_some();
-                    let lines = if raid { ["ONLINE RAID", "CINDERBROOK", "Thirty minutes, and whoever else is in there."] } else { [""; 3] };
+                    let g = raids.ground();
+                    let lines = if raid { ["ONLINE RAID".to_string(), g.name.to_uppercase(), format!("{} minutes. {}", g.mins, g.about)] } else { default() };
                     let looks = [
                         (fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(4.0), TextColor(ACCENT), Node::default()),
                         (fonts::title(88.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::top(px(-8)), ..default() }),

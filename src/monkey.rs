@@ -45,7 +45,7 @@ pub fn by_rote() -> bool {
 
 /// Whether the game is playing itself, with nothing drawn.
 pub fn blind() -> bool {
-    asked().is_some() || dry().is_some() || serving()
+    asked().is_some() || dry().is_some_and(|d| d.1 != "see") || serving()
 }
 
 /// The plugins, without a window or a graphics card if this is a monkey's run.
@@ -62,6 +62,9 @@ impl Plugin for MonkeyPlugin {
     fn build(&self, app: &mut App) {
         let (run, dry) = (asked(), dry());
         if !blind() {
+            if (crate::raid::OPEN || crate::raid::owner()) && dry.is_some_and(|d| d.0 == "raid") {
+                crate::raid::trial(app, "see");
+            }
             return;
         }
         // (The server's one goes by the clock on the wall, and so does somebody playing on it.)
@@ -81,7 +84,7 @@ impl Plugin for MonkeyPlugin {
             },
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
             Some((how, part)) if how == "raid" => {
-                if crate::raid::OPEN {
+                if crate::raid::OPEN || crate::raid::owner() {
                     crate::raid::trial(app, part)
                 }
             }

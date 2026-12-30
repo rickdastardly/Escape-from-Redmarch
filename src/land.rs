@@ -427,6 +427,13 @@ impl Land {
         !on_the_map(s) || self.patches.get(&s).is_some_and(|q| q.plants.as_ref().is_some_and(|l| q.rings[Ring::Solid as usize].upto >= l.len()))
     }
 
+    /// The same for everywhere this close to `p`, for whoever has to know all of it (raid.rs).
+    #[cfg_attr(not(feature = "referee"), allow(dead_code))]
+    pub fn firm_within(&self, p: Vec2, r: f32) -> bool {
+        let (c, n) = ((p / SQUARE).floor().as_ivec2(), (r / SQUARE).ceil() as i32);
+        (-n..=n).flat_map(|i| (-n..=n).map(move |j| (c.x + i, c.y + j))).filter(|s| away(*s, p) < r).all(|s| self.firm((Vec2::new(s.0 as f32, s.1 as f32) + 0.5) * SQUARE))
+    }
+
     /// Whether everything near `p` is standing.
     pub fn ready(&self, p: Vec2) -> bool {
         let c = (p / SQUARE).floor().as_ivec2();
@@ -526,6 +533,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     let again = std::mem::take(&mut land.again);
     let Land { kit, patches, taken, camps, swap, thin, resting, wide, .. } = &mut *land;
     *resting &= !again;
+    let far = FAR.max(SOLID + *wide + 24.0);
     let reach = |r: usize| [SOLID + *wide, *swap + 8.0, FLOOR][r];
 
     patches.retain(|s, q| {
@@ -543,7 +551,7 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
                 }
             }
         }
-        let keep = d < FAR + SQUARE;
+        let keep = d < far + SQUARE;
         q.stale |= again;
         if !keep && let Some(e) = q.far {
             commands.entity(e).despawn();
@@ -582,8 +590,8 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     *resting = busy == 0;
     if busy < HANDS {
         let c = (p / SQUARE).floor().as_ivec2();
-        let n = (FAR / SQUARE).ceil() as i32;
-        let mut wanted: Vec<(f32, Square)> = (-n..=n).flat_map(|j| (-n..=n).map(move |i| (c.x + i, c.y + j))).filter(|s| on_the_map(*s) && !patches.contains_key(s)).map(|s| (away(s, p), s)).filter(|(d, _)| *d < FAR).collect();
+        let n = (far / SQUARE).ceil() as i32;
+        let mut wanted: Vec<(f32, Square)> = (-n..=n).flat_map(|j| (-n..=n).map(move |i| (c.x + i, c.y + j))).filter(|s| on_the_map(*s) && !patches.contains_key(s)).map(|s| (away(s, p), s)).filter(|(d, _)| *d < far).collect();
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
         *resting &= wanted.is_empty();
         for (_, s) in wanted.into_iter().take(HANDS - busy) {

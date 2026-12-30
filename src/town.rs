@@ -1301,6 +1301,7 @@ fn stand(
     let hurry = !town.ready_within(p, 45.0 + town.wide);
     let Town { sites, squares, again, resting, wide } = &mut *town;
     let apart = APART + *wide;
+    let far = FAR.max(apart + 20.0);
     if std::mem::take(again) {
         for e in sites.drain().flat_map(|(_, s)| s.things) {
             colliders.remove_entity(e);
@@ -1328,7 +1329,7 @@ fn stand(
     let mut orders: Vec<(f32, u16, Level)> = Vec::new();
     let mut skylines: Vec<(f32, Square)> = Vec::new();
     let c = (p / SQUARE).floor().as_ivec2();
-    let n = (FAR / SQUARE).ceil() as i32 + 1;
+    let n = (far / SQUARE).ceil() as i32 + 1;
     for s in (-n..=n).flat_map(|i| (-n..=n).map(move |j| (c.x + i, c.y + j))) {
         let (Some(list), d) = (SQUARES.get(&s), away(s, p)) else { continue };
         if d < apart {
@@ -1339,7 +1340,7 @@ fn stand(
                     orders.push((near(&REGION.sites[i as usize], p) * if l == Level::Full { 0.5 } else { 1.0 }, i, l));
                 }
             }
-        } else if d < FAR && !squares.get(&s).is_some_and(|q| q.things.is_some() || q.coming.is_some()) {
+        } else if d < far && !squares.get(&s).is_some_and(|q| q.things.is_some() || q.coming.is_some()) {
             skylines.push((d, s));
         }
     }
@@ -1358,7 +1359,7 @@ fn stand(
         let (at, _) = REGION.sites[*i as usize].round();
         let sq = (at / SQUARE).floor().as_ivec2();
         let d = away((sq.x, sq.y), p);
-        let gone = d > FAR || d > apart + 20.0 && squares.get(&(sq.x, sq.y)).is_some_and(|q| q.things.is_some());
+        let gone = d > far || d > apart + 20.0 && squares.get(&(sq.x, sq.y)).is_some_and(|q| q.things.is_some());
         if gone {
             clear(&mut commands, &mut colliders, &mut looted, &mut s.things);
         }
@@ -1366,7 +1367,7 @@ fn stand(
     });
     squares.retain(|s, q| {
         let d = away(*s, p);
-        let gone = d > FAR + SQUARE || d < apart && SQUARES[s].iter().all(|i| sites.get(i).is_some_and(|s| s.level.is_some()));
+        let gone = d > far + SQUARE || d < apart && SQUARES[s].iter().all(|i| sites.get(i).is_some_and(|s| s.level.is_some()));
         if gone && let Some(mut t) = q.things.take() {
             clear(&mut commands, &mut colliders, &mut looted, &mut t);
         }
