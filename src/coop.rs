@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
 /// Goes up whenever the words below change: two games that don't speak the same don't play together.
-pub const TALK: u16 = 3;
+pub const TALK: u16 = 4;
 /// How long a friend has to get you up, and how long it takes them.
 const HELD_ON: f32 = 120.0;
 const GETTING_UP: f32 = 4.0;
