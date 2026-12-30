@@ -357,7 +357,7 @@ fn old_paint(p: vec2<f32>, colour: vec3<f32>, rough: f32, tone: f32, metal: bool
     let grey = vec3<f32>(dot(colour, vec3<f32>(0.3, 0.5, 0.2)));
     f.colour = mix(colour, grey * 1.18 + 0.006, 0.10 + 0.30 * tone) * (0.90 + 0.20 * lumps(p * 3.7 + 9.0));
     let wide = lumps(p * 1.1 + vec2<f32>(17.0, 3.0));
-    let c = lumps(p * 8.0 + 4.0) * 0.36 + lumps(p * 23.0) * 0.27 + lumps(p * 61.0) * 0.17 + wide * 0.42 - 0.765;
+    let c = lumps(p * 8.0 + 4.0) * 0.20 + lumps(p * 27.0) * 0.27 + lumps(p * 71.0) * 0.23 + lumps(p * 190.0) * 0.08 + wide * 0.44 - 0.790;
     let soft = max(fwidth(c), 0.006);
     let chip = smoothstep(-soft, soft, c);
     let run = smoothstep(0.60, 0.86, lumps(vec2<f32>(p.x * 37.0, p.y * 1.4)) * 0.62 + wide * 0.50);
@@ -379,18 +379,18 @@ fn old_paint(p: vec2<f32>, colour: vec3<f32>, rough: f32, tone: f32, metal: bool
 
 /// The walls of a room nobody has heated for years: damp from the top and the bottom, mould, and
 /// paper (or paint) that has let go of the plaster.
-fn indoors(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, papered: bool) -> Face {
+fn indoors(p: vec2<f32>, high: f32, let_go: f32, colour: vec3<f32>, rough: f32, papered: bool) -> Face {
     var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
     let px = max(length(fwidth(p)) * 0.7, 0.0008);
     let near = 1.0 - smoothstep(0.004, 0.016, px);
     // Worst under the ceiling and just over the floor.
-    let ends = smoothstep(1.55, 2.75, high) * 0.13 + (1.0 - smoothstep(0.05, 0.80, high)) * 0.07;
+    let ends = smoothstep(1.55, 2.75, high) * 0.11 + (1.0 - smoothstep(0.05, 0.80, high)) * 0.06 + let_go * 0.20 - 0.10;
     // Water has come through and dried, more than once, and left a tide mark each time.
     let wet = lumps(p * vec2<f32>(0.55, 0.42) + 23.0) * 0.58 + lumps(p * 1.7 + 2.0) * 0.25 + lumps(p * 5.1) * 0.12 + lumps(p * 15.0) * 0.05 + ends;
     for (var i = 0; i < 3; i++) {
-        let d = wet - (0.585 + 0.055 * f32(i));
-        f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.90, 0.83, 0.70), smoothstep(0.0, 0.03, d));
-        f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.74, 0.60, 0.42), smoothstep(-0.004, 0.0, d) * (1.0 - smoothstep(0.0, 0.016, d)) * 0.75);
+        let d = wet - (0.615 + 0.050 * f32(i));
+        f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.93, 0.87, 0.76), smoothstep(-0.01, 0.05, d));
+        f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.68, 0.50), smoothstep(-0.006, 0.0, d) * (1.0 - smoothstep(0.0, 0.030, d)) * (0.15 + 0.75 * lumps(p * 3.1 + 77.0)));
     }
     // Hands, chair backs, and the dust that settles above a skirting board.
     f.colour *= 1.0 - 0.13 * lumps(p * 2.3 + 40.0) * (1.0 - smoothstep(0.9, 1.5, high)) - 0.20 * (1.0 - smoothstep(0.10, 0.34, high));
@@ -399,7 +399,7 @@ fn indoors(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, pa
     let strip = vec2<f32>(p.x / 0.53, 0.0);
     let nth = floor(strip.x);
     let seam = abs(fract(strip.x) - 0.5) * 2.0;
-    var off = lumps(p * vec2<f32>(0.90, 0.52) + 57.0) * 0.50 + lumps(p * 2.6 + 13.0) * 0.24 + lumps(p * 8.3) * 0.13 + lumps(p * 29.0) * 0.08 + ends * 1.15 - 0.665;
+    var off = lumps(p * vec2<f32>(0.90, 0.52) + 57.0) * 0.58 + lumps(p * 2.6 + 13.0) * 0.21 + lumps(p * 8.3) * 0.08 + lumps(p * 29.0) * 0.06 + ends * 1.15 - 0.705;
     if (papered) {
         // It starts at a seam, and one length hangs on better than the next.
         off += 0.050 * smoothstep(0.72, 1.0, seam) + 0.10 * (hash2(vec2<f32>(nth, 7.0)) - 0.5);
@@ -408,15 +408,16 @@ fn indoors(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, pa
     let soft = max(fwidth(off), 0.003);
     let bare = smoothstep(-soft, soft, off);
     // Torn paper is white inside; paint shows the colour before it.
-    let torn = smoothstep(-0.022 - soft, -0.022 + soft, off + (lumps(p * 63.0) - 0.5) * 0.020);
-    let core = select(mix(vec3<f32>(0.20, 0.27, 0.23), colour, 0.25), vec3<f32>(0.47, 0.44, 0.38), papered);
+    let rim = 0.002 + 0.030 * smoothstep(0.35, 0.75, lumps(p * 4.3 + 19.0));
+    let torn = smoothstep(-rim - soft, -rim + soft, off + (lumps(p * 63.0) - 0.5) * 0.014);
+    let core = select(mix(vec3<f32>(0.20, 0.27, 0.23), colour, 0.25), vec3<f32>(0.36, 0.33, 0.27), papered);
     f.colour = mix(f.colour, core * (0.80 + 0.3 * lumps(p * 80.0)), torn * 0.9);
     // What's still up curls out over what isn't.
     let above = lumps((p - vec2<f32>(0.004, 0.014)) * 8.3) * 0.13 - lumps(p * 8.3) * 0.13 + lumps((p - vec2<f32>(0.004, 0.014)) * 2.6 + 13.0) * 0.24 - lumps(p * 2.6 + 13.0) * 0.24;
     if (bare > 0.0) {
         // Old plaster: patched, crazed, and streaked with paste.
         let paste = lumps(vec2<f32>(p.x * 21.0, p.y * 3.1)) * 0.5 + lumps(p * 37.0) * 0.5;
-        var plaster = mix(vec3<f32>(0.250, 0.222, 0.180), vec3<f32>(0.345, 0.318, 0.270), lumps(p * 3.3 + 71.0)) * (0.78 + 0.36 * paste);
+        var plaster = mix(vec3<f32>(0.285, 0.262, 0.222), vec3<f32>(0.385, 0.362, 0.316), lumps(p * 3.3 + 71.0)) * (0.78 + 0.36 * paste);
         let c = lumps(p * vec2<f32>(1.3, 0.9) + 90.0) * 0.60 + lumps(p * 4.7 + 11.0) * 0.27 + lumps(p * 17.0) * 0.13 - 0.5;
         plaster *= 1.0 - 0.55 * line(abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.3), 0.0016, px);
         plaster *= mix(0.62, 1.0, smoothstep(-0.002, 0.020, off + above));
@@ -427,10 +428,10 @@ fn indoors(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, pa
         f.tilt = (vec2<f32>(lumps(p * 33.0 + 2.0), lumps(p * 33.0 + 61.0)) - 0.5) * 0.16 * bare * near;
     }
     // Mould, in colonies, where it stays damp.
-    let damp = smoothstep(0.56, 0.74, lumps(p * 0.8 + 5.0) * 0.5 + lumps(p * 2.9 + 31.0) * 0.3 + ends * 1.7);
-    let spots = smoothstep(0.74, 0.88, lumps(p * 21.0 + 3.0) * 0.5 + lumps(p * 57.0) * 0.5 + damp * 0.24 - 0.02 * (1.0 - near));
-    let haze = smoothstep(0.35, 1.0, damp) * 0.34;
-    f.colour = mix(f.colour, vec3<f32>(0.030, 0.034, 0.026), max(spots * damp * 0.85, haze * (0.5 + 0.5 * lumps(p * 9.0))));
+    let damp = smoothstep(0.64, 0.82, lumps(p * 0.8 + 5.0) * 0.5 + lumps(p * 2.9 + 31.0) * 0.3 + ends * 1.7);
+    let spots = smoothstep(0.66, 0.92, lumps(p * 34.0 + 3.0) * 0.36 + lumps(p * 95.0) * 0.36 + lumps(p * 240.0) * 0.28 + damp * 0.24);
+    let haze = smoothstep(0.25, 1.0, damp) * 0.30;
+    f.colour = mix(f.colour, vec3<f32>(0.030, 0.034, 0.026), max(spots * damp * 0.62, haze * (0.35 + 0.65 * lumps(p * 9.0))));
     return f;
 }
 
@@ -636,7 +637,9 @@ fn fragment(
         if (surface.road.w < 5.5) {
             face = old_paint(p, albedo, rough, tone, surface.road.w < 4.5);
         } else {
-            face = indoors(p, in.uv_b.x, albedo, rough, tone, surface.road.w < 6.5);
+            // One flat has been looked after longer than the next. (A ceiling has no foot or head.)
+            let let_go = smoothstep(0.25, 0.75, lumps(wp.xz * 0.12 + floor(wp.y / 3.0) * 7.3));
+            face = indoors(p, select(in.uv_b.x, 1.4, level), let_go * select(1.0, 0.75, level), albedo, rough, surface.road.w < 6.5);
         }
         albedo = face.colour;
         rough = face.rough;
