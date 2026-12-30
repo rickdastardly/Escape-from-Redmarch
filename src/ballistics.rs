@@ -240,9 +240,9 @@ fn fly(
                     if s.dead || Some(se) == b.owner || from == Some(s.side) || b.by_player && s.side == crate::factions::Side::Yours {
                         continue;
                     }
-                    if let Some((t, head)) = ray_body(a, dir, tr.translation, tr.translation + s.skull, 0.3) {
+                    if let Some((t, head)) = ray_body(a, dir, tr.translation + s.tail, tr.translation + s.skull, if s.tail == Vec3::ZERO { 0.3 } else { 0.2 }) {
                         if t <= len && t < wall_d && victim.is_none_or(|v| t < v.0) {
-                            victim = Some((t, Some(se), part_hit(a + dir * t, dir, tr, s.skull.y + 0.12, head)));
+                            victim = Some((t, Some(se), if s.tail == Vec3::ZERO { part_hit(a + dir * t, dir, tr, s.skull.y + 0.12, head) } else { part_lying(a + dir * t - tr.translation, tr.rotation, s.tail, s.skull, head) }));
                         }
                     }
                 }
@@ -370,6 +370,15 @@ fn fly(
 fn thickness(tip: Vec3, dir: Vec3, len: f32, eye: Vec3) -> f32 {
     let near = tip - dir * (tip - eye).dot(dir).clamp(0.0, len);
     ((0.002 + near.distance(eye) * 0.0018) / 0.018).clamp(0.12, 12.0)
+}
+
+/// The part of a body lying down, from `tail` to `skull`, that a bullet struck.
+pub fn part_lying(at: Vec3, facing: Quat, tail: Vec3, skull: Vec3, head: bool) -> Part {
+    if head {
+        return Part::Head;
+    }
+    let body = skull - tail;
+    Part::at(((at - tail).dot(body) / body.length_squared()).clamp(0.0, 0.86), (facing.inverse() * (at - tail.lerp(skull, 0.5))).x)
 }
 
 /// The part of a standing body a bullet struck, from where it met the capsule round it.

@@ -1422,7 +1422,7 @@ pub fn cast_shot(origin: Vec3, dir: Vec3, max: f32, colliders: &Colliders, terra
         if s.dead {
             continue;
         }
-        if let Some((t, head)) = ray_body(origin, dir, tr.translation, tr.translation + s.skull, 0.3) {
+        if let Some((t, head)) = ray_body(origin, dir, tr.translation + s.tail, tr.translation + s.skull, if s.tail == Vec3::ZERO { 0.3 } else { 0.2 }) {
             if t < max && best.as_ref().is_none_or(|b| t < b.0) {
                 best = Some((t, ShotHit { point: origin + dir * t, normal: -dir, target: ShotTarget::Scav(e, head) }));
             }

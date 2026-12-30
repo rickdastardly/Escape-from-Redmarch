@@ -225,6 +225,8 @@ pub struct Cue {
     /// The feet do their own stepping, instead of what's in the clip.
     pub step: bool,
     pub crouch: bool,
+    /// Flat on their front, and crawling if they're going anywhere.
+    pub prone: bool,
     pub hold: Hold,
     pub gun: HandKind,
     /// How a carried gun is held by the clip that's playing: grip from chest, yaw, pitch.
@@ -261,6 +263,7 @@ impl Default for Cue {
             yaw: 0.0,
             step: false,
             crouch: false,
+            prone: false,
             hold: Hold::Carry,
             gun: HandKind::Rifle,
             carry: (Vec3::new(0.12, -0.20, -0.24), 0.74, -0.50),
@@ -314,6 +317,9 @@ pub struct Motion {
     kneel: f32,
     /// Sat down.
     sit: f32,
+    /// Gone to ground: 0 up, 1 flat. And how far through a pair of pulls they are, crawling.
+    lie: f32,
+    crawl: f32,
     /// The gun: angles (left, up, rolled left) and metres.
     lag: Spring<Vec3>,
     shift: Spring<Vec3>,
@@ -354,6 +360,8 @@ impl Default for Motion {
             low: default(),
             kneel: 0.0,
             sit: 0.0,
+            lie: 0.0,
+            crawl: 0.0,
             lag: default(),
             shift: default(),
             bend: default(),
@@ -380,6 +388,9 @@ const DUTY: f32 = 0.60;
 const OVER: f32 = 0.88;
 /// Seconds to change how the gun is held.
 const CHANGE: f32 = 0.28;
+/// Seconds to go to ground, and to get up again.
+pub const DROPS: f32 = 0.95;
+pub const RISES: f32 = 0.85;
 
 /// Where a foot belongs under the body (right, back) and how far its toes turn out to the left:
 /// stood in a fighting stance, walking, and down on the right knee.
@@ -640,7 +651,10 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     m.own = (m.own + if c.step { dt } else { -dt } / 0.22).clamp(0.0, 1.0);
     let w = ramp(m.own, 0.0, 1.0);
     let rest = if let Hold::Rest(act) = c.hold { Some(act) } else { None };
-    let crouch = c.crouch || rest == Some(Act::Build);
+    m.lie = (m.lie + if c.prone { dt / DROPS } else { -dt / RISES }).clamp(0.0, 1.0);
+    // Down on a knee first, then forward on to the elbows.
+    let prone = ramp(m.lie, 0.18, 1.0);
+    let crouch = c.crouch || rest == Some(Act::Build) || m.lie > 0.0;
     m.low.step(if crouch && c.step { 1.0 } else { 0.0 }, 1.25, 0.95, dt);
     let down = crouch && c.step && speed < 0.3;
     m.kneel = (m.kneel + if down { dt / 0.42 } else { -dt / 0.24 }).clamp(0.0, 1.0);
@@ -686,7 +700,26 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     let hips = off * 0.48 * m.walk;
     let hips = hips.clamp(-0.8, 0.6);
     m.landed = 0;
-    if w > 0.0 {
+    // Lying down: how the ground runs under them, and where that puts their hips and their feet.
+    let under = |x: f32, z: f32| ground(c.pos + turn * Vec3::new(x, 0.0, z)) - c.pos.y;
+    m.crawl = (m.crawl + speed * dt / 0.95).fract();
+    let crawls = ramp(speed, 0.05, 0.30) * prone;
+    let pull = [0.0, PI].map(|o| 0.5 + 0.5 * (TAU * m.crawl + o).sin());
+    let rises = if prone > 0.0 { ((under(0.0, -0.50) - under(0.0, 1.0)) / 1.5).atan().clamp(-0.5, 0.5) } else { 0.0 };
+    let stretched = [0, 1].map(|i| {
+        let side = if i == 0 { -1.0 } else { 1.0 };
+        let (x, z) = (side * (0.17 + 0.16 * pull[i] * crawls), 1.04 - 0.30 * pull[i] * crawls);
+        Vec3::new(x, if prone > 0.0 { under(x, z) } else { 0.0 } + 0.070, z)
+    });
+    if m.lie >= 1.0 {
+        // (Where they'll be wanted, getting up.)
+        for i in 0..2 {
+            let (at, yaw) = m.home(i, hips);
+            let at = c.pos + turn * Vec3::new(at.x, 0.0, at.y);
+            m.feet[i] = Foot { at: at.with_y(ground(at)), yaw: c.yaw + yaw, swing: None };
+        }
+        m.stepping = false;
+    } else if w > 0.0 {
         if let Some((i, hard)) = m.tread(c, hips, ground) {
             m.landed = 1;
             let side = if i == 0 { -1.0 } else { 1.0 };
@@ -713,7 +746,8 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     let round = hips * w + (off.clamp(-0.9, 0.9) * m.walk) * (1.0 - w);
     let feet_yaw = wrap((m.feet[0].yaw + m.feet[1].yaw) * 0.5 - c.yaw) * 0.5 * (1.0 - m.walk) * w;
     let hips_to = Quat::from_rotation_y(round + feet_yaw) * Quat::from_rotation_x(-(0.09 + 0.12 * low * (1.0 - kneel)) * w) * Quat::from_rotation_z(0.03 * swing * w);
-    sk.set_rot(PELVIS, hips_to * pr);
+    let laid_down = Quat::from_rotation_y(0.10 * (pull[0] - pull[1]) * crawls) * Quat::from_rotation_x(rises - FRAC_PI_2 + 0.10) * Quat::from_rotation_y(0.12 * (pull[1] - pull[0]) * crawls);
+    sk.set_rot(PELVIS, (hips_to * pr).slerp(laid_down * pr, prone));
     // Low enough for both feet to reach the ground, uphill and down.
     if w > 0.0 {
         sk.set_pos(PELVIS, hip);
@@ -723,7 +757,8 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             let flat = (h - a).with_y(0.0).length().min(REACH * 0.97);
             drop = drop.max(h.y - a.y - (REACH * REACH - flat * flat).sqrt());
         }
-        hip.y -= drop;
+        hip.y -= drop * (1.0 - prone);
+        hip = hip.lerp(Vec3::new(0.0, under(0.0, 0.28) + 0.128, 0.28), prone);
         sk.set_pos(PELVIS, pp.lerp(hip, w));
     }
 
@@ -744,6 +779,18 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             let toe_to = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-(pitch - bent)) * Quat::from_mat3(&Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X));
             sk.set_rot(l + 2, r.slerp(foot, w));
             sk.set_rot(l + 3, toe.slerp(toe_to, w));
+            if prone > 0.0 {
+                // Out behind them, toes turned out and the insides of the boots on the ground. Crawling, a
+                // knee comes up to the side and pushes.
+                let side = if i == 0 { -1.0 } else { 1.0 };
+                let bent = pull[i] * crawls;
+                sk.reach(l, own(ankle).lerp(stretched[i], prone), (toes + out).lerp(Vec3::new(side, -0.5 + 0.4 * bent, -0.6 * bent), prone));
+                let on = Vec3::new(0.80 * side, -0.10, 0.60).normalize();
+                let sole = Vec3::new(-0.60 * side, 0.0, 0.80);
+                let sole = (sole - on * sole.dot(on)).normalize();
+                sk.set_rot(l + 2, foot.slerp(Quat::from_mat3(&Mat3::from_cols(sole, on, sole.cross(on))), prone));
+                sk.set_rot(l + 3, toe_to.slerp(Quat::from_mat3(&Mat3::from_cols(on, -sole, on.cross(-sole))), prone));
+            }
         }
     }
 
@@ -773,7 +820,10 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
     fold += 0.55 * (PI * sat).sin();
     let breath = 0.012 * (t * 1.75).sin() * (1.0 + 1.5 * m.walk + c.shaken);
     let tip = m.pitch * 0.55 - fold + breath;
-    let side = m.bend.x.y - m.lean.x.x - 0.26 * c.lean * w;
+    // Up on their elbows.
+    let propped = 0.46 - 0.20 * crawls + 0.35 * m.pitch + 0.5 * m.bend.x.x.min(0.0) + breath;
+    let tip = tip + (propped - tip) * prone;
+    let side = (m.bend.x.y - m.lean.x.x - 0.26 * c.lean * w) * (1.0 - 0.7 * prone);
     let twist = m.bend.x.z - round - feet_yaw - 0.45 * wound + 0.40 * thrown;
     for (b, k) in [(SPINE1, 0.45), (SPINE2, 0.55)] {
         sk.turn(b, Quat::from_rotation_y(twist * k) * Quat::from_rotation_z(side * k) * Quat::from_rotation_x(tip * k));
@@ -841,7 +891,21 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
         Hold::Rest(_) => (moved * laid(Vec3::new(-0.42, -0.90, 0.05), Vec3::new(0.9, -0.42, 0.0)), chest.1 + moved * Vec3::new(0.13, 0.03, 0.185)),
         Hold::Throw => (sway * about(-0.25, 0.75, 0.0), chest.1 + Quat::from_rotation_y(twist * 0.5) * Vec3::new(-0.02, -0.28, -0.20)),
     };
-    let pos = pos + if matches!(c.hold, Hold::Holster | Hold::Rest(_)) { Vec3::ZERO } else { m.shift.x };
+    // On the ground there's no room for any of that but aiming: it's all done out in front of the face.
+    let (rot, pos) = if prone > 0.0 && c.hold != Hold::Aim {
+        let ahead = chest.1 + Vec3::new(0.0, 0.0, -0.30);
+        let drag = 0.10 * (pull[0] - pull[1]) * crawls;
+        let (r, p) = match c.hold {
+            Hold::Reload => (sway * about(0.30, 0.10, 0.75), ahead + Vec3::new(0.09, 0.03, 0.0)),
+            Hold::Heal => (sway * about(1.2, 0.0, 1.35), ahead + Vec3::new(0.16, -0.10, -0.10)),
+            _ => (sway * about(0.95 + drag, 0.04, 0.35), ahead + Vec3::new(0.13, -0.05, -0.02 + drag)),
+        };
+        (rot.slerp(r, prone), pos.lerp(p, prone))
+    } else {
+        (rot, pos)
+    };
+    let pos = if prone > 0.0 { pos.with_y(pos.y.max(under(pos.x, pos.z) + 0.115 * prone)) } else { pos };
+    let pos = pos + if matches!(c.hold, Hold::Holster | Hold::Rest(_)) { Vec3::ZERO } else { m.shift.x * (1.0 - 0.6 * prone) };
     if c.hold != m.hold {
         let slow = matches!(c.hold, Hold::Rest(_)) || (matches!(m.hold, Hold::Rest(_)) && c.hold == Hold::Carry);
         m.over = if slow { 0.75 } else if matches!(m.hold, Hold::Rest(_)) { 0.42 } else { CHANGE };
@@ -922,7 +986,7 @@ pub fn solve(m: &mut Motion, sk: &mut Skeleton, c: &Cue, ground: &dyn Fn(Vec3) -
             let (r, p) = sk.at[a + 2];
             let pole = sk.at[a].0 * Vec3::Y;
             let out = if i == 0 { -1.0 } else { 1.0 };
-            let elbow = Vec3::new(0.75 * out, -1.0, 0.15);
+            let elbow = Vec3::new(0.75 * out, -1.0, 0.15).lerp(Vec3::new(0.95 * out, -1.0, -0.10), prone);
             sk.reach(a, p.lerp(to.1, k), pole.lerp(elbow, k));
             sk.set_rot(a + 2, r.slerp(to.0, k));
         }
@@ -1223,6 +1287,7 @@ fn move_bodies(
         s.muzzle = Some(at.transform_point(crate::ai::muzzle(s.weapon, &s.mods)));
         s.hand = root.translation + turn * sk.pos(ARM[1] + 2);
         s.skull = turn * skull(&sk);
+        s.tail = if l.motion.lie > 0.4 { turn * ((sk.pos(LEG[0] + 2) + sk.pos(LEG[1] + 2)) * 0.5).with_y(-0.12) } else { Vec3::ZERO };
         s.up = l.motion.up();
         if l.motion.landed > 0 {
             // A footstep to hear (audio.rs), as each foot comes down.
@@ -1536,6 +1601,57 @@ mod tests {
         assert!(quick < 6.5, "something moves at {quick:.1} m/s");
     }
 
+    /// To ground, shooting, reloading, crawling each way, and up again.
+    fn on_their_front() -> Vec<Bit> {
+        let lie = Cue { step: true, prone: true, crouch: true, hold: Hold::Aim, ..default() };
+        vec![
+            bit(0.8, Vec2::ZERO),
+            Bit { cue: lie, ..bit(1.6, Vec2::ZERO) },
+            Bit { cue: lie, fire: 0.1, ..bit(0.8, Vec2::ZERO) },
+            Bit { cue: Cue { pitch: 0.3, ..lie }, spin: 0.6, ..bit(1.0, Vec2::ZERO) },
+            Bit { cue: Cue { hold: Hold::Reload, ..lie }, ..bit(3.2, Vec2::ZERO) },
+            Bit { cue: lie, ..bit(1.6, Vec2::new(0.0, 0.6)) },
+            Bit { cue: Cue { hold: Hold::Carry, ..lie }, ..bit(2.0, Vec2::new(0.0, 0.6)) },
+            Bit { cue: Cue { hold: Hold::Ready, ..lie }, ..bit(1.0, Vec2::ZERO) },
+            Bit { cue: Cue { hold: Hold::Heal, ..lie }, ..bit(2.5, Vec2::ZERO) },
+            Bit { cue: lie, ..bit(0.6, Vec2::ZERO) },
+            bit(1.6, Vec2::ZERO),
+        ]
+    }
+
+    /// Down flat with their head up and their gun clear of the ground, and up again without a jolt.
+    #[test]
+    fn they_lie_down_to_shoot() {
+        let (mut was, mut quick, mut clear): (Option<[Vec3; N]>, _, f32) = (None, (0.0f32, 0), 9.0);
+        play(&on_their_front(), 60.0, |c, m, sk, gun, _| {
+            let now: [Vec3; N] = std::array::from_fn(|i| sk.pos(i));
+            if let Some(b) = was {
+                for i in 0..N {
+                    let v = b[i].distance(now[i]) * 60.0;
+                    if v > quick.0 {
+                        quick = (v, i);
+                    }
+                }
+            }
+            was = Some(now);
+            assert!(now.iter().all(|p| p.is_finite() && p.y > -0.06), "under the ground in {:?} at {:.2}: {now:?}", c.hold, m.lie);
+            if m.lie >= 1.0 && m.since > 0.4 {
+                let head = skull(sk);
+                assert!((0.28..0.62).contains(&head.y) && head.z < -0.25, "a head at {head} in {:?}", c.hold);
+                assert!(now[PELVIS].y < 0.2 && LEG.iter().all(|l| now[l + 2].y < 0.2 && now[l + 2].z > 0.6), "{now:?}");
+                clear = clear.min(gun.1.y);
+                let grip = gun.1 + gun.0 * ON_RIFLE[1].0;
+                let off = now[ARM[1] + 2].distance(grip);
+                assert!(off < if c.hold == Hold::Reload { 0.25 } else { 0.05 }, "the right hand is {off:.3} m off the gun in {:?}", c.hold);
+                if c.hold == Hold::Aim {
+                    assert!((gun.0 * Vec3::NEG_Z).y > -0.15, "aiming at the ground");
+                }
+            }
+        });
+        println!("nothing moves faster than {:.1} m/s ({}), and the grip is never lower than {clear:.2} m", quick.0, BONES[quick.1].0);
+        assert!(quick.0 < 8.5 && clear > 0.10, "{quick:?} {clear}");
+    }
+
     /// They really do step: both feet leave the ground in turn, in every direction.
     #[test]
     fn they_step_whichever_way_they_go() {
@@ -1558,7 +1674,7 @@ mod tests {
     fn it_writes_the_drill() {
         let Ok(path) = std::env::var("HOLDOUT_MOVES") else { return };
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-        let which = if std::env::var("HOLDOUT_AT_EASE").is_ok() { at_ease() } else { drill() };
+        let which = if std::env::var("HOLDOUT_AT_EASE").is_ok() { at_ease() } else if std::env::var("HOLDOUT_LYING").is_ok() { on_their_front() } else { drill() };
         play(&which, 24.0, |c, _, sk, gun, _| {
             let turn = Quat::from_rotation_y(c.yaw);
             let mut row = vec![format!("{:?}", c.hold)];

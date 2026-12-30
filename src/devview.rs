@@ -10,6 +10,7 @@
 //!   (head turned, gun not)
 //! - `give=<Item+Item>` puts things in your bags, `calm` keeps scavs away
 //! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>` (`page=1` swaps, `2` services),
+//!   `laid` has those flat on the ground with their guns up,
 //!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
 //!   `skills` the journal's Skills tab with some practice put in
 //! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
@@ -88,6 +89,12 @@ fn fresh_shaders(built_in: Res<bevy::asset::io::embedded::EmbeddedAssetRegistry>
         newest = newest.max(Some(at));
     }
     *last = newest;
+}
+
+static LAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Everybody's to lie down and aim, to look at them.
+pub fn laid() -> bool {
+    LAID.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// An item by its name in the code, any case.
@@ -649,6 +656,7 @@ fn look(
         }
         return;
     }
+    LAID.store(has("laid"), std::sync::atomic::Ordering::Relaxed);
     if has("parade") || val("parade").is_some() || has("fell") {
         let ahead = Quat::from_rotation_y(yaw);
         let far = val("parade").and_then(|v| v.parse::<f32>().ok()).unwrap_or(5.5);
@@ -673,6 +681,9 @@ fn look(
             if !has("fell") {
                 (t.translation, s.home, s.goal) = (at, at, at);
                 (s.yaw, s.awareness) = (yaw + 2.5 + side * 0.9, 0.0);
+                if has("laid") {
+                    s.yaw = yaw + 1.9 + side * 0.5;
+                }
             } else {
                 s.hp = 0.0;
             }

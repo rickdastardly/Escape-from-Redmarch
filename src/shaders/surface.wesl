@@ -55,7 +55,8 @@ struct Surface {
     shifts: vec4<f32>,
     // Tarmac: the road's middle line (z), half its width, and where the zebra crossing is (x).
     // Zero width for everything that isn't a road. w: 1 for roofs, 2 for walls whose render has
-    // come away in places, 3 for walls of cast concrete.
+    // come away in places, 3 for walls of cast concrete, 4 for painted metal, 5 for painted timber,
+    // 6 for papered rooms and 7 for painted ones.
     road: vec4<f32>,
 }
 
@@ -346,6 +347,93 @@ fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, 
     return f;
 }
 
+/// Paint on something small that has stood outside for years: gutters, frames, shutter boxes, shop
+/// fronts. It chips, and what's under it rusts and runs, or goes grey if it's wood.
+fn old_paint(p: vec2<f32>, colour: vec3<f32>, rough: f32, tone: f32, metal: bool) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
+    let px = max(length(fwidth(p)) * 0.7, 0.0008);
+    let near = 1.0 - smoothstep(0.004, 0.016, px);
+    // Faded by the sun, unevenly.
+    let grey = vec3<f32>(dot(colour, vec3<f32>(0.3, 0.5, 0.2)));
+    f.colour = mix(colour, grey * 1.18 + 0.006, 0.10 + 0.30 * tone) * (0.90 + 0.20 * lumps(p * 3.7 + 9.0));
+    let wide = lumps(p * 1.1 + vec2<f32>(17.0, 3.0));
+    let c = lumps(p * 8.0 + 4.0) * 0.36 + lumps(p * 23.0) * 0.27 + lumps(p * 61.0) * 0.17 + wide * 0.42 - 0.765;
+    let soft = max(fwidth(c), 0.006);
+    let chip = smoothstep(-soft, soft, c);
+    let run = smoothstep(0.60, 0.86, lumps(vec2<f32>(p.x * 37.0, p.y * 1.4)) * 0.62 + wide * 0.50);
+    var under = vec3<f32>(0.150, 0.135, 0.115) * (0.62 + 0.62 * lumps(vec2<f32>(p.x * 150.0, p.y * 7.0)));
+    if (metal) {
+        under = mix(vec3<f32>(0.048, 0.022, 0.013), vec3<f32>(0.170, 0.068, 0.026), lumps(p * 47.0) * 0.7 + lumps(p * 130.0) * 0.3);
+        f.colour = mix(f.colour, f.colour * vec3<f32>(0.70, 0.46, 0.30) + vec3<f32>(0.012, 0.004, 0.001), run * 0.62);
+        // It lifts round the edge before it goes.
+        f.colour = mix(f.colour, under * 0.8 + colour * 0.35, smoothstep(-0.075, -0.015, c) * 0.55);
+    } else {
+        f.colour *= 1.0 - 0.22 * run;
+    }
+    f.colour = mix(f.colour, f.colour * 1.30 + 0.008, smoothstep(-0.022, -0.008, c) * (1.0 - chip) * near);
+    f.colour = mix(f.colour, under, chip);
+    f.rough = mix(saturate(rough + 0.16 * tone), 0.94, chip);
+    f.tilt = (vec2<f32>(lumps(p * 40.0 + 2.0), lumps(p * 40.0 + 61.0)) - 0.5) * (0.05 + 0.30 * chip) * near;
+    return f;
+}
+
+/// The walls of a room nobody has heated for years: damp from the top and the bottom, mould, and
+/// paper (or paint) that has let go of the plaster.
+fn indoors(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, papered: bool) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
+    let px = max(length(fwidth(p)) * 0.7, 0.0008);
+    let near = 1.0 - smoothstep(0.004, 0.016, px);
+    // Worst under the ceiling and just over the floor.
+    let ends = smoothstep(1.55, 2.75, high) * 0.13 + (1.0 - smoothstep(0.05, 0.80, high)) * 0.07;
+    // Water has come through and dried, more than once, and left a tide mark each time.
+    let wet = lumps(p * vec2<f32>(0.55, 0.42) + 23.0) * 0.58 + lumps(p * 1.7 + 2.0) * 0.25 + lumps(p * 5.1) * 0.12 + lumps(p * 15.0) * 0.05 + ends;
+    for (var i = 0; i < 3; i++) {
+        let d = wet - (0.585 + 0.055 * f32(i));
+        f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.90, 0.83, 0.70), smoothstep(0.0, 0.03, d));
+        f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.74, 0.60, 0.42), smoothstep(-0.004, 0.0, d) * (1.0 - smoothstep(0.0, 0.016, d)) * 0.75);
+    }
+    // Hands, chair backs, and the dust that settles above a skirting board.
+    f.colour *= 1.0 - 0.13 * lumps(p * 2.3 + 40.0) * (1.0 - smoothstep(0.9, 1.5, high)) - 0.20 * (1.0 - smoothstep(0.10, 0.34, high));
+
+    // Where it has come off.
+    let strip = vec2<f32>(p.x / 0.53, 0.0);
+    let nth = floor(strip.x);
+    let seam = abs(fract(strip.x) - 0.5) * 2.0;
+    var off = lumps(p * vec2<f32>(0.90, 0.52) + 57.0) * 0.50 + lumps(p * 2.6 + 13.0) * 0.24 + lumps(p * 8.3) * 0.13 + lumps(p * 29.0) * 0.08 + ends * 1.15 - 0.665;
+    if (papered) {
+        // It starts at a seam, and one length hangs on better than the next.
+        off += 0.050 * smoothstep(0.72, 1.0, seam) + 0.10 * (hash2(vec2<f32>(nth, 7.0)) - 0.5);
+        f.colour *= 1.0 - 0.20 * line((1.0 - seam) * 0.265, 0.0009, px);
+    }
+    let soft = max(fwidth(off), 0.003);
+    let bare = smoothstep(-soft, soft, off);
+    // Torn paper is white inside; paint shows the colour before it.
+    let torn = smoothstep(-0.022 - soft, -0.022 + soft, off + (lumps(p * 63.0) - 0.5) * 0.020);
+    let core = select(mix(vec3<f32>(0.20, 0.27, 0.23), colour, 0.25), vec3<f32>(0.47, 0.44, 0.38), papered);
+    f.colour = mix(f.colour, core * (0.80 + 0.3 * lumps(p * 80.0)), torn * 0.9);
+    // What's still up curls out over what isn't.
+    let above = lumps((p - vec2<f32>(0.004, 0.014)) * 8.3) * 0.13 - lumps(p * 8.3) * 0.13 + lumps((p - vec2<f32>(0.004, 0.014)) * 2.6 + 13.0) * 0.24 - lumps(p * 2.6 + 13.0) * 0.24;
+    if (bare > 0.0) {
+        // Old plaster: patched, crazed, and streaked with paste.
+        let paste = lumps(vec2<f32>(p.x * 21.0, p.y * 3.1)) * 0.5 + lumps(p * 37.0) * 0.5;
+        var plaster = mix(vec3<f32>(0.250, 0.222, 0.180), vec3<f32>(0.345, 0.318, 0.270), lumps(p * 3.3 + 71.0)) * (0.78 + 0.36 * paste);
+        let c = lumps(p * vec2<f32>(1.3, 0.9) + 90.0) * 0.60 + lumps(p * 4.7 + 11.0) * 0.27 + lumps(p * 17.0) * 0.13 - 0.5;
+        plaster *= 1.0 - 0.55 * line(abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.3), 0.0016, px);
+        plaster *= mix(0.62, 1.0, smoothstep(-0.002, 0.020, off + above));
+        // (The wet has been at this as well.)
+        plaster *= mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.72, 0.58), smoothstep(0.60, 0.74, wet));
+        f.colour = mix(f.colour, plaster, bare);
+        f.rough = mix(f.rough, 0.96, bare);
+        f.tilt = (vec2<f32>(lumps(p * 33.0 + 2.0), lumps(p * 33.0 + 61.0)) - 0.5) * 0.16 * bare * near;
+    }
+    // Mould, in colonies, where it stays damp.
+    let damp = smoothstep(0.56, 0.74, lumps(p * 0.8 + 5.0) * 0.5 + lumps(p * 2.9 + 31.0) * 0.3 + ends * 1.7);
+    let spots = smoothstep(0.74, 0.88, lumps(p * 21.0 + 3.0) * 0.5 + lumps(p * 57.0) * 0.5 + damp * 0.24 - 0.02 * (1.0 - near));
+    let haze = smoothstep(0.35, 1.0, damp) * 0.34;
+    f.colour = mix(f.colour, vec3<f32>(0.030, 0.034, 0.026), max(spots * damp * 0.85, haze * (0.5 + 0.5 * lumps(p * 9.0))));
+    return f;
+}
+
 @if(VERTEX_UVS && VERTEX_TANGENTS && !BINDLESS)
 struct Laid {
     colour: vec3<f32>,
@@ -505,7 +593,10 @@ fn fragment(
     // Everywhere between, only a little of the cloudy dirt that looks like nothing in particular.
     let high = in.uv_b.x;
     let below = abs(in.uv_b.y);
-    if (!level && below < 60.0) {
+    if (surface.road.w > 5.5) {
+        // (No rain in here.)
+        streak = 0.0;
+    } else if (!level && below < 60.0) {
         let run = lumps(vec2<f32>(p.x * 1.7, p.y * 0.09)) * 0.45 + lumps(vec2<f32>(p.x * 5.3 + 7.0, p.y * 0.2)) * 0.3 + lumps(vec2<f32>(p.x * 0.31, 3.0)) * 0.25;
         let fall = exp(-below / 1.9);
         streak = smoothstep(0.42, 0.80, run + fall * 0.34) * mix(0.30, 1.0, fall) * wear.grime.a * 1.25;
@@ -540,7 +631,17 @@ fn fragment(
         let round = textureSampleBias(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv * 2.3 + vec2<f32>(0.41, 0.17), 5.0).g;
         speck = clamp((fine - round) / max(round, 0.02), -0.4, 0.4);
     }
-    if (surface.road.w > 1.5 && !level && abs(in.uv_b.y) < 60.0) {
+    if (surface.road.w > 3.5) {
+        var face: Face;
+        if (surface.road.w < 5.5) {
+            face = old_paint(p, albedo, rough, tone, surface.road.w < 4.5);
+        } else {
+            face = indoors(p, in.uv_b.x, albedo, rough, tone, surface.road.w < 6.5);
+        }
+        albedo = face.colour;
+        rough = face.rough;
+        n = normalize(n + along * face.tilt.x - vec3<f32>(0.0, face.tilt.y, 0.0));
+    } else if (surface.road.w > 1.5 && !level && abs(in.uv_b.y) < 60.0) {
         var face: Face;
         if (surface.road.w < 2.5) {
             face = old_render(p, in.uv_b.x, albedo, rough, tone, speck);
