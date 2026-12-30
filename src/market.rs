@@ -779,7 +779,7 @@ fn come_and_go(mut commands: Commands, server: Res<AssetServer>, terrain: Res<Te
             if h.line == Line::Guns {
                 // Real ones on the wall behind, a different lot at every market.
                 use crate::items::ItemId::*;
-                const ALL: [crate::items::ItemId; 14] = [Ak74m, No4, M4, Mr133, Slr, Sterling, Rifle, Mp5, Aks74u, L85, Vss, Saiga12, Vityaz, Rpk74];
+                const ALL: [crate::items::ItemId; 26] = [Ak74m, No4, M4, M870, Slr, Mosin, Rifle, Mp5, Sks, L85, Mp40, Saiga12, Svd, Coach, Mr133, Ak104, Ppsh, Aug, Garand, Rpk74, Kar98, Thompson, Vss, M16, Sterling, M249];
                 for q in 0..4 {
                     let gun = ALL[(h.market * 5 + q * 3) % ALL.len()];
                     let (path, within) = match crate::arsenal::model(crate::weapons::HandKind::from_item(gun)) {

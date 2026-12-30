@@ -26,7 +26,7 @@ impl Fault {
     /// Which of them it is this time.
     pub fn pick(kind: HandKind, heat: f32, rng: &mut impl Rng) -> Self {
         // (A bolt you work yourself throws the case clear, and a tube only ever gives up one shell.)
-        let by_hand = matches!(kind, HandKind::Mr133 | HandKind::No4);
+        let by_hand = kind.pump() || kind.bolt() || kind.breaks();
         let odds = [
             (Fault::Dud, 1.0),
             (Fault::Stovepipe, if by_hand { 0.0 } else { 1.2 }),
@@ -133,7 +133,7 @@ impl Barrels {
 
 /// How much one shot warms a barrel. `punch` is the round's damage, all its pellets together.
 pub fn warms(kind: HandKind, punch: f32, silenced: bool) -> f32 {
-    let barrel = match kind {
+    let barrel = match kind.like() {
         // Made to be fired all day.
         HandKind::Rpk74 => 0.55,
         // Short, thin and close to the gas.

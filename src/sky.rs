@@ -109,11 +109,14 @@ pub struct Weather {
     pub overcast: bool,
 }
 
+/// Grey more often than not, and always on the first morning: it's that sort of place.
+pub fn grey(day: u32) -> bool {
+    day <= 1 || crate::carpentry::chance(day, 1987) < 0.62
+}
+
 /// It turns at midnight, when there's least to see of it. Everybody in a shared world has the same.
 fn turn_weather(settings: Res<crate::settings::Settings>, clock: Res<DayClock>, mut weather: ResMut<Weather>) {
-    // Grey more often than not, and always on the first morning: it's that sort of place.
-    let grey = clock.day <= 1 || crate::carpentry::chance(clock.day, 1987) < 0.62;
-    let overcast = if settings.weather { grey } else { settings.overcast };
+    let overcast = if settings.weather { grey(clock.day) } else { settings.overcast };
     if weather.overcast != overcast {
         weather.overcast = overcast;
     }
@@ -348,7 +351,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 fn update_lighting(
     time: Res<Time>,
     settings: Res<crate::settings::Settings>,
-    clock: Res<DayClock>,
+    (clock, out): (Res<DayClock>, Res<crate::weather::Elements>),
     mut exposure_state: ResMut<ExposureState>,
     mut light: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Celestial>>,
     mut cam: Query<(&mut Exposure, &mut ColorGrading, Option<&mut DistanceFog>, Option<&mut VolumetricFog>, Option<(&mut Skybox, &mut EnvironmentMapLight)>), crate::figure::InTheWorld>,
@@ -386,7 +389,13 @@ fn update_lighting(
         dl.illuminance *= if h > -0.02 { OVERCAST_SUN } else { 0.4 };
         // Through cloud the sun is a broad patch, not a disc: no hot highlights, softer shadows.
         dl.color = Color::srgb(1.0, 0.97, 0.93);
+        // Rain clouds are thicker, and there's hardly a shadow under them.
+        dl.illuminance *= 1.0 - 0.94 * out.rain;
     }
+    // How much darker a downpour makes it, which the eye doesn't quite make up for.
+    let gloom = 1.0 - 0.30 * out.rain;
+    exposure_state.daylight *= gloom;
+    let lit = gloom * (1.0 + 1.9 * out.flash) + out.flash * 0.35 * (1.0 - day);
 
     // Sunlit walls and ground throw warm light back into the shade, which would be all sky blue
     // without it. (Under cloud there's no such difference.)
@@ -430,8 +439,8 @@ fn update_lighting(
         *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.90 * day, 0.0) };
         exp.ev100 = exposure_state.ev100 - settings.brightness;
         if let Some((mut picture, mut env)) = sky {
-            picture.brightness = OVERCAST_NITS * glow;
-            env.intensity = OVERCAST_NITS * glow;
+            picture.brightness = OVERCAST_NITS * glow * lit;
+            env.intensity = OVERCAST_NITS * glow * lit;
         }
         let Some(mut fog) = fog else { return };
         // Bevy mixes fog in after exposure has been applied, so the fog colour is in display
@@ -439,7 +448,7 @@ fn update_lighting(
         // look at the current exposure, so dawn, dusk and night fog all sit near the sky colour.
         let exposure_mult = 1.0 / (1.2 * 2f32.powf(exposure_state.ev100));
         // (The HDRI's horizon is 0.73 units; the clear sky's haze is judged from the sun.)
-        let k = if overcast { OVERCAST_NITS * 0.73 * glow * exposure_mult } else { dl.illuminance * exposure_mult * 0.03 }.clamp(0.004, 0.42);
+        let k = if overcast { OVERCAST_NITS * 0.73 * glow * exposure_mult } else { dl.illuminance * exposure_mult * 0.03 }.clamp(0.004, 0.42) * gloom * (1.0 + 0.8 * out.flash);
         let haze = Vec3::new(0.62, 0.67, 0.72).lerp(Vec3::new(0.35, 0.42, 0.6), 1.0 - day);
         // Cloud light is close to neutral grey.
         let haze = if overcast { haze.lerp(Vec3::new(0.67, 0.69, 0.71), 0.55 * day) } else { haze };
@@ -450,9 +459,9 @@ fn update_lighting(
         // Thicker mist early and late, thinning by mid morning, when you can see right across a town.
         let thick = 1.0 - smooth(0.05, 0.5, h);
         let mist = 1.0 - exposure_state.thinned;
-        fog.falloff = FogFalloff::Exponential { density: (0.0027 + 0.0015 * thick) * mist };
+        fog.falloff = FogFalloff::Exponential { density: (0.0027 + 0.0015 * thick + 0.0050 * out.rain + 0.0125 * out.mist) * mist };
         for mut f in &mut haze_box {
-            f.density_factor = (0.0016 + 0.005 * thick) * mist;
+            f.density_factor = (0.0016 + 0.005 * thick + 0.002 * out.rain + 0.006 * out.mist) * mist;
             f.light_intensity = if overcast { 1.6 } else { 0.5 };
         }
         // In-scattering toward the sun is multiplied by the light's colour and the exposure in

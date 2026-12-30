@@ -11,6 +11,7 @@ up, muzzle -Z, the bore on x = 0 and the top of the grip at the origin. `survey`
 pieces each is made of (in that frame, but `along` counts forward), and draws both its sides;
 `export` sorts the pieces that move into the names `src/gun_anim.rs` looks for, by where they are.
 """
+import bmesh
 import json
 import math
 import os
@@ -22,7 +23,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from found_specs import GUNS, PARTS  # noqa: E402
+from found_specs import GUNS, PARTS, SEE_THROUGH  # noqa: E402
 
 MODE, SRC, OUT, *ONLY = sys.argv[sys.argv.index("--") + 1:]
 AX = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
@@ -416,6 +417,14 @@ for name, sp in GUNS.items():
         for part, (_, nodes, (along, up)) in ((k, v) for k, v in PARTS.items() if v[0] == name):
             o = join([c for n in nodes for c in made[n]], "part/" + part)
             o.data.transform(Matrix.Translation((0, -along, -up)))
+            if part in SEE_THROUGH:
+                # Its lenses are solid discs: out they come, or there's nothing to look through.
+                y, r = SEE_THROUGH[part]
+                bm = bmesh.new()
+                bm.from_mesh(o.data)
+                lens = [f for f in bm.faces if abs(f.normal.y) > 0.6 and all((c.co.x**2 + (c.co.z - y) ** 2) ** 0.5 < r for c in f.verts)]
+                bmesh.ops.delete(bm, geom=lens, context="FACES")
+                bm.to_mesh(o.data)
             got.append(o)
         for o in [o for o in bpy.data.objects if o not in got]:
             bpy.data.objects.remove(o)

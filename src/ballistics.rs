@@ -57,6 +57,22 @@ pub fn round(id: ItemId) -> Round {
         ItemId::Ammo12g => Round { pellets: 8, ..r(400.0, 0.006, 21.0, 6.0, 4.0) },
         ItemId::Ammo12gSlug => Round { kick: 1.1, ..r(430.0, 0.0032, 105.0, 20.0, 24.0) },
         ItemId::Ammo9x18 => r(315.0, 0.0016, 27.0, 10.0, 8.0),
+        // Lighter and harder, or softer and nastier.
+        ItemId::Ammo556Ap => Round { kick: 1.04, ..r(940.0, 0.0010, 36.0, 48.0, 36.0) },
+        ItemId::Ammo556Hp => r(880.0, 0.0011, 56.0, 18.0, 15.0),
+        ItemId::Ammo762x51Ap => Round { kick: 1.06, ..r(850.0, 0.0008, 62.0, 60.0, 62.0) },
+        // The old full-length ones.
+        ItemId::Ammo54R => r(830.0, 0.0008, 72.0, 45.0, 46.0),
+        ItemId::Ammo54RAp => Round { kick: 1.05, ..r(845.0, 0.00075, 66.0, 62.0, 62.0) },
+        ItemId::Ammo792 => r(760.0, 0.00075, 74.0, 46.0, 45.0),
+        ItemId::Ammo3006 => r(850.0, 0.0008, 73.0, 45.0, 46.0),
+        ItemId::Ammo46 => r(680.0, 0.0014, 29.0, 38.0, 20.0),
+        ItemId::Ammo762x25 => r(470.0, 0.0017, 32.0, 23.0, 15.0),
+        ItemId::Ammo44 => Round { kick: 1.05, ..r(410.0, 0.0016, 68.0, 24.0, 18.0) },
+        ItemId::Ammo45Ap => r(290.0, 0.0013, 36.0, 28.0, 16.0),
+        ItemId::Ammo9Ap => Round { kick: 1.05, ..r(400.0, 0.0015, 26.0, 29.0, 17.0) },
+        ItemId::Ammo9Hp => r(340.0, 0.0017, 45.0, 7.0, 7.0),
+        ItemId::Ammo12gFlechette => Round { pellets: 8, ..r(420.0, 0.0042, 16.0, 26.0, 9.0) },
         // 9x19 and anything unlisted.
         _ => r(355.0, 0.0015, 31.0, 17.0, 11.0),
     }

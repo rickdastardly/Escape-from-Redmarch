@@ -53,11 +53,13 @@ fn lumps(p: vec2<f32>) -> f32 {
 
 /// How far the wind pushes a blade at `p` over, as a share of its height.
 fn wind(p: vec2<f32>, odd: f32, time: f32) -> vec2<f32> {
+    // (weather.rs packs how windy it is into the frame count; 0.4 is an ordinary breeze.)
+    let blow = 0.55 + 1.12 * f32((globals.frame_count >> 16u) & 255u) / 255.0;
     let along = vec2<f32>(0.88, 0.47);
     // Gusts cross the meadow; each blade shivers a little by itself.
     let gust = sin(dot(p, vec2<f32>(0.31, 0.19)) - time * 1.15) * 0.5 + sin(dot(p, vec2<f32>(0.83, -0.36)) - time * 1.9) * 0.25;
     let shiver = sin(time * (3.1 + odd * 1.7) + odd * 40.0) * 0.045;
-    return along * (0.12 + 0.17 * gust) + vec2<f32>(-along.y, along.x) * shiver + along * shiver;
+    return (along * (0.12 + 0.17 * gust) + vec2<f32>(-along.y, along.x) * shiver + along * shiver) * blow;
 }
 
 /// Where this corner of the blade is: `t` of the way up, `side` of its middle.

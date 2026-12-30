@@ -101,7 +101,7 @@ pub fn trusted_with(id: ItemId) -> u32 {
         RaiderCarrier | SlickPlates | HighCutHelmet | RaidHeadset | MountainPack | AssaultRig | Vss | M4 | L85 | No4 | No4Mag | Ammo303 | M4Mag | Ammo556 | Rpk74 | Ammo762Ap | Ammo545Ap | PrismSight | LongScope | VssMag20 | Adrenaline | HawkPen | MendPen | NightGoggles | ThermalCore | SatPhone | Defibrillator | Processor => 13,
         MilitiaCarrier | PoliceVest | AirborneHelmet | PatrolHeadset | ScoutRaid | RollTop | PatrolPack | MedicPack | MarksmanRig | BreacherRig | BallisticGoggles | Slr | Ak74m | Saiga12 | SaigaMag | PlateCarrier | CompositeHelmet | RaidPack | Suppressor762 | Suppressor545 | SuppressorPistol | Mag762x45 | Mag545x45 | SlrMag30 | RailHandguard | Ammo9x39 | VssMag10 | FragGrenade | SolarPanel | Gunpowder | SignalCable => 8,
         SoftVest | FlakVest | RiotHelmet | ReconRig | ScoutVest | BeltKit | MicroRig | TacSling | TrapperPack | GasMask | FaceGuard | ShootingGlasses | CrewHeadset | Boonie | Rifle | Aks74u | Mp5 | Mp5Mag | Sterling | SterlingMag | M1911 | M1911Mag | Ammo45 | Vityaz | VityazMag | Stechkin | StechkinMag | Mr133 | TacticalVest | AssaultPack | DuffelBag | SteelHelmet | RedDot | HoloSight | Brake556 | Bipod | Foregrip | FoldingStock | LaserSight | WeaponLight | MuzzleBrake | RailCover | BlackFurniture | Ammo762x51 | SlrMag20 | Ammo12gSlug | SalineDrip | ShellTube => 4,
-        _ => 1,
+        _ => crate::kit::trusted(id).unwrap_or(1),
     }
 }
 

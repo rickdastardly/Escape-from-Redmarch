@@ -560,8 +560,6 @@ pub struct ScavAssets {
     /// The modular AKM kit (each scav fits a random set of parts) and textured pistol parts,
     /// both in "grip space" (grip at the origin, barrel along -Z).
     rifle: Handle<WorldAsset>,
-    /// The downloaded guns scavs carry too, already in grip space.
-    others: Vec<(ItemId, Handle<WorldAsset>)>,
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
     pub worn: [Handle<Gltf>; 2],
@@ -574,8 +572,10 @@ impl ScavAssets {
         let kit = crate::guns::GunKit::new(weapon, mods);
         if weapon == ItemId::Rifle {
             g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(self.rifle.clone()), Transform::from_translation(crate::guns::AK_GRIP_OFFSET)));
-        } else if let Some((_, scene)) = self.others.iter().find(|(id, _)| *id == weapon) {
-            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene.clone()), Transform::default()));
+        } else if let Some(m) = crate::arsenal::model(HandKind::from_item(weapon)) {
+            // (Kept only for as long as somebody has one.)
+            let scene = self.server.load(GltfAssetLabel::Scene(0).from_asset(m.path));
+            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene), Transform::default()));
         } else {
             for (m, mat, role) in &self.pistol {
                 let mut p = g.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone())));
@@ -621,6 +621,18 @@ pub struct HeldGun {
     /// Where it last was, relative to the scav, and how long since they let go of it.
     pub was: (Quat, Vec3),
     since: f32,
+}
+
+impl Scav {
+    /// What hit them last: where from, how hard and where.
+    pub fn blow(&self) -> (Vec3, f32, Part) {
+        self.knock
+    }
+
+    /// How fast they were going when they were last on their feet.
+    pub fn moving(&self) -> Vec3 {
+        self.going
+    }
 }
 
 impl HeldGun {
@@ -748,7 +760,6 @@ fn setup_assets(
         clips: nodes,
         moves,
         rifle,
-        others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
         worn: WORN.map(|f| server.load(f)),
         server: server.clone(),
@@ -763,14 +774,15 @@ const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.28), (ItemId::Ak74m, 0.1
 
 fn pick_weapon(rng: &mut impl Rng) -> ItemId {
     // `HOLDOUT_SCAV_GUN=Pistol` gives everyone that, to look at how it's held.
-    if let Some(id) = std::env::var("HOLDOUT_SCAV_GUN").ok().and_then(|g| SCAV_GUNS.iter().find(|(id, _)| format!("{id:?}") == g)) {
-        return id.0;
+    if let Some(id) = std::env::var("HOLDOUT_SCAV_GUN").ok().and_then(|g| crate::items::GUNS.into_iter().find(|id| format!("{id:?}") == g)) {
+        return id;
     }
-    let mut r = rng.random::<f32>();
-    for (id, p) in SCAV_GUNS {
+    let all = || SCAV_GUNS.iter().copied().chain(crate::armoury::GUNS.iter().filter(|g| !SCAV_GUNS.iter().any(|s| s.0 == g.id)).map(|g| (g.id, g.common as f32 * 0.007)));
+    let mut r = rng.random::<f32>() * all().map(|g| g.1).sum::<f32>();
+    for (id, p) in all() {
         r -= p;
         if r <= 0.0 {
-            return *id;
+            return id;
         }
     }
     ItemId::Rifle
@@ -1047,7 +1059,9 @@ fn undress(looted: Query<(&Scav, &LootBox), Changed<LootBox>>, mut worn: Query<(
 /// How long the arms take to move from one pose to the next.
 const BLEND_SECS: f32 = 0.25;
 
-fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut scavs: Query<(&Transform, &mut Scav)>) {
+fn hear_shots(mut shots: MessageReader<Gunshot>, out: Option<Res<crate::weather::Elements>>, ties: Option<Res<Ties>>, mut scavs: Query<(&Transform, &mut Scav)>) {
+    // Rain drowns out a good deal.
+    let carry = out.map_or(1.0, |o| o.carry());
     for s in shots.read() {
         for (tr, mut sc) in &mut scavs {
             // (It's nothing to them if they've no quarrel with you, and yours stay by you.)
@@ -1057,14 +1071,14 @@ fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut sc
             }
             let d = tr.translation.distance(s.pos);
             if s.by_player {
-                if d < s.loud {
+                if d < s.loud * carry {
                     sc.awareness = (sc.awareness + 0.6).min(1.0);
                     if sc.mode != Mode::Engage {
                         sc.last_seen = Some(s.pos);
                         sc.mode = Mode::Search;
                     }
                 }
-            } else if d > 1.5 && d < s.loud.min(70.0) && matches!(sc.mode, Mode::Idle | Mode::Patrol) {
+            } else if d > 1.5 && d < s.loud.min(70.0) * carry && matches!(sc.mode, Mode::Idle | Mode::Patrol) {
                 // One of their own shooting at something: come and help.
                 (sc.last_seen, sc.mode) = (Some(s.pos), Mode::Search);
             }
@@ -1097,7 +1111,7 @@ fn think(
     spawn: Res<crate::player::SpawnPoint>,
     hands: Res<crate::weapons::Hands>,
     clouds: Query<(&Transform, &crate::grenade::Cloud)>,
-    (settings, ties, haven): (Res<crate::settings::Settings>, Option<Res<Ties>>, Option<Res<crate::haven::Haven>>),
+    (settings, out, ties, haven): (Res<crate::settings::Settings>, Option<Res<crate::weather::Elements>>, Option<Res<Ties>>, Option<Res<crate::haven::Haven>>),
     mut was_busy: Local<bool>,
 ) {
     let dt = time.delta_secs();
@@ -1156,6 +1170,8 @@ fn think(
             (s.mode, s.idle_t, s.rush, s.sweep) = (Mode::Idle, 1.5, 0.0, 0);
         }
         if s.think <= 0.0 {
+            // Rain and mist hide you from them as they hide them from you.
+            let murk = out.as_ref().map_or(1.0, |o| o.sight());
             s.think = 0.2;
             let eye = tr.translation + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
             let to = eye_p - eye;
@@ -1164,13 +1180,14 @@ fn think(
             let angle = facing.angle_between(to.with_y(0.0).normalize_or_zero());
             // At night a lit torch gives you away from right across a field.
             let mut range = if clock.is_night() { if hands.light { 75.0 } else { 30.0 } } else { 80.0 };
+            range *= murk;
             // Low and still is hard to see; running is easy.
             range *= (1.0 - player.crouch * 0.35) * (1.0 - player.prone * 0.4) * if player.sprinting { 1.2 } else { 1.0 };
             let in_cone = angle < 1.25 || dist < 7.0 || s.mode == Mode::Engage;
             let protected = !minds || sheltered || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
             let you = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
             // Then anybody else they've a quarrel with, the nearest first.
-            let reach = if clock.is_night() { 34.0 } else { 75.0 };
+            let reach = if clock.is_night() { 34.0 } else { 75.0 } * murk;
             let mut near: Vec<(f32, &Mark)> = folk
                 .iter()
                 .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
@@ -2126,15 +2143,29 @@ pub fn lie(commands: &mut Commands, e: Entity, boss: Option<&str>, left: LootBox
     commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: boss.map_or("Search body".into(), |b| format!("Search {}", b.replacen("The ", "the ", 1))), radius: 0.9 }));
 }
 
+/// No clip at all.
+const LIMP: usize = usize::MAX;
+
 fn animate(
     time: Res<Time>,
     (terrain, colliders): (Res<Terrain>, Res<Colliders>),
     (a, all): (Res<ScavAssets>, Res<Assets<AnimationClip>>),
-    mut scavs: Query<(Entity, &mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>)>,
+    mut scavs: Query<(Entity, &mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>, Option<&Limbs>)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let long = |clip: usize| a.moves.get(clip).and_then(|h| all.get(h)).map_or(1.0, |c| c.duration().max(0.05));
-    for (e, mut s, mut tr, mut vis, rig) in &mut scavs {
+    for (e, mut s, mut tr, mut vis, rig, limbs) in &mut scavs {
+        if s.dead && limbs.is_some_and(Limbs::falls) {
+            // (limbs.rs lets them fall. Nothing's to move their bones but that.)
+            s.death_t = (s.death_t + time.delta_secs() / 0.9).min(1.0);
+            if let Some(mut rig) = rig.filter(|r| r.clip != LIMP) {
+                if let Ok((mut p, _)) = players.get_mut(rig.player) {
+                    p.stop_all();
+                    rig.clip = LIMP;
+                }
+            }
+            continue;
+        }
         if s.dead {
             // Go down, then stay down, lying with the slope.
             if s.death_t < 1.0 {

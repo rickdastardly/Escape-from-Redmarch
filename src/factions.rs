@@ -145,15 +145,15 @@ impl Side {
     pub fn guns(self) -> &'static [ItemId] {
         use ItemId::*;
         match self {
-            Side::Loose => &[Rifle, Mr133, Pistol],
-            Side::Garrison => &[Ak74m, Aks74u, Rifle, Rpk74],
-            Side::Tide => &[Aks74u, Rifle, Saiga12, Stechkin],
-            Side::Chapter => &[Rifle, No4, Ak74m, L85],
-            Side::Union => &[Mr133, Rifle, Vityaz, Sterling],
-            Side::Fen => &[Mr133, Rifle, No4],
-            Side::Wells => &[Pistol, Mr133, Aks74u],
-            Side::Lines => &[Aks74u, Rifle, Pistol],
-            Side::Yours => &[Rifle, Ak74m],
+            Side::Loose => &[Rifle, Mr133, Pistol, Coach, Mosin, Tt33],
+            Side::Garrison => &[Ak74m, Aks74u, Rifle, Rpk74, Ak15, Svd],
+            Side::Tide => &[Aks74u, Rifle, Saiga12, Stechkin, Ump, Ak104],
+            Side::Chapter => &[Rifle, No4, Ak74m, L85, Kar98, M14],
+            Side::Union => &[Mr133, Rifle, Vityaz, Sterling, M870, Thompson],
+            Side::Fen => &[Mr133, Rifle, No4, Coach, Sks],
+            Side::Wells => &[Pistol, Mr133, Aks74u, Ppsh, M9],
+            Side::Lines => &[Aks74u, Rifle, Pistol, Mp40, Skorpion],
+            Side::Yours => &[Rifle, Ak74m, Sks, M870],
         }
     }
 

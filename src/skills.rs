@@ -115,7 +115,7 @@ impl Skill {
     /// The mastery of a gun.
     pub fn of(gun: HandKind) -> Option<Skill> {
         // (Guns made of another's parts go by what you know of that one.)
-        let gun = match gun {
+        let gun = match gun.like() {
             HandKind::Rpk74 => HandKind::Ak74m,
             HandKind::Vityaz | HandKind::Mp5 | HandKind::Sterling => HandKind::Aks74u,
             HandKind::M4 | HandKind::L85 => HandKind::Ak74m,

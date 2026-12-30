@@ -45,6 +45,7 @@
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
+//! - `rain=`, `mist=`, `wet=` and `wind=` (0 to 1) hold the weather there.
 //! - `train=<bag|bench|bar>` works out on the nearest of those, `pin=<0 to 1>` holding one moment
 //! - `settle=<n>` builds you a cabin on the most level ground near there (the log says where) and moves that many friends in, who build round it at once
 //!
@@ -53,10 +54,21 @@
 use crate::{items::{Inventory, Item, ItemId}, player::Player, rtx::RtxState, settings::Settings, sky::{DayClock, ExposureState}, terrain::Terrain, weapons::Hands};
 use bevy::prelude::*;
 
-const WEAPONS: [ItemId; 20] = [ItemId::L85, ItemId::No4, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Saiga12, ItemId::Vityaz, ItemId::Stechkin, ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
 
 #[derive(Resource)]
 struct LookFile(String);
+
+/// `HOLDOUT_SHADERS=<folder>`: use the shaders in there instead of the ones built in, so that changing one
+/// doesn't mean building the game again.
+fn other_shaders(built_in: Res<bevy::asset::io::embedded::EmbeddedAssetRegistry>) {
+    let Some(dir) = std::env::var_os("HOLDOUT_SHADERS") else { return };
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if let (Ok(text), name) = (std::fs::read(f.path()), f.file_name()) {
+            let to = std::path::Path::new("holdout/shaders").join(name);
+            built_in.insert_asset(f.path(), &to, text);
+        }
+    }
+}
 
 /// An item by its name in the code, any case.
 fn item(name: &str) -> Option<ItemId> {
@@ -69,7 +81,8 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
+            app.add_systems(PreStartup, other_shaders);
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, weather, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -117,6 +130,20 @@ fn settle(
         let about: Vec<_> = scavs.iter().filter(|(s, _)| s.side == crate::factions::Side::Yours).map(|(s, t)| (t.translation.xz().as_ivec2(), s.mode, s.goal.xz().as_ivec2(), s.post.map(|p| p.act), s.posted, s.taps, s.foe.is_some(), (s.awareness * 100.0) as i32, s.afar.is_some())).collect();
         let to_come = ties.base.map(|b| (place.stands(b.0.xz()), place.missing(b.0.xz())));
         info!("standing room {to_come:?}, {} live here, base {:?}, ring {:?}, about: {about:?}", crate::settle::living_here(&ties), ties.base, ties.camp.ring);
+    }
+}
+
+/// `rain=0.8`, `mist=0.5`, `wet=1` and `wind=1` hold the weather there.
+fn weather(file: Res<LookFile>, mut now: ResMut<crate::weather::Elements>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k)).and_then(|v| v.parse::<f32>().ok());
+    let (rain, wet, mist, wind) = (val("rain="), val("wet="), val("mist="), val("wind="));
+    let fixed = [rain, wet, mist, wind].iter().any(Option::is_some).then(|| {
+        let r = rain.unwrap_or(0.0);
+        [r, wet.unwrap_or(if r > 0.0 { 1.0 } else { 0.35 }), mist.unwrap_or(0.0), wind.unwrap_or(0.4 + 0.4 * r)]
+    });
+    if now.fixed != fixed {
+        now.fixed = fixed;
     }
 }
 
@@ -680,7 +707,7 @@ fn look(
     hands.force_ads = has("ads");
     if let Some(name) = val("hold") {
         // By its name in the code (`hold=ak74m`), conjured up if need be.
-        if let Some(id) = item(name).filter(|i| WEAPONS.contains(i)) {
+        if let Some(id) = item(name).filter(|i| crate::items::GUNS.contains(i) || matches!(i, ItemId::Hatchet | ItemId::Pickaxe)) {
             if inv.first_of(id).is_none() {
                 let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
                 // (No room for yet another: this one instead of the last.)

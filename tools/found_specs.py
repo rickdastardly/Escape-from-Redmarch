@@ -114,3 +114,6 @@ PARTS = {
     "MicroDot": ("ak12", ["part/MicroDot"], (0.098, 0.0785)),
     "PistolLight": ("m9", ["part/PistolLight"], (0.100, 0.0020)),
 }
+
+# The middle of a sight's glass above its mount, and how far out it goes.
+SEE_THROUGH = {"MicroDot": (0.0369, 0.0112)}

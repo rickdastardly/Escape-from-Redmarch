@@ -114,10 +114,11 @@ impl Tool {
     fn is(self, b: Blow) -> bool {
         use crate::weapons::HandKind as H;
         match (self, b) {
-            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov | H::Stechkin | H::M1911)) => true,
-            (Tool::Shotgun, Blow::Gun(H::Mr133 | H::Saiga12)) => true,
-            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74 | H::M4 | H::L85 | H::No4)) => true,
-            (Tool::Marksman, Blow::Gun(H::Slr | H::Vss)) => true,
+            (Tool::Pistol, Blow::Gun(k)) => k.is_handgun(),
+            // (Newer ones count as whatever they're most like.)
+            (Tool::Shotgun, Blow::Gun(k)) => matches!(k.like(), H::Mr133 | H::Saiga12),
+            (Tool::Rifle, Blow::Gun(k)) => matches!(k.like(), H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74 | H::M4 | H::L85 | H::No4),
+            (Tool::Marksman, Blow::Gun(k)) => matches!(k.like(), H::Slr | H::Vss | H::No4),
             (Tool::Blade, Blow::Blade) | (Tool::Blast, Blow::Blast) => true,
             _ => false,
         }

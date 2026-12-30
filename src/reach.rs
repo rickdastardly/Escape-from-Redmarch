@@ -166,7 +166,7 @@ fn brow(down: bool, t: f32, secs: f32) -> (Vec3, Quat, f32) {
 
 /// The hand that comes up when there isn't one on a gun.
 #[derive(Component)]
-struct FreeHand;
+pub struct FreeHand;
 
 pub struct ReachPlugin;
 

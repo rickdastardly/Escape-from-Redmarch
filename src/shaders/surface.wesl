@@ -10,6 +10,11 @@ import bevy_pbr::render::pbr_bindings;
 import bevy_pbr::render::mesh_view_bindings::view;
 
 @if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+
+@if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
     deferred::functions::deferred_output,
@@ -19,6 +24,16 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+/// The weather (src/weather.rs), packed into the frame count: how wet it is, how windy and how hard
+/// it's raining.
+fn weather() -> vec3<f32> {
+    let w = globals.frame_count;
+    return vec3<f32>(f32((w >> 8u) & 255u), f32((w >> 16u) & 255u), f32(w >> 24u)) / 255.0;
+}
 
 struct Wear {
     // rgb: what grime multiplies the colour by. a: how much of it there is, 0..1.
@@ -266,6 +281,30 @@ fn lay(uv: vec2<f32>, slope: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: vec3<f3
     return laid;
 }
 
+/// Rings spreading on standing water where drops land: how far it tips the surface.
+fn rings(p: vec2<f32>, hard: f32, away: f32) -> vec2<f32> {
+    let close = 1.0 - smoothstep(6.0, 15.0, away);
+    if (hard < 0.02 || close <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    var tip = vec2<f32>(0.0);
+    for (var i = 0; i < 3; i++) {
+        let q = p * (3.1 + f32(i) * 0.9) + vec2<f32>(f32(i) * 17.3, f32(i) * 5.9);
+        let cell = floor(q);
+        let beat = globals.time * 1.15 + hash2(cell + f32(i) * 31.0) * 9.0;
+        let r = hash2(cell + floor(beat) * vec2<f32>(3.7, 1.9));
+        if (r > 0.15 + 0.85 * hard) {
+            continue;
+        }
+        let o = q - cell - 0.5 - (vec2<f32>(r, fract(r * 7.7)) - 0.5) * 0.3;
+        let age = fract(beat);
+        let d = length(o);
+        let wave = (d - age * 0.34) * 26.0;
+        tip += o / max(d, 0.02) * sin(wave) * exp(-wave * wave * 0.12) * (1.0 - age) * smoothstep(0.5, 0.36, d);
+    }
+    return tip * 0.16 * close;
+}
+
 @fragment
 fn fragment(
     mesh_in: VertexOutput,
@@ -369,6 +408,8 @@ fn fragment(
     var dirt = smoothstep(0.45, 0.85, 1.0 - tone) * wear.grime.a;
     // Rain streaks: walls only.
     var streak = select(smoothstep(0.25, 0.9, big.g) * wear.size.w, 0.0, level);
+    // How far the rain has got down a wall: in runs from the top, and splashed up from the ground.
+    var driven = 0.0;
 @if(VERTEX_UVS_B) {
     // A wall gets dirty from its ends: soot and rain down from the eaves in runs as wide as the
     // drips that made them, and mud splashed up from the ground, green where it never dries.
@@ -385,6 +426,8 @@ fn fragment(
         let mud = mix(vec3<f32>(0.50, 0.44, 0.36), vec3<f32>(0.40, 0.45, 0.30), smoothstep(0.45, 0.7, lumps(vec2<f32>(p.x * 0.4, 11.0))));
         albedo *= mix(vec3<f32>(1.0), mud, splash * 0.85);
         rough = saturate(rough + splash * 0.08);
+        let reached = lumps(vec2<f32>(p.x * 0.9, p.y * 0.22)) * 0.55 + lumps(vec2<f32>(p.x * 3.7 + 5.0, p.y * 0.35)) * 0.25 + 0.28 * splash;
+        driven = smoothstep(0.30, 0.62, reached);
     }
 }
     if (surface.road.w > 0.5 && surface.road.w < 1.5) {
@@ -437,7 +480,10 @@ fn fragment(
 
     // Standing water on level ground: flat, dark and mirror-smooth, with a damp rim.
     let dip = big.b * 0.6 + small.b * 0.4;
-    let edge = 1.0 - wear.ground.y;
+    // (0.35 is an ordinary damp day, which is what the shares of puddles are given for.)
+    let sky = weather();
+    let soak = (sky.x - 0.35) / 0.65;
+    let edge = 1.0 - wear.ground.y * (1.0 + 0.75 * soak);
     let up = smoothstep(0.96, 0.995, ng.y) * step(0.001, wear.ground.y);
     let damp = smoothstep(edge - 0.22, edge, dip) * up * wear.ground.w;
     let water = smoothstep(edge - 0.015, edge + 0.045, dip) * up;
@@ -447,6 +493,22 @@ fn fragment(
     // there. (Bumps under a mirror finish would sparkle.)
     let film = smoothstep(edge - 0.12, edge - 0.02, dip) * up;
     n = normalize(mix(n, ng, max(film, damp * 0.4)));
+    if (soak > 0.0) {
+        // In the rain it's wet all over, puddles or no puddles; roofs too.
+        let roof = step(0.5, surface.road.w) * step(surface.road.w, 1.5) * step(0.3, ng.y);
+        let all = soak * max(up, roof) * (1.0 - water);
+        // (Never quite evenly: it dries on the high spots and lies in the low ones.)
+        let lies = all * mix(0.72, 1.0, smoothstep(0.35, 0.60, dip));
+        albedo *= mix(1.0, 0.58, lies * (1.0 - damp * 0.7));
+        rough = mix(rough, min(rough, 0.30), lies * 0.85);
+        n = normalize(mix(n, ng, lies * 0.5));
+        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.55), lies);
+        let wall = soak * driven;
+        albedo *= mix(1.0, 0.66, wall);
+        rough = mix(rough, min(rough, 0.62), wall * 0.7);
+        let tip = rings(wp.xz, sky.z, distance(wp, view.world_position.xyz)) * max(water, film * 0.4);
+        n = normalize(n + vec3<f32>(tip.x, 0.0, tip.y));
+    }
 
     pbr_input.material.base_color = vec4<f32>(albedo, pbr_input.material.base_color.a);
     pbr_input.material.perceptual_roughness = rough;

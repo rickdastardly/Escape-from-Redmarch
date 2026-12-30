@@ -8,7 +8,7 @@ use crate::{
     UiMode, fonts,
     gun_anim::{Doing, doing},
     hud::shadow,
-    items::{Inventory, Item, ItemId},
+    items::{Inventory, Item},
     player::Player,
     settings::{Action, Binds, key_name},
     weapons::{HandKind, Hands},
@@ -144,13 +144,13 @@ fn setup(mut commands: Commands) {
 
 /// Guns whose bolt or slide stays back on an empty magazine: you can see they're done.
 fn stays_open(k: HandKind) -> bool {
-    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 | HandKind::Slr)
+    k.is_handgun() || k.like() == HandKind::Slr
 }
 
 /// What the line at the bottom says, if anything.
 fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'static str) -> Option<(String, Color)> {
     let round = it.round().map_or("round", |r| r.def().short);
-    let shells = h.kind == HandKind::Mr133;
+    let shells = h.kind.loose();
     let busy = match doing(h).0 {
         Doing::Swap { fast: true, .. } => "Quick reload",
         Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat => "Reloading",
@@ -240,7 +240,7 @@ fn show(
         let (want, tint) = match s {
             Say::Name => (if cap.is_some() { it.id.def().short.to_string() } else { it.id.def().name.to_string() }.to_uppercase(), PALE),
             Say::Calibre => (cap.and_then(|_| it.round()).map_or(String::new(), |r| r.def().short.into()), DIM),
-            Say::Mode => (if it.id == ItemId::Mr133 { "PUMP" } else if it.id == ItemId::No4 { "BOLT" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
+            Say::Mode => (if hands.kind.pump() { "PUMP" } else if hands.kind.bolt() { "BOLT" } else if hands.kind.breaks() { "BREAK" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
             Say::Zero => (format!("{:.0} m", hands.zeroed()), DIM),
             Say::Count if hands.jam => ("JAM".into(), RED),
             Say::Count if !look => (String::new(), PALE),
@@ -286,7 +286,7 @@ mod tests {
     fn it_says_what_matters_most() {
         let key = |a: Action| if a == Action::Reload { "R" } else { "T" };
         let mut h = Hands { kind: HandKind::Rifle, ..default() };
-        let mut ak = Item::loaded(ItemId::Rifle, 20);
+        let mut ak = Item::loaded(crate::items::ItemId::Rifle, 20);
         assert_eq!(note(&h, &ak, 30, false, key), None);
         h.seen = 1.0;
         assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "7.62 in the chamber");

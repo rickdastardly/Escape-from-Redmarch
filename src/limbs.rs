@@ -20,6 +20,7 @@ use crate::{
     health::Part,
     items::LootBox,
     physics::Colliders,
+    ragdoll::{Blow, Doll},
     spring::Spring,
     terrain::Terrain,
     weapons::HandKind,
@@ -55,14 +56,14 @@ pub const BONES: [(&str, usize); N] = [
     ("Bip01 R Foot", 20),
     ("Bip01 R Toe0", 21),
 ];
-const PELVIS: usize = 1;
-const SPINE1: usize = 3;
+pub const PELVIS: usize = 1;
+pub const SPINE1: usize = 3;
 pub const SPINE2: usize = 4;
-const NECK: usize = 5;
+pub const NECK: usize = 5;
 pub const HEAD: usize = 6;
 /// Upper arms and thighs, left then right. The rest of each limb follows on.
-const ARM: [usize; 2] = [8, 12];
-const LEG: [usize; 2] = [15, 19];
+pub const ARM: [usize; 2] = [8, 12];
+pub const LEG: [usize; 2] = [15, 19];
 /// The skeleton is in centimetres.
 const CM: f32 = 0.01;
 
@@ -134,12 +135,12 @@ impl Skeleton {
         self.at[i].1
     }
 
-    fn set_rot(&mut self, i: usize, r: Quat) {
+    pub fn set_rot(&mut self, i: usize, r: Quat) {
         self.local[i].0 = (self.above(i).0.0.inverse() * r).normalize();
         self.settle(i);
     }
 
-    fn set_pos(&mut self, i: usize, p: Vec3) {
+    pub fn set_pos(&mut self, i: usize, p: Vec3) {
         let (up, unit) = self.above(i);
         self.local[i].1 = up.0.inverse() * (p - up.1) / unit;
         self.settle(i);
@@ -948,6 +949,21 @@ pub struct Limbs {
     /// How they had themselves while they were still up, and how long they've been going down.
     last: [Bone; N],
     gone: f32,
+    /// They've been seen moving, so `last` is how they really are.
+    seen: bool,
+    /// Falling, or lying where they fell.
+    doll: Option<Box<Fallen>>,
+}
+
+/// Somebody who's gone down (ragdoll.rs), how they were as it happened, and what's round them.
+struct Fallen {
+    doll: Doll,
+    first: Skeleton,
+    root: Vec3,
+    turn: Quat,
+    about: Vec<crate::physics::Collider>,
+    /// Seconds until what's round them is looked at again.
+    due: f32,
 }
 
 /// How long it takes a body to give up what it was doing and fall.
@@ -970,6 +986,11 @@ fn forge(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
 }
 
 impl Limbs {
+    /// They fall by themselves, and no clip's wanted for it.
+    pub fn falls(&self) -> bool {
+        self.seen
+    }
+
     /// Find the bones of a body that has just loaded. `up` is each entity's parent.
     pub fn find(scav: Entity, names: impl Iterator<Item = (Entity, String)>, place: impl Fn(Entity) -> Option<(Option<Entity>, Transform)>) -> Option<Self> {
         let mut bones = [Entity::PLACEHOLDER; N];
@@ -989,7 +1010,7 @@ impl Limbs {
             e = up?;
         }
         let motion = Motion { clock: scav.index_u32() as f32 * 7.31 % 60.0, ..default() };
-        Some(Self { bones, base: (at.rotation, at.translation), motion, felt: (0, 0), since: 9.0, still: true, tool: None, last: [(Quat::IDENTITY, Vec3::ZERO); N], gone: LETS_GO })
+        Some(Self { bones, base: (at.rotation, at.translation), motion, felt: (0, 0), since: 9.0, still: true, tool: None, last: [(Quat::IDENTITY, Vec3::ZERO); N], gone: LETS_GO, seen: false, doll: None })
     }
 }
 
@@ -1087,7 +1108,7 @@ impl Plugin for LimbsPlugin {
 
 /// How far a gun comes back into the shoulder.
 fn shove(kind: HandKind) -> f32 {
-    match kind {
+    match kind.like() {
         HandKind::Mr133 | HandKind::Saiga12 => 0.075,
         k if k.is_handgun() => 0.040,
         HandKind::Vss => 0.022,
@@ -1096,8 +1117,44 @@ fn shove(kind: HandKind) -> f32 {
 }
 
 /// The middle of the head: the bone's at the bottom of it.
-fn skull(sk: &Skeleton) -> Vec3 {
+pub fn skull(sk: &Skeleton) -> Vec3 {
     sk.pos(HEAD) + (sk.pos(HEAD) - sk.pos(NECK)).normalize_or(Vec3::Y).lerp(Vec3::Y, 0.5) * 0.09
+}
+
+/// Somebody dead falls, or goes on lying there. Says where their middle has got to.
+fn go_down(l: &mut Limbs, s: &Scav, root: &Transform, who: Entity, terrain: &Terrain, colliders: &Colliders, bones: &mut Query<(&mut Transform, Option<&mut Visibility>), Without<Scav>>, dt: f32) -> Option<Vec3> {
+    let turn = Quat::from_rotation_y(s.yaw);
+    let (base, last) = (l.base, l.last);
+    let f = l.doll.get_or_insert_with(|| {
+        let first = Skeleton::new(base, last);
+        let (from, hard, part) = s.blow();
+        let way = (root.translation + Vec3::Y * 1.2 - from).normalize_or_zero();
+        let blow = Blow { way, hard, part };
+        let doll = Doll::new(&first, root.translation, turn, s.moving(), blow, who.index_u32() as f32 * 1.37 + s.yaw);
+        Box::new(Fallen { doll, first, root: root.translation, turn, about: Vec::new(), due: 0.0 })
+    });
+    if f.doll.done() {
+        return None;
+    }
+    f.due -= dt;
+    if f.due <= 0.0 {
+        f.due = 0.2;
+        f.about = crate::ragdoll::about(f.doll.middle(), colliders);
+    }
+    let about = &f.about;
+    f.doll.step(dt, &|p, r| crate::ragdoll::out_of(p, r, terrain, about));
+    // The spot you search them at goes with them.
+    let mid = f.doll.middle();
+    let floor = terrain.height(mid.x, mid.z);
+    let floor = colliders.floor_under(Vec3::new(mid.x, mid.y + 0.2, mid.z), 0.2, 0.1).map_or(floor, |y| y.max(floor));
+    let at = Vec3::new(mid.x, floor.min(mid.y), mid.z);
+    let sk = f.doll.pose(&f.first, f.root, f.turn, at, turn);
+    for (e, (r, t)) in l.bones.iter().zip(sk.local).skip(1) {
+        if let Ok((mut b, _)) = bones.get_mut(*e) {
+            (b.rotation, b.translation) = (r, t);
+        }
+    }
+    Some(at)
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1107,16 +1164,25 @@ fn move_bodies(
     time: Res<Time>,
     terrain: Res<Terrain>,
     colliders: Res<Colliders>,
-    mut scavs: Query<(Entity, &Transform, &mut Scav, &mut HeldGun, Option<&mut Limbs>, Option<&crate::ai::ScavRig>, Option<&LootBox>)>,
+    mut scavs: Query<(Entity, &mut Transform, &mut Scav, &mut HeldGun, Option<&mut Limbs>, Option<&crate::ai::ScavRig>, Option<&LootBox>)>,
     mut others: Query<(&mut Transform, Option<&mut Visibility>), Without<Scav>>,
     (children, parts): (Query<&Children>, Query<&crate::gun_anim::TheirPart>),
 ) {
     let dt = time.delta_secs();
-    for (who, root, mut s, mut held, limbs, rig, body) in &mut scavs {
+    for (who, mut root, mut s, mut held, limbs, rig, body) in &mut scavs {
         if s.dead {
-            held.fall(root, &s, body, &terrain, &mut others, dt);
+            held.fall(&root, &s, body, &terrain, &mut others, dt);
+            if let Some(mut l) = limbs {
+                if l.seen {
+                    if let Some(at) = go_down(&mut l, &s, &root, who, &terrain, &colliders, &mut others, dt) {
+                        *root = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(s.yaw));
+                    }
+                    continue;
+                }
             // They go down from however they were standing, not from the way the clip begins.
-            if let Some(mut l) = limbs.filter(|l| l.gone < LETS_GO) {
+                if l.gone >= LETS_GO {
+                    continue;
+                }
                 l.gone += dt;
                 let k = crate::terrain::smoothstep(0.0, LETS_GO, l.gone);
                 let l = &*l;
@@ -1151,7 +1217,7 @@ fn move_bodies(
                 (t.rotation, t.translation) = sk.local[i];
             }
         }
-        (l.last, l.gone) = (sk.local, 0.0);
+        (l.last, l.gone, l.seen) = (sk.local, 0.0, true);
         let turn = Quat::from_rotation_y(s.yaw);
         let at = Transform { translation: root.translation + turn * gun.1, rotation: turn * gun.0, ..default() };
         s.muzzle = Some(at.transform_point(crate::ai::muzzle(s.weapon, &s.mods)));
@@ -1196,7 +1262,7 @@ fn move_bodies(
         // The bolt flies back with each shot, and the magazine goes with the hand that has it.
         l.since = if c.shot.is_some() { 0.0 } else { l.since + dt };
         let works = if c.hold == Hold::Reload { crate::gun_anim::by_hand(kind, c.reload) } else { None };
-        let cycling = l.since < if kind == HandKind::Mr133 { 0.7 } else { 0.12 };
+        let cycling = l.since < if kind.pump() { 0.7 } else if kind.bolt() { 1.0 } else { 0.12 };
         if works.is_none() && !cycling && l.still {
             continue;
         }
@@ -1318,6 +1384,65 @@ mod tests {
             Bit { clip: "carry_run", cue: Cue { step: false, hold: Hold::Carry, carry: (Vec3::new(0.13, -0.17, -0.25), 0.95, 0.35), ..aim }, ..bit(1.5, Vec2::new(0.0, 4.2)) },
             bit(1.2, Vec2::new(0.8, 1.2)),
         ]
+    }
+
+    /// Shot standing, running, kneeling and on a bank: they go down, stay in one piece, end up lying on
+    /// the ground and not in it, and stop.
+    #[test]
+    fn the_dead_fall_down() {
+        let clips = clips();
+        let mut out = std::env::var("FALLS").ok().map(|p| std::fs::File::create(p).unwrap());
+        let kneel = {
+            let mut last = None;
+            play(&[Bit { cue: Cue { crouch: true, step: true, hold: Hold::Aim, ..default() }, ..bit(1.2, Vec2::ZERO) }], 60.0, |_, _, sk, _, _| last = Some(sk.clone()));
+            last.unwrap()
+        };
+        let clip = |name: &str, t: f32| body(&clips.iter().find(|c| c.0 == name).unwrap().1, t);
+        let still = Vec3::ZERO;
+        let cases = [
+            ("front", clip("aim", 0.1), still, Vec3::Z, Part::Chest, 0.0),
+            ("back", clip("aim", 0.1), still, Vec3::NEG_Z, Part::Chest, 0.0),
+            ("head", clip("aim", 0.3), still, Vec3::Z, Part::Head, 0.0),
+            ("run", clip("carry_run", 0.2), Vec3::new(0.0, 0.0, -4.2), Vec3::X, Part::Chest, 0.0),
+            ("kneel", kneel, still, Vec3::new(0.6, 0.0, 0.8), Part::RightArm, 0.0),
+            ("bank", clip("aim", 0.2), still, Vec3::X, Part::LeftLeg, 0.45),
+        ];
+        for (name, first, going, way, part, slope) in cases {
+            for seed in 0..5 {
+                let ground = |x: f32| -x * slope;
+                let n = Vec3::new(slope, 1.0, 0.0).normalize();
+                let touch = |p: Vec3, r: f32| {
+                    let up = ground(p.x) + r - p.y;
+                    if up > 0.0 { p + n * up * n.y } else { p }
+                };
+                let mut doll = Doll::new(&first, Vec3::ZERO, Quat::IDENTITY, going, Blow { way, hard: 0.6, part }, seed as f32 * 3.7 + 1.0);
+                // The first picture's just how they stood.
+                let sk = doll.pose(&first, Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, Quat::IDENTITY);
+                for i in 0..N {
+                    assert!(sk.pos(i).distance(first.pos(i)) < 0.02 && sk.at[i].0.angle_between(first.at[i].0) < 0.05, "{name}: {} starts {:?}, was {:?}", BONES[i].0, sk.at[i], first.at[i]);
+                }
+                let (mut was, mut secs) = (sk, 0.0f32);
+                while !doll.done() {
+                    doll.step(1.0 / 60.0, &touch);
+                    secs += 1.0 / 60.0;
+                    let sk = doll.pose(&first, Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO, Quat::IDENTITY);
+                    for i in 0..N {
+                        let p = sk.pos(i);
+                        assert!(p.is_finite() && p.distance(was.pos(i)) < 0.22, "{name} {seed}, {secs:.2}: {} jumps from {} to {p}", BONES[i].0, was.pos(i));
+                        assert!(p.y > ground(p.x) - 0.06, "{name} {seed}, {secs:.2}: {} is under the ground at {p}", BONES[i].0);
+                    }
+                    if let Some(f) = out.as_mut().filter(|_| seed < 2 && (secs * 60.0).round() as i32 % 6 == 0) {
+                        let at: Vec<String> = (0..N).map(|i| sk.pos(i)).chain([skull(&sk)]).map(|p| format!("{:.3} {:.3} {:.3}", p.x, p.y, p.z)).collect();
+                        writeln!(f, "{name}{seed} {secs:.2} {}", at.join(" ")).unwrap();
+                    }
+                    was = sk;
+                }
+                let high = |i: usize| was.pos(i).y - ground(was.pos(i).x);
+                println!("{name} {seed}: {secs:.2} s, hips {:.2}, chest {:.2}, head {:.2}", high(PELVIS), high(SPINE2), high(HEAD));
+                assert!(secs < if slope > 0.0 { 6.1 } else { 4.0 }, "{name} {seed} is still going after {secs}");
+                assert!(high(PELVIS) < 0.32 && high(SPINE2) < 0.42 && high(HEAD) < 0.45, "{name} {seed} ends up propped");
+            }
+        }
     }
 
     /// A foot on the ground stays where it is; bodies don't jump; hands stay on the gun; knees

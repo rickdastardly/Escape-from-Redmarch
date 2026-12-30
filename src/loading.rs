@@ -43,18 +43,24 @@ fn shape(mag: ItemId) -> Option<Shape> {
         Mag545x45 => ak74(Some((Vec3::new(0.0, 0.0, -0.13), long))),
         SaigaMag => Shape { of: HandKind::Saiga12, ..ak74(None) },
         VityazMag => Shape { of: HandKind::Vityaz, top: Vec3::new(0.0, 0.031, -0.120), hold: Vec3::new(0.0, -0.085, -0.155), ..ak74(None) },
-        M4Mag => Shape { of: HandKind::M4, top: Vec3::new(0.0, 0.017, -0.092), hold: Vec3::new(0.0, -0.085, -0.130), ..ak74(None) },
-        No4Mag => Shape { of: HandKind::No4, top: Vec3::new(0.0, 0.030, -0.104), hold: Vec3::new(0.0, -0.030, -0.137), ..ak74(None) },
-        Mp5Mag => Shape { of: HandKind::Mp5, top: Vec3::new(0.0, 0.012, -0.105), hold: Vec3::new(0.0, -0.095, -0.135), ..ak74(None) },
-        SterlingMag => Shape { of: HandKind::Sterling, top: Vec3::new(-0.017, 0.031, -0.142), hold: Vec3::new(-0.115, 0.031, -0.170), ..ak74(None) },
-        M1911Mag => Shape { of: HandKind::M1911, node: "Magazine_", hold: Vec3::new(0.0, -0.060, 0.004), top: Vec3::new(0.0, 0.009, 0.004), long: None },
         StechkinMag => Shape { of: HandKind::Stechkin, node: "", hold: Vec3::new(0.0, -0.060, 0.004), top: Vec3::new(0.0, -0.020, 0.010), long: None },
         SlrMag20 => slr("Magazine_20"),
         SlrMag30 => slr("Magazine_30"),
         VssMag10 | VssMag20 => Shape { of: HandKind::Vss, node: "", hold: Vec3::new(0.0, -0.045, -0.145), top: Vec3::new(0.0, 0.016, -0.108), long: None },
         PistolMag => Shape { of: HandKind::Pistol, node: "", hold: PISTOL_GRIP + Vec3::new(0.0, -0.050, 0.005), top: PISTOL_GRIP + Vec3::new(0.0, 0.004, 0.014), long: None },
         MakarovMag => Shape { of: HandKind::Makarov, node: "", hold: Vec3::new(0.0, -0.055, 0.004), top: Vec3::new(0.0, -0.020, 0.010), long: None },
-        _ => return None,
+        _ => {
+            use crate::armoury::Feed;
+            let g = crate::armoury::magazine_of(mag)?;
+            let w = g.works();
+            let hold = match g.feed {
+                // (It lies on its side.)
+                _ if g.id == Sterling => Vec3::new(-0.110, 0.038, -0.125),
+                Feed::Grip { low, high } => Vec3::new(0.0, low.0 + 0.4 * (high.0 - low.0), 0.5 * (low.1 + high.1)),
+                _ => w.hold,
+            };
+            Shape { of: g.kind, node: "Magazine_", hold, top: w.top, long: None }
+        }
     })
 }
 
@@ -89,15 +95,22 @@ fn work(h: &Hands, p: &Pressing, inv: &Inventory) -> Option<Work> {
 
 /// What's being shown. It stays a moment after you stop, while the hands go down.
 #[derive(Resource, Default)]
-struct Showing {
+pub struct Showing {
     now: Option<Work>,
     up: f32,
     built: Option<ItemId>,
 }
 
+impl Showing {
+    /// Whose magazine it is: its model has to be there to copy it from.
+    pub fn gun(&self) -> HandKind {
+        self.now.filter(|w| self.built != Some(w.mag)).and_then(|w| shape(w.mag)).map_or(HandKind::Empty, |s| s.of)
+    }
+}
+
 /// The magazine with the left hand round it, the right hand, and the round it brings.
 #[derive(Component)]
-struct LeftHand;
+pub struct LeftHand;
 #[derive(Component)]
 struct RightHand;
 #[derive(Component)]

@@ -87,6 +87,8 @@ pub enum SfxKind {
     TreeCrack,
     TreeFall,
     Rubble,
+    /// Thunder: overhead, or rolling about the hills.
+    Thunder(bool),
     /// One of each sort, for the sliders in the settings.
     Sample(u8),
 }
@@ -142,6 +144,9 @@ struct Ambience {
 enum AmbienceKind {
     Wind,
     Crickets,
+    Rain,
+    /// It running off roofs and dripping from gutters, which is most of what you hear of it indoors.
+    Drips,
 }
 
 /// A fire or an engine: goes on as long as what makes it does.
@@ -321,23 +326,19 @@ fn report(gun: HandKind, loud: f32) -> (&'static str, f32) {
     match gun {
         // Anything with a suppressor on it, or built round one.
         k if loud < 50.0 && k.is_handgun() => ("weapons/shots/quiet_pistol", 1.0),
-        HandKind::Slr if loud < 50.0 => ("weapons/shots/quiet", 0.88),
+        HandKind::Slr | HandKind::Made(19..=25) if loud < 50.0 => ("weapons/shots/quiet", 0.88),
         _ if loud < 50.0 => ("weapons/shots/quiet", 1.0),
+        k if let Some(g) = crate::armoury::of(k) => g.sound,
         HandKind::Ak74m => ("weapons/shots/ak545", 1.0),
         // A longer barrel, a deeper note.
         HandKind::Rpk74 => ("weapons/shots/ak545", 0.92),
         HandKind::Saiga12 => ("weapons/shots/shotgun", 1.06),
         HandKind::Vityaz => ("weapons/shots/p38", 0.93),
-        HandKind::M4 => ("weapons/shots/ak545", 1.045),
         HandKind::L85 => ("weapons/shots/ak545", 0.99),
-        HandKind::Mp5 => ("weapons/shots/p38", 0.89),
-        HandKind::Sterling => ("weapons/shots/p38", 0.84),
-        HandKind::M1911 => ("weapons/shots/pm", 0.82),
         HandKind::Stechkin => ("weapons/shots/pm", 1.07),
         // The short barrel's sharper and nastier.
         HandKind::Aks74u => ("weapons/shots/ak545", 1.09),
         HandKind::Slr => ("weapons/shots/l1a1", 1.0),
-        HandKind::No4 => ("weapons/shots/l1a1", 0.93),
         HandKind::Mr133 => ("weapons/shots/shotgun", 1.0),
         HandKind::Pistol => ("weapons/shots/p38", 1.0),
         HandKind::Makarov => ("weapons/shots/pm", 1.0),
@@ -444,6 +445,10 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
             SfxKind::TreeCrack => Play { near: 12.0, ..Play::new("world/tree", "crack", 1.0) },
             SfxKind::TreeFall => Play { near: 16.0, ..Play::new("world/tree", "fall", 1.0) },
             SfxKind::Rubble => Play { near: 8.0, ..Play::new("world/tree", "rubble", 0.9) },
+            SfxKind::Thunder(near) => {
+                let shut = s.ears.indoors;
+                Play::new("thunder", if near { "near" } else { "far" }, if near { 0.95 } else { 0.75 } * (1.0 - 0.35 * shut)).dull(OPEN * (900.0 / OPEN).powf(shut))
+            }
             SfxKind::Clang => Play::new("impacts/metal", "", 0.9),
             SfxKind::Skill => Play::new("ui", "skill", 0.8),
             SfxKind::Level => Play::new("ui", "level", 1.0),
@@ -474,7 +479,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
 fn works(gun: HandKind) -> &'static str {
     match gun {
         k if k.is_handgun() => "weapons/foley/pistol",
-        HandKind::Mr133 => "weapons/foley/shotgun",
+        k if matches!(k.like(), HandKind::Mr133) => "weapons/foley/shotgun",
         _ => "weapons/foley/rifle",
     }
 }
@@ -484,8 +489,8 @@ fn handling(mut s: Speaker, hands: Res<Hands>, players: Query<&Player>, mut was:
     let since = players.single().map_or(10.0, |p| p.since_shot);
     let (doing, u) = crate::gun_anim::doing(&hands);
     // The pump or the bolt after a shot goes by the clock, in seconds.
-    let pump = doing == Doing::Nothing && hands.kind == HandKind::Mr133 && since < 0.8;
-    let round = doing == Doing::Nothing && hands.kind == HandKind::No4 && since < 1.2;
+    let pump = doing == Doing::Nothing && hands.kind.pump() && since < 0.8;
+    let round = doing == Doing::Nothing && hands.kind.bolt() && since < 1.2;
     let (key, u) = if pump || round { (None, since) } else { (Some(doing), u) };
     let cues: Vec<(f32, &str, f32)> = if pump {
         vec![(0.27, "bolt_back", 0.75), (0.47, "bolt_home", 0.8)]
@@ -622,10 +627,10 @@ fn scav_footsteps(mut s: Speaker, players: Query<&Player>, body: Res<crate::heal
 // What goes on and on
 
 /// Wind, always; crickets at night. Both are out of doors, and sound it from inside.
-fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<Assets<Voice>>, clock: Res<DayClock>, ears: Res<Ears>, (master, settings): (Res<GlobalVolume>, Res<Settings>), mut q: Query<(&Ambience, Option<&mut AudioSink>)>) {
+fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<Assets<Voice>>, (clock, out): (Res<DayClock>, Res<crate::weather::Elements>), ears: Res<Ears>, (master, settings): (Res<GlobalVolume>, Res<Settings>), mut q: Query<(&Ambience, Option<&mut AudioSink>)>) {
     if q.is_empty() && bank.ready() {
         let mut rng = StdRng::seed_from_u64(1);
-        for (kind, take) in [(AmbienceKind::Wind, "wind"), (AmbienceKind::Crickets, "crickets")] {
+        for (kind, take) in [(AmbienceKind::Wind, "wind"), (AmbienceKind::Crickets, "crickets"), (AmbienceKind::Rain, "rain"), (AmbienceKind::Drips, "drips")] {
             let Some(clip) = bank.pick("ambience", take, &mut rng) else { continue };
             let knobs = Knobs::new(0.0, OPEN);
             let voice = voices.add(Voice { clip, pitch: 1.0, wait: 0.0, room: 0.0, looped: true, knobs: knobs.clone() });
@@ -635,12 +640,15 @@ fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<A
     let night = clock.is_night() as u8 as f32;
     for (a, sink) in &mut q {
         let want = match a.kind {
-            AmbienceKind::Wind => 0.75 + 0.2 * night,
-            AmbienceKind::Crickets => 0.55 * night,
+            AmbienceKind::Wind => 0.6 + 0.2 * night + 0.4 * out.wind,
+            AmbienceKind::Crickets => 0.55 * night * (1.0 - (out.rain * 3.0).min(1.0)),
+            AmbienceKind::Rain => 1.5 * out.rain.powf(0.6),
+            AmbienceKind::Drips => (0.35 + 0.75 * ears.indoors) * out.rain.sqrt().max(0.5 * ((out.wet - 0.6) / 0.4).max(0.0)),
         };
         // (It comes up over a second or two, not at once.)
-        let gain = a.knobs.gain() + (want * settings.mix[2] * (1.0 - 0.6 * ears.indoors) - a.knobs.gain()) * 0.02;
-        a.knobs.set(gain, (OPEN * (650.0 / OPEN).powf(ears.indoors)).min(ears.cutoff()));
+        let shut = if a.kind == AmbienceKind::Drips { 0.25 * ears.indoors } else { ears.indoors };
+        let gain = a.knobs.gain() + (want * settings.mix[2] * (1.0 - 0.6 * shut) - a.knobs.gain()) * 0.02;
+        a.knobs.set(gain, (OPEN * (650.0 / OPEN).powf(shut)).min(ears.cutoff()));
         // The volume setting is read when a sound starts, and these started long ago.
         if let Some(mut sink) = sink {
             if master.is_changed() {
@@ -780,8 +788,6 @@ fn unheard(mut commands: Commands, time: Res<Time<Real>>, mut wait: Local<f32>, 
 mod tests {
     use super::*;
 
-    const GUNS: [HandKind; 18] = [HandKind::L85, HandKind::No4, HandKind::M4, HandKind::Mp5, HandKind::Sterling, HandKind::M1911, HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
-
     fn files(folder: &str, take: &str) -> usize {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio").join(folder);
         std::fs::read_dir(&dir).map_or(0, |d| d.flatten().filter(|f| f.file_name().to_string_lossy().starts_with(take)).count())
@@ -789,15 +795,15 @@ mod tests {
 
     #[test]
     fn every_gun_has_its_recordings() {
-        for g in GUNS {
+        for g in crate::items::GUNS.into_iter().map(HandKind::from_item) {
             for loud in [20.0, 130.0] {
                 let (folder, _) = report(g, loud);
                 assert!(files(folder, "own") > 1, "{folder} own");
-                assert!(loud < 50.0 || files(folder, "near") > 1, "{folder} near");
+                assert!(loud < 50.0 || folder.ends_with("quiet") || files(folder, "near") > 1, "{folder} near");
                 assert!(folder.ends_with("pistol") || files(folder, "far") > 1, "{folder} far");
             }
             for doing in [Doing::Swap { dry: true, fast: false }, Doing::Swap { dry: false, fast: true }, Doing::Look, Doing::Chamber, Doing::Out, Doing::Seat, Doing::Rack, Doing::Cycle, Doing::Strip, Doing::Wrench, Doing::Shells(3.0)] {
-                if (g == HandKind::Mr133) != matches!(doing, Doing::Shells(_)) && !matches!(doing, Doing::Look | Doing::Chamber | Doing::Rack) {
+                if g.loose() != matches!(doing, Doing::Shells(_)) && !matches!(doing, Doing::Look | Doing::Chamber | Doing::Rack) {
                     continue;
                 }
                 let c = moments(g, doing);

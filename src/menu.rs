@@ -583,7 +583,7 @@ fn row_hint(row: Row) -> &'static str {
         Row::Shadows => "A big cost on older cards. The last one reaches right across a town",
         Row::Post => "TAA is smooth, FXAA is cheaper",
         Row::Textures => "4K wants 6 GB of video memory",
-        Row::Sky => "Whether every day is clear, every day is overcast, or it changes from one day to the next",
+        Row::Sky => "Whether every day is clear, every day is overcast, or it changes: sun, cloud, mist, rain and storms",
         Row::Occlusion => "Soft shade in corners and under things",
         Row::Reflections => "Puddles and wet roads mirror the street",
         Row::Fog => "Light shafts and ground mist",
@@ -951,11 +951,11 @@ fn last_game(root: &mut ChildSpawnerCommands, card: impl Bundle, l: &crate::save
 
 /// The people whose work this is made with (the full list, with links, is CREDITS.md).
 const CREDITS: [(&str, &str); 7] = [
-    ("GUNS (SKETCHFAB, CC-BY 4.0)", "suspensy, FJH, SpatialNeglect, VITALIY MARUSEV, Artem Goyko, FractalStructure"),
+    ("GUNS (SKETCHFAB, CC-BY 4.0)", "suspensy, FJH, SpatialNeglect, VITALIY MARUSEV, Artem Goyko, FractalStructure, MrM0lten, michaelkarel, 94Zazen, skaveria, kutejnikov, egorbelous, jeandiz, johanpindeville, hungdo, warkarma, white-horse, ImaGeniusMan, Siedh, skaf13, lightningocelot, rwroclav, dmovwge, BryanSanchinolo, Sky_Hunter, frankestudios71, rivetech, vipinsanil4, Frostoise, r4m, Pepego, NayoSkumfuk, ELIZION, WillyG99"),
     ("GEAR, HANDS, VEHICLES AND STREET (SKETCHFAB, CC-BY 4.0)", "TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, britdawgmasterfunk, Pieter Ferreira, bobeer, Rashad Ibrahimli, ROH3D, Renafox, sergeilihandristov, Colin.Greenall"),
     ("PEOPLE", "Microsoft Rocketbox (MIT)"),
     ("TEXTURES AND SKY", "Poly Haven and ambientCG (CC0)"),
-    ("SOUND (CC0)", "Free Firearm Sound Library by Ben Jaszczak, Kenney, Warfork, rubberduck, garsipal"),
+    ("SOUND (CC0)", "Free Firearm Sound Library by Ben Jaszczak, Kenney, Warfork, rubberduck, garsipal, Freesound"),
     ("SKILL ICONS", "Lorc, Delapouite and others, game-icons.net (CC-BY 3.0)"),
     ("VOICES, TYPE, ENGINE", "VCTK Corpus (CC-BY-4.0), Chatterbox (MIT), Barlow (SIL OFL), Bevy (MIT)"),
 ];

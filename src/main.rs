@@ -42,6 +42,7 @@ mod fabric;
 mod faults;
 mod felling;
 mod figure;
+mod finds;
 mod finish;
 mod flag;
 mod fire;
@@ -56,6 +57,7 @@ mod ground;
 mod gun_anim;
 mod gun_hud;
 mod gunfeel;
+mod armoury;
 mod arsenal;
 mod guns;
 mod haven;
@@ -70,6 +72,7 @@ mod hud;
 mod icons;
 mod inventory_ui;
 mod items;
+mod kit;
 mod journal;
 mod menu;
 mod minimap;
@@ -121,6 +124,9 @@ mod line;
 mod loading;
 mod locks;
 mod mags;
+mod marking;
+mod ragdoll;
+mod weather;
 mod market;
 mod dry_run;
 mod monkey;
@@ -388,7 +394,7 @@ fn main() {
         .add_plugins((bench::BenchPlugin, (optics::OpticsPlugin, daze::DazePlugin), trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, (market::MarketPlugin, shoppers::ShoppersPlugin)), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin, ((salvage::SalvagePlugin, sparks::SparksPlugin), ledger::LedgerPlugin, jobs::JobsPlugin, chiefs::ChiefsPlugin, night::NightPlugin, trips::TripsPlugin, forays::ForaysPlugin, board::BoardPlugin)), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, uses::UsesPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
-        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, finish::FinishPlugin, fabric::FabricPlugin, scans::ScansPlugin, devview::DevViewPlugin))
+        .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, (finish::FinishPlugin, marking::MarkingPlugin, weather::WeatherPlugin), fabric::FabricPlugin, scans::ScansPlugin, devview::DevViewPlugin))
         .add_plugins((fonts::FontsPlugin, settings::SettingsPlugin, menu::MenuPlugin, voice::VoicePlugin, cinema::CinemaPlugin, (story::StoryPlugin, errands::ErrandsPlugin), journal::JournalPlugin, shelter::ShelterPlugin, trailer::TrailerPlugin))
         .add_plugins((memreport::MemReportPlugin, safety::SafetyPlugin, smooth::SmoothPlugin, steady::SteadyPlugin, monkey::MonkeyPlugin, coop::CoopPlugin, share::SharePlugin, raid::RaidPlugin));
     #[cfg(feature = "referee")]

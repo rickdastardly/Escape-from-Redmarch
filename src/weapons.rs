@@ -24,7 +24,7 @@ use bevy::{
 use rand::Rng;
 use std::f32::consts::PI;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum HandKind {
     Empty,
     /// The modular AKM (guns.rs).
@@ -51,6 +51,8 @@ pub enum HandKind {
     Sterling,
     M1911,
     Stechkin,
+    /// One of the newer ones, by its place in armoury.rs.
+    Made(u8),
 }
 
 impl HandKind {
@@ -69,21 +71,49 @@ impl HandKind {
             ItemId::Rpk74 => HandKind::Rpk74,
             ItemId::Saiga12 => HandKind::Saiga12,
             ItemId::Vityaz => HandKind::Vityaz,
-            ItemId::M4 => HandKind::M4,
             ItemId::L85 => HandKind::L85,
-            ItemId::No4 => HandKind::No4,
-            ItemId::Mp5 => HandKind::Mp5,
-            ItemId::Sterling => HandKind::Sterling,
-            ItemId::M1911 => HandKind::M1911,
             ItemId::Stechkin => HandKind::Stechkin,
-            _ => HandKind::Empty,
+            id => crate::armoury::find(id).map_or(HandKind::Empty, |g| g.kind),
         }
     }
     pub fn is_gun(self) -> bool {
         !matches!(self, HandKind::Empty | HandKind::Hatchet | HandKind::Pickaxe)
     }
     pub fn is_handgun(self) -> bool {
-        matches!(self, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911)
+        match self {
+            HandKind::Made(_) => crate::armoury::of(self).is_some_and(|g| g.pistol()),
+            _ => matches!(self, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911),
+        }
+    }
+    /// The older gun a newer one is most like, for whatever goes by what sort of gun it is.
+    pub fn like(self) -> Self {
+        match self {
+            HandKind::Made(_) => crate::armoury::of(self).map_or(self, |g| g.like),
+            k => k,
+        }
+    }
+    fn action(self) -> crate::armoury::Action {
+        crate::armoury::of(self).map_or(if self == HandKind::Mr133 { crate::armoury::Action::Pump } else { crate::armoury::Action::Itself }, |g| g.action)
+    }
+    /// Worked by its fore-end after each shot.
+    pub fn pump(self) -> bool {
+        self.action() == crate::armoury::Action::Pump
+    }
+    /// Worked by its bolt.
+    pub fn bolt(self) -> bool {
+        self.action() == crate::armoury::Action::Bolt
+    }
+    /// Opened like a door.
+    pub fn breaks(self) -> bool {
+        self.action() == crate::armoury::Action::Break
+    }
+    /// Fed by hand and not by magazine: shell by shell, or a clip at a time.
+    pub fn loose(self) -> bool {
+        self == HandKind::Mr133 || crate::armoury::of(self).is_some_and(|g| g.loose())
+    }
+    /// How many rounds go in at a push.
+    pub fn clip(self) -> u16 {
+        crate::armoury::of(self).map_or(1, |g| if let crate::armoury::Feed::Top { clip, .. } = g.feed { clip } else { 1 })
     }
 }
 
@@ -128,15 +158,17 @@ pub struct GunStats {
     pub zeros: &'static [f32],
 }
 
-const RIFLE_ZEROS: &[f32] = &[50.0, 100.0, 200.0, 300.0, 400.0];
+pub const RIFLE_ZEROS: &[f32] = &[50.0, 100.0, 200.0, 300.0, 400.0];
+pub const SMG_ZEROS: &[f32] = &[25.0, 50.0, 100.0];
 
-const BASE: GunStats = GunStats {
+pub const BASE: GunStats = GunStats {
     interval: 0.14, barrel: 1.0, spread_hip: 1.9, spread: 0.14, rise: 1.35, drift: 0.1, wander: 0.35, reload: 1.8, ads_fov: 60.0, ergo: 86.0, ads_time: 0.17, shove: 0.016, flip: 3.6, auto: false,
     pellet_spread: 0.0, per_shell: 0.0, length: 0.55, heft: 0.525, loud: 95.0, zeros: &[25.0],
 };
 
 pub fn gun(kind: HandKind) -> GunStats {
     handled(match kind {
+        k if let Some(g) = crate::armoury::of(k) => g.stats,
         // AKM, 7.62x39, 600 rpm: hits hard, climbs hard.
         HandKind::Rifle => GunStats { interval: 0.1, spread_hip: 2.4, spread: 0.06, rise: 0.82, drift: 0.16, wander: 0.26, reload: 2.7, ads_fov: 50.0, ergo: 50.0, shove: 0.024, flip: 1.35, auto: true, length: 0.86, loud: 130.0, zeros: RIFLE_ZEROS, ..BASE },
         // AK-74M, 5.45x39, 650 rpm: less punch than 7.62 but much softer recoil.
@@ -156,19 +188,9 @@ pub fn gun(kind: HandKind) -> GunStats {
         // Saiga-12: every pull's a shell, and every shell lifts it further.
         HandKind::Saiga12 => GunStats { interval: 0.2, spread_hip: 1.7, spread: 0.22, rise: 3.0, drift: 0.42, wander: 0.8, reload: 2.9, ads_fov: 57.0, ergo: 44.0, shove: 0.046, flip: 3.2, pellet_spread: 2.5, length: 0.95, loud: 135.0, ..BASE },
         // PP-19-01, 9x19, 750 rpm.
-        HandKind::Vityaz => GunStats { interval: 0.08, barrel: 1.12, spread_hip: 1.5, spread: 0.11, rise: 0.32, drift: 0.07, wander: 0.17, reload: 2.2, ads_fov: 55.0, ergo: 78.0, shove: 0.010, flip: 0.6, auto: true, length: 0.76, loud: 100.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
-        // M4A1, 5.56x45, 800 rpm: hardly climbs, and quick to bring up.
-        HandKind::M4 => GunStats { interval: 0.075, spread_hip: 2.1, spread: 0.038, rise: 0.46, drift: 0.08, wander: 0.2, reload: 2.35, ads_fov: 50.0, ergo: 62.0, shove: 0.014, flip: 0.78, auto: true, length: 0.86, loud: 128.0, zeros: RIFLE_ZEROS, ..BASE },
+        HandKind::Vityaz => GunStats { interval: 0.08, barrel: 1.12, spread_hip: 1.5, spread: 0.11, rise: 0.32, drift: 0.07, wander: 0.17, reload: 2.2, ads_fov: 55.0, ergo: 78.0, shove: 0.010, flip: 0.6, auto: true, length: 0.76, loud: 100.0, zeros: SMG_ZEROS, ..BASE },
         // L85A2, 5.56x45, 650 rpm: a lot of weight close to you, so slow up and hardly moving after.
         HandKind::L85 => GunStats { interval: 0.0923, spread_hip: 1.7, spread: 0.030, rise: 0.40, drift: 0.06, wander: 0.18, reload: 2.7, ads_fov: 48.0, ergo: 56.0, shove: 0.013, flip: 0.7, auto: true, length: 0.80, loud: 128.0, zeros: RIFLE_ZEROS, ..BASE },
-        // Lee-Enfield No.4, .303: as long as it takes to work the bolt.
-        HandKind::No4 => GunStats { interval: 1.25, spread_hip: 2.4, spread: 0.022, rise: 2.6, drift: 0.2, wander: 0.5, reload: 2.8, ads_fov: 46.0, ergo: 44.0, shove: 0.040, flip: 3.0, length: 1.12, loud: 136.0, zeros: RIFLE_ZEROS, ..BASE },
-        // MP5A3, 9x19, 800 rpm from a closed bolt.
-        HandKind::Mp5 => GunStats { interval: 0.075, barrel: 1.12, spread_hip: 1.4, spread: 0.075, rise: 0.29, drift: 0.05, wander: 0.15, reload: 2.4, ads_fov: 55.0, ergo: 80.0, shove: 0.009, flip: 0.55, auto: true, length: 0.66, loud: 100.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
-        // Sterling, 9x19, 550 rpm: a heavy bolt going slowly back and forth.
-        HandKind::Sterling => GunStats { interval: 0.109, barrel: 1.09, spread_hip: 1.6, spread: 0.12, rise: 0.36, drift: 0.09, wander: 0.2, reload: 2.35, ads_fov: 55.0, ergo: 74.0, shove: 0.011, flip: 0.7, auto: true, length: 0.66, loud: 98.0, zeros: &[25.0, 50.0, 100.0], ..BASE },
-        // M1911A1, .45.
-        HandKind::M1911 => GunStats { interval: 0.14, spread: 0.15, rise: 1.75, drift: 0.14, wander: 0.4, reload: 1.75, ergo: 82.0, shove: 0.019, flip: 4.4, ..BASE },
         // APS, 9x18, 750 rpm if you let it.
         HandKind::Stechkin => GunStats { interval: 0.08, barrel: 1.07, spread_hip: 2.0, spread: 0.15, rise: 0.92, drift: 0.2, wander: 0.5, reload: 1.8, ergo: 80.0, shove: 0.012, flip: 2.4, auto: true, ..BASE },
         // P38 service pistol, 9x19.
@@ -447,7 +469,7 @@ impl Plugin for WeaponsPlugin {
             .add_message::<Gunshot>()
             .add_systems(Startup, (setup_fx, spawn_view_models).chain().in_set(crate::StartupSet::Late))
             .add_systems(Update, (select_weapon, handle_gun, aim_and_fire, melee.run_if(not_building)).chain().run_if(crate::in_play))
-            .add_systems(Update, (sync_hands, animate_view_model, update_fx));
+            .add_systems(Update, (sync_hands, stock_guns, animate_view_model, update_fx));
     }
 }
 
@@ -532,40 +554,16 @@ fn spawn_view_models(
     server: Res<AssetServer>,
     fx: Res<FxAssets>,
 ) {
-    use crate::guns::{AK_KIT, AK_MUZZLE, AK_NOTCH_Z, ARMS, GunKit, KitArms, MuzzleHome, PlayerGun, ViewArms};
+    use crate::guns::{ARMS, GunKit, PlayerGun};
     let Ok(cam) = cam.single() else { return };
-    let scene = |path: &'static str| WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(path)));
 
     // Multicam sleeves and tactical gloves, posed for each weapon.
     let arms_mat = mats.add(StandardMaterial { reflectance: 0.35, ..crate::surface::scan_material(&server, ARMS) });
-    let arms = |weapon: &str| {
-        let mesh: Handle<Mesh> = server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{ARMS}/{weapon}.glb")));
-        (ViewArms, Mesh3d(mesh), MeshMaterial3d(arms_mat.clone()), Transform::default(), NotShadowCaster)
-    };
+    let arms = |weapon: &str| pair_of_arms(&server, &arms_mat, weapon);
 
     let root = commands.spawn((ViewRoot, Transform::default(), Visibility::default())).id();
     commands.entity(cam).add_child(root);
-
-    let spawn_flash = |p: &mut ChildSpawnerCommands, at: Vec3| {
-        p.spawn((Muzzle, MuzzleHome(at), Transform::from_translation(at), Visibility::default())).with_children(|f| {
-            for (mesh, mat, t) in flash_parts(&fx) {
-                f.spawn((MuzzleFlash, Mesh3d(mesh), MeshMaterial3d(mat), t.with_scale(Vec3::splat(0.9)), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
-            }
-        });
-    };
-
-    // Assault rifle: the modular AKM kit, sight line along local -Z at y = 0, with arms
-    // posed on its grip and handguard (or its foregrip).
-    let rifle = commands.spawn((ViewModel(HandKind::Rifle), Transform::default(), Visibility::Hidden)).id();
-    commands.entity(root).add_child(rifle);
-    commands.entity(rifle).with_children(|p| {
-        p.spawn((PlayerGun, GunKit::new(ItemId::Rifle, &[]), scene(AK_KIT), Transform::from_xyz(0.0, 0.0, AK_NOTCH_Z)));
-        p.spawn((arms("rifle"), KitArms::Wood));
-        for (name, fits) in [("rifle_rail", KitArms::Rail), ("rifle_foregrip", KitArms::Foregrip)] {
-            p.spawn((arms(name), fits, Visibility::Hidden));
-        }
-        spawn_flash(p, AK_MUZZLE + Vec3::Z * AK_NOTCH_Z);
-    });
+    commands.insert_resource(Stock { root, arms: arms_mat.clone(), idle: default() });
 
     // Pistol.
     let pistol = commands.spawn((ViewModel(HandKind::Pistol), Transform::default(), Visibility::Hidden)).id();
@@ -588,28 +586,8 @@ fn spawn_view_models(
         }
         // What's on its muzzle hangs from here.
         p.spawn((PlayerGun, GunKit::new(ItemId::Pistol, &[]), Transform::default(), Visibility::default()));
-        spawn_flash(p, crate::models::service_pistol_muzzle(-0.30));
+        spawn_flash(p, &fx, crate::models::service_pistol_muzzle(-0.30));
     });
-
-    // The downloaded guns: each normalised to grip space, placed so its grip lands where the
-    // AKM's (or the service pistol's) is, each with its own arms.
-    for m in crate::arsenal::MODELS {
-        let vm = commands.spawn((ViewModel(m.kind), Transform::default(), Visibility::Hidden)).id();
-        commands.entity(root).add_child(vm);
-        let grip = m.grip();
-        commands.entity(vm).with_children(|p| {
-            p.spawn((PlayerGun, GunKit::new(m.item(), &[]), scene(m.path), Transform::from_translation(grip)));
-            // (The guns made from another's pieces are held just as that one is.)
-            p.spawn(arms(match m.kind {
-                HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => "ak74m",
-                HandKind::M4 | HandKind::L85 | HandKind::Sterling => "aks74u",
-                HandKind::No4 => "vss",
-                HandKind::Stechkin | HandKind::M1911 => "makarov",
-                _ => m.path.trim_start_matches("guns/").trim_end_matches(".glb"),
-            }));
-            spawn_flash(p, grip + m.muzzle);
-        });
-    }
 
     // Hatchet and pickaxe. A right hand closes on the bottom of the
     // handle (y = -0.08) with the blade or pick facing away (-z).
@@ -633,14 +611,119 @@ fn spawn_view_models(
     }
 }
 
+/// Multicam sleeves and tactical gloves, posed for a weapon.
+fn pair_of_arms(server: &AssetServer, mat: &Handle<StandardMaterial>, weapon: &str) -> impl Bundle + use<> {
+    let mesh: Handle<Mesh> = server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{}/{weapon}.glb", crate::guns::ARMS)));
+    (crate::guns::ViewArms, Mesh3d(mesh), MeshMaterial3d(mat.clone()), Transform::default(), NotShadowCaster)
+}
+
+fn spawn_flash(p: &mut ChildSpawnerCommands, fx: &FxAssets, at: Vec3) {
+    p.spawn((Muzzle, crate::guns::MuzzleHome(at), Transform::from_translation(at), Visibility::default())).with_children(|f| {
+        for (mesh, mat, t) in flash_parts(fx) {
+            f.spawn((MuzzleFlash, Mesh3d(mesh), MeshMaterial3d(mat), t.with_scale(Vec3::splat(0.9)), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
+        }
+    });
+}
+
+/// The guns that are ready to be seen in your hands. There are too many to keep them all in
+/// graphics memory: only the ones you're carrying are there, and any others go once they've been
+/// out of use for a while.
+#[derive(Resource)]
+struct Stock {
+    root: Entity,
+    arms: Handle<StandardMaterial>,
+    idle: std::collections::HashMap<HandKind, f32>,
+}
+
+/// How long a gun you've put away for good is kept ready.
+const IDLE_SECS: f32 = 20.0;
+
+#[allow(clippy::too_many_arguments)]
+fn stock_guns(
+    mut commands: Commands,
+    time: Res<Time>,
+    stock: Option<ResMut<Stock>>,
+    server: Res<AssetServer>,
+    fx: Res<FxAssets>,
+    (hands, inv): (Res<Hands>, Res<Inventory>),
+    showing: Res<crate::loading::Showing>,
+    spare: Query<(), Or<(With<crate::loading::LeftHand>, With<crate::reach::FreeHand>)>>,
+    vms: Query<(Entity, &ViewModel)>,
+) {
+    use crate::items::Slot;
+    let Some(mut stock) = stock else { return };
+    let mut want: Vec<HandKind> = [Slot::Primary, Slot::Secondary, Slot::Sidearm].into_iter().filter_map(|s| inv.slot(s)).map(|i| HandKind::from_item(i.id)).collect();
+    want.extend([hands.kind, hands.away.map_or(HandKind::Empty, |a| a.0), showing.gun()]);
+    if spare.iter().count() < 2 {
+        // The hands for everything else are copied from the ones that hold this.
+        want.push(HandKind::Ak74m);
+    }
+    let there = |k: HandKind| vms.iter().any(|(_, v)| v.0 == k);
+    want.retain(|k| k.is_gun() && *k != HandKind::Pistol);
+    want.sort_by_key(|k| format!("{k:?}"));
+    want.dedup();
+    for k in &want {
+        stock.idle.remove(k);
+        if !there(*k) {
+            let vm = spawn_gun(&mut commands, *k, &server, &stock.arms, &fx);
+            commands.entity(stock.root).add_child(vm);
+        }
+    }
+    for (e, v) in &vms {
+        if !v.0.is_gun() || v.0 == HandKind::Pistol || want.contains(&v.0) {
+            continue;
+        }
+        let idle = stock.idle.entry(v.0).or_default();
+        *idle += time.delta_secs();
+        if *idle > IDLE_SECS {
+            stock.idle.remove(&v.0);
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+fn spawn_gun(commands: &mut Commands, kind: HandKind, server: &AssetServer, arms_mat: &Handle<StandardMaterial>, fx: &FxAssets) -> Entity {
+    use crate::guns::{AK_KIT, AK_MUZZLE, AK_NOTCH_Z, GunKit, KitArms, PlayerGun};
+    let scene = |path: &'static str| WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(path)));
+    let arms = |weapon: &str| pair_of_arms(server, arms_mat, weapon);
+    let mut vm = commands.spawn((ViewModel(kind), Transform::default(), Visibility::Hidden));
+    vm.with_children(|p| {
+        // Each of the others is normalised to grip space, and placed so its grip lands where the
+        // AKM's (or the service pistol's) is.
+        if let Some(m) = crate::arsenal::model(kind) {
+            let grip = m.grip();
+            p.spawn((PlayerGun, GunKit::new(m.item(), &[]), scene(m.path), Transform::from_translation(grip)));
+            // (Most are held just as another one is.)
+            p.spawn(arms(match kind {
+                k if let Some(g) = crate::armoury::of(k) => g.arms,
+                HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => "ak74m",
+                HandKind::L85 => "aks74u",
+                HandKind::Stechkin => "makarov",
+                _ => m.path.trim_start_matches("guns/").trim_end_matches(".glb"),
+            }));
+            spawn_flash(p, fx, grip + m.muzzle);
+            return;
+        }
+        // The modular AKM kit: sight line along local -Z at y = 0, with arms posed on its grip and
+        // handguard (or its foregrip).
+        p.spawn((PlayerGun, GunKit::new(ItemId::Rifle, &[]), scene(AK_KIT), Transform::from_xyz(0.0, 0.0, AK_NOTCH_Z)));
+        p.spawn((arms("rifle"), KitArms::Wood));
+        for (name, fits) in [("rifle_rail", KitArms::Rail), ("rifle_foregrip", KitArms::Foregrip)] {
+            p.spawn((arms(name), fits, Visibility::Hidden));
+        }
+        spawn_flash(p, fx, AK_MUZZLE + Vec3::Z * AK_NOTCH_Z);
+    });
+    vm.id()
+}
+
 pub fn hip_pose(kind: HandKind) -> Transform {
     match kind {
-        HandKind::Rifle | HandKind::Ak74m | HandKind::Aks74u | HandKind::Mr133 | HandKind::Vss | HandKind::Slr | HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz | HandKind::M4 | HandKind::L85 | HandKind::No4 | HandKind::Mp5 | HandKind::Sterling => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
-        HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 => Transform::from_xyz(0.10, -0.125, -0.32),
+        k if k.is_gun() && !k.is_handgun() => Transform::from_xyz(0.13, -0.11, -0.32).with_rotation(Quat::from_rotation_y(0.04)),
+        k if k.is_gun() => Transform::from_xyz(0.10, -0.125, -0.32),
         HandKind::Hatchet => Transform::from_xyz(0.22, -0.27, -0.42).with_rotation(Quat::from_euler(EulerRot::XYZ, 0.25, 0.25, -0.35)),
         // The pickaxe is long: lean it forward and in towards the middle so the head is in view.
         HandKind::Pickaxe => Transform::from_xyz(0.22, -0.28, -0.40).with_rotation(Quat::from_euler(EulerRot::XYZ, -0.45, 0.3, 0.22)),
-        HandKind::Empty => Transform::from_xyz(0.0, -1.0, 0.0),
+        _ => Transform::from_xyz(0.0, -1.0, 0.0),
     }
 }
 
@@ -659,7 +742,7 @@ fn ads_pose(kind: HandKind, held: Option<&Item>) -> Transform {
         // The eye rises to look through the sight, and the gun comes back until the glass is close.
         let away = held.and_then(|i| crate::guns::optic(&i.mods)).map_or(0.4, crate::guns::eye_relief);
         // (Your hand's over the top of a shotgun's stock, so that stays further off.)
-        let away = if kind == HandKind::Mr133 { away + 0.09 } else { away };
+        let away = if kind.like() == HandKind::Mr133 { away + 0.09 } else { away };
         if kind == HandKind::Rifle {
             return Transform::from_translation(-s - Vec3::Z * (away + crate::guns::AK_NOTCH_Z));
         }
@@ -686,6 +769,7 @@ fn bench_frame(kind: HandKind) -> (Vec3, f32) {
         HandKind::M1911 => (-0.306, -0.095, -0.065),
         HandKind::Stechkin => (-0.285, -0.095, -0.065),
         k => match crate::arsenal::model(k) {
+            Some(m) if k.is_handgun() => (m.grip().z + m.muzzle.z, -0.090, -0.065),
             Some(m) => (m.grip().z + m.muzzle.z, m.grip().z + if k == HandKind::Slr { 0.314 } else { 0.29 }, m.grip().y),
             None => (-0.6, 0.3, 0.0),
         },
@@ -1171,7 +1255,13 @@ pub(crate) fn aim_and_fire(
             Some(r) if held.loaded < cap || held.round() != Some(r) => {
                 // A tube-fed shotgun loads shell by shell; reloading puts in all it can.
                 let keep = if held.round() == Some(r) { held.loaded } else { 0 };
-                let shells = (cap.saturating_sub(keep) as u32).min(inv.count(r)) as f32;
+                let shells = (cap.saturating_sub(keep) as u32).min(inv.count(r)).div_ceil(kind.clip() as u32) as f32;
+                if kind.breaks() {
+                    // What's been fired is still in the barrels: it comes out as they open.
+                    for _ in held.loaded..cap {
+                        empties.write(crate::gunfeel::Ejected(held.round().unwrap_or(r)));
+                    }
+                }
                 let secs = (stats.reload + stats.per_shell * shells) * body.clumsy() * player.knack.reload;
                 hands.reload = Some(secs);
                 hands.fast = false;
@@ -1232,7 +1322,7 @@ pub(crate) fn aim_and_fire(
     let Ok(ct) = cam.single() else { return };
     let cartridge = held.round().unwrap_or(ItemId::Ammo9);
     let round = crate::ballistics::round(cartridge);
-    if !jams {
+    if !jams && !kind.breaks() {
         empties.write(crate::gunfeel::Ejected(cartridge));
     }
     hands.barrels.fired(uid, crate::faults::warms(kind, round.damage * round.pellets as f32, stats.loud < 50.0));
