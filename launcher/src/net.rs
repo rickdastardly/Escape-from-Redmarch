@@ -74,6 +74,16 @@ pub struct World {
     pub inside: Vec<String>,
 }
 
+/// What the world that keeps somebody's own game is called on the server. It isn't one to share, so
+/// it isn't shown with the others.
+const ALONE: &str = "Single player";
+
+impl World {
+    pub fn alone(&self, who: &str) -> bool {
+        self.mine && self.name == ALONE && self.people.iter().all(|p| p == who)
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Worlds {
@@ -256,6 +266,24 @@ impl Pass {
         self.ask(&format!("world/{what}"), Some(serde_json::json!({ "id": id, "name": name.trim() }))).map(drop)
     }
 
+    /// Somewhere to keep the game they play on their own, made if there isn't one yet. (It's always
+    /// the oldest, should there ever be two, so every computer picks the same.)
+    pub fn alone(&self, worlds: &mut Vec<World>) -> Result<i64, Trouble> {
+        let own = |w: &[World]| w.iter().filter(|w| w.alone(&self.name)).map(|w| w.id).min();
+        if let Some(id) = own(worlds) {
+            return Ok(id);
+        }
+        self.world("make", 0, ALONE)?;
+        *worlds = self.worlds()?;
+        own(worlds).ok_or(Trouble::Said(NOBODY.into()))
+    }
+
+    /// Where the game they play on their own is kept. It's the same line as a shared world's.
+    pub fn way_home(&self, world: i64) -> (&'static str, String) {
+        let [line, ..] = self.way_in(world);
+        ("REDMARCH_SOLO", line.1)
+    }
+
     /// Where the game goes to play in a world, and what it shows at the door.
     pub fn way_in(&self, world: i64) -> [(&'static str, String); 3] {
         let door = self.site.replacen("http", "ws", 1);
@@ -312,6 +340,35 @@ mod tests {
         let [line, pass, world] = p.way_in(7);
         assert_eq!((line.1.as_str(), pass.1.as_str(), world.1.as_str()), ("wss://a.b/play?world=7", "secret", "7"));
         assert!(!line.1.contains("secret"));
+    }
+
+    #[test]
+    fn your_own_game_has_a_world_to_itself() {
+        let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
+        let w = |id, name: &str, mine, people: &[&str]| World { id, name: name.into(), mine, people: people.iter().map(|p| p.to_string()).collect(), ..Default::default() };
+        let mut all = vec![w(9, ALONE, true, &["Somebody"]), w(4, ALONE, true, &["Somebody", "Ann"]), w(3, ALONE, false, &["Ann", "Somebody"]), w(2, "Ours", true, &["Somebody"]), w(7, ALONE, true, &["Somebody"])];
+        assert_eq!(p.alone(&mut all), Ok(7));
+        assert_eq!(p.way_home(7), ("REDMARCH_SOLO", "wss://a.b/play?world=7".to_string()));
+    }
+
+    /// Against the real server, at `REDMARCH_SITE`, with the name and password of an account there.
+    /// Says where its game is, for the game's own test (save/solo.rs).
+    #[test]
+    #[ignore]
+    fn the_real_server() {
+        let get = |k| std::env::var(k).unwrap();
+        let p = log_in(&get("REDMARCH_SITE"), &get("REDMARCH_NAME"), &get("REDMARCH_WORD"), "").unwrap_or_else(|e| panic!("{e:?}"));
+        let mut w = p.worlds().unwrap();
+        let id = p.alone(&mut w).unwrap();
+        assert!(w.iter().any(|w| w.id == id && w.alone(&p.name)));
+        assert_eq!(p.alone(&mut p.worlds().unwrap()), Ok(id), "only the one's ever made");
+        // Six worlds is all anybody can have. (Older servers count this one.)
+        while p.world("make", 0, "Another").is_ok() {}
+        let mut others: Vec<World> = p.worlds().unwrap().into_iter().filter(|w| !w.alone(&p.name)).collect();
+        assert!(others.len() >= 5);
+        others.retain(|w| p.world("drop", w.id, "").is_err());
+        assert!(others.is_empty());
+        println!("REDMARCH_SOLO={}\nREDMARCH_PASS={}", p.way_home(id).1, p.token);
     }
 
     #[test]

@@ -398,7 +398,10 @@ pub fn hear(
     for h in line.hear() {
         match h {
             // (You're only in once your own game's how it was left.)
-            Heard::In { world, own } => kept.arrived(world, own),
+            Heard::In { world, own } => {
+                kept.arrived(world, own);
+                ours.back = kept.begun;
+            }
             Heard::Raid(data) => {
                 asides.raid.push(data);
             }
@@ -425,6 +428,8 @@ pub fn hear(
                     }
                 }
                 friends.room = room;
+                // (What was saved while the line was down never got there.)
+                kept.back |= std::mem::take(&mut ours.back);
                 shared.using.retain(|n, _| friends.them.contains_key(n));
                 homes.theirs = friends.them.values().flat_map(|f| f.camps.iter().copied()).collect();
             }
@@ -640,6 +645,11 @@ pub fn hear(
                 kept.sent = kept.sent.saturating_sub(1);
                 if !ok {
                     warn!("the server wouldn't take a save");
+                    kept.say = Some("NOT SAVED. The server wouldn't take it");
+                }
+                if let (0, Some(s)) = (kept.sent, kept.say) {
+                    notify.write(Notify(s.into()));
+                    kept.say = None;
                 }
             }
             Heard::Up => asides.up = Some(Ok(true)),
@@ -982,6 +992,8 @@ pub struct Ours {
     camps: Vec<u16>,
     /// You've said hello.
     begun: bool,
+    /// The line's back up after it dropped.
+    back: bool,
     /// Somebody's come who hasn't been told of any of them.
     again: bool,
     /// Sides with something new to hold against you all, and who it was done to.
