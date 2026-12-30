@@ -367,10 +367,12 @@ fn see(
     inv: Res<Inventory>,
     mut you: Query<(&mut Player, &Transform), Without<Scav>>,
     window: Query<Entity, With<bevy::window::PrimaryWindow>>,
-    (mut send, binds): (Send, Res<Binds>),
+    (mut send, binds, mut settings): (Send, Res<Binds>, ResMut<crate::settings::Settings>),
     (time, mut stage, mut since, mut dialled): (Res<Time<Real>>, Local<u32>, Local<f32>, Local<bool>),
 ) {
     let (Ok((mut p, tr)), Ok(w)) = (you.single_mut(), window.single()) else { return };
+    // (A window nobody's at sees the mouse jump about.)
+    settings.bypass_change_detection().sensitivity = 0.0;
     *since += time.delta_secs();
     let t = *since;
     let map = std::env::var("HOLDOUT_RAID_MAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -392,7 +394,7 @@ fn see(
             menu.dirty = true;
             next(&mut stage, "choosing");
         }
-        2 if t > 100.0 => {
+        2 if t > 20.0 => {
             choose::pressed(choose::Pick::Go(rules::As::Yourself), line.as_deref(), &mut raids);
             menu.dirty = true;
             next(&mut stage, "going in");

@@ -36,7 +36,8 @@ pub fn says(how: &How, s: Stands) -> (String, Color) {
             How::Chance(_) => ("Green smoke: they've come".into(), GOOD),
             How::Fare(n) => (format!("The driver's there. {n} notes"), GOOD),
             How::Switch(_) => ("Power's on".into(), GOOD),
-            _ => (how.about(), GOOD),
+            // (It works, if you have what it wants.)
+            _ => (how.about(), MAYBE),
         },
         Stands::Shut => ("Nobody's come".into(), BAD),
         Stands::Dark => ("No power. Find the switch".into(), MAYBE),
@@ -168,8 +169,9 @@ fn stand_up(mut commands: Commands, raids: Res<Raids>, (terrain, world): (Option
         return;
     }
     let steel = mats.add(StandardMaterial { base_color: Color::srgb(0.20, 0.21, 0.20), perceptual_roughness: 0.6, metallic: 0.5, ..default() });
-    let board = mats.add(StandardMaterial { base_color: Color::srgb(0.10, 0.24, 0.13), perceptual_roughness: 0.75, ..default() });
-    let (pole, plate, bulb) = (meshes.add(Cylinder::new(0.035, 2.3)), meshes.add(Cuboid::new(0.62, 0.34, 0.03)), meshes.add(Sphere::new(0.055)));
+    let board = mats.add(StandardMaterial { base_color: Color::srgb(0.15, 0.40, 0.21), perceptual_roughness: 0.75, ..default() });
+    let yellow = mats.add(StandardMaterial { base_color: Color::srgb(0.78, 0.55, 0.06), perceptual_roughness: 0.7, ..default() });
+    let (pole, band, plate, bulb) = (meshes.add(Cylinder::new(0.05, 2.6)), meshes.add(Cylinder::new(0.056, 0.26)), meshes.add(Cuboid::new(1.9, 0.42, 0.04)), meshes.add(Sphere::new(0.09)));
     let on = |p: Vec2| Vec3::new(p.x, terrain.height(p.x, p.y), p.y);
     let mid = raids.ground().round().0;
     for w in &raids.ways {
@@ -179,9 +181,15 @@ fn stand_up(mut commands: Commands, raids: Res<Raids>, (terrain, world): (Option
         let turn = Transform::from_translation(at).looking_at(Vec3::new(mid.x, at.y, mid.y), Vec3::Y);
         let lamp = mats.add(StandardMaterial { base_color: Color::BLACK, ..default() });
         commands.spawn((Put, Name::new("Way out"), turn, Visibility::default())).with_children(|p| {
-            p.spawn((Mesh3d(pole.clone()), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.0, 1.15, 0.0)));
-            p.spawn((Mesh3d(plate.clone()), MeshMaterial3d(board.clone()), Transform::from_xyz(0.0, 1.85, -0.05)));
-            p.spawn((Sign(w.n), Mesh3d(bulb.clone()), MeshMaterial3d(lamp), Transform::from_xyz(0.0, 2.34, 0.0)));
+            // Two banded posts with a board across the top, and a lamp on each.
+            for x in [-0.95, 0.95] {
+                p.spawn((Mesh3d(pole.clone()), MeshMaterial3d(steel.clone()), Transform::from_xyz(x, 1.3, 0.0)));
+                for n in 0..4 {
+                    p.spawn((Mesh3d(band.clone()), MeshMaterial3d(yellow.clone()), Transform::from_xyz(x, 0.3 + 0.52 * n as f32, 0.0)));
+                }
+                p.spawn((Sign(w.n), Mesh3d(bulb.clone()), MeshMaterial3d(lamp.clone()), Transform::from_xyz(x, 2.68, 0.0)));
+            }
+            p.spawn((Mesh3d(plate.clone()), MeshMaterial3d(board.clone()), Transform::from_xyz(0.0, 2.3, -0.06)));
         });
         if matches!(e.how, How::Chance(_)) {
             commands.spawn((
