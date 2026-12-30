@@ -2,6 +2,9 @@
 
     blender -b --python tools/found_guns.py -- survey SRC_DIR OUT_DIR [names...]
     blender -b --python tools/found_guns.py -- export SRC_DIR OUT_DIR [names...]
+    blender -b --python tools/found_guns.py -- parts SRC_DIR OUT_DIR
+
+`parts` puts the pieces that fit other guns as well into one file, OUT_DIR/parts.glb.
 
 SRC_DIR holds `<first 8 of the model's id>.glb`. A gun comes out in the game's gun frame: metres, +Y
 up, muzzle -Z, the bore on x = 0 and the top of the grip at the origin. `survey` lists the loose
@@ -11,6 +14,7 @@ pieces each is made of (in that frame, but `along` counts forward), and draws bo
 import json
 import math
 import os
+import struct
 import sys
 
 import bpy
@@ -18,15 +22,39 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from found_specs import GUNS  # noqa: E402
+from found_specs import GUNS, PARTS  # noqa: E402
 
 MODE, SRC, OUT, *ONLY = sys.argv[sys.argv.index("--") + 1:]
 AX = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
 
 
+def plain(path):
+    """A file in the older way of describing a finish (which Blender no longer reads), put in the usual one."""
+    b = open(path, "rb").read()
+    n = struct.unpack("<I", b[12:16])[0]
+    g = json.loads(b[20:20 + n])
+    old = "KHR_materials_pbrSpecularGlossiness"
+    if not any(old in m.get("extensions", {}) for m in g.get("materials", [])):
+        return path
+    for m in g["materials"]:
+        x = m.get("extensions", {}).pop(old, None)
+        if x and "baseColorTexture" not in m.get("pbrMetallicRoughness", {}):
+            m["pbrMetallicRoughness"] = dict(metallicFactor=0.55, roughnessFactor=0.48, **({"baseColorTexture": x["diffuseTexture"]} if "diffuseTexture" in x else {}))
+    for k in ("extensionsUsed", "extensionsRequired"):
+        g[k] = [e for e in g.get(k, []) if e != old]
+        if not g[k]:
+            del g[k]
+    j = json.dumps(g).encode()
+    j += b" " * (-len(j) % 4)
+    rest = b[20 + n:]
+    out = os.path.join(OUT, "plain.glb")
+    open(out, "wb").write(b"glTF" + struct.pack("<II", 2, 20 + len(j) + len(rest)) + struct.pack("<I", len(j)) + b"JSON" + j + rest)
+    return out
+
+
 def load(sp):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, sp["src"] + ".glb"))
+    bpy.ops.import_scene.gltf(filepath=plain(os.path.join(SRC, sp["src"] + ".glb")))
     bpy.context.view_layer.update()
     keep = []
     for o in [o for o in bpy.data.objects if o.type == "MESH"]:
@@ -98,7 +126,7 @@ def fit(objs, sp):
     q = (p - (lo + hi) / 2) * k
     tip = q[(q[:, 1] > q[:, 1].max() - sp.get("tip", 0.02))]
     bore = (tip[:, 0].min() + tip[:, 0].max()) / 2
-    m = Matrix.Translation(Vector((-bore, -along, -up))) @ m
+    m = Matrix.Translation(Vector((-bore - sp.get("side", 0), -along, -up))) @ m
     for o in objs:
         o.data.transform(m @ o.matrix_world)
         if (m @ o.matrix_world).determinant() < 0:
@@ -221,9 +249,104 @@ def join(objs, name):
     return objs[0]
 
 
+def wipe(objs, spots):
+    """Paint out lettering: each spot is the side it's on (-1 left, 1 right) and its bounds along and
+    up. What goes over it is the finish next to it, mirrored in from the nearest edge."""
+    STEP = 0.00015
+    for side, (a0, a1), (u0, u1) in spots:
+        pad = max(a1 - a0, u1 - u0) * 0.5 + 0.004
+        lo, hi = np.array([a0 - pad, u0 - pad]), np.array([a1 + pad, u1 + pad])
+        size = np.ceil((hi - lo) / STEP).astype(int) + 1
+        # The side of the gun as a map: how far out it is there, and where that is in its pictures.
+        out, tex, mat = np.full(size, -1.0), np.zeros((*size, 2)), np.full(size, -1)
+        mats = []
+        for o in objs:
+            me = o.data
+            me.calc_loop_triangles()
+            uv = me.uv_layers.active
+            if not uv:
+                continue
+            for t in me.loop_triangles:
+                if t.normal.x * side < 0.55:
+                    continue
+                p = np.array([me.vertices[v].co for v in t.vertices])
+                if (p[:, 1:].max(0) < lo).any() or (p[:, 1:].min(0) > hi).any():
+                    continue
+                q = (p[:, 1:] - lo) / STEP
+                b0, b1 = np.maximum(np.floor(q.min(0)), 0).astype(int), np.minimum(np.ceil(q.max(0)) + 1, size).astype(int)
+                if (b1 <= b0).any():
+                    continue
+                gx, gy = np.meshgrid(np.arange(b0[0], b1[0]), np.arange(b0[1], b1[1]), indexing="ij")
+                (x0, y0), (x1, y1), (x2, y2) = q
+                det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+                if abs(det) < 1e-9:
+                    continue
+                w0 = ((y1 - y2) * (gx - x2) + (x2 - x1) * (gy - y2)) / det
+                w1 = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / det
+                w = np.stack([w0, w1, 1 - w0 - w1], -1)
+                d = (w @ p[:, 0]) * side
+                on = (w > -0.02).all(-1) & (d > out[b0[0]:b1[0], b0[1]:b1[1]])
+                m = me.materials[t.material_index]
+                if m not in mats:
+                    mats.append(m)
+                c = np.array([uv.data[l].uv for l in t.loops])
+                box = np.s_[b0[0]:b1[0], b0[1]:b1[1]]
+                out[box] = np.where(on, d, out[box])
+                mat[box] = np.where(on, mats.index(m), mat[box])
+                tex[box] = np.where(on[..., None], w @ c, tex[box])
+        i0, i1 = np.round((np.array([a0, u0]) - lo) / STEP).astype(int), np.round((np.array([a1, u1]) - lo) / STEP).astype(int)
+        I, J = np.meshgrid(np.arange(i0[0], i1[0]), np.arange(i0[1], i1[1]), indexing="ij")
+        ways = [(2 * i0[0] - I - 1, J, I - i0[0]), (2 * i1[0] - I, J, i1[0] - I), (I, 2 * i0[1] - J - 1, J - i0[1]), (I, 2 * i1[1] - J, i1[1] - J)]
+        best, FI, FJ = np.full(I.shape, 1e9), I * 0, J * 0
+        for A, B, far in ways:
+            ok = (A >= 0) & (B >= 0) & (A < size[0]) & (B < size[1])
+            A, B = np.clip(A, 0, size[0] - 1), np.clip(B, 0, size[1] - 1)
+            ok &= (mat[A, B] == mat[I, J]) & (np.abs(out[A, B] - out[I, J]) < 0.0012) & (far < best)
+            best, FI, FJ = np.where(ok, far, best), np.where(ok, A, FI), np.where(ok, B, FJ)
+        for k, m in enumerate(mats):
+            use = (best < 1e8) & (mat[I, J] == k)
+            if not use.any():
+                continue
+            to, frm = tex[I[use], J[use]], tex[FI[use], FJ[use]]
+            for n in m.node_tree.nodes:
+                if n.type != "TEX_IMAGE" or not n.image or not n.image.size[0]:
+                    continue
+                w, h = n.image.size
+                px = np.empty(w * h * 4, np.float32)
+                n.image.pixels.foreach_get(px)
+                px = px.reshape(h, w, 4)
+                at = lambda c: ((c[:, 1] % 1 * h).astype(int) % h, (c[:, 0] % 1 * w).astype(int) % w)
+                (ty, tx), (sy, sx) = at(to), at(frm)
+                new = px[sy, sx].copy()
+                for dy in (0, 1, -1):
+                    for dx in (0, 1, -1):
+                        px[(ty + dy) % h, (tx + dx) % w] = new
+                n.image.pixels.foreach_set(px.ravel())
+                n.image.update()
+        # Where nothing alike is near, the darker half's own middle tone.
+        for k, m in enumerate(mats):
+            use = (best > 1e8) & (mat[I, J] == k)
+            n = next((n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image and any(l.to_socket.name == "Base Color" for o in n.outputs for l in o.links)), None)
+            if not use.any() or not n:
+                continue
+            w, h = n.image.size
+            px = np.empty(w * h * 4, np.float32)
+            n.image.pixels.foreach_get(px)
+            px = px.reshape(h, w, 4)
+            c = tex[I[use], J[use]]
+            ty, tx = (c[:, 1] % 1 * h).astype(int) % h, (c[:, 0] % 1 * w).astype(int) % w
+            v = px[ty, tx]
+            tone = np.median(v[v[:, 0] <= np.median(v[:, 0])], 0)
+            bright = v[:, 0] > tone[0] * 1.25
+            px[ty[bright], tx[bright]] = tone
+            n.image.pixels.foreach_set(px.ravel())
+            n.image.update()
+        print("  WIPED", side, a0, u0, "missed", round(float((best > 1e8).mean()), 2))
+
+
 os.makedirs(OUT, exist_ok=True)
 for name, sp in GUNS.items():
-    if ONLY and name not in ONLY:
+    if ONLY and name not in ONLY or MODE == "parts" and not any(p[0] == name for p in PARTS.values()) or MODE == "export" and not sp["parts"]:
         continue
     objs = load(sp)
     bore = fit(objs, sp)
@@ -240,27 +363,39 @@ for name, sp in GUNS.items():
         if "LEFT" not in os.environ:
             draw(objs, os.path.join(OUT, name + "_r.png"), 0, True)
         continue
+    if "wipe" in sp:
+        wipe(objs, sp["wipe"])
     for at, way in sp.get("cuts", []):
         for o in objs:
             slice_off(o, Vector(at), Vector(way))
     made = {}
     # A part is whole objects by name, or (part of an object's name, the numbers of its pieces).
     # Several picks can come out of one object, so what's what is worked out before it's cut up.
-    where = {o.name: islands(o.data)[1] for o in objs}
+    where, sizes = {}, {}
+    for o in objs:
+        _, where[o.name], sizes[o.name] = boxes(o)
     want = {}
     for part, picks in sp["parts"].items():
         for pick in picks:
             n, ids = pick if isinstance(pick, tuple) else (pick, None)
+            room = ids if isinstance(ids, dict) else None
             hit = [o for o in objs if n in o.name]
             assert hit, f"{name}: no object like {n}"
             for o in hit:
+                if room is not None:
+                    # Every piece that's wholly within these bounds.
+                    lo, hi = (np.array([room.get(k, (-9, 9))[e] for k in ("x", "along", "up")]) for e in (0, 1))
+                    ids = [i for i, a, b, c in sizes[o.name] if (a >= lo).all() and (b <= hi).all() and c >= room.get("least", 0)]
+                    if not ids:
+                        continue
                 mask = np.isin(where[o.name], ids) if ids is not None else np.ones(len(where[o.name]), bool)
                 want.setdefault(o.name, []).append((part, mask))
     for o in list(objs):
         left = np.ones(len(o.data.vertices), bool)
         keep = o.data.copy()
         for part, mask in want.get(o.name, []):
-            assert mask.any() and left[mask].all(), f"{name}: {part} picks nothing, or what's gone"
+            assert mask.any(), f"{name}: {part} picks nothing"
+            mask = mask & left
             left &= ~mask
             new = o.copy()
             new.data = keep.copy()
@@ -275,14 +410,68 @@ for name, sp in GUNS.items():
     for o in made.pop("gone", []):
         bpy.data.objects.remove(o)
     made["body"] = objs
-    objs = [join(v, k) for k, v in made.items()]
+    if MODE == "parts":
+        # What's wanted off this one, with the spot it's fixed by at the origin.
+        got = []
+        for part, (_, nodes, (along, up)) in ((k, v) for k, v in PARTS.items() if v[0] == name):
+            o = join([c for n in nodes for c in made[n]], "part/" + part)
+            o.data.transform(Matrix.Translation((0, -along, -up)))
+            got.append(o)
+        for o in [o for o in bpy.data.objects if o not in got]:
+            bpy.data.objects.remove(o)
+        objs = got
+    else:
+        objs = [join(v, k) for k, v in made.items() if not k.startswith("part/")]
+        for k, v in made.items():
+            for o in v if k.startswith("part/") else ():
+                bpy.data.objects.remove(o)
+    for part, by in sp.get("move", {}).items() if MODE != "parts" else ():
+        next(o for o in objs if o.name == part).data.transform(Matrix.Translation(Vector(by)))
+    # A plain moulded box, for the one whose belt box wasn't in its file.
+    for part, lo, hi in sp.get("add", []) if MODE != "parts" else ():
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        o = bpy.context.object
+        o.name = o.data.name = part
+        o.data.transform(Matrix.Translation((Vector(lo) + Vector(hi)) / 2) @ Matrix.Diagonal(Vector([b - a for a, b in zip(lo, hi)] + [1])))
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        for i in (0.25, 0.5, 0.75):
+            at = [a + (b - a) * i for a, b in zip(lo, hi)]
+            for d in (-0.004, 0.004):
+                bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(at[0], at[1] + d, at[2]), plane_no=(0, 1, 0))
+        ribs = [f for f in bm.faces if abs(f.normal.x) > 0.9 and max(v.co.y for v in f.verts) - min(v.co.y for v in f.verts) < 0.012]
+        for f in bmesh.ops.inset_individual(bm, faces=ribs, thickness=0.0015, depth=0.0025)["faces"]:
+            pass
+        bm.to_mesh(o.data)
+        bm.free()
+        b = o.modifiers.new("b", "BEVEL")
+        b.width, b.segments, b.limit_method = 0.004, 3, "ANGLE"
+        bpy.ops.object.modifier_apply(modifier="b")
+        bpy.ops.object.shade_smooth()
+        m = bpy.data.materials.new("moulded")
+        m.use_nodes = True
+        q = m.node_tree.nodes["Principled BSDF"].inputs
+        q["Base Color"].default_value, q["Roughness"].default_value = (0.045, 0.048, 0.028, 1), 0.62
+        o.data.materials.append(m)
+        objs.append(o)
+    most = 1024 if MODE == "parts" else sp.get("size", 2048)
     for i in bpy.data.images:
-        if i.size[0] > sp.get("size", 2048):
-            i.scale(sp.get("size", 2048), i.size[1] * sp.get("size", 2048) // i.size[0])
+        if i.size[0] > most:
+            i.scale(most, i.size[1] * most // i.size[0])
     for m in bpy.data.materials:
         m.use_backface_culling = False
         m.name = f"{name} {m.name}"
     bpy.ops.object.select_all(action="SELECT")
-    path = os.path.join(OUT, name + ".glb")
+    path = os.path.join(OUT, ("part_" if MODE == "parts" else "") + name + ".glb")
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_image_format="JPEG", export_jpeg_quality=92, export_apply=True, export_animations=False)
     print("WROTE", name, os.path.getsize(path), [(o.name, *[tuple(np.round(b, 4)) for b in boxes_of(o)[1:]]) for o in objs])
+
+if MODE == "parts" and not ONLY:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    for n in sorted({p[0] for p in PARTS.values()}):
+        bpy.ops.import_scene.gltf(filepath=os.path.join(OUT, f"part_{n}.glb"))
+        os.remove(os.path.join(OUT, f"part_{n}.glb"))
+    path = os.path.join(OUT, "parts.glb")
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_image_format="JPEG", export_jpeg_quality=90, export_apply=True, export_animations=False)
+    print("WROTE parts", os.path.getsize(path), sorted(o.name for o in bpy.data.objects))
