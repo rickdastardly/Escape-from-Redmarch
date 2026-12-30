@@ -6,7 +6,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ### Next build: online raids get bigger
 
-Still locked for everybody while it's being built.
+Still locked while it's being built. Only the owner's account can go in, to try it.
 
 - **Eight maps.** Cinderbrook, Port Merrow, Saint Orrin, Fort Aldous, Queenswell, Varnholt, Sallowmere and The Weald, each two to nearly three kilometres across. Pick one from a map of it before you go.
 - **Eleven ways out of each.** Some are always open. Others have a driver who wants paying, need something in your bags, only turn up on some raids, shut part way through, or have no power until somebody throws a switch across town. Cinderbrook has a train, and it doesn't wait.

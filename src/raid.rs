@@ -288,14 +288,20 @@ pub struct Used {
 }
 
 /// Whether players can go online. Turn it on when the raid server's up, a raid's been played on it from
-/// two real PCs, and at least half of what's planned for online is in. The launcher, the environment
-/// and the settings can't open it: it's this, or a build of your own with `--features online`.
-const READY: bool = false;
+/// two real PCs, and at least half of what's planned for online is in. Until then only the owner's
+/// account gets in: the launcher says whose this is, which shows them the button, and the raid server
+/// asks the accounts server itself, so saying so without being so gets nobody anywhere.
+pub const READY: bool = false;
 pub const OPEN: bool = READY || cfg!(any(feature = "online", feature = "referee"));
 
-/// The way to the raids, if they're open. Without one nothing's ever dialled.
-fn way(call: Option<Call>) -> Option<Call> {
-    call.filter(|_| OPEN)
+/// The way to the raids, if they're open, or it's the owner. Without one nothing's ever dialled.
+fn way(call: Option<Call>, owner: bool) -> Option<Call> {
+    call.filter(|_| OPEN || owner)
+}
+
+/// Whether the launcher says it's the owner's account that's playing.
+pub fn owner() -> bool {
+    std::env::var("REDMARCH_OWNER").is_ok_and(|v| v == "1")
 }
 
 /// Whether you're playing online just now.
@@ -312,7 +318,7 @@ pub struct RaidPlugin;
 impl Plugin for RaidPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Used>().init_resource::<Gone>();
-        let call = way(Call::raids());
+        let call = way(Call::raids(), owner());
         let there = call.is_some();
         app.insert_resource(Raids { call, ..default() });
         if !there {
@@ -993,7 +999,9 @@ mod tests {
     fn nobody_goes_online_until_its_ready() {
         let call = Call::new("wss://somewhere/raid".into(), "pass".into(), "raids".into());
         assert!(call.is_some());
-        assert_eq!(way(call.clone()).is_some(), OPEN);
+        assert_eq!(way(call.clone(), false).is_some(), OPEN);
+        // The owner can have a look round first, if there's anywhere to go.
+        assert!(way(call.clone(), true).is_some() && way(None, true).is_none());
         if cfg!(not(any(feature = "online", feature = "referee"))) {
             assert_eq!(OPEN, READY);
         }

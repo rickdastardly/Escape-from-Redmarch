@@ -62,7 +62,7 @@ impl Plugin for MonkeyPlugin {
     fn build(&self, app: &mut App) {
         let (run, dry) = (asked(), dry());
         if !blind() {
-            if crate::raid::OPEN && dry.is_some_and(|d| d.0 == "raid") {
+            if (crate::raid::OPEN || crate::raid::owner()) && dry.is_some_and(|d| d.0 == "raid") {
                 crate::raid::trial(app, "see");
             }
             return;
@@ -84,7 +84,7 @@ impl Plugin for MonkeyPlugin {
             },
             Some((how, part)) if how == "duo" => crate::coop::trial(app, &part),
             Some((how, part)) if how == "raid" => {
-                if crate::raid::OPEN {
+                if crate::raid::OPEN || crate::raid::owner() {
                     crate::raid::trial(app, part)
                 }
             }

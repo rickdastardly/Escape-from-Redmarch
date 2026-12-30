@@ -74,6 +74,16 @@ pub struct World {
     pub inside: Vec<String>,
 }
 
+/// What the world that keeps somebody's own game is called on the server. It isn't one to share, so
+/// it isn't shown with the others.
+const ALONE: &str = "Single player";
+
+impl World {
+    pub fn alone(&self, who: &str) -> bool {
+        self.mine && self.name == ALONE && self.people.iter().all(|p| p == who)
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Worlds {
@@ -232,14 +242,16 @@ impl Pass {
         serde_json::from_str(&self.ask("friends", None)?).map_err(|_| Trouble::Said(NOBODY.into()))
     }
 
-    /// The face you picked.
-    pub fn face(&self) -> Option<u32> {
+    /// The face you picked, and whether you're the owner.
+    pub fn me(&self) -> Option<(u32, bool)> {
         #[derive(Default, Deserialize)]
         #[serde(default)]
         struct Me {
             look: Look,
+            /// 0 anybody, 1 a moderator, 2 the owner.
+            role: u32,
         }
-        serde_json::from_str::<Me>(&self.ask("me", None).ok()?).ok().map(|m| m.look.face)
+        serde_json::from_str::<Me>(&self.ask("me", None).ok()?).ok().map(|m| (m.look.face, m.role == 2))
     }
 
     /// Ask to be friends, say yes, say no, or part: "friend" or "unfriend".
@@ -256,15 +268,34 @@ impl Pass {
         self.ask(&format!("world/{what}"), Some(serde_json::json!({ "id": id, "name": name.trim() }))).map(drop)
     }
 
+    /// Somewhere to keep the game they play on their own, made if there isn't one yet. (It's always
+    /// the oldest, should there ever be two, so every computer picks the same.)
+    pub fn alone(&self, worlds: &mut Vec<World>) -> Result<i64, Trouble> {
+        let own = |w: &[World]| w.iter().filter(|w| w.alone(&self.name)).map(|w| w.id).min();
+        if let Some(id) = own(worlds) {
+            return Ok(id);
+        }
+        self.world("make", 0, ALONE)?;
+        *worlds = self.worlds()?;
+        own(worlds).ok_or(Trouble::Said(NOBODY.into()))
+    }
+
+    /// Where the game they play on their own is kept. It's the same line as a shared world's.
+    pub fn way_home(&self, world: i64) -> (&'static str, String) {
+        let [line, ..] = self.way_in(world);
+        ("REDMARCH_SOLO", line.1)
+    }
+
     /// Where the game goes to play in a world, and what it shows at the door.
     pub fn way_in(&self, world: i64) -> [(&'static str, String); 3] {
         let door = self.site.replacen("http", "ws", 1);
         [("REDMARCH_LINE", format!("{door}/play?world={world}")), ("REDMARCH_PASS", self.token.clone()), ("REDMARCH_WORLD", world.to_string())]
     }
 
-    /// Where the raids are, for the Online button on the game's menu.
-    pub fn way_out(&self) -> [(&'static str, String); 2] {
-        [("REDMARCH_RAIDS", format!("{}/raid", self.site.replacen("http", "ws", 1))), ("REDMARCH_PASS", self.token.clone())]
+    /// Where the raids are, for the Online button on the game's menu. Until they're open only the
+    /// owner's shown it. (Saying so gets nobody in: the server looks for itself.)
+    pub fn way_out(&self, owner: bool) -> [(&'static str, String); 3] {
+        [("REDMARCH_OWNER", u8::from(owner).to_string()), ("REDMARCH_RAIDS", format!("{}/raid", self.site.replacen("http", "ws", 1))), ("REDMARCH_PASS", self.token.clone())]
     }
 
     /// Hand the pass back, so that it's no use to anybody.
@@ -315,9 +346,39 @@ mod tests {
     }
 
     #[test]
+    fn your_own_game_has_a_world_to_itself() {
+        let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
+        let w = |id, name: &str, mine, people: &[&str]| World { id, name: name.into(), mine, people: people.iter().map(|p| p.to_string()).collect(), ..Default::default() };
+        let mut all = vec![w(9, ALONE, true, &["Somebody"]), w(4, ALONE, true, &["Somebody", "Ann"]), w(3, ALONE, false, &["Ann", "Somebody"]), w(2, "Ours", true, &["Somebody"]), w(7, ALONE, true, &["Somebody"])];
+        assert_eq!(p.alone(&mut all), Ok(7));
+        assert_eq!(p.way_home(7), ("REDMARCH_SOLO", "wss://a.b/play?world=7".to_string()));
+    }
+
+    /// Against the real server, at `REDMARCH_SITE`, with the name and password of an account there.
+    /// Says where its game is, for the game's own test (save/solo.rs).
+    #[test]
+    #[ignore]
+    fn the_real_server() {
+        let get = |k| std::env::var(k).unwrap();
+        let p = log_in(&get("REDMARCH_SITE"), &get("REDMARCH_NAME"), &get("REDMARCH_WORD"), "").unwrap_or_else(|e| panic!("{e:?}"));
+        let mut w = p.worlds().unwrap();
+        let id = p.alone(&mut w).unwrap();
+        assert!(w.iter().any(|w| w.id == id && w.alone(&p.name)));
+        assert_eq!(p.alone(&mut p.worlds().unwrap()), Ok(id), "only the one's ever made");
+        // Six worlds is all anybody can have. (Older servers count this one.)
+        while p.world("make", 0, "Another").is_ok() {}
+        let mut others: Vec<World> = p.worlds().unwrap().into_iter().filter(|w| !w.alone(&p.name)).collect();
+        assert!(others.len() >= 5);
+        others.retain(|w| p.world("drop", w.id, "").is_err());
+        assert!(others.is_empty());
+        println!("REDMARCH_SOLO={}\nREDMARCH_PASS={}", p.way_home(id).1, p.token);
+    }
+
+    #[test]
     fn the_way_to_the_raids_is_as_safe_as_the_site() {
         let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
-        let [raids, pass] = p.way_out();
+        let [owner, raids, pass] = p.way_out(true);
+        assert_eq!((owner.1.as_str(), p.way_out(false)[0].1.as_str()), ("1", "0"));
         assert_eq!((raids.1.as_str(), pass.1.as_str()), ("wss://a.b/raid", "secret"));
     }
 

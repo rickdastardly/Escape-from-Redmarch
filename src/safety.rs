@@ -199,14 +199,18 @@ fn graphics_error(e: &RenderError, world: &mut World, _: &mut World) -> RenderEr
     RenderErrorPolicy::StopRendering
 }
 
-/// Close once the save has been written, and say why.
-fn leave(mut t: ResMut<Trouble>, mut exit: MessageWriter<AppExit>) {
+/// Close once the save's on the server, or it's plain that it won't be, and say why.
+fn leave(mut t: ResMut<Trouble>, kept: Res<crate::save::Kept>, solo: Option<Res<crate::save::solo::Solo>>, mut since: Local<Option<std::time::Instant>>, mut exit: MessageWriter<AppExit>) {
     let Some((why, left)) = &mut t.leaving else { return };
     if *left > 0 {
         *left -= 1;
         return;
     }
-    say(why);
+    let owed = kept.owed(solo.as_deref());
+    if owed && !why.is_empty() && since.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() < 10 {
+        return;
+    }
+    say(&if owed { why.replace("Your game was saved.", "Your last save didn't reach the server, so you'll go back to the one before.") } else { why.to_string() });
     exit.write(AppExit::error());
     t.leaving = Some(("", u8::MAX));
 }
