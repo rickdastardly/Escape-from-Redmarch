@@ -38,6 +38,12 @@ impl Call {
         Self::new(url, pass, world)
     }
 
+    /// Where your own game's kept, if you're logged in.
+    pub fn solo() -> Option<Self> {
+        let get = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
+        Self::new(get("REDMARCH_SOLO")?, get("REDMARCH_PASS")?, "solo".into())
+    }
+
     /// The way to the raids, if the launcher gave it.
     pub fn raids() -> Option<Self> {
         let get = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -90,9 +96,7 @@ pub enum Say {
     /// To everybody. If the line's busy a loose one may never get there; the next will do as well.
     All { data: Vec<u8>, loose: bool },
     To(u8, Vec<u8>),
-    #[allow(dead_code)] // Until worlds are saved up there.
     World(Vec<u8>),
-    #[allow(dead_code)]
     Own(Vec<u8>),
     /// To the server that runs the raids.
     Ask(Vec<u8>),

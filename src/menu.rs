@@ -37,6 +37,8 @@ pub struct Menu {
     tab: u8,
     rebinding: Option<Action>,
     dirty: bool,
+    /// The world you share couldn't be got from the server.
+    unreached: bool,
     load_save: bool,
     /// Everything's loaded, and you've been put where you're going: what's left is for that
     /// place to go up round you.
@@ -83,11 +85,15 @@ impl Menu {
     /// A menu that's already in play (for tests).
     #[cfg(test)]
     pub(crate) fn playing() -> Self {
-        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, load_save: false, arriving: false, started: true, hidden: Vec::new(), side: Side::Home, drop: None }
+        Self { screen: Screen::None, back_to: Screen::Main, t: 0.0, tab: 0, rebinding: None, dirty: false, unreached: false, load_save: false, arriving: false, started: true, hidden: Vec::new(), side: Side::Home, drop: None }
     }
     /// Whether the game being started comes from the save file.
     pub(crate) fn loads_save(&self) -> bool {
         self.load_save
+    }
+    /// Whether a game's been started, or a new one's on its way up.
+    pub(crate) fn under_way(&self) -> bool {
+        self.started || self.arriving || self.screen == Screen::Loading && !self.load_save
     }
     /// Draw it again: something it shows has changed.
     pub(crate) fn touch(&mut self) {
@@ -313,6 +319,7 @@ impl Plugin for MenuPlugin {
             tab: 0,
             rebinding: None,
             dirty: true,
+            unreached: false,
             load_save: false,
             arriving: false,
             started: skip,
@@ -399,10 +406,11 @@ fn buttons(
         }
         match *b {
             Btn::Continue => {
+                menu.unreached = false;
                 menu.load_save = true;
                 menu.go(Screen::Loading);
             }
-            Btn::NewGame if crate::save::peek().is_some() => {
+            Btn::NewGame if kept.peek().is_some() => {
                 menu.side = Side::Overwrite;
                 menu.dirty = true;
             }
@@ -418,7 +426,10 @@ fn buttons(
                 menu.back_to = menu.screen;
                 menu.go(Screen::Settings);
             }
-            Btn::Quit => kept.go(&mut save),
+            Btn::Quit => {
+                kept.go(&mut save);
+                menu.dirty = true;
+            }
             Btn::Online => {
                 if raids.there() {
                     crate::raid::dial(&mut commands, &mut raids, &mut kept, &inv);
@@ -678,8 +689,13 @@ fn tick(
     if shaders.count() > 0 && menu.t < SHADERS_MAX {
         k = k.min(0.95);
     }
-    // A shared world has to be fetched first. If it never comes there's the copy on this PC.
-    if kept.waiting() && menu.t < FETCH_MAX {
+    // A shared world has to be fetched first. If it never comes there's nothing to play.
+    if menu.load_save && kept.waiting() {
+        if menu.t > FETCH_MAX {
+            menu.unreached = true;
+            menu.back_out(Screen::Main);
+            return;
+        }
         k = k.min(0.97);
     }
     for mut n in &mut bar {
@@ -692,7 +708,7 @@ fn tick(
             t.0 = s.to_string();
         }
     }
-    if k >= 1.0 || menu.t > SHADERS_MAX {
+    if k >= 1.0 || menu.t > SHADERS_MAX && !(menu.load_save && kept.waiting()) {
         // Back to the shelter before a save moves the player anywhere else.
         if let (Ok((mut p, mut tr)), Ok(mut ct)) = (player.single_mut(), cam.single_mut()) {
             crate::cinema::go_home(&cine, &mut p, &mut tr, &mut ct);
@@ -960,7 +976,7 @@ const CREDITS: [(&str, &str); 7] = [
     ("VOICES, TYPE, ENGINE", "Kokoro TTS (Apache 2.0), Barlow (SIL OFL), Bevy (MIT)"),
 ];
 
-fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>)) {
+fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, With<MenuRoot>>, settings: Res<Settings>, binds: Res<Binds>, rtx: Res<crate::rtx::RtxState>, sorry: Option<Res<crate::safety::Apology>>, kept: Res<crate::save::Kept>, (raids, inv, scrolls, art, solo): (Res<crate::raid::Raids>, Res<crate::items::Inventory>, Res<crate::inventory_ui::Scrolls>, Res<AssetServer>, Option<Res<crate::save::solo::Solo>>)) {
     if !menu.dirty {
         return;
     }
@@ -975,7 +991,17 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
         Screen::Intro => {}
         Screen::Main => {
             // (With friends there's one world, and it isn't kept here.)
-            let last = if kept.shared() { None } else { crate::save::peek() };
+            use crate::save::solo::Standing;
+            let last = if kept.shared() { None } else { kept.peek() };
+            // Your game's on the server and nowhere else, so without it there's nothing to play.
+            let without = match solo.as_ref().map(|s| s.standing()) {
+                _ if kept.shared() => None,
+                Some(Standing::There) => None,
+                None => Some(["LOG IN TO PLAY", "Your game is kept on the server. Close this, open the launcher, log in, and press Play there."]),
+                Some(Standing::Asking) => Some(["ONE MOMENT", "Getting your game from the server..."]),
+                Some(Standing::Away) => Some(["CAN'T REACH THE SERVER", "Your game is kept there, so there's nothing to play until it answers. Check your connection. It's still trying."]),
+                Some(Standing::Off(why)) => Some(["CAN'T PLAY JUST NOW", why.as_str()]),
+            };
             let side = menu.side;
             commands.spawn((MenuRoot, GlobalZIndex(50), Node { ..full.clone() })).with_children(|root| {
                 root.spawn((
@@ -990,15 +1016,19 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                     p.spawn((Text::new("ESCAPE FROM"), fonts::with(&fonts::TITLE_MEDIUM, 26.0), LetterSpacing::Px(12.0), TextColor(ACCENT)));
                     p.spawn((Text::new("REDMARCH"), fonts::title(104.0), LetterSpacing::Px(6.0), TextColor(INK), Node { margin: UiRect::top(px(-14)), ..default() }));
                     p.spawn((Text::new("2063. Thirty-two years after the war."), fonts::regular(17.0), TextColor(DIM), Node { margin: UiRect::new(px(4), px(0), px(-6), px(40)), ..default() }));
-                    if let Some(l) = &last {
+                    if let Some([head, say]) = without {
+                        p.spawn((Text::new(head), fonts::with(&fonts::TITLE_MEDIUM, 30.0), LetterSpacing::Px(3.0), TextColor(ACCENT), Node { margin: UiRect::left(px(20)), ..default() }));
+                        p.spawn((Text::new(say), fonts::regular(16.0), TextColor(INK.with_alpha(0.85)), Node { max_width: px(470), margin: UiRect::new(px(20), px(0), px(0), px(14)), ..default() }));
+                    }
+                    if let Some(l) = last.as_ref().filter(|_| without.is_none()) {
                         big_button(p, "RESUME", Btn::Continue);
                         let place = place_name(l.at);
                         p.spawn((Text::new(format!("Day {}, {:02}:{:02}   {place}", l.day, l.time.0, l.time.1)), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
                     }
                     if kept.shared() {
                         big_button(p, "PLAY TOGETHER", Btn::Continue);
-                        p.spawn((Text::new("Your world with friends, as you all left it"), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
-                    } else {
+                        p.spawn((Text::new(if menu.unreached { "Can't reach the server, and that's where your world is kept. Check your connection and try again" } else { "Your world with friends, as you all left it" }), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { margin: UiRect::new(px(20), px(0), px(-6), px(8)), ..default() }));
+                    } else if without.is_none() {
                         big_button(p, "NEW GAME", Btn::NewGame);
                     }
                     if raids.there() && !kept.shared() {
@@ -1087,7 +1117,10 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                             big_button(p, "SAVE GAME", Btn::SaveGame);
                         }
                         big_button(p, "SETTINGS", Btn::Settings);
-                        big_button(p, if kept.online { "QUIT" } else { "SAVE AND QUIT" }, Btn::Quit);
+                        big_button(p, if kept.online { "QUIT" } else if kept.stuck { "QUIT WITHOUT SAVING" } else if kept.leaving.is_some() { "SAVING..." } else { "SAVE AND QUIT" }, Btn::Quit);
+                        if kept.stuck {
+                            p.spawn((Text::new("Your last save hasn't reached the server. It's still trying, and the game will close by itself once it's there."), fonts::regular(16.0), TextColor(ACCENT), Node { max_width: px(400), margin: UiRect::left(px(20)), ..default() }));
+                        }
                         if kept.online {
                             p.spawn((Text::new("The raid goes on without you. You lose what's on you a minute after you've gone."), fonts::regular(14.0), TextColor(ACCENT.with_alpha(0.85)), Node { max_width: px(330), margin: UiRect::left(px(20)), ..default() }));
                         }

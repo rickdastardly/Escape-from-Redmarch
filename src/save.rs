@@ -1,17 +1,20 @@
 //! Saving and loading. F5 saves, F9 loads, and the game autosaves every few minutes.
-//! On start the last save is loaded automatically (set `HOLDOUT_NEW=1` for a fresh world).
 //!
 //! What is kept: the time of day, where you are and how you're doing, everything you carry,
 //! your respawn point, and every piece you built, with its damage and what's in its storage.
 //! What you've looted, felled and picked is noted too, and which camps you've cleared (saves from
 //! before the big map start all that fresh).
 //!
-//! The file is human-readable RON at `saves/holdout.ron`, next to where the game was started.
+//! It's all kept on the server and nothing's kept here: your own game (save/solo.rs), and the ones
+//! you share (coop.rs). Up to demo build 34 your own was a file, `saves/holdout.ron`.
+
+pub mod solo;
 
 use crate::{
     Notify, UiMode,
     building::{BaseGrid, BuildAssets, Make, Piece, Plan, Slot, Structure, destroy, spawn_made},
     items::{Grid, Inventory, LootBox, reserve_uids_above},
+    line::Call,
     physics::Colliders,
     player::{Player, SpawnPoint, Vitals},
     skills::Skills,
@@ -21,10 +24,11 @@ use crate::{
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-const SAVE_DIR: &str = "saves";
-pub const SAVE_FILE: &str = "saves/holdout.ron";
+/// Where it was kept before.
+const SAVE_FILE: &str = "saves/holdout.ron";
 const VERSION: u32 = 1;
-const AUTOSAVE_SECS: f32 = 90.0;
+const AUTOSAVE_SECS: f32 = 60.0;
+const BIGGEST: usize = 2 * 1024 * 1024 - 16;
 
 #[derive(Serialize, Deserialize)]
 struct SaveFile {
@@ -79,6 +83,14 @@ struct SaveFile {
     /// It was saved on the wide map. (See `widen`.)
     #[serde(default)]
     wide: bool,
+    /// When it was saved, in milliseconds since 1970, which is also how one save is told from
+    /// another (save/solo.rs). 0 if it's from before that was kept.
+    #[serde(default)]
+    saved: u64,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64)
 }
 
 /// The map was made wider in demo build 30, and everything outside Hollow Pines went further out.
@@ -240,35 +252,72 @@ fn latest(path: &str) -> Result<SaveFile, String> {
     })
 }
 
-/// Write one down, and only put it in place once it's known to read back. The one that was there
-/// stays as a spare; one that can't be read is put aside, not written over.
-fn write(path: &str, file: &SaveFile) -> Result<(), String> {
-    use std::io::Write;
-    let text = ron::ser::to_string_pretty(file, ron::ser::PrettyConfig::default()).map_err(|e| e.to_string())?;
-    if let Err(e) = ron::from_str::<SaveFile>(&text) {
-        _ = std::fs::write(format!("{path}.odd"), &text);
-        return Err(format!("it wouldn't load again: {e}"));
+/// Away with the file, its spare, and anything half written.
+fn clear(path: &str) {
+    for end in ["", ".bak", ".tmp"] {
+        let at = format!("{path}{end}");
+        if std::path::Path::new(&at).exists()
+            && let Err(e) = std::fs::remove_file(&at)
+        {
+            warn!("couldn't clear away {at}: {e}");
+        }
     }
-    if let Some(dir) = std::path::Path::new(path).parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+}
+
+/// A save, ready to load or to send.
+struct Held {
+    /// When it was saved. 0 for one that can't be sent as it is.
+    saved: u64,
+    data: Data,
+}
+
+enum Data {
+    /// The world and you, as they go to the server.
+    Packed(Vec<u8>, Vec<u8>),
+    /// As an old build wrote it.
+    Old(String),
+}
+
+impl Held {
+    /// There's no other copy, so it has to be known to read back before it takes the last one's
+    /// place.
+    fn pack(f: &SaveFile) -> Result<Self, String> {
+        let (world, own) = halves(f).ok_or("it won't go into halves")?;
+        let (world, own) = (pack(&world), pack(&own));
+        // (The server hangs up on anything bigger.)
+        if world.len().max(own.len()) >= BIGGEST {
+            return Err("it's too big for the server".into());
+        }
+        solo::read_there(&world, &own).map_err(|e| format!("it wouldn't load again: {e}"))?.ok_or("there's nothing in it")?;
+        Ok(Self { saved: f.saved, data: Data::Packed(world, own) })
     }
-    let tmp = format!("{path}.tmp");
-    let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    f.write_all(text.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| e.to_string())?;
-    drop(f);
-    if std::path::Path::new(path).exists() {
-        let aside = if read(path).is_ok() { "bak" } else { "broken" };
-        _ = std::fs::rename(path, format!("{path}.{aside}"));
+
+    /// (`skills` isn't written any more, so what practice there was goes in by name.)
+    fn old(f: &SaveFile) -> Result<Self, String> {
+        let text = ron::to_string(f).map_err(|e| e.to_string())?;
+        let skills = ron::to_string(&f.skills).map_err(|e| e.to_string())?;
+        let text = text.strip_suffix(')').map(|t| format!("{t},skills:{skills})")).ok_or("it's not a save")?;
+        ron::from_str::<SaveFile>(&text).map_err(|e| e.to_string())?;
+        Ok(Self { saved: 0, data: Data::Old(text) })
     }
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+
+    fn halves(&self) -> Option<(&Vec<u8>, &Vec<u8>)> {
+        if let Data::Packed(w, o) = &self.data { Some((w, o)) } else { None }
+    }
+
+    fn open(&self) -> Result<SaveFile, String> {
+        match &self.data {
+            Data::Packed(w, o) => solo::read_there(w, o)?.ok_or("there's nothing in it".into()),
+            Data::Old(t) => ron::from_str(t).map_err(|e| e.to_string()),
+        }
+    }
 }
 
 /// Look at the saved game without loading it.
-pub fn peek() -> Option<Summary> {
-    let f = latest(SAVE_FILE).ok()?;
+fn summary(f: SaveFile) -> Summary {
     let mins = (f.time_of_day.rem_euclid(1.0) * 24.0 * 60.0) as u32;
     let hp = f.player.body.as_ref().map_or(f.player.health / 100.0, |b| b.overall() / 100.0);
-    Some(Summary {
+    Summary {
         day: f.day,
         time: (mins / 60, mins % 60),
         at: {
@@ -281,7 +330,7 @@ pub fn peek() -> Option<Summary> {
         built: f.structures.len(),
         tasks_done: f.tasks.iter().filter(|t| t.status == crate::story::Status::Done).count(),
         inventory: f.inventory,
-    })
+    }
 }
 
 // --- With friends -------------------------------------------------------------------------------
@@ -290,7 +339,7 @@ pub fn peek() -> Option<Summary> {
 const OWN: [&str; 12] = ["player", "spawn", "inventory", "tasks", "tracked", "practice", "level", "been", "flags", "slots", "ledger", "wide"];
 
 /// A world shared with friends is kept on the server (line.rs), in two parts: the world, which
-/// whoever runs it saves for everybody, and each player's own. There's a copy of the lot here too.
+/// whoever runs it saves for everybody, and each player's own. (Your own game's in the same two.)
 #[derive(Resource, Default)]
 pub struct Kept {
     /// Which world, if you're in one.
@@ -303,6 +352,17 @@ pub struct Kept {
     pub playing: bool,
     /// Saves on their way up.
     pub sent: u8,
+    /// When the last one went, and whether there's another waiting till the server will have it.
+    went: Option<std::time::Instant>,
+    later: bool,
+    /// The line dropped and it's back: save again, once it's known who runs the world.
+    pub back: bool,
+    /// What to say once it's there.
+    pub say: Option<&'static str>,
+    /// Your own game, as it was last saved.
+    last: Option<Held>,
+    /// You want to be off, but the last save can't be got to the server.
+    pub stuck: bool,
     /// You're off, once they've got there: seconds since you said so.
     pub leaving: Option<f32>,
     /// On raids (raid.rs): what you've got is kept there, and nothing of it is saved here.
@@ -315,8 +375,27 @@ impl Kept {
         self.world.is_some() && !self.begun && self.parts.is_none()
     }
 
-    /// Save, if there's a game under way, and then out.
+    /// Whether there's a save that has yet to get to the server.
+    pub fn owed(&self, solo: Option<&solo::Solo>) -> bool {
+        self.sent > 0 || self.later || self.playing && !self.online && solo.is_some_and(|s| s.owes(self.last.as_ref()))
+    }
+
+    /// Whether it's too soon after the last for the server to take another of a shared world.
+    /// (solo.rs keeps count for your own.)
+    fn soon(&self) -> bool {
+        self.went.is_some_and(|t| t.elapsed().as_secs_f32() < solo::APART + 0.8)
+    }
+
+    /// What there is to go back to in your own game.
+    pub fn peek(&self) -> Option<Summary> {
+        self.last.as_ref()?.open().ok().map(summary)
+    }
+
+    /// Save, if there's a game under way, and then out. If it's stuck, out regardless.
     pub fn go(&mut self, req: &mut MessageWriter<SaveRequest>) {
+        if self.stuck {
+            self.leaving = Some(f32::INFINITY);
+        }
         if self.leaving.is_none() {
             if self.playing && !self.online {
                 req.write(SaveRequest::Save { auto: true });
@@ -333,10 +412,6 @@ impl Kept {
         if !self.begun {
             self.parts = Some((world, own));
         }
-    }
-
-    fn path(&self) -> String {
-        self.world.as_ref().map_or_else(|| SAVE_FILE.into(), |w| format!("{SAVE_DIR}/world-{w}.ron"))
     }
 }
 
@@ -392,8 +467,14 @@ pub struct SavePlugin;
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Kept { world: crate::line::Call::asked().map(|c| c.world), ..default() });
-        app.add_message::<SaveRequest>().add_systems(Update, (close, keys_and_autosave, save_game, load_game, leave).chain());
+        app.insert_resource(Kept { world: Call::asked().map(|c| c.world), ..default() });
+        // (Not in a shared world, which has a line of its own.)
+        if Call::asked().is_none()
+            && let Some(solo) = solo::Solo::asked()
+        {
+            app.insert_resource(solo);
+        }
+        app.add_message::<SaveRequest>().add_systems(Update, (solo::attend, close, keys_and_autosave, save_game, load_game, leave).chain());
     }
 }
 
@@ -404,13 +485,24 @@ fn close(mut asked: MessageReader<bevy::window::WindowCloseRequested>, mut kept:
     }
 }
 
-/// Out of a shared world only once it's safely on the server, or it's plain that it won't be.
-fn leave(mut kept: ResMut<Kept>, time: Res<Time<Real>>, mut exit: MessageWriter<bevy::app::AppExit>) {
-    let sent = kept.sent;
+/// Out only once the game's safely on the server. If it can't be got there it says so, and it's up
+/// to you whether to wait.
+fn leave(mut kept: ResMut<Kept>, solo: Option<Res<solo::Solo>>, time: Res<Time<Real>>, (mut menu, mut mode): (ResMut<crate::menu::Menu>, ResMut<UiMode>), mut exit: MessageWriter<bevy::app::AppExit>) {
+    let owed = kept.owed(solo.as_deref());
+    // (They thought better of it.)
+    if kept.stuck && menu.screen == crate::menu::Screen::None {
+        (kept.stuck, kept.leaving) = (false, None);
+        return;
+    }
     let Some(t) = &mut kept.leaving else { return };
     *t += time.delta_secs();
-    if *t > 0.3 && sent == 0 || *t > 5.0 {
+    let t = *t;
+    if t > 0.3 && !owed || t.is_infinite() {
         exit.write(bevy::app::AppExit::Success);
+    } else if t > 10.0 && !kept.stuck {
+        kept.stuck = true;
+        *mode = UiMode::Menu;
+        menu.go(crate::menu::Screen::Paused);
     }
 }
 
@@ -448,13 +540,20 @@ fn keys_and_autosave(
     if binds.just_pressed(&keys, crate::settings::Action::QuickLoad) && !kept.shared() {
         req.write(SaveRequest::Load);
     }
+    if std::mem::take(&mut kept.back) {
+        (kept.sent, kept.went) = (0, None);
+        req.write(SaveRequest::Save { auto: true });
+    }
+    if kept.later && !kept.soon() {
+        req.write(SaveRequest::Save { auto: true });
+    }
     // Autosave only while alive and playing, never mid-death.
     if *mode == UiMode::Play {
         if !kept.playing {
             kept.playing = true;
         }
         *timer += time.delta_secs();
-        if *timer >= if kept.shared() { 60.0 } else { AUTOSAVE_SECS } {
+        if *timer >= AUTOSAVE_SECS {
             *timer = 0.0;
             if !crate::monkey::by_rote() {
                 req.write(SaveRequest::Save { auto: true });
@@ -477,14 +576,19 @@ fn save_game(
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
     (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
     (bags, ties, ledger): (crate::drops::Bags, Res<crate::factions::Ties>, Res<crate::ledger::Ledger>),
-    (mut kept, line, friends): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>),
+    (mut kept, line, friends, solo): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>, Option<Res<solo::Solo>>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if kept.online {
         return;
     }
+    kept.later = false;
     if *mode == UiMode::Dead {
         notify.write(Notify("Can't save while dead".into()));
+        return;
+    }
+    if kept.shared() && kept.soon() {
+        kept.later = true;
         return;
     }
     let Ok((p, tr)) = player.single() else { return };
@@ -516,26 +620,37 @@ fn save_game(
         ties: Some(ties.clone()),
         ledger: ledger.clone(),
         wide: true,
+        saved: now(),
     };
-    if let (true, Some(line), Some((world, own))) = (kept.shared() && kept.begun, line, halves(&file)) {
-        if friends.yours() {
-            line.say(crate::line::Say::World(pack(&world)));
-            kept.sent += 1;
-        }
-        line.say(crate::line::Say::Own(pack(&own)));
-        kept.sent += 1;
-    }
-    let path = kept.path();
-    let began = std::time::Instant::now();
-    match write(&path, &file) {
-        Ok(()) => {
-            info!("Saved {} built pieces to {path} in {:.1} ms", file.structures.len(), began.elapsed().as_secs_f32() * 1e3);
-            notify.write(Notify(if auto { "Autosaved".into() } else { "Game saved".into() }));
-        }
+    let held = match Held::pack(&file) {
+        Ok(h) => h,
         Err(e) => {
             error!("Save failed: {e}");
-            notify.write(Notify("Save failed (see log)".into()));
+            notify.write(Notify(format!("NOT SAVED: {e}")));
+            return;
         }
+    };
+    let waits = kept.sent > 0;
+    kept.say = Some(if auto { "Autosaved" } else { "Game saved" });
+    let sent = if kept.shared() {
+        let (true, Some(line), Some((world, own))) = (kept.begun, line, held.halves()) else { return };
+        if friends.yours() {
+            line.say(crate::line::Say::World(world.clone()));
+            kept.sent += 1;
+        }
+        line.say(crate::line::Say::Own(own.clone()));
+        kept.sent += 1;
+        kept.went = Some(std::time::Instant::now());
+        !waits
+    } else {
+        // (With no server at all, which is only ever for trying things out, it's kept in mind.)
+        let sent = solo.is_none_or(|s| *s.standing() == solo::Standing::There);
+        kept.last = Some(held);
+        sent
+    };
+    info!("Saved {} built pieces", file.structures.len());
+    if !sent {
+        notify.write(Notify("NOT SAVED YET. Can't reach the server. It's still trying".into()));
     }
 }
 
@@ -559,10 +674,8 @@ fn load_game(
         return;
     }
     let (Some(ba), Some(wa)) = (ba, wa) else { return };
-    let path = kept.path();
-    let read = || latest(&path);
     let found = if kept.shared() {
-        kept.begun = true;
+        kept.begun = kept.parts.is_some();
         let Ok((p, tr)) = player.single() else { return };
         let now = SaveFile {
             version: VERSION,
@@ -588,19 +701,19 @@ fn load_game(
             ties: None,
             ledger: ledger.clone(),
             wide: true,
+            saved: 0,
         };
         match kept.parts.take() {
             Some((world, own)) => whole(&now, unpack(&world), unpack(&own)),
-            // The server's not to be reached: the copy that's here, or a new one.
-            None => read().or(Ok(now)),
+            None => Err("it hasn't come from the server".into()),
         }
     } else {
-        read()
+        kept.last.as_ref().ok_or("there isn't one".into()).and_then(Held::open)
     };
     let mut file: SaveFile = match found {
         Ok(f) => f,
         Err(e) => {
-            warn!("Couldn't load {path}: {e}");
+            warn!("Couldn't load: {e}");
             notify.write(Notify("No save to load".into()));
             return;
         }
@@ -709,7 +822,7 @@ fn load_game(
     let mut list = file.structures;
     list.sort_by_key(|s| StructureSave::rank(&s.slot));
     let count = list.len();
-    info!("Loading {path}: day {}, {count} built pieces", clock.day);
+    info!("Loading day {}, {count} built pieces", clock.day);
     for s in list {
         s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
     }
@@ -725,25 +838,33 @@ mod tests {
     use super::*;
     use crate::{building::CELL, items::{Item, ItemId}};
 
-    /// One that's been cut short doesn't cost you your game: the one before it loads, and it's kept.
+    /// The file from before, if it's been cut short: the one before it will do.
     #[test]
     fn a_spoilt_save_falls_back_to_the_last() {
         let dir = std::env::temp_dir().join(format!("redmarch-saves-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("holdout.ron").to_string_lossy().into_owned();
         let text = r#"(version: 1, day: 4, time_of_day: 0.5, player: (pos: (1.0, 2.0, 3.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
             spawn: (0.0, 5.0, 4.0), inventory: (pockets: (w: 4, h: 1, items: []), rig: None, backpack: None, hands: None), structures: [], tasks: [], tracked: None)"#;
-        let mut f: SaveFile = ron::from_str(text).unwrap();
-        write(&path, &f).unwrap();
-        f.day = 5;
-        write(&path, &f).unwrap();
-        assert_eq!(latest(&path).unwrap().day, 5);
+        std::fs::write(format!("{path}.bak"), text).unwrap();
         std::fs::write(&path, "(version: 1, day: 6, time_").unwrap();
         assert_eq!(latest(&path).unwrap().day, 4);
-        f.day = 7;
-        write(&path, &f).unwrap();
-        assert_eq!(latest(&path).unwrap().day, 7);
-        assert!(std::path::Path::new(&format!("{path}.broken")).exists());
+        clear(&path);
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// There's only the one copy, so one that wouldn't load again never takes its place.
+    #[test]
+    fn a_save_that_wouldnt_load_is_turned_down() {
+        let text = r#"(version: 1, day: 4, time_of_day: 0.5, player: (pos: (1.0, 2.0, 3.0), yaw: 0.5, pitch: 0.0, health: 64.0, energy: 50.0, hydration: 40.0),
+            spawn: (0.0, 5.0, 4.0), inventory: (pockets: (w: 4, h: 1, items: []), rig: None, backpack: None, hands: None), structures: [], tasks: [], tracked: None,
+            skills: (12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))"#;
+        let mut f: SaveFile = ron::from_str(text).unwrap();
+        assert_eq!(Held::pack(&f).unwrap().open().unwrap().day, 4);
+        assert_eq!(Held::old(&f).unwrap().open().unwrap().skills[0], 12.0);
+        f.player.yaw = f32::NAN;
+        assert!(Held::pack(&f).is_err());
     }
 
     /// A save as demo build 18.1 wrote it: no wounds, wear, gun parts or skills.
@@ -805,6 +926,7 @@ mod tests {
             ties: None,
             ledger: crate::ledger::Ledger::default(),
             wide: true,
+            saved: 0,
         };
         let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default()).unwrap();
         let back: SaveFile = ron::from_str(&text).unwrap();
