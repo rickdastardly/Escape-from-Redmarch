@@ -134,7 +134,7 @@ pub fn trusted(id: ItemId) -> Option<u32> {
     Some(match (k.cat, k.rarity()) {
         (Category::Weapon, R) if k.value() > 1600 => 20,
         (_, R) => 13,
-        (Category::Weapon, U) => 6,
+        (Category::Weapon, U) => 8,
         (_, U) => 4,
         _ => 1,
     })
