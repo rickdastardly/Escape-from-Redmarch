@@ -30,14 +30,19 @@ use crate::{
 use bevy::{input::InputSystems, platform::collections::HashMap, prelude::*};
 use serde::{Deserialize, Serialize};
 
+mod choose;
+pub use choose::{Pick, page as choose_page, pressed as chose};
 pub mod errands;
+pub mod ground;
 pub mod hideout;
 pub mod market;
+pub mod rules;
 mod trial;
+pub mod ways;
 pub use trial::plugin as trial;
 
 /// Goes up whenever the words below change: the server turns away a game that speaks another.
-pub const TALK: u16 = 3;
+pub const TALK: u16 = 4;
 /// How often what's in your bags is looked over for changes, seconds.
 const LOOK_OVER: f32 = 0.1;
 
@@ -56,8 +61,12 @@ pub enum Place {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Ask {
     Hello { talk: u16 },
-    /// Take me in.
-    Enter,
+    /// Take me in: which map, and as whom.
+    Enter { map: u8, is: rules::As },
+    /// Never mind, I'm not going after all.
+    Stay,
+    /// The switch I'm standing at.
+    Throw,
     /// The city's up, and I'm standing in it.
     Here,
     /// I've gone back to where you put me, the nth time you did.
@@ -102,14 +111,46 @@ pub struct Result {
     pub worth: u32,
 }
 
+/// One of your ways out: which, where, and how it is as far as you'd know.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Way {
+    pub n: u8,
+    pub at: [f32; 2],
+    pub stands: rules::Stands,
+}
+
+impl Way {
+    pub fn at(&self) -> Vec2 {
+        self.at.into()
+    }
+}
+
+/// What's on, for whoever's choosing where to go.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Now {
+    pub map: u8,
+    /// It's up, and can be gone into.
+    pub ready: bool,
+    /// Seconds to go, if there's anybody in it.
+    pub left: Option<f32>,
+    pub inside: u8,
+}
+
 /// What the server says.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tell {
     /// How things stand, out of a raid. `open`: whether there's a raid to be let into.
-    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, now: u64 },
+    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, now: u64, scav: u64 },
     /// Not just now, and why.
     Wait(String),
-    Begin { at: [f32; 3], yaw: f32, exits: Vec<[f32; 2]>, left: f32, time: f32 },
+    /// You'll go in when you can, and what that's waiting for.
+    Queue(String),
+    On(Now),
+    Begin { map: u8, is: rules::As, at: [f32; 3], yaw: f32, ways: Vec<Way>, left: f32, time: f32 },
+    /// How your ways out are now.
+    Ways(Vec<(u8, rules::Stands)>),
+    /// Off the map, and seconds to get back on it.
+    Stray(Option<f32>),
     /// You can't be there: go back to this, and say you have.
     Back { n: u32, at: [f32; 3] },
     /// What's in something you've opened. `hidden`: which of them, by their place, are still to be found.
@@ -186,7 +227,18 @@ pub struct Raids {
     /// What you've bought and sold, and the trader you're with.
     deals: market::Dealings,
     pub at: Option<u8>,
-    exits: Vec<Vec2>,
+    map: u8,
+    is: rules::As,
+    ways: Vec<Way>,
+    /// Seconds the list of them stays up, to get back on the map, and what there is to press here.
+    listing: f32,
+    stray: Option<f32>,
+    prompt: Option<String>,
+    /// What's on just now, and the page for choosing where to go: which map, and as whom.
+    pub on: Option<Now>,
+    pub choosing: Option<(u8, rules::As)>,
+    /// When you can go in as a scav, by the server's clock.
+    pub scav_at: u64,
     /// Seconds until it closes.
     left: f32,
     leaving: Option<f32>,
@@ -206,6 +258,17 @@ pub struct Raids {
 }
 
 impl Raids {
+    /// Which map you're on, or going to.
+    pub fn ground(&self) -> &'static ground::Ground {
+        &ground::GROUNDS[self.map as usize % ground::GROUNDS.len()]
+    }
+
+    /// The edge of the map you're on or looking at, to draw.
+    pub fn edge(&self) -> Option<&'static [Vec2]> {
+        let map = if self.inside { self.map } else { self.choosing?.0 };
+        Some(&ground::GROUNDS[map as usize % ground::GROUNDS.len()].edge)
+    }
+
     /// Whether there's something to collect for one of Rowan's tasks.
     pub fn owed(&self) -> bool {
         self.deals.owed()
@@ -225,14 +288,20 @@ pub struct Used {
 }
 
 /// Whether players can go online. Turn it on when the raid server's up, a raid's been played on it from
-/// two real PCs, and at least half of what's planned for online is in. The launcher, the environment
-/// and the settings can't open it: it's this, or a build of your own with `--features online`.
-const READY: bool = false;
+/// two real PCs, and at least half of what's planned for online is in. Until then only the owner's
+/// account gets in: the launcher says whose this is, which shows them the button, and the raid server
+/// asks the accounts server itself, so saying so without being so gets nobody anywhere.
+pub const READY: bool = false;
 pub const OPEN: bool = READY || cfg!(any(feature = "online", feature = "referee"));
 
-/// The way to the raids, if they're open. Without one nothing's ever dialled.
-fn way(call: Option<Call>) -> Option<Call> {
-    call.filter(|_| OPEN)
+/// The way to the raids, if they're open, or it's the owner. Without one nothing's ever dialled.
+fn way(call: Option<Call>, owner: bool) -> Option<Call> {
+    call.filter(|_| OPEN || owner)
+}
+
+/// Whether the launcher says it's the owner's account that's playing.
+pub fn owner() -> bool {
+    std::env::var("REDMARCH_OWNER").is_ok_and(|v| v == "1")
 }
 
 /// Whether you're playing online just now.
@@ -249,7 +318,7 @@ pub struct RaidPlugin;
 impl Plugin for RaidPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Used>().init_resource::<Gone>();
-        let call = way(Call::raids());
+        let call = way(Call::raids(), owner());
         let there = call.is_some();
         app.insert_resource(Raids { call, ..default() });
         if !there {
@@ -259,6 +328,7 @@ impl Plugin for RaidPlugin {
             .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout::tick).run_if(online))
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (doors, dropped, look_over).chain().run_if(online));
+        ways::plugin(app);
         crate::coop::raid(app);
     }
 }
@@ -294,11 +364,11 @@ pub fn hang_up(commands: &mut Commands, raids: &mut Raids, kept: &mut Kept, inv:
     kept.online = false;
 }
 
-pub fn enter(line: Option<&Line>, raids: &mut Raids) {
+pub fn enter(line: Option<&Line>, raids: &mut Raids, map: u8, is: rules::As) {
     if let (Some(line), false) = (line, raids.inside || raids.waiting) {
         raids.waiting = true;
         raids.said = Some("Getting you in...".into());
-        ask(line, &Ask::Enter);
+        ask(line, &Ask::Enter { map, is });
     }
 }
 
@@ -412,7 +482,7 @@ fn hear(
             }
         };
         match t {
-            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, now } => {
+            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, now, scav } => {
                 reserve_uids_above(top(&mine).max(stash.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0)));
                 let held = ui.held.take();
                 drop(held);
@@ -429,6 +499,7 @@ fn hear(
                 raids.stash = Some(stash);
                 (raids.hide, raids.deals) = (hide, deals);
                 raids.set_clock(now);
+                raids.scav_at = scav;
                 raids.waiting = false;
                 if raids.inside && !raids.dead {
                     // (The line was down when it ended.)
@@ -441,10 +512,33 @@ fn hear(
                 raids.said = Some(why);
                 menu.touch();
             }
-            Tell::Begin { at, yaw, exits, left, time } => {
+            Tell::Queue(why) => {
+                raids.waiting = true;
+                raids.said = Some(why);
+                menu.touch();
+            }
+            Tell::On(now) => {
+                raids.on = Some(now);
+                if menu.screen == Screen::Online {
+                    menu.touch();
+                }
+            }
+            Tell::Ways(now) => {
+                for (n, s) in now {
+                    if let Some(w) = raids.ways.iter_mut().find(|w| w.n == n) {
+                        w.stands = s;
+                    }
+                }
+            }
+            Tell::Stray(s) => raids.stray = s,
+            Tell::Begin { map, is, at, yaw, ways, left, time } => {
                 let at = Vec3::from_array(at);
-                raids.exits = exits.into_iter().map(Vec2::from_array).collect();
-                flags.0 = raids.exits.clone();
+                if map as usize >= ground::GROUNDS.len() || ways.iter().any(|w| w.n as usize >= ground::GROUNDS[map as usize].outs.len()) {
+                    warn!("the raid server wants us somewhere there isn't");
+                    continue;
+                }
+                (raids.map, raids.is, raids.ways, raids.listing, raids.stray, raids.choosing) = (map, is, ways, ways::FIRST, None, None);
+                flags.0.clear();
                 (raids.left, raids.leaving, raids.dead, raids.inside, raids.waiting, raids.arrived) = (left, None, false, true, false, false);
                 (raids.said, raids.last, raids.open, raids.body, raids.been) = (None, None, None, None, true);
                 raids.boxes.clear();
@@ -588,6 +682,8 @@ fn hear(
 fn leave(commands: &mut Commands, raids: &mut Raids, menu: &mut Menu, mode: &mut UiMode, looting: &mut Looting, all: &[(Entity, bool)]) {
     (raids.inside, raids.dead, raids.arrived, raids.waiting) = (false, false, false, false);
     (raids.leaving, raids.open, looting.0) = (None, None, None);
+    (raids.stray, raids.prompt) = (None, None);
+    raids.ways.clear();
     for (e, _) in all.iter().filter(|b| b.1) {
         commands.entity(*e).despawn();
     }
@@ -844,7 +940,7 @@ fn look_over(
 }
 
 /// How long there is, and where the ways out are.
-fn clock(mut commands: Commands, time: Res<Time<Real>>, mut raids: ResMut<Raids>, you: Query<&Transform, With<Player>>, mut text: Query<&mut Text, With<Clock>>, mut plate: Query<&mut Visibility, With<Plate>>) {
+fn clock(mut commands: Commands, (time, binds): (Res<Time<Real>>, Res<crate::settings::Binds>), mut raids: ResMut<Raids>, you: Query<&Transform, With<Player>>, mut text: Query<&mut Text, With<Clock>>, mut plate: Query<&mut Visibility, With<Plate>>) {
     let (Ok(mut t), Ok(mut v)) = (text.single_mut(), plate.single_mut()) else {
         commands.spawn((Plate, Visibility::Hidden, Node { position_type: PositionType::Absolute, top: px(16), width: percent(100), justify_content: JustifyContent::Center, ..default() })).with_children(|p| {
             // (Something dark behind it: it's against the sky as often as not.)
@@ -862,11 +958,13 @@ fn clock(mut commands: Commands, time: Res<Time<Real>>, mut raids: ResMut<Raids>
         *l = (*l - dt).max(0.0);
     }
     let Ok(at) = you.single().map(|t| t.translation.xz()) else { return };
-    let near = raids.exits.iter().map(|e| e.distance(at)).min_by(f32::total_cmp);
+    // (The nearest that'll have you as things are.)
+    let near = raids.ways.iter().filter(|w| matches!(w.stands, rules::Stands::Open | rules::Stands::Leaves(_) | rules::Stands::Unsure)).map(|w| w.at().distance(at)).min_by(f32::total_cmp);
     let left = raids.left as u32;
     let line = match (raids.leaving, near) {
+        (None, _) if raids.prompt.is_some() => raids.prompt.clone().unwrap_or_default(),
         (Some(s), _) => format!("Getting out in {:.0}", s.ceil()),
-        (None, Some(d)) => format!("{}:{:02}   nearest way out {:.0} m, flagged on your map", left / 60, left % 60, (d / 10.0).round() * 10.0),
+        (None, Some(d)) => format!("{}:{:02}   nearest way out {:.0} m   {} lists them", left / 60, left % 60, (d / 10.0).round() * 10.0, crate::settings::key_name(binds.key(crate::settings::Action::WaysOut))),
         _ => format!("{}:{:02}", left / 60, left % 60),
     };
     if t.0 != line {
@@ -887,8 +985,8 @@ pub fn how_it_went(r: &Result) -> (&'static str, String) {
     match r.end {
         End::Out => ("YOU GOT OUT", format!("{time} What you brought out is worth {}.", r.worth)),
         End::Killed => ("KILLED", format!("{time} All you have left is what was in your prison pocket.")),
-        End::Missing => ("NEVER CAME BACK", format!("{time} The city closed with you in it, and all you have left is what was in your prison pocket.")),
-        End::Never => ("YOU NEVER GOT IN", "The city took too long to load. You still have everything you were taking in.".into()),
+        End::Missing => ("NEVER CAME BACK", format!("{time} It closed with you in there, and all you have left is what was in your prison pocket.")),
+        End::Never => ("YOU NEVER GOT IN", "It took too long to load. You still have everything you were taking in.".into()),
     }
 }
 
@@ -901,7 +999,9 @@ mod tests {
     fn nobody_goes_online_until_its_ready() {
         let call = Call::new("wss://somewhere/raid".into(), "pass".into(), "raids".into());
         assert!(call.is_some());
-        assert_eq!(way(call.clone()).is_some(), OPEN);
+        assert_eq!(way(call.clone(), false).is_some(), OPEN);
+        // The owner can have a look round first, if there's anywhere to go.
+        assert!(way(call.clone(), true).is_some() && way(None, true).is_none());
         if cfg!(not(any(feature = "online", feature = "referee"))) {
             assert_eq!(OPEN, READY);
         }
@@ -919,13 +1019,13 @@ mod tests {
         let asks = [
             Ask::Swap { inv: Box::new(inv.clone()), boxes: vec![(Place::Shelf(Stocked { site: 9, nth: 2 }), Grid::new(4, 3))], left: vec![Item::new(ItemId::Bandage, 2)] },
             Ask::Used { id: ItemId::Medkit, part: Some(Part::Chest) },
-            Ask::Enter,
+            Ask::Enter { map: 2, is: rules::As::Scav },
         ];
         for a in &asks {
             let s = serde_json::to_string(a).unwrap();
             assert_eq!(serde_json::to_string(&serde_json::from_str::<Ask>(&s).unwrap()).unwrap(), s);
         }
-        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), now: 7 };
+        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), now: 7, scav: 9 };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::to_string(&serde_json::from_str::<Tell>(&s).unwrap()).unwrap(), s);
         // Nobody can say that something is "not a number" of anything.

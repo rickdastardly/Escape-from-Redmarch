@@ -205,7 +205,7 @@ fn run(call: &Call, out: &Receiver<Message>, heard: &Sender<Heard>) {
                 }
             }
             Err(Error::Http(r)) if matches!(r.status().as_u16(), 401 | 403 | 404) => {
-                let why = if r.status() == 401 { "Log in again in the launcher." } else { if call.world == "raids" { "You can't go on raids just now." } else { "That world isn't yours to play in any more." } };
+                let why = if r.status() == 401 { "Log in again in the launcher." } else { if call.world == "raids" { "Online isn't open yet." } else { "That world isn't yours to play in any more." } };
                 let _ = heard.send(Heard::Shut(why.into()));
                 return;
             }

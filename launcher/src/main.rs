@@ -57,6 +57,8 @@ struct Known {
     pass: Option<Pass>,
     /// Which face they picked on the website, if they have.
     look: u32,
+    /// Whether it's the owner's account.
+    owner: bool,
     friends: Friends,
     worlds: Vec<net::World>,
     /// The one that keeps the game they play on their own.
@@ -250,13 +252,13 @@ impl Launcher {
         self.ended = None;
         // (Handed over where nobody else on this computer can read it, and not on the command line.)
         (self.wants, self.cant) = (None, None);
-        let (pass, alone) = {
+        let (pass, alone, owner) = {
             let k = look(&self.known);
-            (k.pass.clone(), k.alone)
+            (k.pass.clone(), k.alone, k.owner)
         };
         let way: Vec<_> = match (&pass, world) {
             (Some(p), Some(w)) => p.way_in(w).into(),
-            (Some(p), None) => p.way_out().into_iter().chain(alone.map(|w| p.way_home(w))).collect(),
+            (Some(p), None) => p.way_out(owner).into_iter().chain(alone.map(|w| p.way_home(w))).collect(),
             (None, _) => Vec::new(),
         };
         match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).envs(way).spawn() {
@@ -392,7 +394,7 @@ impl Launcher {
             let site = look(known).site.clone().flatten().ok_or(Trouble::Said("Accounts aren't open yet.".into()))?;
             let pass = net::log_in(&site.door, &name, &password, &code)?;
             pass.write(&kept());
-            let (friends, worlds, face) = (pass.here(false).unwrap_or_default(), pass.worlds(), pass.face().unwrap_or_default());
+            let (friends, worlds, (face, owner)) = (pass.here(false).unwrap_or_default(), pass.worlds(), pass.me().unwrap_or_default());
             // (Only if it's known what's there, or another would be made whenever it didn't answer.)
             let (worlds, alone) = match worlds {
                 Ok(mut w) => {
@@ -402,7 +404,7 @@ impl Launcher {
                 Err(_) => Default::default(),
             };
             let mut k = look(known);
-            k.alone = alone;
+            (k.alone, k.owner) = (alone, owner);
             k.asked = true;
             (k.pass, k.friends, k.worlds, k.look, k.two) = (Some(pass), friends, worlds, face, false);
             Ok(())
@@ -473,7 +475,7 @@ fn flag(name: &str, on: bool) {
 /// The pass has been called in, or has run out.
 fn out(k: &mut Known) {
     _ = std::fs::remove_file(kept());
-    (k.pass, k.friends, k.worlds, k.look, k.alone) = (None, Friends::default(), Vec::new(), 0, None);
+    (k.pass, k.friends, k.worlds, k.look, k.alone, k.owner) = (None, Friends::default(), Vec::new(), 0, None, false);
     k.trouble = "You've been logged out. Log in again to see your friends.".into();
 }
 
@@ -537,7 +539,7 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
                     Ok(w) if w.iter().any(|w| w.alone(&p.name)) || had || round < 4 || round.is_multiple_of(10) => p.alone(w).ok(),
                     _ => None,
                 };
-                let face = p.face();
+                let me = p.me();
                 let mut k = look(&known);
                 // (Unless they've logged out while it was asking.)
                 if k.pass.as_ref() == Some(&p) {
@@ -547,8 +549,8 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
                             if let Ok(w) = w {
                                 (k.worlds, k.alone) = (w, alone);
                             }
-                            if let Some(f) = face {
-                                k.look = f;
+                            if let Some(me) = me {
+                                (k.look, k.owner) = me;
                             }
                         }
                         Err(Trouble::Out) => out(&mut k),
@@ -1250,7 +1252,7 @@ impl Launcher {
             if button(ui, Rect::from_min_size(at + vec2(320.0, 202.0), vec2(90.0, 40.0)), "Log out", false, true) {
                 _ = std::fs::remove_file(kept());
                 let mut k = look(&self.known);
-                (k.pass, k.friends, k.worlds, k.look, k.alone) = (None, Friends::default(), Vec::new(), 0, None);
+                (k.pass, k.friends, k.worlds, k.look, k.alone, k.owner) = (None, Friends::default(), Vec::new(), 0, None, false);
                 drop(k);
                 std::thread::spawn(move || pass.leave());
             }

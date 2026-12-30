@@ -73,7 +73,7 @@ impl Spot {
             Spot::Generator => "Power. The better things to make use some, and it runs on petrol you bring out.",
             Spot::Workbench => "Ammunition, magazines, gun parts and armour.",
             Spot::Laboratory => "Medicine, from bandages to injectors.",
-            Spot::Intel => "Maps, a radio and somebody listening to it. You're told of more ways out.",
+            Spot::Intel => "Maps, a radio and somebody listening to it. You hear who's turned up before you go and look, and more scavs will have you along.",
             Spot::Water => "Rain off the roof, bottled. It fills while you're away.",
             Spot::Kitchen => "Something hot, and a few rows of vegetables.",
             Spot::Wash => "Cloth, and what can be sewn from it.",
@@ -106,9 +106,9 @@ impl Spot {
                 step(&[(MetalParts, 40), (SampleCase, 1), (GeigerCounter, 1), (WaterFilter, 2)], &[(Generator, 2), (Water, 2)], "Adrenaline and injectors"),
             ] },
             Intel => const { &[
-                step(&[(Wood, 40), (HandRadio, 1), (Batteries, 2)], &[], "Four ways out on every raid, not three, and better prices"),
-                step(&[(IntelFolder, 2), (HandPhone, 2), (CircuitBoard, 2), (CopperWire, 3)], GEN, "Five ways out"),
-                step(&[(IntelFolder, 4), (LaptopComputer, 1), (HardDrive, 2), (CodeBook, 1)], &[(Generator, 3)], "Every way out there is"),
+                step(&[(Wood, 40), (HandRadio, 1), (Batteries, 2)], &[], "You hear which drivers and lookouts have come, and better prices"),
+                step(&[(IntelFolder, 2), (HandPhone, 2), (CircuitBoard, 2), (CopperWire, 3)], GEN, "In as a scav every 10 minutes, not 15"),
+                step(&[(IntelFolder, 4), (LaptopComputer, 1), (HardDrive, 2), (CodeBook, 1)], &[(Generator, 3)], "In as a scav every 5 minutes"),
             ] },
             Water => const { &[
                 step(&[(Wood, 30), (Canvas, 1), (EmptyBottle, 2)], &[], "A bottle every 2 hours, up to 3"),

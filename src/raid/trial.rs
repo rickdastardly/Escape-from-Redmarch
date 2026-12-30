@@ -2,6 +2,7 @@
 //! a real server. The first time in, the runner looks through a cupboard, cuts down a
 //! tree and gets out with what that came to. The second, the hunter's waiting for them.
 //! `raid,scavs` is one that goes after whoever lives there, and through their pockets.
+//! `raid,see` is drawn, for having a look: the page for choosing, going in, the nearest way out, the map.
 
 use super::*;
 use crate::{monkey::{Held, Send}, nav::{Nav, Route}, physics::Colliders, settings::{Action, Binds}, terrain::Terrain};
@@ -41,6 +42,10 @@ struct Trial {
 }
 
 pub fn plugin(app: &mut App, how: &str) {
+    if how == "see" {
+        app.add_systems(First, see.after(bevy::ecs::message::MessageUpdateSystems));
+        return;
+    }
     let now = std::time::Instant::now();
     app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO })
         .add_systems(First, attend.after(bevy::ecs::message::MessageUpdateSystems));
@@ -96,7 +101,7 @@ fn attend(
         k.said = t + 5.0;
         info!("RAID {:?} {t:.0} s, at {:.1?}, health {:.0}, {} things, line {:?}, them {:.1?}, {:?} {:?}", k.doing, at.to_array(), body.overall(), inv.pockets.items.len(), raids.link, friend.map(|f| f.1.to_array()), *mode, menu.screen);
     }
-    if t > if k.scavs { 600.0 } else { 240.0 } {
+    if t > 600.0 {
         error!("RAID stuck {:?}", k.doing);
         end.write(AppExit::error());
         return;
@@ -172,14 +177,16 @@ fn attend(
             if raids.arrived {
                 k.raids += 1;
                 k.from = at;
-                info!("RAID in, ways out {:.0?}, {} things to search about", raids.exits, boxes.iter().filter(|b| b.3.is_some()).count());
+                info!("RAID in {}, ways out {:?}, {} things to search about", raids.ground().name, raids.ways, boxes.iter().filter(|b| b.3.is_some()).count());
                 k.go(if k.hunter { Doing::Hunting } else if k.raids == 1 { Doing::Looting } else { Doing::Leaving });
             } else if !raids.inside && !raids.waiting && t > k.opened {
                 k.opened = t + 5.0;
                 if let Some(s) = &raids.said {
                     info!("RAID told: {s}");
                 }
-                enter(line.as_deref(), &mut raids);
+                let map = std::env::var("HOLDOUT_RAID_MAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                let is = if std::env::var_os("HOLDOUT_RAID_SCAV").is_some() { rules::As::Scav } else { rules::As::Yourself };
+                enter(line.as_deref(), &mut raids, map, is);
             }
         }
         Doing::Looting => {
@@ -209,11 +216,14 @@ fn attend(
                 return;
             }
             if k.aim.is_none() {
-                k.aim = boxes.iter().filter(|b| b.3.is_some() && !b.5 && !k.dull.contains(&b.0)).min_by(|a, b| a.2.translation().distance(at).total_cmp(&b.2.translation().distance(at))).map(|b| b.0);
+                k.aim = boxes.iter().filter(|b| b.3.is_some() && !b.5 && !k.dull.contains(&b.0) && b.2.translation().distance(at) < 250.0).min_by(|a, b| a.2.translation().distance(at).total_cmp(&b.2.translation().distance(at))).map(|b| b.0);
                 k.opened = t + 25.0;
             }
             let Some((e, _, to, ..)) = k.aim.and_then(|e| boxes.get(e).ok()) else {
+                // Out in the fields: in towards the middle, until there's something about.
                 k.aim = None;
+                let to = raids.ground().round().0;
+                walk(&mut send, k, &mut p, Vec3::new(to.x, at.y, to.y), 5.0);
                 return;
             };
             let to = to.translation();
@@ -266,7 +276,7 @@ fn attend(
             if !k.hunter && k.raids == 2 && t < 60.0 {
                 return;
             }
-            let Some(to) = raids.exits.iter().copied().min_by(|a, b| a.distance(at.xz()).total_cmp(&b.distance(at.xz()))) else { return };
+            let Some(to) = raids.ways.iter().filter(|w| w.stands == rules::Stands::Open).map(|w| w.at()).min_by(|a, b| a.distance(at.xz()).total_cmp(&b.distance(at.xz()))) else { return };
             walk(&mut send, k, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y), to.y), 2.0);
         }
         Doing::Hunting => {
@@ -344,5 +354,75 @@ fn attend(
                 end.write(AppExit::Success);
             }
         }
+    }
+}
+
+/// The page for choosing, then in, facing the nearest way out, up to it, and the map. It says in the
+/// log what there is to see.
+#[allow(clippy::too_many_arguments)]
+fn see(
+    mut commands: Commands,
+    line: Option<Res<Line>>,
+    (mut raids, mut kept, mut menu): (ResMut<Raids>, ResMut<Kept>, ResMut<Menu>),
+    inv: Res<Inventory>,
+    mut you: Query<(&mut Player, &Transform), Without<Scav>>,
+    window: Query<Entity, With<bevy::window::PrimaryWindow>>,
+    (mut send, binds, mut settings): (Send, Res<Binds>, ResMut<crate::settings::Settings>),
+    (time, mut stage, mut since, mut dialled): (Res<Time<Real>>, Local<u32>, Local<f32>, Local<bool>),
+) {
+    let (Ok((mut p, tr)), Ok(w)) = (you.single_mut(), window.single()) else { return };
+    // (A window nobody's at sees the mouse jump about.)
+    settings.bypass_change_detection().sensitivity = 0.0;
+    *since += time.delta_secs();
+    let t = *since;
+    let map = std::env::var("HOLDOUT_RAID_MAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut next = |stage: &mut u32, what: &str| {
+        info!("SEE {what}");
+        *stage += 1;
+        *since = 0.0;
+    };
+    let near = raids.ways.iter().map(|w| w.at()).min_by(|a, b| a.distance(tr.translation.xz()).total_cmp(&b.distance(tr.translation.xz())));
+    match *stage {
+        0 if t > 10.0 && !*dialled => {
+            *dialled = true;
+            dial(&mut commands, &mut raids, &mut kept, &inv);
+            menu.go(Screen::Online);
+        }
+        0 if raids.stash.is_some() => next(&mut stage, "online"),
+        1 if t > 25.0 => {
+            choose::pressed(choose::Pick::Map(map), line.as_deref(), &mut raids);
+            menu.dirty = true;
+            next(&mut stage, "choosing");
+        }
+        2 if t > 20.0 => {
+            choose::pressed(choose::Pick::Go(rules::As::Yourself), line.as_deref(), &mut raids);
+            menu.dirty = true;
+            next(&mut stage, "going in");
+        }
+        3 if raids.arrived => next(&mut stage, "in"),
+        4..=6 => {
+            raids.listing = 900.0;
+            let Some(to) = near else { return };
+            let way = to - tr.translation.xz();
+            (p.yaw, p.pitch) = ((-way.x).atan2(-way.y), 0.0);
+            let go = Held::Key(binds.key(Action::Forward));
+            match *stage {
+                4 if t > 60.0 => next(&mut stage, "walking up to the way out"),
+                5 => {
+                    send.set(go, way.length() > 9.0, w);
+                    if way.length() <= 9.0 || t > 240.0 {
+                        send.set(go, false, w);
+                        next(&mut stage, "at the way out");
+                    }
+                }
+                6 if t > 60.0 => {
+                    send.set(Held::Key(binds.key(Action::Map)), true, w);
+                    next(&mut stage, "the map");
+                }
+                _ => {}
+            }
+        }
+        7 if t > 1.0 => send.set(Held::Key(binds.key(Action::Map)), false, w),
+        _ => {}
     }
 }

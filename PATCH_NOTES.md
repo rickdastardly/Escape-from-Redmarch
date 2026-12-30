@@ -4,6 +4,20 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### Next build: online raids get bigger
+
+Still locked while it's being built. Only the owner's account can go in, to try it.
+
+- **Eight maps.** Cinderbrook, Port Merrow, Saint Orrin, Fort Aldous, Queenswell, Varnholt, Sallowmere and The Weald, each two to nearly three kilometres across. Pick one from a map of it before you go.
+- **Eleven ways out of each.** Some are always open. Others have a driver who wants paying, need something in your bags, only turn up on some raids, shut part way through, or have no power until somebody throws a switch across town. Cinderbrook has a train, and it doesn't wait.
+- **You come in on one side and get out on the other.** You're only given the ways out that are far from where you started, and always two or more you can count on. **U** lists them.
+- **Go in as a scav.** You're handed whatever there is, your own things stay at home, and what you get out with is yours. Scavs leave you alone until you shoot one.
+- **Up to twelve players for forty minutes,** with more scavs about.
+
+Fixed, for everybody:
+
+- **The map lines up with the ground.** Since the country grew to sixteen kilometres, the big map had been drawn at the wrong scale, and was black in the outer cities.
+
 ### 27 Dec: every gun worn in, demo build 34
 
 **How it looks**
