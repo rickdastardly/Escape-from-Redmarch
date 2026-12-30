@@ -1,8 +1,9 @@
-"""Puts right the wood on guns whose stocks came nearly black, or shining like metal. In place.
+"""Puts right what came wrong with some of the guns' models. In place, and safe to run again.
 
-    python3 tools/gun_wood.py
+    python3 tools/gun_mend.py
 
-Safe to run again: it lifts the wood to a set brightness and leaves everything else.
+Wood that came nearly black, or shining like metal, is lifted to a set brightness. Magazines that were
+only modelled as far as the gun hides them are made their full length. Nothing solid is see-through.
 """
 import io
 import json
@@ -15,6 +16,11 @@ from PIL import Image, ImageFilter
 GUNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../assets/guns")
 # How much red light oiled walnut and birch give back.
 WOOD = {"garand": 0.062, "kar98": 0.058, "m870": 0.060, "mosin": 0.074, "no4": 0.060, "ppsh": 0.066, "thompson": 0.064}
+
+
+# How high the lips of magazines that stopped short should be.
+LIPS = {"uzi": 0.0, "m16": 0.020}
+SOLID = {"aug": ["aug plastic"], "parts": ["aug plastic"]}
 
 
 def lin(a):
@@ -111,4 +117,57 @@ def wood():
         g.save()
 
 
-wood()
+def magazines():
+    for name, top in LIPS.items():
+        g = Glb(name)
+        node = next(n for n in g.j["nodes"] if n["name"].startswith("Magazine_"))
+        off = node.get("translation", [0, 0, 0])[1]
+        prims = [p["attributes"]["POSITION"] for p in g.j["meshes"][node["mesh"]]["primitives"]]
+        high = max(g.j["accessors"][i]["max"][1] for i in prims)
+        low = min(g.j["accessors"][i]["min"][1] for i in prims)
+        if abs(high + off - top) < 0.001:
+            continue
+        for i in prims:
+            a = g.j["accessors"][i]
+            v = g.j["bufferViews"][a["bufferView"]]
+            assert v.get("byteStride", 12) == 12
+            o, n = a.get("byteOffset", 0), a["count"] * 12
+            part = g.parts[a["bufferView"]]
+            pos = np.frombuffer(part[o:o + n], np.float32).reshape(-1, 3).copy()
+            pos[pos[:, 1] > low + 0.55 * (high - low), 1] += top - off - high
+            a["min"], a["max"] = pos.min(0).tolist(), pos.max(0).tolist()
+            g.parts[a["bufferView"]] = part[:o] + pos.tobytes() + part[o + n:]
+        g.save()
+        print(f"{name}: magazine {high - low:.3f} to {top - off - low:.3f} long")
+
+
+def solid():
+    for name, mats in SOLID.items():
+        g = Glb(name)
+        for m in g.j["materials"]:
+            if m["name"] in mats and m.pop("alphaMode", None):
+                print(f"{name}: {m['name']} is solid")
+        g.save()
+
+
+def writing():
+    """Somebody's blurred red paint on the M16's magazine."""
+    g = Glb("m16")
+    i = source(g, g.j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"])
+    c = np.asarray(g.image(i).convert("RGB")).copy()
+    r = c.astype(int)
+    if ((r[..., 0] > r[..., 1] + 45)).sum() < 50:
+        return
+    y0, y1, x0, x1 = 264, 301, 482, 500
+    k = np.linspace(0, 1, y1 - y0)[:, None, None]
+    c[y0:y1, x0:x1] = c[y0 - 3:y0, x0:x1].mean((0, 1)) * (1 - k) + c[y1:y1 + 3, x0:x1].mean((0, 1)) * k
+    g.put(i, Image.fromarray(c), 95)
+    g.save()
+    print("m16: writing gone")
+
+
+if __name__ == "__main__" and "--no-wood" not in __import__("sys").argv:
+    wood()
+magazines()
+solid()
+writing()

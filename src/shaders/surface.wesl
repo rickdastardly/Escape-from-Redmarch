@@ -179,16 +179,57 @@ fn letting_go(p: vec2<f32>, high: f32, hold: f32) -> f32 {
     return ragged + 0.10 * (1.0 - smoothstep(0.0, 1.8, high)) - hold;
 }
 
+struct Break {
+    // Above zero it has come off.
+    gone: f32,
+    // How near the crazing between two flakes is, in metres.
+    craze: f32,
+}
+
+/// The same, as it really breaks: render doesn't wear away in round blobs, it goes a flake at a
+/// time, each with straight-ish sides. `whole` is what `letting_go` says there.
+fn flaked(p: vec2<f32>, high: f32, hold: f32, whole: f32, px: f32) -> Break {
+    let near = 1.0 - smoothstep(0.010, 0.030, px);
+    if (near <= 0.0 || abs(whole) > 0.13) {
+        return Break(whole, 1.0);
+    }
+    let size = vec2<f32>(0.115, 0.088);
+    let bent = p + (vec2<f32>(lumps(p * 14.0), lumps(p * 14.0 + 40.0)) - 0.5) * 0.050 + (vec2<f32>(lumps(p * 60.0), lumps(p * 60.0 + 9.0)) - 0.5) * 0.010;
+    let home = floor(bent / size);
+    var best = 1e3;
+    var next = 1e3;
+    var flake = p;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let cell = home + vec2<f32>(f32(x), f32(y));
+            let at = (cell + 0.12 + 0.76 * vec2<f32>(hash2(cell + 3.0), hash2(cell + 57.0))) * size;
+            let d = distance(at, bent);
+            if (d < best) {
+                next = best;
+                best = d;
+                flake = at;
+            } else {
+                next = min(next, d);
+            }
+        }
+    }
+    let one = letting_go(flake, high, hold);
+    return Break(mix(whole, one, 0.82 * near), mix(1.0, (next - best) * 0.5, near));
+}
+
 struct Face {
     colour: vec3<f32>,
     rough: f32,
     // How much of the wall's own bumps are left.
     bumps: f32,
+    // How it leans there, along the wall and down it.
+    tilt: vec2<f32>,
 }
 
 /// Old render: hairline cracks, and patches that have come away and left the bricks showing.
-fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) -> Face {
-    var f = Face(colour, rough, 1.0);
+/// `speck` is how much lighter or darker than its surroundings the wall's own texture is.
+fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, speck: f32) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
     let px = max(length(fwidth(p)) * 0.7, 0.0015);
     // Cracks follow a line nobody drew, and only where the wall has moved.
     let c = lumps(p * vec2<f32>(0.62, 0.40) + 70.0) * 0.62 + lumps(p * 2.3 + 11.0) * 0.24 + lumps(p * 9.0) * 0.09 + lumps(p * 27.0) * 0.05 - 0.5;
@@ -196,35 +237,75 @@ fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32)
     f.colour *= 1.0 - 0.62 * line(off, 0.0035, px) * smoothstep(0.50, 0.62, lumps(p * 0.19 + 3.0));
 
     let hold = 0.655;
-    let gone = letting_go(p, high, hold);
-    let soft = max(fwidth(gone), 0.002);
-    // The undercoat shows as a sandy step round the edge.
-    let step_ = smoothstep(-0.014 - soft, -0.014 + soft, gone);
-    f.colour = mix(f.colour, mix(colour, vec3<f32>(0.40, 0.35, 0.28), 0.55) * (0.72 + 0.4 * tone), step_);
-    let bare = smoothstep(-soft, soft, gone);
+    let whole = letting_go(p, high, hold);
+    let soft = max(fwidth(whole), 0.002);
+    if (whole < -0.16) {
+        return f;
+    }
+    let here = flaked(p, high, hold, whole, px);
+    // What's a centimetre and a half further up: under a top edge it's in shadow, and a bottom edge
+    // catches the light.
+    let up = p - vec2<f32>(0.004, 0.015);
+    let above = flaked(up, high, hold, letting_go(up, high, hold), px).gone;
+    let near = 1.0 - smoothstep(0.006, 0.020, px);
+    // The skim coat has gone further than the coat under it, which is sandy and rough.
+    let sand = mix(colour, vec3<f32>(0.36, 0.31, 0.24), 0.62) * (0.70 + 0.4 * tone) * (1.0 + speck * 1.6) * (0.86 + 0.28 * lumps(p * 90.0));
+    let skim = 0.030;
+    let coat = smoothstep(-skim - soft, -skim + soft, here.gone);
+    f.colour = mix(f.colour, sand, coat);
+    f.rough = mix(f.rough, 0.95, coat);
+    f.colour *= 1.0 - 0.22 * coat * near * (1.0 - smoothstep(-skim - 0.004, -skim + 0.004, above));
+    // It's cracked right through round what has fallen, a flake at a time.
+    let loose = smoothstep(-0.080, -0.020, here.gone) * near;
+    f.colour *= 1.0 - 0.60 * loose * line(here.craze, 0.0014, px);
+
+    let bare = smoothstep(-soft, soft, here.gone);
+    f.colour *= 1.0 + 0.14 * near * (1.0 - bare) * smoothstep(-0.004, 0.004, above);
     if (bare > 0.0) {
         let row = floor(p.y / 0.075);
-        let run = p.x / 0.225 + 0.5 * (row - 2.0 * floor(row * 0.5));
+        let run = p.x / 0.225 + 0.5 * (row - 2.0 * floor(row * 0.5)) + 0.03 * hash2(vec2<f32>(row, 5.0));
         let brick = vec2<f32>(floor(run), row);
-        let edge = box_edge(vec2<f32>((fract(run) - 0.5) * 0.225, (fract(p.y / 0.075) - 0.5) * 0.075), vec2<f32>(0.1065, 0.0325)) + (lumps(p * 70.0) - 0.5) * 0.004;
+        let q = vec2<f32>((fract(run) - 0.5) * 0.225, (fract(p.y / 0.075) - 0.5) * 0.075);
+        let b = vec2<f32>(0.1065, 0.0325);
+        // Chipped along their edges.
+        let edge = box_edge(q, b) + (lumps(p * 70.0) - 0.5) * 0.005 + smoothstep(0.62, 0.80, lumps(p * 17.0 + 80.0)) * 0.007;
         // From across the street a joint is thinner than a pixel: only its share of the colour is left.
         let far = smoothstep(0.012, 0.035, px);
         let joint = mix(smoothstep(-0.002 - px * 0.5, 0.002 + px * 0.5, edge), 0.18, far);
-        let fired = mix(vec3<f32>(0.190, 0.066, 0.038), vec3<f32>(0.300, 0.128, 0.072), mix(hash2(brick), 0.5, far)) * (0.72 + 0.56 * lumps(p * 31.0));
-        var under = mix(fired, vec3<f32>(0.24, 0.215, 0.18) * 0.8, joint);
+        // Each came out of the kiln its own colour, a few of them burnt nearly blue.
+        let kiln = mix(hash2(brick), 0.5, far);
+        var fired = mix(vec3<f32>(0.170, 0.060, 0.036), vec3<f32>(0.285, 0.130, 0.078), kiln);
+        fired = mix(fired, vec3<f32>(0.085, 0.052, 0.046), step(0.86, mix(hash2(brick + 31.0), 0.5, far)) * 0.8);
+        // Fire marks, pores and the odd white bloom of salt.
+        fired *= (0.66 + 0.40 * lumps(p * 31.0) + 0.34 * lumps(p * vec2<f32>(83.0, 130.0))) * (1.0 + speck * 2.2);
+        fired = mix(fired, vec3<f32>(0.33, 0.30, 0.27), smoothstep(0.60, 0.95, lumps(p * 2.7 + 21.0) * 0.6 + lumps(p * 13.0) * 0.4) * 0.6);
+        let lime = vec3<f32>(0.235, 0.210, 0.175) * (0.62 + 0.5 * lumps(p * 110.0)) * (1.0 + speck * 2.0);
+        var under = mix(fired, lime, joint);
+        // Smears of render that wouldn't let go, most of them near the edge.
+        let stuck = lumps(p * 6.1 + 15.0) * 0.46 + lumps(p * 19.0) * 0.34 + lumps(p * 57.0) * 0.20;
+        let left = smoothstep(0.60, 0.68, stuck + 0.10 * (1.0 - smoothstep(0.0, 0.09, here.gone)));
+        under = mix(under, sand * 0.94, left * 0.85);
         // What's left of the render stands proud of it: a shadow under the top edge.
-        under *= mix(0.62, 1.0, smoothstep(0.0, 0.022, letting_go(p - vec2<f32>(0.005, 0.016), high, hold)));
+        under *= mix(0.42, 1.0, smoothstep(-0.004, 0.004, above) * 0.75 + 0.25 * smoothstep(0.0, 0.05, here.gone));
         f.colour = mix(f.colour, under, bare);
-        f.rough = mix(f.rough, 0.92, bare);
+        f.rough = mix(f.rough, 0.93, bare);
         f.bumps = 1.0 - bare;
+        // Bricks are rounded off towards joints that have been raked out by the weather.
+        let side = select(vec2<f32>(0.0, sign(q.y)), vec2<f32>(sign(q.x), 0.0), abs(q.x) - b.x > abs(q.y) - b.y);
+        let fall = smoothstep(-0.009, -0.001, edge) * (1.0 - smoothstep(0.001, 0.006, edge));
+        let rub = vec2<f32>(lumps(p * 48.0 + 7.0), lumps(p * 48.0 + 90.0)) - 0.5;
+        f.tilt = (side * fall * 0.75 * (1.0 - left) + rub * 0.34) * bare * near;
     }
+    // The broken edge itself faces up or down.
+    let lip = (smoothstep(-0.004, 0.004, above) - smoothstep(-0.004, 0.004, here.gone)) * near;
+    f.tilt.y -= lip * 0.40;
     return f;
 }
 
 /// Cast concrete: the joints and tie holes its shuttering left, and corners blown off by the
 /// rusting bars inside.
-fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) -> Face {
-    var f = Face(colour, rough, 1.0);
+fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, speck: f32) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
     let px = max(length(fwidth(p)) * 0.7, 0.0015);
     let lift = vec2<f32>(2.4, 1.2);
     let sheet = floor(p / lift);
@@ -236,9 +317,15 @@ fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) 
     f.colour *= 1.0 - 0.75 * (1.0 - smoothstep(0.014 - px * 0.5, 0.014 + px * 0.5, tie)) * min(1.0, 0.028 / px);
 
     let hold = 0.70;
-    let gone = letting_go(p, high, hold);
-    let soft = max(fwidth(gone), 0.002);
-    let bare = smoothstep(-soft, soft, gone);
+    let whole = letting_go(p, high, hold);
+    let soft = max(fwidth(whole), 0.002);
+    let near = 1.0 - smoothstep(0.006, 0.020, px);
+    let here = flaked(p, high, hold, whole, px);
+    let up = p - vec2<f32>(0.005, 0.022);
+    let above = flaked(up, high, hold, letting_go(up, high, hold), px).gone;
+    let bare = smoothstep(-soft, soft, here.gone);
+    f.colour *= 1.0 - 0.55 * smoothstep(-0.10, -0.025, here.gone) * near * line(here.craze, 0.0014, px);
+    f.colour *= 1.0 + 0.14 * near * (1.0 - bare) * smoothstep(-0.004, 0.004, above);
     let bar = abs(fract(p.x / 0.28) - 0.5) * 0.28;
     let tied = abs(fract(p.y / 0.33) - 0.5) * 0.33;
     // Rust weeps down the face from the bars.
@@ -246,14 +333,16 @@ fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) 
     f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.40, 0.25), weep * 0.8);
     if (bare > 0.0) {
         let stones = lumps(p * 55.0) * 0.6 + lumps(p * 120.0) * 0.4;
-        var under = vec3<f32>(0.120, 0.106, 0.090) * mix(0.55 + 0.9 * stones, 1.0, smoothstep(0.004, 0.012, px));
+        var under = vec3<f32>(0.120, 0.106, 0.090) * (1.0 + speck * 2.0) * mix(0.55 + 0.9 * stones, 1.0, smoothstep(0.004, 0.012, px));
         let rod = max(line(bar, 0.007, px), line(tied, 0.004, px));
         under = mix(under, vec3<f32>(0.115, 0.045, 0.020), rod);
-        under *= mix(0.40, 1.0, smoothstep(0.0, 0.030, letting_go(p - vec2<f32>(0.006, 0.022), high, hold)));
+        under *= mix(0.36, 1.0, smoothstep(-0.004, 0.004, above) * 0.8 + 0.2 * smoothstep(0.0, 0.05, here.gone));
         f.colour = mix(f.colour, under, bare);
         f.rough = mix(f.rough, 0.95, bare);
         f.bumps = 1.0 - bare * 0.7;
+        f.tilt = (vec2<f32>(lumps(p * 55.0 + 2.0), lumps(p * 55.0 + 61.0)) - 0.5) * 0.9 * bare * near;
     }
+    f.tilt.y -= (smoothstep(-0.004, 0.004, above) - smoothstep(-0.004, 0.004, here.gone)) * near * 0.45;
     return f;
 }
 
@@ -444,16 +533,23 @@ fn fragment(
         rough = mix(rough, 1.0, moss);
     }
 @if(VERTEX_UVS_B) {
+    // (Fine detail for whatever is under the face comes from the face's own texture, read closer up.)
+    var speck = 0.0;
+    if (surface.road.w > 1.5) {
+        let fine = textureSample(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv * 2.3 + vec2<f32>(0.41, 0.17)).g;
+        let round = textureSampleBias(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv * 2.3 + vec2<f32>(0.41, 0.17), 5.0).g;
+        speck = clamp((fine - round) / max(round, 0.02), -0.4, 0.4);
+    }
     if (surface.road.w > 1.5 && !level && abs(in.uv_b.y) < 60.0) {
         var face: Face;
         if (surface.road.w < 2.5) {
-            face = old_render(p, in.uv_b.x, albedo, rough, tone);
+            face = old_render(p, in.uv_b.x, albedo, rough, tone, speck);
         } else {
-            face = cast_wall(p, in.uv_b.x, albedo, rough, tone);
+            face = cast_wall(p, in.uv_b.x, albedo, rough, tone, speck);
         }
         albedo = face.colour;
         rough = face.rough;
-        n = normalize(mix(ng, n, face.bumps));
+        n = normalize(mix(ng, n, face.bumps) + along * face.tilt.x - vec3<f32>(0.0, face.tilt.y, 0.0));
     }
 }
     let grimy = saturate(dirt + streak * (1.0 - dirt));

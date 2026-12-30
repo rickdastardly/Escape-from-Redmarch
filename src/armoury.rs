@@ -211,7 +211,7 @@ pub const GUNS: &[Gun] = &[
         sight: 0.0763, bore: 0.0483, muzzle: -0.4925, knob: v(0.0, 0.074, 0.013), by: By::Over, travel: 0.07, rocks: 0.0, port: -0.060, arms: "rifle_foregrip", fore: (0.006, -0.270),
         rail: Rail::Add(0.0635, -0.150), common: 5, ..G },
     // frankestudios71.
-    Gun { id: Uzi, kind: HandKind::Made(14), like: HandKind::Sterling, file: "uzi", feed: Feed::Mag { low: (-0.200, 0.002), high: (0.000, -0.027) }, holds: 32, mag: Some(UziMag), rounds: &[Ammo9, Ammo9Ap, Ammo9Hp], sound: ("weapons/shots/p38", 0.92),
+    Gun { id: Uzi, kind: HandKind::Made(14), like: HandKind::Sterling, file: "uzi", feed: Feed::Mag { low: (-0.141, 0.002), high: (0.000, -0.027) }, holds: 32, mag: Some(UziMag), rounds: &[Ammo9, Ammo9Ap, Ammo9Hp], sound: ("weapons/shots/p38", 0.92),
         stats: GunStats { interval: 0.1, spread: 0.13, rise: 0.33, drift: 0.09, wander: 0.2, reload: 2.0, ergo: 74.0, shove: 0.010, flip: 0.65, length: 0.60, ..SMG },
         sight: 0.0703, bore: 0.0307, muzzle: -0.301, knob: v(0.0, 0.074, -0.114), by: By::Over, travel: 0.07, rocks: 0.0, port: -0.030, arms: "mp5", fore: (0.0, -0.150),
         muzzles: FOR_9, thread: -0.212, common: 7, ..G },
@@ -372,7 +372,9 @@ impl Gun {
                     // (Worked out as if it hung down like anybody else's, then swung round.)
                     Sterling => Works { out: v(0.26, -0.14, 0.26), hold: v(0.0, -0.060, -0.125), top: v(-0.017, 0.037, -0.076), side: Some((-0.5 * PI, v(0.0, 0.038, 0.0))), ..w },
                     // It's off to the side, and comes away that way.
-                    Mg3 => Works { out: v(-0.26, -0.30, 0.22), hold: v(-0.070, -0.060, -0.140), ..w },
+                    Mg3 => Works { out: v(-0.26, -0.30, 0.22), hold: v(-0.070, -0.060, -0.140), top: v(-0.062, 0.032, -0.104), ..w },
+                    // Drums are held from underneath.
+                    Thompson => Works { hold: v(0.0, low.0 - 0.012, w.hold.z), ..w },
                     _ if low.1 > 0.05 => Works { out: v(-0.05, -0.30, 0.22), ..w },
                     _ => w,
                 }

@@ -8,8 +8,8 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Guns**
 
-- **29 more guns, 47 in all.** Pistols: TT-33, M9 and a .44 Mark XIX. Submachine guns: Skorpion, MP 40, PPSh-41, UMP45, MP7, Thompson, Uzi and M10. Shotguns: M870, M1014 and a coach gun. Rifles: M38, 98K, SV-98, L96, SKS, M1 Garand, M14, SVD, AUG, FAMAS, HK416, M16A2, AK-15 and AK-104. Machine guns: M249 and MG3. The M4A1, MP5, Sterling, No. 4 and M1911 have new, better models too.
-- **Each one is its own gun.** Real rounds, real magazines, its own weight, rate of fire, kick and reload. Clips go in from the top, the Garand throws its clip out, and the coach gun breaks open.
+- **29 more guns, 47 in all.** Pistols: TT-33, M9A1 and a .44 Mark 19. Submachine guns and machine pistols: vz. 61, MP 40, PPSh-41, UMP45, MP7A1, M1928A1, Uzi and M10. Shotguns: M870, M1014 and a coach gun. Rifles: Mosin M38, 98k, SV-98, SKS, M1, M14, SVD, AUG A1, FAMAS F1, 416 A5, M16A4, AK-15 and AK-104. Machine guns: M249 and MG3. The M4A1, MP5, Sterling, No. 4 and M1911 have new, better models too.
+- **Each one is its own gun.** Real rounds, real magazines, its own weight, rate of fire, kick and reload. Clips go in from the top, drums hang underneath, and the coach gun breaks open.
 - **Ten to eighteen places for parts on every gun.** Barrel, gas block, bolt, charging handle, spring, trigger, magazine well, sights, rails, handguard, grip, stock, butt pad, sling and what goes on the end. Parts from one gun fit others where they would in life.
 - **Look a gun over** and it comes right up to your eye. What it is and its own serial number are stamped in the steel, and no two are the same.
 - **Traders sell them, people carry them.** Better-armed groups have the better ones.

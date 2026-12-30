@@ -70,6 +70,26 @@ fn other_shaders(built_in: Res<bevy::asset::io::embedded::EmbeddedAssetRegistry>
     }
 }
 
+/// And change with them: save one and the game uses it a second later.
+fn fresh_shaders(built_in: Res<bevy::asset::io::embedded::EmbeddedAssetRegistry>, server: Res<AssetServer>, time: Res<Time<Real>>, mut look: Local<f32>, mut last: Local<Option<std::time::SystemTime>>) {
+    *look -= time.delta_secs();
+    let Some(dir) = std::env::var_os("HOLDOUT_SHADERS").filter(|_| *look <= 0.0) else { return };
+    *look = 1.0;
+    let mut newest = *last;
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (Some(at), name) = (f.metadata().ok().and_then(|m| m.modified().ok()), f.file_name()) else { continue };
+        if last.is_some_and(|l| at > l)
+            && let Ok(text) = std::fs::read(f.path())
+        {
+            built_in.insert_asset(f.path(), &std::path::Path::new("holdout/shaders").join(&name), text);
+            server.reload(format!("embedded://holdout/shaders/{}", name.to_string_lossy()));
+            info!("changed {}", name.to_string_lossy());
+        }
+        newest = newest.max(Some(at));
+    }
+    *last = newest;
+}
+
 /// An item by its name in the code, any case.
 fn item(name: &str) -> Option<ItemId> {
     let all = crate::icons::every_item();
@@ -81,7 +101,7 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.add_systems(PreStartup, other_shaders);
+            app.add_systems(PreStartup, other_shaders).add_systems(Update, fresh_shaders);
             app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, weather, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
         }
     }
