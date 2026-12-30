@@ -252,13 +252,13 @@ impl Launcher {
         self.ended = None;
         // (Handed over where nobody else on this computer can read it, and not on the command line.)
         (self.wants, self.cant) = (None, None);
-        let (pass, alone, owner) = {
+        let (pass, alone, owner, raids) = {
             let k = look(&self.known);
-            (k.pass.clone(), k.alone, k.owner)
+            (k.pass.clone(), k.alone, k.owner, k.site.clone().flatten().map(|s| s.raids).unwrap_or_default())
         };
         let way: Vec<_> = match (&pass, world) {
             (Some(p), Some(w)) => p.way_in(w).into(),
-            (Some(p), None) => p.way_out(owner).into_iter().chain(alone.map(|w| p.way_home(w))).collect(),
+            (Some(p), None) => p.way_out(&raids, owner).into_iter().chain(alone.map(|w| p.way_home(w))).collect(),
             (None, _) => Vec::new(),
         };
         match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).envs(way).spawn() {

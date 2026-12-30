@@ -124,26 +124,29 @@ fn get(url: &str) -> Option<String> {
     (r.status() == 200).then(|| text(r))?
 }
 
-/// The website, which opens in the browser, and the door beside it that the launcher itself uses.
+/// The website, which opens in the browser, the door beside it that the launcher and co-op use, and
+/// the raids' own address, which goes to another server and has nothing to do with the other two.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Site {
     pub web: String,
     pub door: String,
+    pub raids: String,
 }
 
-const SITE: [&str; 2] = ["https://efr.gurista.co.uk", "https://gameserver.gurista.co.uk"];
+const SITE: [&str; 3] = ["https://efr.gurista.co.uk", "https://gameserver.gurista.co.uk", "https://raids.gurista.co.uk"];
 
 /// Where it all is, if it's open. A file beside the launcher can say otherwise, a line for each.
 pub fn site(at: &Path) -> Option<Site> {
     let told = std::fs::read_to_string(at).unwrap_or_default();
     let mut told = told.lines().filter_map(proper);
-    let (web, door) = (told.next(), told.next());
+    let (web, door, raids) = (told.next(), told.next(), told.next());
     let web = web.unwrap_or(SITE[0].into());
     let door = door.unwrap_or(SITE[1].into());
+    let raids = raids.unwrap_or(SITE[2].into());
     #[cfg(feature = "elsewhere")]
-    let (web, door) = std::env::var("REDMARCH_SITE").map_or((web, door), |s| (s.clone(), s));
+    let (web, door, raids) = std::env::var("REDMARCH_SITE").map_or((web, door, raids), |s| (s.clone(), s.clone(), s));
     get(&format!("{door}/api/me")).filter(|t| t.contains("\"name\""))?;
-    Some(Site { web, door })
+    Some(Site { web, door, raids })
 }
 
 /// Only a plain secure address will do: `https://name`, and nothing after it.
@@ -294,8 +297,8 @@ impl Pass {
 
     /// Where the raids are, for the Online button on the game's menu. Until they're open only the
     /// owner's shown it. (Saying so gets nobody in: the server looks for itself.)
-    pub fn way_out(&self, owner: bool) -> [(&'static str, String); 3] {
-        [("REDMARCH_OWNER", u8::from(owner).to_string()), ("REDMARCH_RAIDS", format!("{}/raid", self.site.replacen("http", "ws", 1))), ("REDMARCH_PASS", self.token.clone())]
+    pub fn way_out(&self, raids: &str, owner: bool) -> [(&'static str, String); 3] {
+        [("REDMARCH_OWNER", u8::from(owner).to_string()), ("REDMARCH_RAIDS", format!("{}/raid", raids.replacen("http", "ws", 1))), ("REDMARCH_PASS", self.token.clone())]
     }
 
     /// Hand the pass back, so that it's no use to anybody.
@@ -377,9 +380,12 @@ mod tests {
     #[test]
     fn the_way_to_the_raids_is_as_safe_as_the_site() {
         let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };
-        let [owner, raids, pass] = p.way_out(true);
-        assert_eq!((owner.1.as_str(), p.way_out(false)[0].1.as_str()), ("1", "0"));
-        assert_eq!((raids.1.as_str(), pass.1.as_str()), ("wss://a.b/raid", "secret"));
+        let [owner, raids, pass] = p.way_out("https://raids.b", true);
+        assert_eq!((owner.1.as_str(), p.way_out("https://raids.b", false)[0].1.as_str()), ("1", "0"));
+        assert_eq!((raids.1.as_str(), pass.1.as_str()), ("wss://raids.b/raid", "secret"));
+        // Co-op and the game you play alone go where they always did.
+        assert!(p.way_in(7)[0].1.starts_with("wss://a.b/") && p.way_home(7).1.starts_with("wss://a.b/"));
+        assert!(SITE.iter().all(|s| proper(s).as_deref() == Some(*s)) && SITE[1] != SITE[2]);
     }
 
     #[test]
