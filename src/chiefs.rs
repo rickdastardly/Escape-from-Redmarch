@@ -26,18 +26,18 @@ use rand::rngs::StdRng;
 pub struct Chief {
     pub name: &'static str,
     pub city: &'static str,
-    face: &'static str,
-    gun: ItemId,
-    mods: &'static [ItemId],
-    vest: ItemId,
-    hat: Option<ItemId>,
-    also: &'static [ItemId],
-    hp: f32,
-    frags: u8,
+    pub face: &'static str,
+    pub gun: ItemId,
+    pub mods: &'static [ItemId],
+    pub vest: ItemId,
+    pub hat: Option<ItemId>,
+    pub also: &'static [ItemId],
+    pub hp: f32,
+    pub frags: u8,
     /// How many keep them company, and with what.
-    company: (usize, ItemId),
+    pub company: (usize, ItemId),
     /// What's on them besides what they wear and shoot with.
-    has: &'static [(ItemId, u16)],
+    pub has: &'static [(ItemId, u16)],
     /// What people say as you come into town.
     pub word: &'static str,
 }
@@ -45,10 +45,10 @@ pub struct Chief {
 pub static CHIEFS: [Chief; 11] = [
     Chief { name: "The Stoker", city: "Cinderbrook", face: "scav_worker", gun: Rpk74, mods: &[SideRail, PrismSight], vest: SiegeArmour, hat: Some(BunkerHelmet), also: &[GasMask], hp: 210.0, frags: 1, company: (2, Mr133), has: &[(Cash, 900), (GasCylinder, 1), (Ammo545Ap, 40), (SilverCup, 1), (FlatCinder, 1)], word: "The furnaces are lit. The Stoker's out on the streets" },
     Chief { name: "The Miller", city: "Grindle", face: "scav_flannel", gun: Saiga12, mods: &[SideRail, RedDot], vest: PlateCarrier, hat: Some(SteelHelmet), also: &[Shemagh], hp: 170.0, frags: 2, company: (3, Pistol), has: &[(Cash, 700), (Ammo12gSlug, 20), (Honey, 2), (Fertiliser, 3), (FlatGrey, 1), (GoldChain, 1)], word: "The mill's stopped turning. The Miller's in town" },
-    Chief { name: "Old Shepherd", city: "Harrock", face: "scav_woodsman", gun: No4, mods: &[SideRail, LongScope], vest: SoftVest, hat: Some(Boonie), also: &[], hp: 130.0, frags: 0, company: (1, Rifle), has: &[(Cash, 650), (Ammo303, 30), (LongScope, 1), (FlatHarrock, 1), (PocketWatch, 1)], word: "Keep off the skyline. Old Shepherd's come down from the hills" },
+    Chief { name: "Old Shepherd", city: "Harrock", face: "scav_woodsman", gun: No4, mods: &[ScopeRail, LongScope], vest: SoftVest, hat: Some(Boonie), also: &[], hp: 130.0, frags: 0, company: (1, Rifle), has: &[(Cash, 650), (Ammo303, 30), (LongScope, 1), (FlatHarrock, 1), (PocketWatch, 1)], word: "Keep off the skyline. Old Shepherd's come down from the hills" },
     Chief { name: "The Harbourmaster", city: "Port Merrow", face: "folk_skipper", gun: M4, mods: &[HoloSight, HandStop, Brake556], vest: ArmorCarrier, hat: None, also: &[], hp: 160.0, frags: 2, company: (3, Sterling), has: &[(Cash, 1100), (Ammo556, 60), (Lighter, 1), (OldWhisky, 1), (FlatMerrow, 1), (GoldBar, 1)], word: "Nothing sails today. The Harbourmaster's walking the quays" },
     Chief { name: "Brother Ash", city: "Saint Orrin", face: "scav_hoodie", gun: Vss, mods: &[SideRail, PrismSight, VssMag20], vest: SlickPlates, hat: None, also: &[Balaclava], hp: 140.0, frags: 1, company: (2, Vss), has: &[(Cash, 800), (Ammo9x39, 60), (PaintedSaint, 1), (Candlestick, 1), (FlatOrrin, 1)], word: "The bells haven't rung. Brother Ash is somewhere in the streets" },
-    Chief { name: "The Eel", city: "Sallowmere", face: "scav_tracksuit", gun: Mp5, mods: &[SuppressorPistol, SideRail, RedDot], vest: TacticalVest, hat: None, also: &[Respirator], hp: 130.0, frags: 3, company: (4, Pistol), has: &[(Cash, 850), (SampleCase, 1), (Ammo9, 90), (FlatFen, 1), (RingBox, 1)], word: "Watch the water. The Eel's about" },
+    Chief { name: "The Eel", city: "Sallowmere", face: "scav_tracksuit", gun: Mp5, mods: &[SuppressorPistol, ScopeRail, RedDot], vest: TacticalVest, hat: None, also: &[Respirator], hp: 130.0, frags: 3, company: (4, Pistol), has: &[(Cash, 850), (SampleCase, 1), (Ammo9, 90), (FlatFen, 1), (RingBox, 1)], word: "Watch the water. The Eel's about" },
     Chief { name: "The Gravedigger", city: "Barrowgate", face: "folk_elder", gun: Mr133, mods: &[ShellTube, Choke], vest: FlakVest, hat: Some(FurHat), also: &[], hp: 190.0, frags: 0, company: (3, No4), has: &[(Cash, 600), (OldCoins, 18), (Medal, 2), (Locket, 1), (FlatBarrows, 1), (BrassStag, 1)], word: "There's fresh earth by the gate. The Gravedigger's at work" },
     Chief { name: "Colonel Reave", city: "Fort Aldous", face: "soldier_05", gun: Slr, mods: &[RailCover, PrismSight, SlrMag30], vest: ArmorCarrier, hat: Some(AssaultHelmet), also: &[RaidHeadset], hp: 180.0, frags: 3, company: (4, Ak74m), has: &[(Cash, 1300), (Ammo762x51, 60), (IntelFolder, 1), (CodeBook, 1), (FlatMarches, 1), (DogTag, 1)], word: "The gates are shut and the flag's up. Colonel Reave is in the fort" },
     Chief { name: "The Warden", city: "Elderholt", face: "folk_wood", gun: Ak74m, mods: &[Suppressor545, SideRail, RedDot], vest: SoftVest, hat: Some(Boonie), also: &[], hp: 150.0, frags: 1, company: (3, Ak74m), has: &[(Cash, 750), (Ammo545Ap, 30), (Jerky, 3), (FlatWeald, 1), (BrassStag, 1)], word: "The woods have gone quiet. The Warden's come into town" },

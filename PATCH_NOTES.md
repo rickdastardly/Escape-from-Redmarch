@@ -4,6 +4,79 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 30 Dec: forty-seven guns and proper weather, next build
+
+**Guns**
+
+- **29 more guns, 47 in all.** Pistols: TT-33, M9A1 and a .44 Mark 19. Submachine guns and machine pistols: vz. 61, MP 40, PPSh-41, UMP45, MP7A1, M1928A1, Uzi and M10. Shotguns: M870, M1014 and a coach gun. Rifles: Mosin M38, 98k, SV-98, SKS, M1, M14, SVD, AUG A1, FAMAS F1, 416 A5, M16A4, AK-15 and AK-104. Machine guns: M249 and MG3. The M4A1, MP5, Sterling, No. 4 and M1911 have new, better models too.
+- **Each one is its own gun.** Real rounds, real magazines, its own weight, rate of fire, kick and reload. Clips go in from the top, drums hang underneath, and the coach gun breaks open.
+- **Ten to eighteen places for parts on every gun.** Barrel, gas block, bolt, charging handle, spring, trigger, magazine well, sights, rails, handguard, grip, stock, butt pad, sling and what goes on the end. Parts from one gun fit others where they would in life.
+- **Look a gun over** and it comes right up to your eye. What it is and its own serial number are stamped in the steel, and no two are the same.
+- **Traders sell them, people carry them.** Better-armed groups have the better ones.
+
+**Weather**
+
+- **It rains.** Grey days can turn to drizzle, then a downpour, with thunder a few seconds behind the lightning. It drums on roofs and stops where there's something over your head. Puddles spread, and rings spread in the puddles.
+- **Things get wet.** Tarmac, slabs and walls darken, water beads on your gun, and coats soak through from the shoulders down. It all takes a while to dry.
+- **Mist** some mornings, thick enough to lose the end of the street.
+- **It matters.** Rain covers the noise you make, and nobody sees as far in rain or mist. That goes for you as well.
+- **Trees move.** Every trunk and branch, a little in a breeze and a lot in a storm. Ferns too.
+- Settings, Sky: "Changes" has all of it. The other settings stay as they were.
+
+**Fighting**
+
+- **People fall like people.** No more set animations for it. Knees go, heads drop, someone running goes over forwards, and they end up lying however the ground lets them.
+- **They go to ground.** Caught in the open, soldiers drop flat and shoot from there, crawl to somewhere better, and get up and run from a grenade. Somebody lying down is a small target, and hard to see over a kerb.
+- **A garden wall won't stop them.** Low walls, sandbags and open windows are a way through now, and they'll climb one to get at you sooner than walk all the way round it.
+- **It hurts your aim.** A bullet that hits you knocks the gun about, worst of all in the arm.
+
+**Your hands**
+
+- **You carry the gun like it weighs something.** With nothing going on it comes down and in. You shift your grip, hitch it up on your shoulder and turn it over to see that it's shut. Aim, shoot or run, and it's back where you want it at once.
+- **A thumb on the selector**, a finger to the lamp, and a hand on the drum when you turn the sights up or down.
+- **An upright grip is something to hold.** Fit one and your front hand closes round it.
+- **Running with a gun** swings it from side to side with your arms, and drops it a little with each boot.
+
+**Looks**
+
+- **Walls fall apart properly.** Plaster cracks and comes off in flakes, and the bricks behind it are chipped, burnt and smeared with lime. No two walls have the same patches.
+- **Rooms nobody has heated for years.** Damp comes through and leaves its tide marks, mould spreads in the corners, and paper comes away at the seams. One flat is a wreck and the next only wants painting.
+- **Paint chips.** Frames, gutters and shop fronts have rust or grey wood showing through.
+
+**Things to find**
+
+- **75 more things**, each with its own picture, weight, price and something written about it, and each turns up where you'd expect. Traders want some of them badly.
+
+---
+
+### 29 Dec: fights that go wrong, next build
+
+**Guns**
+
+- **Fire without showing your head.** Hold X to put the gun up over whatever you're behind and shoot blind. Hold a lean key as well to put it round that side. It kicks like a mule and goes nowhere near where you'd like, but they do keep their heads down.
+- **Barrels get hot.** A few magazines without a rest and your shots start to spread, the muzzle smokes and the gun wears faster. The display by your ammo tells you. Leave it to cool, and it lasts longer without a suppressor on.
+- **Four ways to jam.** A dud, a case caught in the bolt, two rounds trying to go in at once, or a bolt stuck fast. Each has its own way of being put right, with its own hands, and some take a lot longer than others. A worn gun or a hot one does it more. T clears it, as before.
+
+**Fighting**
+
+- **They move like they've been trained.** One runs for the next bit of cover while the others keep your head down, and nobody goes until the last one's in. Shot at, they step out of the way with the gun still up. In the open they take a few steps, plant their feet, shoot and move again.
+- **They don't lean out the same way twice.** High, then on a knee, then only for a look, and the better ones find a new spot after a few. Bursts are long close up and short at a distance, and shooting on the move sends them wide.
+- **Guns come down between shots.** Behind cover the gun is held low and ready, and comes up on the way out. Searching for you, they sweep it from side to side.
+- **You can kneel behind sandbags.** They're a row higher now, and scavs use them for cover too.
+- **Scavs fire blind too.** Pinned down behind something low, some of them put the gun over the top and let go without looking.
+- **A near miss from a grenade leaves you reeling.** Your sight swims, your hands shake and your ears ring for a while. So does a bullet that your helmet stopped.
+
+**Voices**
+
+- **Everyone sounds like a person.** Every line in the game has been said again, by new voices that take after real people, most of them from around Britain and Ireland. No two people you meet share one.
+- **So do the people shooting at you.** Eight new voices that shout like they mean it.
+
+**Looks**
+
+- **Vests, packs and helmets up close.** Cloth is woven, webbing has gone pale where it rubs, mud has dried in the seams and paint has come off the edges. Everybody's has had a different life.
+
+---
+
 ### Next build: online raids get bigger
 
 Still locked while it's being built. Only the owner's account can go in, to try it.
@@ -17,6 +90,8 @@ Still locked while it's being built. Only the owner's account can go in, to try 
 Fixed, for everybody:
 
 - **The map lines up with the ground.** Since the country grew to sixteen kilometres, the big map had been drawn at the wrong scale, and was black in the outer cities.
+
+---
 
 ### 27 Dec: every gun worn in, demo build 34
 

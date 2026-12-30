@@ -227,6 +227,27 @@ pub enum ItemId {
     PhotoAlbum, BrassCompass, TinGlobe, PrayerBook, Censer, SurveyMap, SealedOrders, Microfilm, RubberStamp,
     Sardines, TomatoSoup, OatBar, AppleJuice, BrownAle, Gherkins, RationPack, EnergyDrink, FishingReel, MessTin,
     BootPolish, RailwayLamp,
+    // For the guns in armoury.rs: kit.rs.
+    Tt33, M9, Deagle, Skorpion, Mp40, Ppsh, Ump, Mp7, Thompson, Uzi,
+    Mac10, M870, M1014, Coach, Mosin, Kar98, Sv98, Sks, Garand, M14,
+    Svd, Aug, Famas, Hk416, M16, Ak15, Ak104, M249, Mg3, TtMag,
+    M9Mag, DeagleMag, SkorpionMag, Mp40Mag, PpshDrum, UmpMag, Mp7Mag, ThompsonDrum, UziMag, MacMag,
+    Sv98Mag, M14Mag, SvdMag, AugMag, FamasMag, M249Box, Mg3Drum, Ammo44, Ammo46, Ammo762x25,
+    Ammo3006, Ammo792, Ammo54R, Ammo54RAp, Ammo9Ap, Ammo9Hp, Ammo556Ap, Ammo556Hp, Ammo762x51Ap, Ammo45Ap,
+    Ammo12gFlechette, BirdcageHider, ProngHider, TankBrake, VentedBrake, LongSuppressor, WideSuppressor, QuadHandguard, SlimHandguard, HeavyBarrel,
+    LightBarrel, GasRegulator, StubbyGrip, TallGrip, FoldingGrip, MicroDot, CompactScope, HuntingScope, ScopeRail,
+    CarbineStock, HeavyStock, CollapsingStock, RailStock, RubberisedGrip, StippledGrip, MouldedGrip, ErgoGrip, ScaledGrip, RecoilPad,
+    CheekRest, QuickSling, MatchTrigger, StiffSpring, PolishedBolt, BigHandle, Magwell, GripTape, NightSights, LightHammer,
+    PistolLight,
+    // More to find: finds.rs.
+    GoldWatch, SignetRing, CarriageClock, BronzeLion, ChinaVase, CigaretteCase, Decanter, FirstEdition, CarvedOwl,
+    SilverTeapot, Banknotes, BearerBonds, WoodenHorse, OperaGlasses, Violin, BottledShip, FountainPen, FlightRecorder, RadarTile,
+    ImageTube, GasAnalyser, BrokenScreen, PlugAdaptor, StrongMagnet, UvLamp, LithiumCell, HeatingElement, TabletComputer,
+    BodyCamera, NetworkSwitch, LockedDrive, VeinFinder, TapeRecorder, InsulatingTape, Sealant, Chain, Padlock, BallBearings,
+    AngleGrinder, SpiritLevel, FireExtinguisher, PressureGauge, Crowbar, TinSnips, Sandpaper, WoolBlanket, SewingKit, Kettle,
+    FryingPan, InsectSpray, VacuumFlask, Firelighters, Thermite, CoalSack, FuelAdditive, Candles, WaterTablets, BloodPlasma,
+    Vitamins, Ophthalmoscope, Ventilator, GreyFolder, Blueprints, IdPass, SpringSet, AramidCloth, ParachuteSilk, Noodles,
+    RyeLoaf, FarmCheese, SausageRing, PeaTin, JamJar, Moonshine, Cordial,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -299,12 +320,12 @@ impl ItemId {
             Stechkin => d("Stechkin APS pistol", "APS", 2, 1, 1, Weapon, "9x18, 20-round magazine. A pistol with a full-auto setting."),
             M4 => d("M4A1 carbine", "M4A1", 5, 2, 1, Weapon, "5.56x45, 30-round magazine, auto and semi. American, light and very straight."),
             L85 => d("L85A2 rifle", "L85A2", 5, 2, 1, Weapon, "5.56x45, 30-round magazine, auto and semi. British. Takes the same magazines as the M4A1."),
-            No4 => d("Lee-Enfield No.4 rifle", "No.4", 6, 2, 1, Weapon, ".303, 10-round magazine, bolt action. British. One shot, one round the bolt, and it carries for ever."),
+            No4 => d("Lee-Enfield rifle", "SMLE", 6, 2, 1, Weapon, ".303, 10-round magazine, bolt action. British. One shot, one round the bolt, and it carries for ever."),
             No4Mag => d(".303 10-round magazine", "10 RD", 1, 1, 1, Magazine, ".303. For the Lee-Enfield."),
             Ammo303 => d(".303 rounds", ".303", 1, 1, 40, Ammo, "Big old rimmed rounds for the Lee-Enfield."),
             M1911 => d("M1911A1 pistol", "M1911", 2, 1, 1, Weapon, ".45 ACP, 7-round magazine. American. Seven is usually enough."),
             Mp5 => d("MP5A3 submachine gun", "MP5", 4, 2, 1, Weapon, "9x19, 30-round magazine, auto and semi. German, and as steady as they come."),
-            Sterling => d("L2A3 Sterling submachine gun", "STERLING", 4, 2, 1, Weapon, "9x19, 34-round magazine out of the side, auto and semi. British."),
+            Sterling => d("L34A1 silenced Sterling", "STERLING", 4, 2, 1, Weapon, "9x19, 34-round magazine out of the side, auto and semi. British, and silenced as it was built."),
             M4Mag => d("5.56 30-round magazine", "30 RD", 1, 2, 1, Magazine, "5.56x45. For the M4A1."),
             M1911Mag => d("M1911 7-round magazine", "7 RD", 1, 1, 1, Magazine, ".45 ACP. For the M1911A1."),
             Mp5Mag => d("MP5 30-round magazine", "30 RD", 1, 2, 1, Magazine, "9x19. For the MP5."),
@@ -430,12 +451,12 @@ impl ItemId {
             SaigaMag => "Eight shells in a fat plastic box. Load it with buckshot, or slugs, and remember which.",
             M4 => "The M4A1, shipped over by the thousand before the ports shut. It hardly climbs, it reaches further than you'd think, and it likes to be kept clean.",
             L85 => "The L85A2, the British Army's own: magazine behind the trigger, so a full-length barrel in something you can swing round a doorway. Heavy, and very straight.",
-            No4 => "The Lee-Enfield No.4. Your great-grandfather could get fifteen aimed shots off in a minute with one of these. Start with one.",
+            No4 => "The Lee-Enfield, Mark Three. Your great-grandfather could get fifteen aimed shots off in a minute with one of these. Start with one.",
             No4Mag => "Ten .303, stacked just so, so the rims don't catch.",
             Ammo303 => ".303 British. It went through two wars and most of an empire's deer.",
             M1911 => "The M1911A1. Somebody's grandfather brought it home and never mentioned it. One big slow .45 does what two nines do.",
             Mp5 => "The MP5A3, out of a police locker. It fires from a closed bolt, so the first round goes exactly where the rest will.",
-            Sterling => "The Sterling L2A3, carried by every British driver, signaller and cook for forty years. The magazine comes out of the left, so mind the door frames.",
+            Sterling => "The Sterling L34A1: the gun every British driver, signaller and cook carried for forty years, with a silencer for a barrel. You hear the bolt and not much else. The magazine comes out of the left, so mind the door frames.",
             M4Mag => "A light alloy box for thirty 5.56. Dents if you kneel on it.",
             M1911Mag => "Seven fat .45s in a single row.",
             Mp5Mag => "Thirty 9x19 in a gentle curve.",
@@ -572,7 +593,7 @@ impl ItemId {
         match self {
             GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | M4 | L85 | No4 | Ammo303 | Ammo556 | Rpk74 | Saiga12 | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | LongScope | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
             Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | M1911 | Mp5 | Sterling | M4Mag | No4Mag | M1911Mag | Mp5Mag | SterlingMag | Ammo45 | Vityaz | Stechkin | SaigaMag | VityazMag | StechkinMag | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | HoloSight | Brake556 | Bipod | HandStop | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
-            other => if let Some(w) = crate::gear::find(other) { w.rarity() } else if crate::goods::GOODS.iter().any(|g| g.id == other) { crate::goods::find(other).rarity() } else { Rarity::Common },
+            other => if let Some(w) = crate::gear::find(other) { w.rarity() } else if crate::goods::knows(other) { crate::goods::find(other).rarity() } else { Rarity::Common },
         }
     }
 
@@ -867,17 +888,13 @@ impl ItemId {
             ItemId::Mr133 => Some((6, ItemId::Ammo12g)),
             ItemId::Rpk74 => Some((45, ItemId::Ammo545)),
             ItemId::Saiga12 => Some((8, ItemId::Ammo12g)),
-            ItemId::Vityaz | ItemId::Mp5 => Some((30, ItemId::Ammo9)),
+            ItemId::Vityaz => Some((30, ItemId::Ammo9)),
             ItemId::L85 => Some((30, ItemId::Ammo556)),
-            ItemId::No4 => Some((10, ItemId::Ammo303)),
-            ItemId::M4 => Some((30, ItemId::Ammo556)),
-            ItemId::M1911 => Some((7, ItemId::Ammo45)),
-            ItemId::Sterling => Some((34, ItemId::Ammo9)),
             ItemId::Stechkin => Some((20, ItemId::Ammo9x18)),
             ItemId::Vss => Some((10, ItemId::Ammo9x39)),
             ItemId::Slr => Some((20, ItemId::Ammo762x51)),
             ItemId::Makarov => Some((8, ItemId::Ammo9x18)),
-            _ => None,
+            _ => crate::armoury::find(self).map(|g| (g.holds, g.rounds[0])),
         }
     }
 
@@ -887,15 +904,13 @@ impl ItemId {
         match self {
             Rifle | MagAkm | PolymerMag | Mag762x45 => &[Ammo762, Ammo762Ap],
             Ak74m | Aks74u | Rpk74 | Mag545x30 | Mag545x45 => &[Ammo545, Ammo545Ap],
-            Mr133 | Saiga12 | SaigaMag => &[Ammo12g, Ammo12gSlug],
+            Mr133 | Saiga12 | SaigaMag => &[Ammo12g, Ammo12gSlug, Ammo12gFlechette],
             Vss | VssMag10 | VssMag20 => &[Ammo9x39],
-            Slr | SlrMag20 | SlrMag30 => &[Ammo762x51],
-            Pistol | PistolMag | Vityaz | VityazMag | Mp5 | Mp5Mag | Sterling | SterlingMag => &[Ammo9],
-            M4 | M4Mag | L85 => &[Ammo556],
-            No4 | No4Mag => &[Ammo303],
-            M1911 | M1911Mag => &[Ammo45],
+            Slr | SlrMag20 | SlrMag30 => &[Ammo762x51, Ammo762x51Ap],
+            Pistol | PistolMag | Vityaz | VityazMag => &[Ammo9, Ammo9Ap, Ammo9Hp],
+            M4Mag | L85 => &[Ammo556, Ammo556Ap, Ammo556Hp],
             Makarov | MakarovMag | Stechkin | StechkinMag => &[Ammo9x18],
-            _ => &[],
+            _ => crate::armoury::find(self).or_else(|| crate::armoury::magazine_of(self)).map_or(&[], |g| g.rounds),
         }
     }
 
@@ -911,17 +926,21 @@ impl ItemId {
 
     /// Rifles and shotguns: they go in the primary and secondary slots.
     pub fn is_long_gun(self) -> bool {
-        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr | ItemId::Rpk74 | ItemId::Saiga12 | ItemId::Vityaz | ItemId::M4 | ItemId::L85 | ItemId::No4 | ItemId::Mp5 | ItemId::Sterling)
+        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr | ItemId::Rpk74 | ItemId::Saiga12 | ItemId::Vityaz | ItemId::L85) || crate::armoury::find(self).is_some_and(|g| !g.pistol())
     }
 
     /// Pistols: they go in the sidearm slot.
     pub fn is_handgun(self) -> bool {
-        matches!(self, ItemId::Pistol | ItemId::Makarov | ItemId::Stechkin | ItemId::M1911)
+        matches!(self, ItemId::Pistol | ItemId::Makarov | ItemId::Stechkin) || crate::armoury::find(self).is_some_and(|g| g.pistol())
     }
 }
 
 /// Every gun, for "fits" lists on ammunition.
-pub const GUNS: [ItemId; 18] = [ItemId::L85, ItemId::No4, ItemId::Rifle, ItemId::Ak74m, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Aks74u, ItemId::Vityaz, ItemId::Slr, ItemId::Vss, ItemId::Mr133, ItemId::Saiga12, ItemId::Pistol, ItemId::Makarov, ItemId::Stechkin];
+#[rustfmt::skip]
+pub const GUNS: [ItemId; 47] = [
+    ItemId::L85, ItemId::No4, ItemId::Rifle, ItemId::Ak74m, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Aks74u, ItemId::Vityaz, ItemId::Slr, ItemId::Vss, ItemId::Mr133, ItemId::Saiga12, ItemId::Pistol, ItemId::Makarov, ItemId::Stechkin,
+    ItemId::Tt33, ItemId::M9, ItemId::Deagle, ItemId::Skorpion, ItemId::Mp40, ItemId::Ppsh, ItemId::Ump, ItemId::Mp7, ItemId::Thompson, ItemId::Uzi, ItemId::Mac10, ItemId::M870, ItemId::M1014, ItemId::Coach, ItemId::Mosin, ItemId::Kar98, ItemId::Sv98, ItemId::Sks, ItemId::Garand, ItemId::M14, ItemId::Svd, ItemId::Aug, ItemId::Famas, ItemId::Hk416, ItemId::M16, ItemId::Ak15, ItemId::Ak104, ItemId::M249, ItemId::Mg3,
+];
 
 static NEXT_UID: AtomicU32 = AtomicU32::new(1);
 
@@ -2046,6 +2065,12 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
 
 /// The same, in territory `land`: the keys in it are mostly for there.
 pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::Rng) -> Vec<Item> {
+    let mut out = usual_loot(kind, land, rng);
+    out.extend(crate::kit::more(kind, rng));
+    out
+}
+
+fn usual_loot(kind: LootTable, land: Option<usize>, rng: &mut impl rand::Rng) -> Vec<Item> {
     let mut out = Vec::new();
     let notes: u16 = rng.random_range(40..260);
     // Guns turn up worn, more or less.
@@ -2561,7 +2586,6 @@ impl LootTable {
         !self.lying() && !matches!(self, Safe | Marked | Locked | Fuel | Till | Scav | Bin | Laboratory)
     }
 
-    #[cfg(test)]
     pub const ALL: [LootTable; 41] = {
         use LootTable::*;
         [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Computer, Gaming, Servers, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk]

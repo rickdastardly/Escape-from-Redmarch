@@ -5,6 +5,11 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::mesh_functions::{get_tag, get_world_from_local};
 
 @if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+
+@if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
     deferred::functions::deferred_output,
@@ -16,6 +21,30 @@ import bevy_pbr::render::{
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> how: vec4<f32>;
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+/// How soaked things out in the weather are, 0 to 1 (packed by src/weather.rs).
+fn soaked() -> f32 {
+    return saturate((f32((globals.frame_count >> 8u) & 255u) / 255.0 - 0.45) / 0.5);
+}
+
+/// Beads of water in the squares of a grid, each growing until it runs off and another gathers: how
+/// far across each one this is (-1 to 1 both ways), and how much of it there is to see.
+fn beads(p: vec2<f32>, cell: f32, some: f32, px: f32) -> vec3<f32> {
+    let q = p / cell;
+    let i = floor(q);
+    let beat = globals.time * 0.07 + hash2(i).z * 13.0;
+    let r = hash2(i + floor(beat) * vec2<f32>(7.0, 3.0));
+    if (r.z > some) {
+        return vec3<f32>(0.0);
+    }
+    let size = 0.27 * (0.4 + 0.6 * r.x) * smoothstep(0.0, 0.2, fract(beat));
+    let o = (fract(q) - 0.5 - (r.xy - 0.5) * 0.44) / max(size, 0.01);
+    let there = (1.0 - smoothstep(0.80, 1.0, length(o))) * seen(cell * size * 1.6, px);
+    return vec3<f32>(o * there, there);
+}
 
 fn hash3(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.1031);
@@ -180,8 +209,32 @@ fn fragment(
         metal = mix(metal, 0.05, rust);
     }
 
+    // Out in the rain: a film of water that dulls the wood and shines the rest, and beads standing
+    // on it wherever they won't fall straight off.
+    let wet = soaked() * how.x;
+    var bead = 0.0;
+    if (wet > 0.0) {
+        let open_ = wet * smoothstep(-0.45, 0.25, ng.y);
+        albedo *= 1.0 - open_ * (0.12 + 0.24 * wood);
+        rough = mix(rough, rough * 0.66, open_);
+        if (px < 0.0012) {
+            let side = nl.x > max(nl.y, nl.z);
+            let top = !side && nl.y > nl.z;
+            let flat = select(select(p.xy, p.xz, top), p.yz, side);
+            let u = select(m[0].xyz, m[1].xyz, side);
+            let v = select(m[1].xyz, m[2].xyz, side || top);
+            let a = beads(flat, 0.0062, 0.62 * open_, px);
+            let b = beads(flat + 0.0031, 0.0029, 0.70 * open_, px);
+            let drop = select(b, a, a.z > b.z);
+            bead = drop.z;
+            pbr_input.N = normalize(mix(pbr_input.N, ng, bead) + (u * drop.x + v * drop.y) / sqrt(size2) * 0.85);
+            albedo *= 1.0 - 0.30 * bead;
+            rough = mix(rough, 0.10, bead);
+        }
+    }
+
     pbr_input.material.base_color = vec4<f32>(max(albedo, vec3<f32>(0.0)), pbr_input.material.base_color.a);
-    pbr_input.material.perceptual_roughness = clamp(rough, 0.18, 0.96);
+    pbr_input.material.perceptual_roughness = clamp(rough, mix(0.18, 0.08, bead), 0.96);
     pbr_input.material.metallic = metal;
 }
 

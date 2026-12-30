@@ -579,6 +579,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (k(A::Sprint), "Hold your breath, aiming"),
             (k(A::Reload), "Change magazine"),
             (k(A::CheckMag), "Check magazine, clear a jam"),
+            (k(A::BlindFire), "Fire blind (hold)"),
             (k(A::CheckChamber), "Check the chamber"),
             (k(A::Inspect), "Look over your gun"),
             (k(A::FireMode), "Single or automatic"),
@@ -613,7 +614,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
 }
 
 /// Whose work is in the game (the full list, with links, is in CREDITS.md).
-const CREDITS: &str = "Models from Sketchfab (CC-BY-4.0, full list in CREDITS.md): AKMN and AKMN ZENITCO by suspensy, AK-74M by FJH, AKS-74U by SpatialNeglect, L1A1 by Aperture Aerospace, MR-133 by VITALIY MARUSEV, VSS by Artem Goyko, PM by FractalStructure; packs and rigs by TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, britdawgmasterfunk and Pieter Ferreira; helmets by Connor S. Nielsen, zzzzzzetan and shamanoff; vehicles by Rashad Ibrahimli, ROH3D and Renafox; hands by bobeer; power poles by sergeilihandristov; skips by Colin.Greenall; safe by pixelgrapher; keys by tonken and meerschaumdigital. People: Microsoft Rocketbox (MIT). Skill icons: Lorc, Delapouite and others, game-icons.net (CC-BY-3.0). Gun sounds: Free Firearm Sound Library by Ben Jaszczak (CC0). Voices: Kokoro TTS (Apache 2.0). Type: Barlow (SIL Open Font Licence).";
+const CREDITS: &str = "Models from Sketchfab (CC-BY-4.0, full list in CREDITS.md): AKMN and AKMN ZENITCO by suspensy, AK-74M by FJH, AKS-74U by SpatialNeglect, L1A1 by Aperture Aerospace, MR-133 by VITALIY MARUSEV, VSS by Artem Goyko, PM by FractalStructure; packs and rigs by TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, britdawgmasterfunk and Pieter Ferreira; helmets by Connor S. Nielsen, zzzzzzetan and shamanoff; vehicles by Rashad Ibrahimli, ROH3D and Renafox; hands by bobeer; power poles by sergeilihandristov; skips by Colin.Greenall; safe by pixelgrapher; keys by tonken and meerschaumdigital. People: Microsoft Rocketbox (MIT). Skill icons: Lorc, Delapouite and others, game-icons.net (CC-BY-3.0). Gun sounds: Free Firearm Sound Library by Ben Jaszczak (CC0). Voices: after the CSTR VCTK Corpus (CC-BY-4.0) and voice donations (CC0), said by Chatterbox (MIT). Type: Barlow (SIL Open Font Licence).";
 
 /// A keycap: used here and in the hint.
 fn keycap(p: &mut ChildSpawnerCommands, key: &str, width: f32) {

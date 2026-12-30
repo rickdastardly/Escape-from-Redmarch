@@ -12,7 +12,7 @@ pub struct Good {
     short: &'static str,
     size: (u8, u8),
     stack: u16,
-    cat: Category,
+    pub cat: Category,
     rarity: Rarity,
     value: u32,
     kg: f32,
@@ -21,7 +21,7 @@ pub struct Good {
 }
 
 #[allow(clippy::too_many_arguments)]
-const fn g(id: ItemId, name: &'static str, short: &'static str, size: (u8, u8), stack: u16, cat: Category, rarity: Rarity, value: u32, kg: f32, desc: &'static str, lore: &'static str) -> Good {
+pub const fn g(id: ItemId, name: &'static str, short: &'static str, size: (u8, u8), stack: u16, cat: Category, rarity: Rarity, value: u32, kg: f32, desc: &'static str, lore: &'static str) -> Good {
     Good { id, name, short, size, stack, cat, rarity, value, kg, desc, lore }
 }
 
@@ -258,7 +258,12 @@ pub const GOODS: &[Good] = &[
 ];
 
 pub fn find(id: ItemId) -> &'static Good {
-    GOODS.iter().find(|g| g.id == id).unwrap_or(&GOODS[0])
+    GOODS.iter().chain(crate::kit::KIT).chain(crate::finds::FINDS).find(|g| g.id == id).unwrap_or(&GOODS[0])
+}
+
+/// Whether it's one of these at all, or something `items.rs` knows by itself.
+pub fn knows(id: ItemId) -> bool {
+    GOODS.iter().chain(crate::kit::KIT).chain(crate::finds::FINDS).any(|g| g.id == id)
 }
 
 impl Good {
@@ -320,7 +325,7 @@ pub fn takes(case: ItemId, it: ItemId) -> bool {
 
 /// Out of a hospital, if not something you'd use on yourself.
 fn clinical(id: ItemId) -> bool {
-    matches!(id, Syringes | SurgicalSpirit | Peroxide | TestTubes | Antibiotics | SalineBottle | Reagent | Stethoscope | Thermometer | RubberGloves | SampleCase)
+    matches!(id, BloodPlasma | WaterTablets | Vitamins | Ophthalmoscope | VeinFinder | Syringes | SurgicalSpirit | Peroxide | TestTubes | Antibiotics | SalineBottle | Reagent | Stethoscope | Thermometer | RubberGloves | SampleCase)
 }
 
 /// An empty case comes with room in it, and so does a vest or a pack that nobody's wearing.
@@ -459,6 +464,7 @@ pub fn more(kind: LootTable, land: Option<usize>, rng: &mut impl rand::Rng) -> V
     if kind.lying() {
         return out;
     }
+    out.extend(crate::finds::more(kind, land, rng));
     if let Some(l) = land.filter(|_| rng.random::<f32>() < native(kind)) {
         out.extend(one_of(LOCAL[l % LOCAL.len()], rng));
     }
@@ -509,7 +515,7 @@ pub fn feeds(id: ItemId) -> Option<(f32, f32)> {
         Gherkins => (16.0, 14.0),
         RationPack => (75.0, -8.0),
         EnergyDrink => (26.0, 20.0),
-        _ => return None,
+        _ => return crate::finds::feeds(id),
     })
 }
 

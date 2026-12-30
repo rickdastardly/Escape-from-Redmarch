@@ -9,6 +9,11 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::mesh_view_bindings::view;
 
 @if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+
+@if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
     deferred::functions::deferred_output,
@@ -18,6 +23,16 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+/// The weather (src/weather.rs), packed into the frame count: how wet it is, how windy and how hard
+/// it's raining.
+fn weather() -> vec3<f32> {
+    let w = globals.frame_count;
+    return vec3<f32>(f32((w >> 8u) & 255u), f32((w >> 16u) & 255u), f32(w >> 24u)) / 255.0;
+}
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var colour_tex: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var ground_sampler: sampler;
@@ -350,6 +365,30 @@ fn hole_in(uv: vec2<f32>) -> Hole {
     return h;
 }
 
+/// Rings spreading on standing water where drops land: how far it tips the surface.
+fn rings(p: vec2<f32>, hard: f32, away: f32) -> vec2<f32> {
+    let close = 1.0 - smoothstep(6.0, 15.0, away);
+    if (hard < 0.02 || close <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    var tip = vec2<f32>(0.0);
+    for (var i = 0; i < 3; i++) {
+        let q = p * (3.1 + f32(i) * 0.9) + vec2<f32>(f32(i) * 17.3, f32(i) * 5.9);
+        let cell = floor(q);
+        let beat = globals.time * 1.15 + hash2(cell + f32(i) * 31.0) * 9.0;
+        let r = hash2(cell + floor(beat) * vec2<f32>(3.7, 1.9));
+        if (r > 0.15 + 0.85 * hard) {
+            continue;
+        }
+        let o = q - cell - 0.5 - (vec2<f32>(r, fract(r * 7.7)) - 0.5) * 0.3;
+        let age = fract(beat);
+        let d = length(o);
+        let wave = (d - age * 0.34) * 26.0;
+        tip += o / max(d, 0.02) * sin(wave) * exp(-wave * wave * 0.12) * (1.0 - age) * smoothstep(0.5, 0.36, d);
+    }
+    return tip * 0.16 * close;
+}
+
 @fragment
 fn fragment(
     in: VertexOutput,
@@ -582,9 +621,13 @@ fn fragment(
     // Rain stands in the ruts, and in hollows on bare earth; everything round it is dark.
     let level = smoothstep(0.975, 0.995, ng.y);
     let pool = lumps(vec2<f32>(path.along * 0.27 + side * 13.7, 0.5)) * 0.7 + lumps(vec2<f32>(path.along * 0.9, side + 4.0)) * 0.3;
-    let in_rut = ruts * 0.62 + pool * 0.75 - mixed.height * 0.16;
+    let lies = ruts * 0.62 + pool * 0.75 - mixed.height * 0.16;
     let hollow = lumps(p * 0.21 + vec2<f32>(5.0, 31.0)) * 0.7 + lumps(p * 0.67) * 0.3;
-    let in_yard = cover.a * worn * (1.0 - bed) * (0.3 + hollow) - mixed.height * 0.10;
+    let hollows = cover.a * worn * (1.0 - bed) * (0.3 + hollow) - mixed.height * 0.10;
+    let sky = weather();
+    let soak = (sky.x - 0.35) / 0.65;
+    let in_rut = lies + soak * 0.16;
+    let in_yard = hollows + soak * 0.15;
     let damp = max(smoothstep(0.45, 0.95, in_rut) * bed, smoothstep(0.55, 0.92, in_yard)) * level;
     var water = max(smoothstep(0.86, 0.90, in_rut) * bed, smoothstep(0.90, 0.94, in_yard)) * level;
     albedo *= mix(1.0, 0.55, damp);
@@ -598,6 +641,10 @@ fn fragment(
     // Matte unless wet: rough enough that the sky never glints off the detail as sparkle.
     var rough = clamp(mixed.surface.y, 0.82, 1.0);
     rough = mix(mix(rough, 0.5, damp), 0.06, water);
+    let soaked = max(soak, 0.0) * smoothstep(0.55, 0.85, ng.y) * (1.0 - water);
+    albedo *= mix(1.0, 0.70, soaked * (1.0 - 0.7 * damp));
+    // (Leaves and stalks keep their own gloss: any more and the sky would glitter in them.)
+    rough = mix(rough, min(rough, 0.66), soaked * 0.8);
 
     // --- shape ---
     // The bumps soften with distance and under a film of water.
@@ -639,23 +686,25 @@ fn fragment(
         // (Bent out of line, or the noise's own squares would show as straight shores.)
         let bent = p + (vec2<f32>(lumps(p * 0.55 + vec2<f32>(21.0, 4.0)), lumps(p * 0.55 + vec2<f32>(6.0, 47.0))) - 0.5) * 2.6;
         let across_it = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
-        let low = lumps(bent * 0.24 + vec2<f32>(5.0, 90.0)) * 0.60 + lumps(across_it * 0.9 + vec2<f32>(3.0, 14.0)) * 0.33 + lumps(p * 3.7) * 0.07 + silt * 0.05;
+        let low = lumps(bent * 0.24 + vec2<f32>(5.0, 90.0)) * 0.60 + lumps(across_it * 0.9 + vec2<f32>(3.0, 14.0)) * 0.33 + lumps(p * 3.7) * 0.07 + silt * 0.05 + soak * 0.075;
         let moist = smoothstep(0.42, 0.66, low);
         let pond = smoothstep(0.70, 0.73, low) * smoothstep(0.975, 0.995, ng.y) * (1.0 - step(0.01, broken));
         colour *= mix(1.0, 0.62, moist);
         colour = mix(colour, vec3<f32>(0.030, 0.029, 0.027), pond * 0.75);
+        colour *= mix(1.0, 0.68, soaked * (1.0 - 0.8 * moist));
         colour *= (1.0 - 0.75 * gaps) * (1.0 - 0.22 * broken);
         let s = textureSampleGrad(tar_surface, ground_sampler, p * m, dx * m, dy * m).rg;
         let n2 = textureSampleGrad(tar_normal, ground_sampler, p * m, dx * m, dy * m).rg * 2.0 - 1.0;
         albedo = mix(albedo, colour, tar);
-        rough = mix(rough, mix(mix(clamp(s.y, 0.75, 1.0), 0.55, moist), 0.07, pond), tar);
-        lean = mix(lean, vec2<f32>(n2.x, -n2.y) * mix(0.55, 0.0, smoothstep(4.0, 26.0, away)) * (1.0 - pond) * (1.0 - smooth_), tar);
+        rough = mix(rough, mix(mix(clamp(s.y, 0.75, 1.0), 0.55, moist) * mix(1.0, 0.62, soaked), 0.07, pond), tar);
+        lean = mix(lean, vec2<f32>(n2.x, -n2.y) * mix(0.55, 0.0, smoothstep(4.0, 26.0, away)) * (1.0 - pond) * (1.0 - smooth_) * (1.0 - 0.45 * soaked), tar);
         shade = mix(shade, mix(1.0, s.x, 0.7), tar);
-        wet = mix(wet, max(pond, moist * 0.5), tar);
+        wet = mix(wet, max(pond, max(moist * 0.5, soaked * 0.7)), tar);
         water = mix(water, pond, tar);
     }
     let n = normalize(ng + vec3<f32>(lean.x, 0.0, lean.y));
-    pbr_input.N = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), water));
+    let tip = rings(p, sky.z, away) * water;
+    pbr_input.N = normalize(mix(n, vec3<f32>(tip.x, 1.0, tip.y), water));
 
     pbr_input.material.base_color = vec4<f32>(albedo, 1.0);
     pbr_input.material.perceptual_roughness = rough;

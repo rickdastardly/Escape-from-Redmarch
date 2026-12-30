@@ -48,10 +48,11 @@ It fetches the rest of the game and puts it in your menu.
 
 - **Explore:** eight cities, from Cinderbrook's foundries to Port Merrow's docks, Saint Orrin's walls and Queenswell's terraces, with towns, villages, farms, forts and ruins between them in sixteen kilometres of forest, fen, coast and hills. Every building is open to walk into and search, and every place is built in its own brick, stone and plaster.
 - **Scavenge:** search shops, houses, sheds, cars, safes and bodies. Break up a burnt out car with a pickaxe for metal, or send somebody who lives with you to look further away. Locked cabinets and crates open with keys, or by breaking the lock if you don't mind the whole street hearing it. Supply drops come down under a parachute every other day.
-- **Fight:** eighteen guns from Russia, America, Britain and Germany, twenty-two parts to fit, and real magazines that go in and out by hand, round by round if you have to. Bullets drop and go through thin cover. Scavs fight from cover, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
+- **Fight:** forty-seven guns, from a TT-33 to an MG3, each with ten to eighteen places for parts and its own serial number. Real magazines go in and out by hand, round by round if you have to. Guns get hot, wear out and jam. Bullets drop and go through thin cover. Scavs fight from cover, drop flat, climb walls, flank you, rush you while you reload and come in after you. Armour, helmets and wounds work per body part.
 - **Move:** crouch to any height, walk as quietly as you like, lean, climb and lie down. What you carry changes all of it.
 - **Take sides:** seven factions fight over the country and remember what you do to them. Win people over, start a faction of your own with its name and banner, take ground and hold it.
 - **Drive:** forty-four trucks of five kinds stand by the roads. They need fuel and repairs, carry what you can't in the back, on the roof and in the cab, and tell every scav for a hundred metres that you're coming.
+- **Weather:** rain, storms and misty mornings. Rain hides the noise you make, and nobody sees as far in it.
 - **Survive:** bandages, tourniquets, splints, medicine and five injectors; food, water, cooking and sleep.
 - **Build:** thirty-four base pieces, from timber to iron-bound, stone, steel and armour plate, with a generator, floodlights, a raid-warning radio, tripwire cans and a gun rack. Raiders come at night.
 - **Grow:** thirty-one skills, eight weapon masteries and fifty levels, all earned by doing.

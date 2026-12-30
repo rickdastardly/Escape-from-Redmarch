@@ -300,6 +300,10 @@ struct Plan {
     /// Saved frames with W held (0 = from the start of the warm-up).
     #[serde(default)]
     walk: Option<(u32, u32)>,
+    /// First person: keys held down between these saved frames (0 = from the start of the warm-up),
+    /// to step, lean, crouch and run with.
+    #[serde(default)]
+    hold: Vec<(crate::settings::Action, u32, u32)>,
     /// Build mode: place a foundation on these saved frames.
     #[serde(default)]
     build: Vec<u32>,
@@ -320,6 +324,9 @@ struct Plan {
     parts: Vec<ItemId>,
     #[serde(default)]
     lobs: Vec<Lob>,
+    /// Sandbags stacked where these are, and which way round (0 is lengthways along x).
+    #[serde(default)]
+    bags: Vec<(Vec2, f32)>,
     /// The gun is dry by this saved frame, and R is pressed.
     #[serde(default)]
     reload: Option<u32>,
@@ -403,6 +410,9 @@ impl Plan {
         for (at, yaw) in &mut self.wires {
             (*at, *yaw) = (f.out(*at), *yaw - turn);
         }
+        for (at, yaw) in &mut self.bags {
+            (*at, *yaw) = (f.out(*at), *yaw - turn);
+        }
         for (_, yaw) in self.foes.iter_mut().filter_map(|f| f.act.as_mut()) {
             *yaw -= turn;
         }
@@ -454,6 +464,8 @@ struct Trailer {
     cast: bool,
     /// How many shots have had their scenery arrive.
     settled: usize,
+    /// Frames since the one you are aiming at last showed himself.
+    unseen: u32,
 }
 
 pub struct TrailerPlugin;
@@ -470,7 +482,7 @@ impl Plugin for TrailerPlugin {
         // (There's a fight filmed on the shelter's own doorstep, where there never is one in the game.)
         app.insert_resource(crate::haven::Haven(Vec2::splat(1.0e6)));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps())))
-            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0 })
+            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0, unseen: 0 })
             .add_systems(Update, hold_still.before(direct))
             .add_systems(Update, direct.before(crate::player::look).before(crate::weapons::aim_and_fire).before(crate::building::place))
             .add_systems(Update, open_fire.after(direct))
@@ -651,6 +663,14 @@ fn direct(
                 (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);
                 st.base_yaw = p.yaw;
             }
+            if let (Some(ba), Some(wa)) = (&ba, &wa) {
+                // (Two shots at one place share them.)
+                let there: Vec<Vec2> = st.shots[..st.cur].iter().flat_map(|&i| plans()[i].bags.iter().map(|b| b.0)).collect();
+                for &(at, yaw) in plan.bags.iter().filter(|b| !there.contains(&b.0)) {
+                    let piece = building::Plan { piece: building::Piece::Sandbags, pos: Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, depth: 0.0, slot: building::Slot::Free };
+                    building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, building::Make::Wood, true, None);
+                }
+            }
             st.cast = true;
         }
         return;
@@ -698,7 +718,7 @@ fn direct(
         mouse.release_all();
         keys.release_all();
         st.foes.clear();
-        st.target = None;
+        (st.target, st.unseen) = (None, 0);
         st.loot_target = None;
         looting.0 = None;
         // Nobody but the shot's own scavs, who are put in once the place is up.
@@ -745,6 +765,7 @@ fn direct(
             s.hp = f.hp;
             s.mag = f.rounds.unwrap_or(s.mag);
             s.raid = f.raid;
+            s.holds = f.leash.filter(|_| f.free).map(|far| (plan.camp + f.at, far));
             s.awareness = if f.fight || f.free { 1.0 } else { 0.0 };
             s.mode = if f.fight || f.free { Mode::Engage } else { Mode::Idle };
             if let Some((act, yaw)) = f.act {
@@ -776,7 +797,13 @@ fn direct(
     for (e, mut t, mut s) in &mut scavs {
         match st.foes.iter().find(|f| f.0 == e).map(|f| f.1) {
             // Left to it.
-            Some(f) if f.free => {}
+            Some(f) if f.free => {
+                // (But they've just seen you, and know what you're about.)
+                if !s.dead && f.side.is_none() && st.k <= warm(plan) {
+                    s.last_seen = Some(player_pos);
+                    s.awareness = 1.0;
+                }
+            }
             Some(f) if f.fight => {
                 if !s.dead {
                     s.mode = Mode::Engage;
@@ -855,14 +882,34 @@ fn direct(
                 st.target = Some(next.0);
             }
         }
+        // Against those who fight by their own wits, whoever's showing: the nearest to where the
+        // gun already points. With nobody to shoot at, it stays where the last of them went.
+        let free = st.foes.iter().any(|f| f.1.free);
+        let shows = |e: Entity| scavs.get(e).is_ok_and(|t| !t.2.dead && t.2.sees);
+        st.unseen = if st.target.is_some_and(shows) { 0 } else { st.unseen + 1 };
+        if free && (st.unseen > 7 || !target_up) {
+            let off = |e: Entity| scavs.get(e).map_or(9.0, |t| ((look_angles(eye, t.1.translation + Vec3::Y).0 - p.yaw + PI).rem_euclid(TAU) - PI).abs());
+            if let Some(next) = st.foes.iter().map(|f| f.0).filter(|e| shows(*e)).min_by(|a, b| off(*a).total_cmp(&off(*b))) {
+                (st.target, st.unseen) = (Some(next), 0);
+            }
+        }
         if let Some(target) = st.target.and_then(|e| scavs.get(e).ok()) {
-            let (yaw, pitch) = look_angles(eye, target.1.translation + Vec3::Y * 1.3);
+            let (mut yaw, mut pitch) = look_angles(eye, target.1.translation + if free { target.2.skull * 0.76 } else { Vec3::Y * 1.3 });
             // Snap on the setup frame, then track: a swing to a new target takes a few frames.
-            let ease = if st.k == 0 { 1.0 } else { 0.3 };
+            let mut ease = if st.k == 0 { 1.0 } else { 0.3 };
+            if free {
+                // A pair of hands, not a machine: a little behind, and never quite still.
+                let t = st.k as f32 / fps() as f32;
+                yaw += 0.0035 * (t * 2.3).sin() + 0.002 * (t * 5.1 + 1.0).sin();
+                pitch += 0.003 * (t * 2.9 + 0.6).sin();
+                ease = if st.k <= 1 { 1.0 } else if st.unseen > 0 { 0.0 } else { 0.2 };
+            }
             let dy = (yaw - p.yaw + PI).rem_euclid(TAU) - PI;
             p.yaw += dy * ease;
             p.pitch += (pitch - p.pitch) * ease;
-            (p.recoil, p.recoil_hold) = (default(), Vec2::ZERO);
+            if !free {
+                (p.recoil, p.recoil_hold) = (default(), Vec2::ZERO);
+            }
         }
         // The magazine in your lap, and rounds going into it on their frames.
         if !plan.press.is_empty() {
@@ -874,7 +921,15 @@ fn direct(
                 log_shot("press");
             }
         }
-        let trigger = in_burst && (target_up || plan.foes.is_empty());
+        let trigger = in_burst && (target_up || plan.foes.is_empty()) && (!free || st.unseen < 8);
+        for &(what, a, b) in &plan.hold {
+            let key = binds.key(what);
+            if saved.map_or(a == 0, |k| (a..=b).contains(&k)) {
+                keys.press(key);
+            } else {
+                keys.release(key);
+            }
+        }
         if plan.reload.is_some() && saved == plan.reload {
             if let Some(uid) = inv.hand_item().map(|i| i.uid) {
                 if let Some(it) = inv.find_mut(uid) {

@@ -95,7 +95,11 @@ if FLOOR:
         name, long, *turn = l.split()
         # (On its back is on its back: what faced you in the picture faces up.)
         THINGS[name] = (SHAPES[name], (-float(turn[0]) if turn else 0, 0, 0), float(long), 0.85 if name in MATT else 0.42, SHINY.get(name, 0.0))
-    for name, long in EATEN.items():
+    for name, _, make, _, long, metal, *turn in G["MORE"]:
+        THINGS[name] = (make, (-turn[0] if turn else 0, 0, 0), long, 0.42 if metal or name not in ("woolblanket", "coalsack", "sandpaper", "ryeloaf", "bearerbonds", "banknotes", "greyfolder", "blueprints") else 0.85, metal)
+    for name, long in {"noodles": .12, "ryeloaf": .20, "farmcheese": .17, "sausagering": .16, "peatin": .108, "jamjar": .10, "moonshine": .24, "cordial": .25}.items():
+        THINGS[name] = (THINGS[name][0], (0, -90, 90) if name == "noodles" else (0, 0, 0), long, 0.42, 0.0); EATEN[name] = long
+    for name, long in list(EATEN.items())[:8]:
         THINGS[name] = (SHAPES[name], (0, -90, 90) if name in ("rationpack", "oatbar") else (0, 0, 0), long, 0.42, 0.0)
     SIZE = 256
 if ONLY_THESE: THINGS = {k: v for k, v in THINGS.items() if k in ONLY_THESE}
@@ -147,7 +151,7 @@ for name, (make, turn, long, rough, metal, *up) in THINGS.items():
     o.data.transform(Matrix.Translation((0, 0, up[0] if up else 0)) @ Matrix.Scale(s, 4) @ Matrix.Translation(Vector(-(lo + hi) / 2)))
     if FLOOR and name not in EATEN: o.data.transform(Matrix.Translation((0, 0, (hi - lo)[2] * s / 2)))
     tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
-    most = 1800 if FLOOR and name not in EATEN else 9000
+    most = 1800 if FLOOR and name not in EATEN else 3000 if name in {m[0] for m in G["MORE"]} else 9000
     if tris > most:
         d = o.modifiers.new("fewer", "DECIMATE"); d.ratio = most / tris; bpy.ops.object.modifier_apply(modifier="fewer")
     d = o.modifiers.new("tris", "TRIANGULATE"); bpy.ops.object.modifier_apply(modifier="tris")

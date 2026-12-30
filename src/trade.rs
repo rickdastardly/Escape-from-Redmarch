@@ -120,7 +120,7 @@ pub fn stock(who: usize, day: u32) -> Vec<Offer> {
     let mut out: Vec<Offer> = Vec::new();
     for id in all {
         // There's a lot of odds and ends in the world, and only so much of it on one table.
-        let odd = if holder(who).is_some() { 1.3 } else if crate::goods::GOODS.iter().any(|g| g.id == id) || crate::gear::find(id).is_some() { 0.45 } else { 1.0 };
+        let odd = if holder(who).is_some() { 1.3 } else if crate::goods::knows(id) || crate::gear::find(id).is_some() { 0.45 } else { 1.0 };
         let (chance, most) = match id.rarity() {
             Rarity::Common => (0.85, 6),
             Rarity::Uncommon => (0.5, 3),
@@ -181,35 +181,35 @@ pub fn collects(who: usize) -> &'static [ItemId] {
     use market::Line;
     if let Some(h) = holder(who) {
         return match h.line {
-            Line::Guns => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, Bolts, WeldingRods],
-            Line::Food => &[Sugar, Salt, TeaTin, CoffeeTin, Honey, Teapot, MessTin, BrownAle],
-            Line::Medicine => &[Antibiotics, Syringes, SurgicalSpirit, SalineBottle, Peroxide, RubberGloves, Stethoscope],
-            Line::Scrap => &[ElectricMotor, Relay, Capacitors, Fuses, Hose, CopperWire, PowerSupply, SteelPipe],
-            Line::Curios => &[ChinaCat, SilverSpoons, Brooch, VinylRecord, ChessSet, TinGlobe, OilPainting, EnamelEgg],
+            Line::Guns => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, Bolts, WeldingRods, SpringSet, FuelAdditive],
+            Line::Food => &[Sugar, Salt, TeaTin, CoffeeTin, Honey, Teapot, MessTin, BrownAle, JamJar, FarmCheese, Kettle],
+            Line::Medicine => &[Antibiotics, Syringes, SurgicalSpirit, SalineBottle, Peroxide, RubberGloves, Stethoscope, BloodPlasma, Vitamins, Ophthalmoscope],
+            Line::Scrap => &[ElectricMotor, Relay, Capacitors, Fuses, Hose, CopperWire, PowerSupply, SteelPipe, BallBearings, CircuitBoard, HeatingElement, Chain],
+            Line::Curios => &[ChinaCat, SilverSpoons, Brooch, VinylRecord, ChessSet, TinGlobe, OilPainting, EnamelEgg, WoodenHorse, SilverTeapot, Decanter, BronzeLion],
         };
     }
     match PEOPLE[who].id {
-        "mara" => &[Antibiotics, Syringes, SalineBottle, SurgicalSpirit, Thermometer, TeaTin, Towel],
-        "corwin" => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, RatchetSet, ThermalCore],
-        "varley" => &[SealedOrders, Microfilm, SurveyMap, SatPhone, SignalCable, RationPack, BootPolish],
-        "magda" => &[Cement, WeldingRods, PipeWrench, Planks, Sugar, Soap, LampOil],
-        "tallow" => &[SilverSpoons, Brooch, OldWhisky, OilPainting, FlashDrive, PlayingCards],
-        "hester" => &[Rope, Canvas, BrassCompass, FishingReel, LampOil, RailwayLamp, Sardines],
-        "quill" => &[Processor, MemorySticks, FlashDrive, HardDrive, CoolingFan, RadioValves],
-        "lammas" => &[PrayerBook, Censer, Candlestick, PaintedSaint, LampOil, Microscope],
-        "imre" => &[Whetstone, Twine, Hacksaw, Planks, Matches, Razor],
-        "sedge" => &[LampOil, Hose, SeedPacket, Fertiliser, FishingReel, Teapot, Salt],
-        "crispin" => &[SolderingIron, Capacitors, Relay, OldCamera, AlarmClock, TapeMeasure],
-        "strand" => &[SealedOrders, RationPack, GunOil, SignalCable, SatPhone, BootPolish],
-        "dessa" => &[Gunpowder, FilterCartridge, ThermalCore, CleaningKit, EnergyDrink],
-        "isolde" => &[Antibiotics, Reagent, Microscope, TestTubes, XrayPlates, Defibrillator],
-        "barnaby" => &[OldCoins, BrassCompass, TinGlobe, SurveyMap, EnamelEgg, ChessSet, PhotoAlbum],
-        "katya" => &[SolarPanel, ElectricMotor, PowerSupply, PowerCell, Relay, Fuses],
-        "wynn" => &[RadioValves, VinylRecord, SignalCable, SatPhone, OldCamera, HandheldGame],
-        "tam" => &[Sugar, OatBar, Gherkins, SeedPacket, Fertiliser, BrownAle],
-        "rowan" => &[Whetstone, Hacksaw, Planks, GunOil, Honey, Glue],
-        "posy" => &[Paperback, WritingPaper, HandheldGame, ChinaCat, Chocolate, Sugar],
-        "dez" => &[EnergyDrink, PlayingCards, FlashDrive, Cigarettes, OldWhisky, Scent],
+        "mara" => &[Antibiotics, Syringes, SalineBottle, SurgicalSpirit, Thermometer, TeaTin, Towel, BloodPlasma, WaterTablets],
+        "corwin" => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, RatchetSet, ThermalCore, SpringSet, BallBearings, ImageTube],
+        "varley" => &[SealedOrders, Microfilm, SurveyMap, SatPhone, SignalCable, RationPack, BootPolish, GreyFolder, BodyCamera, AramidCloth],
+        "magda" => &[Cement, WeldingRods, PipeWrench, Planks, Sugar, Soap, LampOil, AngleGrinder, CoalSack, Chain],
+        "tallow" => &[SilverSpoons, Brooch, OldWhisky, OilPainting, FlashDrive, PlayingCards, GoldChain, SignetRing, CigaretteCase],
+        "hester" => &[Rope, Canvas, BrassCompass, FishingReel, LampOil, RailwayLamp, Sardines, BottledShip, Chain],
+        "quill" => &[Processor, MemorySticks, FlashDrive, HardDrive, CoolingFan, RadioValves, CircuitBoard, LithiumCell, LockedDrive],
+        "lammas" => &[PrayerBook, Censer, Candlestick, PaintedSaint, LampOil, Microscope, Candles, Violin, CarvedOwl],
+        "imre" => &[Whetstone, Twine, Hacksaw, Planks, Matches, Razor, Sandpaper, TinSnips],
+        "sedge" => &[LampOil, Hose, SeedPacket, Fertiliser, FishingReel, Teapot, Salt, InsectSpray, WaterTablets],
+        "crispin" => &[SolderingIron, Capacitors, Relay, OldCamera, AlarmClock, TapeMeasure, CircuitBoard, HeatingElement, StrongMagnet],
+        "strand" => &[SealedOrders, RationPack, GunOil, SignalCable, SatPhone, BootPolish, GreyFolder, RadarTile, SpringSet],
+        "dessa" => &[Gunpowder, FilterCartridge, ThermalCore, CleaningKit, EnergyDrink, Thermite, AramidCloth],
+        "isolde" => &[Antibiotics, Reagent, Microscope, TestTubes, XrayPlates, Defibrillator, BloodPlasma, VeinFinder, UvLamp, Ventilator],
+        "barnaby" => &[OldCoins, BrassCompass, TinGlobe, SurveyMap, EnamelEgg, ChessSet, PhotoAlbum, FirstEdition, ChinaVase, CarriageClock],
+        "katya" => &[SolarPanel, ElectricMotor, PowerSupply, PowerCell, Relay, Fuses, LithiumCell, PressureGauge],
+        "wynn" => &[RadioValves, VinylRecord, SignalCable, SatPhone, OldCamera, HandheldGame, TapeRecorder, OperaGlasses, FlightRecorder],
+        "tam" => &[Sugar, OatBar, Gherkins, SeedPacket, Fertiliser, BrownAle, FarmCheese, JamJar, RyeLoaf],
+        "rowan" => &[Whetstone, Hacksaw, Planks, GunOil, Honey, Glue, Sandpaper, CarvedOwl],
+        "posy" => &[Paperback, WritingPaper, HandheldGame, ChinaCat, Chocolate, Sugar, WoodenHorse, SewingKit, Candles],
+        "dez" => &[EnergyDrink, PlayingCards, FlashDrive, Cigarettes, OldWhisky, Scent, Moonshine, GoldWatch, Noodles],
         _ => &[],
     }
 }

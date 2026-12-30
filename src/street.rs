@@ -456,10 +456,12 @@ pub fn spawn_street(
     // With the 4K textures in, scanned render in every state: sound and painted, blown and patched,
     // mouldy, and fallen off the brick. Two blocks of flats are bare cast concrete.
     let painted = |t: [f32; 3]| (sf::Set4k { tint: t, ..sf::RENDER_SOUND }, sf::Wear::RENDER);
+    // (Limewash nobody has touched up, and half of it on the pavement.)
+    const FALLING: [f32; 3] = [0.90, 0.86, 0.77];
     let scanned: Vec<_> = [
         painted([1.0, 0.93, 0.72]), // cream
         (sf::CONCRETE_CAST, sf::Wear::CONCRETE_WALL),
-        (sf::RENDER_BRICK, sf::Wear::RENDER),
+        painted(FALLING),
         painted([0.62, 0.74, 0.62]), // sage
         painted([0.80, 0.80, 0.74]), // stone
         (sf::CONCRETE_LAYERS, sf::Wear::CONCRETE_WALL),
@@ -471,7 +473,13 @@ pub fn spawn_street(
         painted([1.05, 1.05, 1.0]), // chalk
     ]
     .into_iter()
-    .filter_map(|(set, finish)| worn.set(&set, finish, &mut mats))
+    .filter_map(|(set, finish)| {
+        let wall = worn.set(&set, finish, &mut mats)?;
+        if set.tint == FALLING {
+            worn.broken(&wall.0, 0.075);
+        }
+        Some(wall)
+    })
     .collect();
     if !scanned.is_empty() {
         renders = scanned;
@@ -487,7 +495,7 @@ pub fn spawn_street(
     let upvc = flat(Color::srgb(0.80, 0.80, 0.77), 0.55, &mut mats);
     // Painted timber: slate, bottle green, oxblood, navy, cream and teal fascias; frames in
     // white uPVC, cream, black, dark brown and green.
-    let fascias = [[0.13, 0.135, 0.14], [0.16, 0.2, 0.19], [0.25, 0.07, 0.06], [0.06, 0.09, 0.17], [0.72, 0.68, 0.56], [0.05, 0.19, 0.19]]
+    let fascias: Vec<_> = [[0.13, 0.135, 0.14], [0.16, 0.2, 0.19], [0.25, 0.07, 0.06], [0.06, 0.09, 0.17], [0.72, 0.68, 0.56], [0.05, 0.19, 0.19]]
         .into_iter()
         .map(|c| mats.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), perceptual_roughness: 0.55, reflectance: 0.3, ..default() }))
         .collect();
@@ -514,7 +522,7 @@ pub fn spawn_street(
     let rock = mats.add(crate::models::material(&crate::models::ROCK_MOSS_2.tex, &mut images, Color::WHITE));
     let sacking = mats.add(tx::material(&tx::HESSIAN, &mut images, 1.15));
     let pipe = mats.add(StandardMaterial { base_color: Color::srgb(0.2, 0.205, 0.2), perceptual_roughness: 0.75, reflectance: 0.3, ..default() });
-    let steel = [Color::srgb(0.09, 0.15, 0.11), Color::srgb(0.2, 0.06, 0.05), Color::srgb(0.19, 0.23, 0.26), Color::srgb(0.27, 0.28, 0.27)]
+    let steel: Vec<_> = [Color::srgb(0.09, 0.15, 0.11), Color::srgb(0.2, 0.06, 0.05), Color::srgb(0.19, 0.23, 0.26), Color::srgb(0.27, 0.28, 0.27)]
         .into_iter()
         .map(|c| mats.add(StandardMaterial { base_color: c, perceptual_roughness: 0.62, reflectance: 0.3, ..default() }))
         .collect();
@@ -684,6 +692,18 @@ pub fn spawn_street(
     let papers = [&include_bytes!("../assets/textures/home/paper0.png")[..], include_bytes!("../assets/textures/home/paper1.png"), include_bytes!("../assets/textures/home/paper2.png")]
         .map(|png| mats.add(StandardMaterial { base_color_texture: Some(sheet_of(png, &mut images)), perceptual_roughness: 0.92, reflectance: 0.2, ..default() }))
         .to_vec();
+    for m in frames.iter().skip(1).chain(&fascias).chain([&skirting, &trim]) {
+        worn.painted(m, false, &mut mats);
+    }
+    for m in steel.iter().chain([&pipe, &frame]) {
+        worn.painted(m, true, &mut mats);
+    }
+    for m in paint.iter().chain([&ceiling]) {
+        worn.indoors(m, 2.5, false, &mut mats);
+    }
+    for m in &papers {
+        worn.indoors(m, 1.0, true, &mut mats);
+    }
     let flame = mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(5.0, 2.9, 1.0)), unlit: true, ..default() });
     let scans = Scans::load(&mut worn, &mut mats, &mut meshes, &mut images);
     let ironwork: HashMap<&str, _> = [("manhole", 0.8), ("inspection", 0.7), ("gully", 0.56)]

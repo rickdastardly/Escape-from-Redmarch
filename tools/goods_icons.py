@@ -1617,6 +1617,9 @@ GOODS += [
     ("fishingreel", (1, 1), fishingreel, FR), ("messtin", (1, 1), messtin, TQ), ("bootpolish", (1, 1), bootpolish, TQ), ("raillamp", (1, 2), raillamp, FR), ("twine", (1, 1), twine, FR),
 ]
 
+# (And what's in src/finds.rs.)
+exec(compile(open(os.path.join(HERE, "goods_more.py")).read(), "goods_more.py", "exec"))
+
 os.makedirs(OUT, exist_ok=True)
 for item_id, cells, src_, opts in GOODS:
     if ONLY and item_id not in ONLY:

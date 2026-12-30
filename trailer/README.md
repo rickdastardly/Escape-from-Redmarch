@@ -19,8 +19,13 @@ the project.)
 
 In `shots.ron`, a scav with `fight: true` stands in the open and shoots, where the camera can see
 him. With `free: true` in its place he fights as he would in the game: behind cover, leaning out,
-coming round the side. `leash: Some(4.0)` keeps him within that many metres of where he was put, and
+coming round the side. `leash: Some(4.0)` keeps him within that many metres of where he was put (or,
+with `free`, has him pick his cover from no further away than that), and
 `chief: Some(0)` makes him one of the city chiefs, in all they wear.
+
+`bags` stacks sandbags for them to fight over. In first person against `free` ones, the gun follows
+whoever's showing, and only fires during `fire` while somebody is. `hold: [(LeanRight, 36, 56)]` holds
+any of the game's keys between two saved frames, to step, lean, crouch and run.
 
 You can be shown doing things, too: `goggles`, `glasses`, `swap`, `reload` and `jump` each take the saved
 frame it happens on, `gym` puts you at a piece of training kit, `skills: true` opens the journal

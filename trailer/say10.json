@@ -21,14 +21,22 @@
    "stoker_walks",
    "stoker_fires",
    "last_stand",
-   "apothecary_fight"
+   "apothecary_fight",
+   "night_street"
   ],
   "lift": {
-   "apothecary_fight": 1.35,
+   "apothecary_fight": 1.65,
    "stoker_fires": 1.25,
    "stoker_walks": 1.12,
    "stoker_duel": 0.92,
-   "stoker_falls": 0.92
+   "stoker_falls": 0.92,
+   "faction_fight": 1.4,
+   "frag_street": 1.25,
+   "scavs_firing": 1.12,
+   "hook_payoff": 1.12,
+   "fp_red_dot": 1.1,
+   "night_street": 1.35,
+   "reave_fight": 1.18
   },
   "punch": {},
   "haze": {
@@ -90,9 +98,13 @@
   },
   {
    "at": "8:1.5",
-   "shot": "orrin_fight",
+   "shot": "scavs_firing",
    "hit": true,
-   "from": 8
+   "from": 8,
+   "zoom": [
+    1.0,
+    1.06
+   ]
   },
   {
    "at": "10:0",
@@ -100,37 +112,36 @@
    "hit": true,
    "zoom": [
     1.15,
-    1.3
+    1.28
    ],
    "centre": [
-    0.5,
+    0.58,
     0.6
    ],
    "from": 4
   },
   {
    "at": "11:2",
-   "shot": "saiga_close",
-   "zoom": [
-    1.25,
-    1.32
-   ],
-   "centre": [
-    0.5,
-    0.65
-   ],
-   "from": 6
-  },
-  {
-   "at": "13:0",
-   "shot": "frag_cinder",
+   "shot": "fp_red_dot",
    "zoom": [
     1.1,
-    1.2
+    1.18
    ],
    "centre": [
     0.5,
     0.55
+   ]
+  },
+  {
+   "at": "13:0",
+   "shot": "frag_street",
+   "zoom": [
+    1.14,
+    1.2
+   ],
+   "centre": [
+    0.54,
+    0.6
    ],
    "land": [
     "blast",
@@ -238,15 +249,16 @@
   },
   {
    "at": "34:0",
-   "shot": "avenue_war",
+   "shot": "faction_fight",
    "hit": true,
+   "from": 8,
    "zoom": [
-    1.2,
-    1.32
+    1.42,
+    1.5
    ],
    "centre": [
-    0.8,
-    0.62
+    0.56,
+    0.46
    ]
   },
   {
@@ -274,25 +286,30 @@
   },
   {
    "at": "40:0",
-   "shot": "l85_reload",
-   "from": 22
+   "shot": "hook_payoff",
+   "from": 34
   },
   {
    "at": "41:2",
-   "shot": "last_stand",
+   "shot": "night_street",
+   "from": 20,
    "zoom": [
-    1.12,
-    1.22
-   ],
-   "centre": [
-    0.45,
-    0.62
+    1.05,
+    1.12
    ]
   },
   {
    "at": "43:0",
    "shot": "reave_fight",
-   "from": 30
+   "from": 30,
+   "zoom": [
+    1.15,
+    1.28
+   ],
+   "centre": [
+    0.58,
+    0.6
+   ]
   },
   {
    "at": "44:0",
@@ -323,22 +340,30 @@
   },
   {
    "at": "47:2",
-   "shot": "frag_cinder",
+   "shot": "frag_street",
    "land": [
     "blast",
     "47:3"
    ],
    "hit": true,
    "zoom": [
-    1.2,
-    1.26
+    1.3,
+    1.36
+   ],
+   "centre": [
+    0.54,
+    0.6
    ]
   },
   {
    "at": "48:0",
-   "shot": "orrin_fight",
+   "shot": "scavs_firing",
    "hit": true,
-   "from": 52
+   "from": 88,
+   "zoom": [
+    1.1,
+    1.14
+   ]
   },
   {
    "at": "48:2",
@@ -356,9 +381,13 @@
   },
   {
    "at": "49:0",
-   "shot": "saiga_close",
+   "shot": "fp_red_dot",
    "hit": true,
-   "from": 36
+   "from": 88,
+   "zoom": [
+    1.24,
+    1.28
+   ]
   },
   {
    "at": "49:2",
@@ -378,9 +407,17 @@
   },
   {
    "at": "50:2",
-   "shot": "avenue_war",
+   "shot": "faction_fight",
    "hit": true,
-   "from": 80
+   "from": 84,
+   "zoom": [
+    1.7,
+    1.76
+   ],
+   "centre": [
+    0.5,
+    0.45
+   ]
   },
   {
    "at": "51:0",
@@ -399,7 +436,15 @@
    "at": "51:2",
    "shot": "reave_fight",
    "hit": true,
-   "from": 70
+   "from": 70,
+   "zoom": [
+    1.15,
+    1.28
+   ],
+   "centre": [
+    0.58,
+    0.6
+   ]
   },
   {
    "at": "52:0",
@@ -480,9 +525,13 @@
   {
    "at": "16:0.5",
    "until": "19:0.5",
-   "file": "../song/mara1.wav",
+   "file": "assets/voices/task_hp_m02_done.ogg",
    "gain": 1.1,
-   "words": "You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it."
+   "words": "You came out of the old shelter, didn't you? I'm Mara. This fire is for anyone who doesn't shoot at it.",
+   "part": [
+    1.33,
+    5.8
+   ]
   },
   {
    "at": "23:0",
@@ -493,10 +542,14 @@
   },
   {
    "at": "28:0",
-   "until": "31:2",
-   "file": "../song/kestrel.wav",
+   "until": "31:3.5",
+   "file": "assets/voices/task_hp_m07_brief.ogg",
    "gain": 1.1,
-   "words": "If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite."
+   "words": "If you can hear this, you're still alive, so listen. A convoy leaves Westgate for the Respite. The Ferryman takes the ones who are vouched for.",
+   "part": [
+    2.16,
+    9.42
+   ]
   },
   {
    "at": "52:1",

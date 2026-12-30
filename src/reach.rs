@@ -166,7 +166,7 @@ fn brow(down: bool, t: f32, secs: f32) -> (Vec3, Quat, f32) {
 
 /// The hand that comes up when there isn't one on a gun.
 #[derive(Component)]
-struct FreeHand;
+pub struct FreeHand;
 
 pub struct ReachPlugin;
 
@@ -202,7 +202,7 @@ fn advance(time: Res<Time>, mode: Res<UiMode>, players: Query<&crate::player::Pl
 }
 
 fn furnish(mut commands: Commands, root: Query<Entity, With<ViewRoot>>, lefts: Query<(&LeftArm, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, made: Query<(), With<FreeHand>>) {
-    let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m), made.is_empty()) else { return };
+    let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m && !l.0.fist), made.is_empty()) else { return };
     let straight = Quat::from_rotation_arc(left.forearm, FOREARM.normalize());
     commands.spawn((FreeHand, Transform::default(), Visibility::Hidden, ChildOf(root))).with_child((hand.clone(), sleeve.clone(), Transform::from_translation(straight * -left.anchor).with_rotation(straight), NotShadowCaster));
 }
@@ -231,7 +231,7 @@ fn show(
         *t = Transform { translation: SIDE.lerp(at, out) + dip, rotation: Quat::from_rotation_x(0.6 * (1.0 - out)) * turn, ..default() };
         return;
     }
-    for (arm, mut t, up) in arms.iter_mut().filter(|a| a.0.kind == hands.kind) {
+    for (arm, mut t, up) in arms.iter_mut().filter(|a| a.0.kind == hands.kind && a.0.fist == hands.fist.is_some()) {
         let Some(vm) = std::iter::once(up.parent()).chain(parents.iter_ancestors(up.parent())).find(|e| guns.contains(*e)) else { continue };
         let Ok(mut gun) = guns.get_mut(vm) else { continue };
         // One hand's enough to hold it, though the muzzle sags.

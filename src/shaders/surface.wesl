@@ -10,6 +10,11 @@ import bevy_pbr::render::pbr_bindings;
 import bevy_pbr::render::mesh_view_bindings::view;
 
 @if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+
+@if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
     deferred::functions::deferred_output,
@@ -19,6 +24,16 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+/// The weather (src/weather.rs), packed into the frame count: how wet it is, how windy and how hard
+/// it's raining.
+fn weather() -> vec3<f32> {
+    let w = globals.frame_count;
+    return vec3<f32>(f32((w >> 8u) & 255u), f32((w >> 16u) & 255u), f32(w >> 24u)) / 255.0;
+}
 
 struct Wear {
     // rgb: what grime multiplies the colour by. a: how much of it there is, 0..1.
@@ -40,7 +55,8 @@ struct Surface {
     shifts: vec4<f32>,
     // Tarmac: the road's middle line (z), half its width, and where the zebra crossing is (x).
     // Zero width for everything that isn't a road. w: 1 for roofs, 2 for walls whose render has
-    // come away in places, 3 for walls of cast concrete.
+    // come away in places, 3 for walls of cast concrete, 4 for painted metal, 5 for painted timber,
+    // 6 for papered rooms and 7 for painted ones.
     road: vec4<f32>,
 }
 
@@ -160,8 +176,50 @@ fn tarmac(u: f32, v: f32, px: f32) -> Tarmac {
 /// How far gone the face of a wall is there: it lets go in ragged patches, sooner near the ground,
 /// where the damp gets up. Above zero it has come off.
 fn letting_go(p: vec2<f32>, high: f32, hold: f32) -> f32 {
-    let ragged = lumps(p * vec2<f32>(0.21, 0.27) + 31.0) * 0.50 + lumps(p * 0.83 + 5.0) * 0.27 + lumps(p * 3.1) * 0.15 + lumps(p * 11.0) * 0.08;
-    return ragged + 0.10 * (1.0 - smoothstep(0.0, 1.8, high)) - hold;
+    let broad = lumps(p * vec2<f32>(0.21, 0.27) + 31.0) * 0.50 + lumps(p * 0.83 + 5.0) * 0.27 + 0.10 * (1.0 - smoothstep(0.0, 1.8, high)) - hold;
+    // (The finer two can't add up to enough: most of any wall is sound.)
+    if (broad < -0.40) {
+        return broad + 0.115;
+    }
+    return broad + lumps(p * 3.1) * 0.15 + lumps(p * 11.0) * 0.08;
+}
+
+struct Break {
+    // Above zero it has come off.
+    gone: f32,
+    // How near the crazing between two flakes is, in metres.
+    craze: f32,
+}
+
+/// The same, as it really breaks: render doesn't wear away in round blobs, it goes a flake at a
+/// time, each with straight-ish sides. `whole` is what `letting_go` says there.
+fn flaked(p: vec2<f32>, high: f32, hold: f32, whole: f32, px: f32) -> Break {
+    let near = 1.0 - smoothstep(0.010, 0.030, px);
+    if (near <= 0.0 || abs(whole) > 0.13) {
+        return Break(whole, 1.0);
+    }
+    let size = vec2<f32>(0.115, 0.088);
+    let bent = p + (vec2<f32>(lumps(p * 14.0), lumps(p * 14.0 + 40.0)) - 0.5) * 0.050 + (vec2<f32>(lumps(p * 60.0), lumps(p * 60.0 + 9.0)) - 0.5) * 0.010;
+    let home = floor(bent / size);
+    var best = 1e3;
+    var next = 1e3;
+    var flake = p;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let cell = home + vec2<f32>(f32(x), f32(y));
+            let at = (cell + 0.12 + 0.76 * vec2<f32>(hash2(cell + 3.0), hash2(cell + 57.0))) * size;
+            let d = distance(at, bent);
+            if (d < best) {
+                next = best;
+                best = d;
+                flake = at;
+            } else {
+                next = min(next, d);
+            }
+        }
+    }
+    let one = letting_go(flake, high, hold);
+    return Break(mix(whole, one, 0.82 * near), mix(1.0, (next - best) * 0.5, near));
 }
 
 struct Face {
@@ -169,47 +227,96 @@ struct Face {
     rough: f32,
     // How much of the wall's own bumps are left.
     bumps: f32,
+    // How it leans there, along the wall and down it.
+    tilt: vec2<f32>,
 }
 
 /// Old render: hairline cracks, and patches that have come away and left the bricks showing.
-fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) -> Face {
-    var f = Face(colour, rough, 1.0);
+/// `speck` is how much lighter or darker than its surroundings the wall's own texture is.
+fn old_render(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, speck: f32) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
     let px = max(length(fwidth(p)) * 0.7, 0.0015);
     // Cracks follow a line nobody drew, and only where the wall has moved.
-    let c = lumps(p * vec2<f32>(0.62, 0.40) + 70.0) * 0.62 + lumps(p * 2.3 + 11.0) * 0.24 + lumps(p * 9.0) * 0.09 + lumps(p * 27.0) * 0.05 - 0.5;
-    let off = abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.12);
-    f.colour *= 1.0 - 0.62 * line(off, 0.0035, px) * smoothstep(0.50, 0.62, lumps(p * 0.19 + 3.0));
+    let moved = smoothstep(0.50, 0.62, lumps(p * 0.19 + 3.0));
+    if (moved > 0.0 && px < 0.05) {
+        let c = lumps(p * vec2<f32>(0.62, 0.40) + 70.0) * 0.62 + lumps(p * 2.3 + 11.0) * 0.24 + lumps(p * 9.0) * 0.09 + lumps(p * 27.0) * 0.05 - 0.5;
+        let off = abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.12);
+        f.colour *= 1.0 - 0.62 * line(off, 0.0035, px) * moved;
+    }
 
-    let hold = 0.655;
-    let gone = letting_go(p, high, hold);
-    let soft = max(fwidth(gone), 0.002);
-    // The undercoat shows as a sandy step round the edge.
-    let step_ = smoothstep(-0.014 - soft, -0.014 + soft, gone);
-    f.colour = mix(f.colour, mix(colour, vec3<f32>(0.40, 0.35, 0.28), 0.55) * (0.72 + 0.4 * tone), step_);
-    let bare = smoothstep(-soft, soft, gone);
+    let hold = 0.655 - surface.road.x;
+    let whole = letting_go(p, high, hold);
+    let soft = max(fwidth(whole), 0.002);
+    if (whole < -0.16) {
+        return f;
+    }
+    let here = flaked(p, high, hold, whole, px);
+    // What's a centimetre and a half further up: under a top edge it's in shadow, and a bottom edge
+    // catches the light.
+    let near = 1.0 - smoothstep(0.006, 0.020, px);
+    let up = p - vec2<f32>(0.004, 0.015);
+    var above = whole;
+    if (near > 0.0) {
+        above = flaked(up, high, hold, letting_go(up, high, hold), px).gone;
+    }
+    // The skim coat has gone further than the coat under it, which is sandy and rough.
+    let sand = mix(colour, vec3<f32>(0.36, 0.31, 0.24), 0.62) * (0.70 + 0.4 * tone) * (1.0 + speck * 1.6) * (0.86 + 0.28 * lumps(p * 90.0));
+    let skim = 0.030;
+    let coat = smoothstep(-skim - soft, -skim + soft, here.gone);
+    f.colour = mix(f.colour, sand, coat);
+    f.rough = mix(f.rough, 0.95, coat);
+    f.colour *= 1.0 - 0.22 * coat * near * (1.0 - smoothstep(-skim - 0.004, -skim + 0.004, above));
+    // It's cracked right through round what has fallen, a flake at a time.
+    let loose = smoothstep(-0.080, -0.020, here.gone) * near;
+    f.colour *= 1.0 - 0.60 * loose * line(here.craze, 0.0014, px);
+
+    let bare = smoothstep(-soft, soft, here.gone);
+    f.colour *= 1.0 + 0.14 * near * (1.0 - bare) * smoothstep(-0.004, 0.004, above);
     if (bare > 0.0) {
         let row = floor(p.y / 0.075);
-        let run = p.x / 0.225 + 0.5 * (row - 2.0 * floor(row * 0.5));
+        let run = p.x / 0.225 + 0.5 * (row - 2.0 * floor(row * 0.5)) + 0.03 * hash2(vec2<f32>(row, 5.0));
         let brick = vec2<f32>(floor(run), row);
-        let edge = box_edge(vec2<f32>((fract(run) - 0.5) * 0.225, (fract(p.y / 0.075) - 0.5) * 0.075), vec2<f32>(0.1065, 0.0325)) + (lumps(p * 70.0) - 0.5) * 0.004;
+        let q = vec2<f32>((fract(run) - 0.5) * 0.225, (fract(p.y / 0.075) - 0.5) * 0.075);
+        let b = vec2<f32>(0.1065, 0.0325);
+        // Chipped along their edges.
+        let edge = box_edge(q, b) + (lumps(p * 70.0) - 0.5) * 0.005 + smoothstep(0.62, 0.80, lumps(p * 17.0 + 80.0)) * 0.007;
         // From across the street a joint is thinner than a pixel: only its share of the colour is left.
         let far = smoothstep(0.012, 0.035, px);
         let joint = mix(smoothstep(-0.002 - px * 0.5, 0.002 + px * 0.5, edge), 0.18, far);
-        let fired = mix(vec3<f32>(0.190, 0.066, 0.038), vec3<f32>(0.300, 0.128, 0.072), mix(hash2(brick), 0.5, far)) * (0.72 + 0.56 * lumps(p * 31.0));
-        var under = mix(fired, vec3<f32>(0.24, 0.215, 0.18) * 0.8, joint);
+        // Each came out of the kiln its own colour, a few of them burnt nearly blue.
+        let kiln = mix(hash2(brick), 0.5, far);
+        var fired = mix(vec3<f32>(0.170, 0.060, 0.036), vec3<f32>(0.285, 0.130, 0.078), kiln);
+        fired = mix(fired, vec3<f32>(0.085, 0.052, 0.046), step(0.86, mix(hash2(brick + 31.0), 0.5, far)) * 0.8);
+        // Fire marks, pores and the odd white bloom of salt.
+        fired *= (0.66 + 0.40 * lumps(p * 31.0) + 0.34 * lumps(p * vec2<f32>(83.0, 130.0))) * (1.0 + speck * 2.2);
+        fired = mix(fired, vec3<f32>(0.33, 0.30, 0.27), smoothstep(0.60, 0.95, lumps(p * 2.7 + 21.0) * 0.6 + lumps(p * 13.0) * 0.4) * 0.6);
+        let lime = vec3<f32>(0.235, 0.210, 0.175) * (0.62 + 0.5 * lumps(p * 110.0)) * (1.0 + speck * 2.0);
+        var under = mix(fired, lime, joint);
+        // Smears of render that wouldn't let go, most of them near the edge.
+        let stuck = lumps(p * 6.1 + 15.0) * 0.46 + lumps(p * 19.0) * 0.34 + lumps(p * 57.0) * 0.20;
+        let left = smoothstep(0.60, 0.68, stuck + 0.10 * (1.0 - smoothstep(0.0, 0.09, here.gone)));
+        under = mix(under, sand * 0.94, left * 0.85);
         // What's left of the render stands proud of it: a shadow under the top edge.
-        under *= mix(0.62, 1.0, smoothstep(0.0, 0.022, letting_go(p - vec2<f32>(0.005, 0.016), high, hold)));
+        under *= mix(0.42, 1.0, smoothstep(-0.004, 0.004, above) * 0.75 + 0.25 * smoothstep(0.0, 0.05, here.gone));
         f.colour = mix(f.colour, under, bare);
-        f.rough = mix(f.rough, 0.92, bare);
+        f.rough = mix(f.rough, 0.93, bare);
         f.bumps = 1.0 - bare;
+        // Bricks are rounded off towards joints that have been raked out by the weather.
+        let side = select(vec2<f32>(0.0, sign(q.y)), vec2<f32>(sign(q.x), 0.0), abs(q.x) - b.x > abs(q.y) - b.y);
+        let fall = smoothstep(-0.009, -0.001, edge) * (1.0 - smoothstep(0.001, 0.006, edge));
+        let rub = vec2<f32>(lumps(p * 48.0 + 7.0), lumps(p * 48.0 + 90.0)) - 0.5;
+        f.tilt = (side * fall * 0.75 * (1.0 - left) + rub * 0.34) * bare * near;
     }
+    // The broken edge itself faces up or down.
+    let lip = (smoothstep(-0.004, 0.004, above) - smoothstep(-0.004, 0.004, here.gone)) * near;
+    f.tilt.y -= lip * 0.40;
     return f;
 }
 
 /// Cast concrete: the joints and tie holes its shuttering left, and corners blown off by the
 /// rusting bars inside.
-fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) -> Face {
-    var f = Face(colour, rough, 1.0);
+fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32, speck: f32) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
     let px = max(length(fwidth(p)) * 0.7, 0.0015);
     let lift = vec2<f32>(2.4, 1.2);
     let sheet = floor(p / lift);
@@ -221,23 +328,132 @@ fn cast_wall(p: vec2<f32>, high: f32, colour: vec3<f32>, rough: f32, tone: f32) 
     f.colour *= 1.0 - 0.75 * (1.0 - smoothstep(0.014 - px * 0.5, 0.014 + px * 0.5, tie)) * min(1.0, 0.028 / px);
 
     let hold = 0.70;
-    let gone = letting_go(p, high, hold);
-    let soft = max(fwidth(gone), 0.002);
-    let bare = smoothstep(-soft, soft, gone);
+    let whole = letting_go(p, high, hold);
+    let soft = max(fwidth(whole), 0.002);
     let bar = abs(fract(p.x / 0.28) - 0.5) * 0.28;
     let tied = abs(fract(p.y / 0.33) - 0.5) * 0.33;
     // Rust weeps down the face from the bars.
     let weep = smoothstep(-0.05, 0.02, letting_go(p - vec2<f32>(0.0, 0.30), high, hold)) * smoothstep(0.09, 0.0, bar) * (0.5 + 0.5 * lumps(vec2<f32>(p.x * 23.0, p.y * 1.5)));
     f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.40, 0.25), weep * 0.8);
+    let near = 1.0 - smoothstep(0.006, 0.020, px);
+    if (whole < -0.16) {
+        return f;
+    }
+    let here = flaked(p, high, hold, whole, px);
+    let up = p - vec2<f32>(0.005, 0.022);
+    var above = whole;
+    if (near > 0.0) {
+        above = flaked(up, high, hold, letting_go(up, high, hold), px).gone;
+    }
+    let bare = smoothstep(-soft, soft, here.gone);
+    f.colour *= 1.0 - 0.55 * smoothstep(-0.10, -0.025, here.gone) * near * line(here.craze, 0.0014, px);
+    f.colour *= 1.0 + 0.14 * near * (1.0 - bare) * smoothstep(-0.004, 0.004, above);
     if (bare > 0.0) {
         let stones = lumps(p * 55.0) * 0.6 + lumps(p * 120.0) * 0.4;
-        var under = vec3<f32>(0.120, 0.106, 0.090) * mix(0.55 + 0.9 * stones, 1.0, smoothstep(0.004, 0.012, px));
+        var under = vec3<f32>(0.120, 0.106, 0.090) * (1.0 + speck * 2.0) * mix(0.55 + 0.9 * stones, 1.0, smoothstep(0.004, 0.012, px));
         let rod = max(line(bar, 0.007, px), line(tied, 0.004, px));
         under = mix(under, vec3<f32>(0.115, 0.045, 0.020), rod);
-        under *= mix(0.40, 1.0, smoothstep(0.0, 0.030, letting_go(p - vec2<f32>(0.006, 0.022), high, hold)));
+        under *= mix(0.36, 1.0, smoothstep(-0.004, 0.004, above) * 0.8 + 0.2 * smoothstep(0.0, 0.05, here.gone));
         f.colour = mix(f.colour, under, bare);
         f.rough = mix(f.rough, 0.95, bare);
         f.bumps = 1.0 - bare * 0.7;
+        f.tilt = (vec2<f32>(lumps(p * 55.0 + 2.0), lumps(p * 55.0 + 61.0)) - 0.5) * 0.9 * bare * near;
+    }
+    f.tilt.y -= (smoothstep(-0.004, 0.004, above) - smoothstep(-0.004, 0.004, here.gone)) * near * 0.45;
+    return f;
+}
+
+/// Paint on something small that has stood outside for years: gutters, frames, shutter boxes, shop
+/// fronts. It chips, and what's under it rusts and runs, or goes grey if it's wood.
+fn old_paint(p: vec2<f32>, colour: vec3<f32>, rough: f32, tone: f32, metal: bool) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
+    let px = max(length(fwidth(p)) * 0.7, 0.0008);
+    let near = 1.0 - smoothstep(0.004, 0.016, px);
+    // Faded by the sun, unevenly.
+    let grey = vec3<f32>(dot(colour, vec3<f32>(0.3, 0.5, 0.2)));
+    f.colour = mix(colour, grey * 1.18 + 0.006, 0.10 + 0.30 * tone) * (0.90 + 0.20 * lumps(p * 3.7 + 9.0));
+    let wide = lumps(p * 1.1 + vec2<f32>(17.0, 3.0));
+    let c = lumps(p * 8.0 + 4.0) * 0.20 + lumps(p * 27.0) * 0.27 + lumps(p * 71.0) * 0.23 + lumps(p * 190.0) * 0.08 + wide * 0.44 - 0.790;
+    let soft = max(fwidth(c), 0.006);
+    let chip = smoothstep(-soft, soft, c);
+    let run = smoothstep(0.60, 0.86, lumps(vec2<f32>(p.x * 37.0, p.y * 1.4)) * 0.62 + wide * 0.50);
+    var under = vec3<f32>(0.150, 0.135, 0.115) * (0.62 + 0.62 * lumps(vec2<f32>(p.x * 150.0, p.y * 7.0)));
+    if (metal) {
+        under = mix(vec3<f32>(0.048, 0.022, 0.013), vec3<f32>(0.170, 0.068, 0.026), lumps(p * 47.0) * 0.7 + lumps(p * 130.0) * 0.3);
+        f.colour = mix(f.colour, f.colour * vec3<f32>(0.70, 0.46, 0.30) + vec3<f32>(0.012, 0.004, 0.001), run * 0.62);
+        // It lifts round the edge before it goes.
+        f.colour = mix(f.colour, under * 0.8 + colour * 0.35, smoothstep(-0.075, -0.015, c) * 0.55);
+    } else {
+        f.colour *= 1.0 - 0.22 * run;
+    }
+    f.colour = mix(f.colour, f.colour * 1.30 + 0.008, smoothstep(-0.022, -0.008, c) * (1.0 - chip) * near);
+    f.colour = mix(f.colour, under, chip);
+    f.rough = mix(saturate(rough + 0.16 * tone), 0.94, chip);
+    f.tilt = (vec2<f32>(lumps(p * 40.0 + 2.0), lumps(p * 40.0 + 61.0)) - 0.5) * (0.05 + 0.30 * chip) * near;
+    return f;
+}
+
+/// The walls of a room nobody has heated for years: damp from the top and the bottom, mould, and
+/// paper (or paint) that has let go of the plaster.
+fn indoors(p: vec2<f32>, high: f32, let_go: f32, colour: vec3<f32>, rough: f32, papered: bool) -> Face {
+    var f = Face(colour, rough, 1.0, vec2<f32>(0.0));
+    let px = max(length(fwidth(p)) * 0.7, 0.0008);
+    let near = 1.0 - smoothstep(0.004, 0.016, px);
+    // Worst under the ceiling and just over the floor.
+    let ends = smoothstep(1.55, 2.75, high) * 0.11 + (1.0 - smoothstep(0.05, 0.80, high)) * 0.06 + let_go * 0.20 - 0.10;
+    // Water has come through and dried, more than once, and left a tide mark each time.
+    let wet = lumps(p * vec2<f32>(0.55, 0.42) + 23.0) * 0.58 + lumps(p * 1.7 + 2.0) * 0.25 + lumps(p * 5.1) * 0.12 + lumps(p * 15.0) * 0.05 + ends;
+    if (wet > 0.60) {
+        let faint = 0.15 + 0.75 * lumps(p * 3.1 + 77.0);
+        for (var i = 0; i < 3; i++) {
+            let d = wet - (0.615 + 0.050 * f32(i));
+            f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.93, 0.87, 0.76), smoothstep(-0.01, 0.05, d));
+            f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.68, 0.50), smoothstep(-0.006, 0.0, d) * (1.0 - smoothstep(0.0, 0.030, d)) * faint);
+        }
+    }
+    // Hands, chair backs, and the dust that settles above a skirting board.
+    f.colour *= 1.0 - 0.13 * lumps(p * 2.3 + 40.0) * (1.0 - smoothstep(0.9, 1.5, high)) - 0.20 * (1.0 - smoothstep(0.10, 0.34, high));
+
+    // Where it has come off.
+    let strip = vec2<f32>(p.x / 0.53, 0.0);
+    let nth = floor(strip.x);
+    let seam = abs(fract(strip.x) - 0.5) * 2.0;
+    var off = lumps(p * vec2<f32>(0.90, 0.52) + 57.0) * 0.58 + lumps(p * 2.6 + 13.0) * 0.21 + lumps(p * 8.3) * 0.08 + lumps(p * 29.0) * 0.06 + ends * 1.15 - 0.705;
+    if (papered) {
+        // It starts at a seam, and one length hangs on better than the next.
+        off += 0.050 * smoothstep(0.72, 1.0, seam) + 0.10 * (hash2(vec2<f32>(nth, 7.0)) - 0.5);
+        f.colour *= 1.0 - 0.20 * line((1.0 - seam) * 0.265, 0.0009, px);
+    }
+    let soft = max(fwidth(off), 0.003);
+    let bare = smoothstep(-soft, soft, off);
+    // Torn paper is white inside; paint shows the colour before it.
+    if (off > -0.045 - soft) {
+        let rim = 0.002 + 0.030 * smoothstep(0.35, 0.75, lumps(p * 4.3 + 19.0));
+        let torn = smoothstep(-rim - soft, -rim + soft, off + (lumps(p * 63.0) - 0.5) * 0.014);
+        let core = select(mix(vec3<f32>(0.20, 0.27, 0.23), colour, 0.25), vec3<f32>(0.36, 0.33, 0.27), papered);
+        f.colour = mix(f.colour, core * (0.80 + 0.3 * lumps(p * 80.0)), torn * 0.9);
+    }
+    if (bare > 0.0) {
+        // What's still up curls out over what isn't.
+        let above = lumps((p - vec2<f32>(0.004, 0.014)) * 8.3) * 0.13 - lumps(p * 8.3) * 0.13 + lumps((p - vec2<f32>(0.004, 0.014)) * 2.6 + 13.0) * 0.24 - lumps(p * 2.6 + 13.0) * 0.24;
+        // Old plaster: patched, crazed, and streaked with paste.
+        let paste = lumps(vec2<f32>(p.x * 21.0, p.y * 3.1)) * 0.5 + lumps(p * 37.0) * 0.5;
+        var plaster = mix(vec3<f32>(0.285, 0.262, 0.222), vec3<f32>(0.385, 0.362, 0.316), lumps(p * 3.3 + 71.0)) * (0.78 + 0.36 * paste);
+        let c = lumps(p * vec2<f32>(1.3, 0.9) + 90.0) * 0.60 + lumps(p * 4.7 + 11.0) * 0.27 + lumps(p * 17.0) * 0.13 - 0.5;
+        plaster *= 1.0 - 0.55 * line(abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.3), 0.0016, px);
+        plaster *= mix(0.62, 1.0, smoothstep(-0.002, 0.020, off + above));
+        // (The wet has been at this as well.)
+        plaster *= mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.72, 0.58), smoothstep(0.60, 0.74, wet));
+        f.colour = mix(f.colour, plaster, bare);
+        f.rough = mix(f.rough, 0.96, bare);
+        f.tilt = (vec2<f32>(lumps(p * 33.0 + 2.0), lumps(p * 33.0 + 61.0)) - 0.5) * 0.16 * bare * near;
+    }
+    // Mould, in colonies, where it stays damp.
+    let damp = smoothstep(0.64, 0.82, lumps(p * 0.8 + 5.0) * 0.5 + lumps(p * 2.9 + 31.0) * 0.3 + ends * 1.7);
+    if (damp > 0.0) {
+        let spots = smoothstep(0.66, 0.92, lumps(p * 34.0 + 3.0) * 0.36 + lumps(p * 95.0) * 0.36 + lumps(p * 240.0) * 0.28 + damp * 0.24);
+        let haze = smoothstep(0.25, 1.0, damp) * 0.30;
+        f.colour = mix(f.colour, vec3<f32>(0.030, 0.034, 0.026), max(spots * damp * 0.62, haze * (0.35 + 0.65 * lumps(p * 9.0))));
     }
     return f;
 }
@@ -266,6 +482,30 @@ fn lay(uv: vec2<f32>, slope: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: vec3<f3
     return laid;
 }
 
+/// Rings spreading on standing water where drops land: how far it tips the surface.
+fn rings(p: vec2<f32>, hard: f32, away: f32) -> vec2<f32> {
+    let close = 1.0 - smoothstep(6.0, 15.0, away);
+    if (hard < 0.02 || close <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    var tip = vec2<f32>(0.0);
+    for (var i = 0; i < 3; i++) {
+        let q = p * (3.1 + f32(i) * 0.9) + vec2<f32>(f32(i) * 17.3, f32(i) * 5.9);
+        let cell = floor(q);
+        let beat = globals.time * 1.15 + hash2(cell + f32(i) * 31.0) * 9.0;
+        let r = hash2(cell + floor(beat) * vec2<f32>(3.7, 1.9));
+        if (r > 0.15 + 0.85 * hard) {
+            continue;
+        }
+        let o = q - cell - 0.5 - (vec2<f32>(r, fract(r * 7.7)) - 0.5) * 0.3;
+        let age = fract(beat);
+        let d = length(o);
+        let wave = (d - age * 0.34) * 26.0;
+        tip += o / max(d, 0.02) * sin(wave) * exp(-wave * wave * 0.12) * (1.0 - age) * smoothstep(0.5, 0.36, d);
+    }
+    return tip * 0.16 * close;
+}
+
 @fragment
 fn fragment(
     mesh_in: VertexOutput,
@@ -273,6 +513,9 @@ fn fragment(
 ) -> FragmentOutput {
     let wear = surface.wear;
     var in = mesh_in;
+    // (0.35 is an ordinary damp day, which is what the shares of puddles are given for.)
+    let sky = weather();
+    let soak = (sky.x - 0.35) / 0.65;
 @if(VERTEX_UVS_A && VERTEX_TANGENTS) {
     // Buildings are made of separate boxes, each with its texture starting from its own corner.
     // Laying the texture out by world position instead makes brick courses run straight across
@@ -369,22 +612,34 @@ fn fragment(
     var dirt = smoothstep(0.45, 0.85, 1.0 - tone) * wear.grime.a;
     // Rain streaks: walls only.
     var streak = select(smoothstep(0.25, 0.9, big.g) * wear.size.w, 0.0, level);
+    // How far the rain has got down a wall: in runs from the top, and splashed up from the ground.
+    var driven = 0.0;
 @if(VERTEX_UVS_B) {
     // A wall gets dirty from its ends: soot and rain down from the eaves in runs as wide as the
     // drips that made them, and mud splashed up from the ground, green where it never dries.
     // Everywhere between, only a little of the cloudy dirt that looks like nothing in particular.
     let high = in.uv_b.x;
     let below = abs(in.uv_b.y);
-    if (!level && below < 60.0) {
+    if (surface.road.w > 5.5) {
+        // (No rain in here.)
+        streak = 0.0;
+    } else if (!level && below < 60.0) {
         let run = lumps(vec2<f32>(p.x * 1.7, p.y * 0.09)) * 0.45 + lumps(vec2<f32>(p.x * 5.3 + 7.0, p.y * 0.2)) * 0.3 + lumps(vec2<f32>(p.x * 0.31, 3.0)) * 0.25;
         let fall = exp(-below / 1.9);
         streak = smoothstep(0.42, 0.80, run + fall * 0.34) * mix(0.30, 1.0, fall) * wear.grime.a * 1.25;
         dirt *= 0.35;
-        let ragged = lumps(p * 1.3) * 0.6 + lumps(p * 4.9) * 0.4;
-        let splash = 1.0 - smoothstep(0.0, 0.95, high + (ragged - 0.5) * 0.7);
-        let mud = mix(vec3<f32>(0.50, 0.44, 0.36), vec3<f32>(0.40, 0.45, 0.30), smoothstep(0.45, 0.7, lumps(vec2<f32>(p.x * 0.4, 11.0))));
-        albedo *= mix(vec3<f32>(1.0), mud, splash * 0.85);
-        rough = saturate(rough + splash * 0.08);
+        var splash = 0.0;
+        if (high < 1.3) {
+            let ragged = lumps(p * 1.3) * 0.6 + lumps(p * 4.9) * 0.4;
+            splash = 1.0 - smoothstep(0.0, 0.95, high + (ragged - 0.5) * 0.7);
+            let mud = mix(vec3<f32>(0.50, 0.44, 0.36), vec3<f32>(0.40, 0.45, 0.30), smoothstep(0.45, 0.7, lumps(vec2<f32>(p.x * 0.4, 11.0))));
+            albedo *= mix(vec3<f32>(1.0), mud, splash * 0.85);
+            rough = saturate(rough + splash * 0.08);
+        }
+        if (soak > 0.0) {
+            let reached = lumps(vec2<f32>(p.x * 0.9, p.y * 0.22)) * 0.55 + lumps(vec2<f32>(p.x * 3.7 + 5.0, p.y * 0.35)) * 0.25 + 0.28 * splash;
+            driven = smoothstep(0.30, 0.62, reached);
+        }
     }
 }
     if (surface.road.w > 0.5 && surface.road.w < 1.5) {
@@ -401,16 +656,35 @@ fn fragment(
         rough = mix(rough, 1.0, moss);
     }
 @if(VERTEX_UVS_B) {
-    if (surface.road.w > 1.5 && !level && abs(in.uv_b.y) < 60.0) {
+    // (Fine detail for whatever is under the face comes from the face's own texture, read closer up.)
+    var speck = 0.0;
+    if (surface.road.w > 1.5 && surface.road.w < 3.5) {
+        let fine = textureSample(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv * 2.3 + vec2<f32>(0.41, 0.17)).g;
+        let round = textureSampleBias(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv * 2.3 + vec2<f32>(0.41, 0.17), 5.0).g;
+        speck = clamp((fine - round) / max(round, 0.02), -0.4, 0.4);
+    }
+    if (surface.road.w > 3.5) {
         var face: Face;
-        if (surface.road.w < 2.5) {
-            face = old_render(p, in.uv_b.x, albedo, rough, tone);
+        if (surface.road.w < 5.5) {
+            face = old_paint(p, albedo, rough, tone, surface.road.w < 4.5);
         } else {
-            face = cast_wall(p, in.uv_b.x, albedo, rough, tone);
+            // One flat has been looked after longer than the next. (A ceiling has no foot or head.)
+            let let_go = smoothstep(0.25, 0.75, lumps(wp.xz * 0.12 + floor(wp.y / 3.0) * 7.3));
+            face = indoors(p, select(in.uv_b.x, 1.4, level), let_go * select(1.0, 0.75, level), albedo, rough, surface.road.w < 6.5);
         }
         albedo = face.colour;
         rough = face.rough;
-        n = normalize(mix(ng, n, face.bumps));
+        n = normalize(n + along * face.tilt.x - vec3<f32>(0.0, face.tilt.y, 0.0));
+    } else if (surface.road.w > 1.5 && !level && abs(in.uv_b.y) < 60.0) {
+        var face: Face;
+        if (surface.road.w < 2.5) {
+            face = old_render(p, in.uv_b.x, albedo, rough, tone, speck);
+        } else {
+            face = cast_wall(p, in.uv_b.x, albedo, rough, tone, speck);
+        }
+        albedo = face.colour;
+        rough = face.rough;
+        n = normalize(mix(ng, n, face.bumps) + along * face.tilt.x - vec3<f32>(0.0, face.tilt.y, 0.0));
     }
 }
     let grimy = saturate(dirt + streak * (1.0 - dirt));
@@ -436,8 +710,14 @@ fn fragment(
     }
 
     // Standing water on level ground: flat, dark and mirror-smooth, with a damp rim.
-    let dip = big.b * 0.6 + small.b * 0.4;
-    let edge = 1.0 - wear.ground.y;
+    var dip = big.b * 0.6 + small.b * 0.4;
+    // Paving has sunk here and there, a slab or two at a time, and rain finds every dip in it.
+    let walked = step(0.001, wear.ground.y) * step(surface.road.y, 0.001);
+    if (walked * soak > 0.0) {
+        let sunk = lumps(wp.xz * vec2<f32>(0.9, 1.3)) * 0.62 + lumps(wp.xz * 3.1 + vec2<f32>(9.0, 2.0)) * 0.26 + lumps(wp.xz * 9.0) * 0.12;
+        dip = mix(dip, sunk * 0.72 + dip * 0.36, walked * soak);
+    }
+    let edge = 1.0 - wear.ground.y * (1.0 + mix(0.75, 2.3, walked) * soak);
     let up = smoothstep(0.96, 0.995, ng.y) * step(0.001, wear.ground.y);
     let damp = smoothstep(edge - 0.22, edge, dip) * up * wear.ground.w;
     let water = smoothstep(edge - 0.015, edge + 0.045, dip) * up;
@@ -447,6 +727,22 @@ fn fragment(
     // there. (Bumps under a mirror finish would sparkle.)
     let film = smoothstep(edge - 0.12, edge - 0.02, dip) * up;
     n = normalize(mix(n, ng, max(film, damp * 0.4)));
+    if (soak > 0.0) {
+        // In the rain it's wet all over, puddles or no puddles; roofs too.
+        let roof = step(0.5, surface.road.w) * step(surface.road.w, 1.5) * step(0.3, ng.y);
+        let all = soak * max(up, roof) * (1.0 - water);
+        // (Never quite evenly: it dries on the high spots and lies in the low ones.)
+        let lies = all * mix(0.72, 1.0, smoothstep(0.35, 0.60, dip));
+        albedo *= mix(1.0, 0.50, lies * (1.0 - damp * 0.6));
+        rough = mix(rough, min(rough, 0.24), lies * 0.9);
+        n = normalize(mix(n, ng, lies * 0.5));
+        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.55), lies);
+        let wall = soak * driven;
+        albedo *= mix(1.0, 0.66, wall);
+        rough = mix(rough, min(rough, 0.62), wall * 0.7);
+        let tip = rings(wp.xz, sky.z, distance(wp, view.world_position.xyz)) * max(water, film * 0.4);
+        n = normalize(n + vec3<f32>(tip.x, 0.0, tip.y));
+    }
 
     pbr_input.material.base_color = vec4<f32>(albedo, pbr_input.material.base_color.a);
     pbr_input.material.perceptual_roughness = rough;

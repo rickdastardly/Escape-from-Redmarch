@@ -2500,12 +2500,13 @@ fn examine_stats(it: &Item, r: GridRef, inv: &Inventory) -> Vec<(String, String)
     if let Some(g) = crate::weapons::stats_of(it) {
         let ammo = it.round().unwrap_or(ItemId::Ammo9);
         let b = crate::ballistics::round(ammo);
+        v.push(("SERIAL".into(), crate::marking::serial(it.id, it.uid).trim_start_matches("SER No ").to_string()));
         v.push(("LOADED WITH".into(), ammo.def().name.trim_end_matches(" rounds").to_string()));
         v.push(("MAGAZINE".into(), it.rounds_known(crate::guns::capacity(it).unwrap_or(0))));
         v.push(("DAMAGE".into(), if b.pellets > 1 { format!("{} x {:.0}", b.pellets, b.damage) } else { format!("{:.0}", b.damage) }));
         v.push(("PENETRATION".into(), format!("{:.0}", b.pen)));
         v.push(("MUZZLE SPEED".into(), format!("{:.0} m/s", b.speed * g.barrel)));
-        v.push(("RATE OF FIRE".into(), format!("{:.0} rpm{}", 60.0 / g.interval, if crate::weapons::can_auto(it.id) { ", auto" } else if it.id == ItemId::Mr133 { ", pump" } else { ", semi" })));
+        v.push(("RATE OF FIRE".into(), format!("{:.0} rpm{}", 60.0 / g.interval, if crate::weapons::can_auto(it.id) { ", auto" } else { let k = crate::weapons::HandKind::from_item(it.id); if k.pump() { ", pump" } else if k.bolt() { ", bolt" } else if k.breaks() { ", two barrels" } else { ", semi" } })));
         v.push(("RECOIL".into(), format!("{:.0} up, {:.0} across", g.rise * 100.0, (g.wander + g.drift) * 100.0)));
         v.push(("GROUPS AT 100 M".into(), format!("{:.0} cm", (g.spread.to_radians().tan() * 2.0 * 100.0) * 100.0)));
         v.push(("ERGONOMICS".into(), format!("{:.0} / 100", g.ergo)));
@@ -2863,4 +2864,4 @@ fn still_hidden(lb: Option<&LootBox>, x: u8, y: u8) -> bool {
 pub use crate::drops::drop_at;
 
 /// Every kind of round, for the armour panel.
-const AMMO: [ItemId; 13] = [ItemId::Ammo303, ItemId::Ammo556, ItemId::Ammo45, ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];
+const AMMO: [ItemId; 27] = [ItemId::Ammo54R, ItemId::Ammo54RAp, ItemId::Ammo792, ItemId::Ammo3006, ItemId::Ammo762x51Ap, ItemId::Ammo556Ap, ItemId::Ammo556Hp, ItemId::Ammo46, ItemId::Ammo762x25, ItemId::Ammo44, ItemId::Ammo45Ap, ItemId::Ammo9Ap, ItemId::Ammo9Hp, ItemId::Ammo12gFlechette, ItemId::Ammo303, ItemId::Ammo556, ItemId::Ammo45, ItemId::Ammo762x51, ItemId::Ammo9x18, ItemId::Ammo9, ItemId::Ammo12g, ItemId::Ammo12gSlug, ItemId::Ammo545, ItemId::Ammo762, ItemId::Ammo9x39, ItemId::Ammo545Ap, ItemId::Ammo762Ap];
