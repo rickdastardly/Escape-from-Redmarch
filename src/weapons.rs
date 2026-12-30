@@ -333,6 +333,10 @@ pub struct Hands {
     pub light: bool,
     /// How much the sight on the gun held magnifies.
     pub zoom: f32,
+    /// An upright grip is fitted: how far the hand round it is from where that was posed.
+    pub fist: Option<Vec3>,
+    /// The small things done with it in between (asides.rs).
+    pub small: crate::asides::Small,
 }
 
 /// Thumbing rounds in: seconds since the magazine came out, and when the next goes in.
@@ -386,7 +390,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, fault: default(), barrels: default(), blind: Vec2::ZERO, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0 }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, fault: default(), barrels: default(), blind: Vec2::ZERO, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0, fist: None, small: default() }
     }
 }
 
@@ -694,13 +698,17 @@ fn spawn_gun(commands: &mut Commands, kind: HandKind, server: &AssetServer, arms
             let grip = m.grip();
             p.spawn((PlayerGun, GunKit::new(m.item(), &[]), scene(m.path), Transform::from_translation(grip)));
             // (Most are held just as another one is.)
-            p.spawn(arms(match kind {
+            // (And another with the front hand round an upright grip, if it takes one.)
+            if crate::guns::fisted(m.item()) {
+                p.spawn((arms("rifle_foregrip"), KitArms::Fist, Visibility::Hidden));
+            }
+            p.spawn((KitArms::Open, arms(match kind {
                 k if let Some(g) = crate::armoury::of(k) => g.arms,
                 HandKind::Rpk74 | HandKind::Saiga12 | HandKind::Vityaz => "ak74m",
                 HandKind::L85 => "aks74u",
                 HandKind::Stechkin => "makarov",
                 _ => m.path.trim_start_matches("guns/").trim_end_matches(".glb"),
-            }));
+            })));
             spawn_flash(p, fx, grip + m.muzzle);
             return;
         }
@@ -795,6 +803,7 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
         hands.next_round = None;
         hands.zero = default_zero(kind);
     }
+    hands.fist = inv.hand_item().and_then(crate::guns::fist);
     hands.zoom = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
     let seen = !hands.scoped();
     // One thing in your hands at a time: the new one comes up once the old one's gone.
@@ -1071,7 +1080,7 @@ pub(crate) fn aim_and_fire(
     }
 
     if binds.just_pressed(&keys, Action::FireMode) && stats.auto {
-        hands.auto = !hands.auto;
+        hands.auto = !hands.auto; // (The thumb that does it, and the click, are in asides.rs.)
         notify.write(Notify(if hands.auto { "Fire mode: auto".into() } else { "Fire mode: single".into() }));
     }
     for (a, d) in [(Action::ZeroUp, 1i32), (Action::ZeroDown, -1)] {
@@ -1858,9 +1867,12 @@ pub fn animate_view_model(
         // Carried low across the body while running (or building), easing in and out.
         let low = if build.active { 1.0 } else { hands.run };
         if low > 0.001 {
-            let stride = (bob).sin() * 0.018 * low;
-            t.translation += Vec3::new(-0.05 + stride, -0.06 - (0.5 + 0.5 * (bob * 2.0).cos()) * 0.014, 0.04) * low;
-            t.rotation = t.rotation.slerp(t.rotation * Quat::from_euler(EulerRot::XYZ, -0.35, 0.6, 0.2), low);
+            // Your arms pump with your legs, one stride to each side, and the gun drops as each boot
+            // lands. Its muzzle is always a little late.
+            let run = if build.active { 0.0 } else { 1.0 };
+            let (side, late, fall) = (bob.sin() * run, (bob - 0.7).sin() * run, (bob * 2.0).cos() * run);
+            t.translation += Vec3::new(-0.05 + 0.030 * side, -0.06 - (0.5 + 0.5 * fall) * 0.022, 0.04 + 0.016 * (bob * 2.0 + 0.9).sin() * run) * low;
+            t.rotation = t.rotation.slerp(t.rotation * Quat::from_euler(EulerRot::XYZ, -0.35 - 0.05 * fall, 0.6 + 0.085 * late, 0.2 + 0.10 * late), low);
         }
         // Held out at arm's length: laid over on its side above your head, or canted round a corner.
         let (side, over) = (hands.blind.x, hands.blind.y);
@@ -1882,6 +1894,9 @@ pub fn animate_view_model(
         // tipped over, so you see what the other hand is doing.
         if let Some(pose) = crate::gun_anim::pose(&hands, hip) {
             pose.held(&mut t);
+        }
+        if kind.is_gun() {
+            hands.small.held(&mut t);
         }
         let looking = hands.inspect;
         hands_over(&mut hands.turned, looking, dt);

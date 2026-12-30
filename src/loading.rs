@@ -130,7 +130,7 @@ impl Plugin for LoadingPlugin {
 }
 
 fn furnish(mut commands: Commands, server: Res<AssetServer>, root: Query<Entity, With<ViewRoot>>, lefts: Query<(&LeftArm, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, made: Query<(), With<LeftHand>>) {
-    let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m), made.is_empty()) else { return };
+    let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m && !l.0.fist), made.is_empty()) else { return };
     let right = Mesh3d(server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{ARMS}/aid_thin.glb"))));
     commands.entity(root).with_children(|r| {
         r.spawn((LeftHand, Transform::default(), Visibility::Hidden)).with_children(|l| {

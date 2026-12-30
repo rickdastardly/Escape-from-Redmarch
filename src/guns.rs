@@ -966,6 +966,23 @@ pub enum KitArms {
     Wood,
     Rail,
     Foregrip,
+    /// For every other gun: as it's held, and with a hand round an upright grip under it.
+    Open,
+    Fist,
+}
+
+/// The upright grips that go under most handguards.
+const UPRIGHT: [ItemId; 3] = [StubbyGrip, TallGrip, FoldingGrip];
+
+/// Whether a gun is held differently with one of those. (Some have a front grip of their own.)
+pub fn fisted(gun: ItemId) -> bool {
+    gun != Rifle && takes(gun, StubbyGrip) && armoury::find(gun).is_none_or(|g| g.arms != "rifle_foregrip")
+}
+
+/// Where the hand round the one that's fitted goes, from where it was posed on the modular rifle.
+pub fn fist(it: &Item) -> Option<Vec3> {
+    let part = it.mods.iter().copied().find(|m| UPRIGHT.contains(m)).filter(|_| fisted(it.id))?;
+    Some(place(it.id, part)?.translation - Vec3::new(0.0, 0.020, -0.383))
 }
 
 pub struct GunsPlugin;
@@ -1143,7 +1160,11 @@ fn show_arms(bench: Res<crate::bench::Bench>, hands: Res<Hands>, kits: Query<Ref
     // Out of sight while the gun is on the bench, or an eye is up to a magnifying sight.
     let away = bench.open || hands.scoped();
     for (mut v, variant) in &mut arms {
-        let shown = !away && variant.is_none_or(|k| *k == holding);
+        let shown = !away && match variant {
+            Some(k @ (KitArms::Open | KitArms::Fist)) => (*k == KitArms::Fist) == hands.fist.is_some(),
+            Some(k) => *k == holding,
+            None => true,
+        };
         v.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
     }
 }

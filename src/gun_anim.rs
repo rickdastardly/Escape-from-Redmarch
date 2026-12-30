@@ -7,7 +7,7 @@
 
 use crate::{
     arsenal::{PISTOL_GRIP, RIFLE_GRIP},
-    guns::{Fitted, PlayerGun, ViewArms},
+    guns::{Fitted, KitArms, PlayerGun, ViewArms},
     items::ItemId,
     player::Player,
     weapons::{HandKind, Hands, ViewModel},
@@ -39,6 +39,8 @@ pub struct LeftArm {
     pub anchor: Vec3,
     /// Which way the forearm runs back from the hand, as it's posed on this gun.
     pub forearm: Vec3,
+    /// Closed round an upright grip, for when there's one fitted.
+    pub fist: bool,
 }
 
 /// The right arm, and where its hand is on the grip.
@@ -158,13 +160,26 @@ pub fn only(mesh: &Mesh, idx: &[u32], of: &[u32], keep: impl Fn(u32) -> bool) ->
 fn split_arms(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    arms: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf), (With<ViewArms>, Without<Sorted>)>,
+    arms: Query<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf, Option<&KitArms>), (With<ViewArms>, Without<Sorted>)>,
     vms: Query<&ViewModel>,
+    // Many guns are held the same way: what each pair came apart into, the right one first.
+    mut done: Local<HashMap<AssetId<Mesh>, ([Handle<Mesh>; 2], [Vec3; 3])>>,
 ) {
-    for (e, mesh, mat, parent) in &arms {
+    for (e, mesh, mat, parent, kit) in &arms {
         let Some(m) = meshes.get(&mesh.0) else { continue };
         commands.entity(e).insert(Sorted);
         let Ok(kind) = vms.get(parent.parent()).map(|v| v.0) else { continue };
+        let fist = kit == Some(&KitArms::Fist);
+        let mut both = |[r, l]: [Handle<Mesh>; 2], [right_at, left, forearm]: [Vec3; 3]| {
+            commands.entity(e).remove::<Mesh3d>().with_children(|p| {
+                p.spawn((RightArm { kind, anchor: right_at }, Mesh3d(r), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
+                p.spawn((LeftArm { kind, anchor: left, forearm, fist }, Mesh3d(l), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
+            });
+        };
+        if let Some((halves, at)) = done.get(&mesh.0.id()) {
+            both(halves.clone(), *at);
+            continue;
+        }
         let Some((of, idx, bounds, pos)) = pieces(m).filter(|p| p.2.len() == 2) else { continue };
         // The right arm comes first in the file.
         let right = of[idx.chunks_exact(3).position(|t| t.contains(&0)).unwrap_or(0)];
@@ -177,11 +192,9 @@ fn split_arms(
         let sleeve: Vec<Vec3> = idx.chunks_exact(3).zip(&of).filter(|(_, i)| **i != right).map(|(t, _)| pos[t[0] as usize]).filter(|p| (0.18..0.32).contains(&p.distance(left))).collect();
         let forearm = (sleeve.iter().sum::<Vec3>() / sleeve.len().max(1) as f32 - left).normalize_or(Vec3::Z);
         let (r, l) = (only(m, &idx, &of, |id| id == right), only(m, &idx, &of, |id| id != right));
-        let (r, l) = (meshes.add(r), meshes.add(l));
-        commands.entity(e).remove::<Mesh3d>().with_children(|p| {
-            p.spawn((RightArm { kind, anchor: right_at }, Mesh3d(r), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
-            p.spawn((LeftArm { kind, anchor: left, forearm }, Mesh3d(l), MeshMaterial3d(mat.0.clone()), Transform::default(), NotShadowCaster));
-        });
+        let (halves, at) = ([meshes.add(r), meshes.add(l)], [right_at, left, forearm]);
+        both(halves.clone(), at);
+        done.insert(mesh.0.id(), (halves, at));
     }
 }
 
@@ -503,7 +516,7 @@ impl Pose {
 }
 
 /// 0 before `a`, 1 after `b`, easing in between.
-fn ramp(x: f32, a: f32, b: f32) -> f32 {
+pub fn ramp(x: f32, a: f32, b: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -542,7 +555,7 @@ fn overhand() -> Quat {
 
 /// The hand turned palm in, to hook a handle on the gun's left side. Your wrist does the turning:
 /// the elbow stays low, or your sleeve would go right across your eyes.
-fn sideways() -> Quat {
+pub fn sideways() -> Quat {
     let forearm = Vec3::new(-0.10, -0.27, 0.957).normalize();
     Quat::from_rotation_arc(forearm, Vec3::new(-0.27, -0.56, 0.78).normalize()) * Quat::from_axis_angle(forearm, -0.9)
 }
@@ -1040,7 +1053,11 @@ pub fn animate(
     let loaded = inv.hand_item().map_or(1, |i| i.loaded);
     let (what, _) = doing(&hands);
     let busy = what != Doing::Nothing;
+    let small = &hands.small;
     let Some(mut p) = pose(&hands, crate::weapons::hip_pose(kind)) else { return };
+    if !busy && small.reach > 0.0 {
+        (p.reach, p.at, p.turn) = (small.reach, small.at, small.turn);
+    }
     // What firing does to it.
     if !busy {
         p.back = match kind {
@@ -1059,18 +1076,20 @@ pub fn animate(
         p.back = 1.0;
     }
     for (arm, mut t) in rights.iter_mut().filter(|(a, _)| a.kind == kind) {
-        t.set_if_neq(Transform { translation: arm.anchor + p.right - p.right_turn * arm.anchor, rotation: p.right_turn, ..default() });
+        let turn = small.right_turn * p.right_turn;
+        t.set_if_neq(Transform { translation: arm.anchor + p.right + small.right - turn * arm.anchor, rotation: turn, ..default() });
     }
     let run = Vec3::Z * w.travel * p.back;
-    let rest = crate::armoury::shift(kind);
-    for (arm, mut t) in arms.iter_mut().filter(|(a, _)| a.kind == kind) {
+    let rest = hands.fist.unwrap_or(crate::armoury::shift(kind));
+    for (arm, mut t) in arms.iter_mut().filter(|(a, _)| a.kind == kind && a.fist == hands.fist.is_some()) {
         let slid = if kind.pump() { run * (1.0 - p.reach) } else { Vec3::ZERO };
         // It swings a little low on its way, clear of the gun.
         let dip = Vec3::new(-0.02, -0.05, 0.02) * (p.reach * PI).sin();
         let to = (arm.anchor + rest + slid).lerp(grip + p.at, p.reach) + dip;
         // Your other hand catches up with a gun on its way up, and takes hold as it levels.
         let to = to + Vec3::new(-0.07, -0.30, 0.17) * (1.0 - crate::terrain::smoothstep(0.30, 0.95, hands.raise));
-        let turn = Quat::IDENTITY.slerp(p.turn, p.reach);
+        let to = to + small.left;
+        let turn = small.left_turn * Quat::IDENTITY.slerp(p.turn, p.reach);
         t.set_if_neq(Transform { translation: to - turn * arm.anchor, rotation: turn, ..default() });
     }
     // Guns out of your hands have nothing going on, so every gun can share the pose.

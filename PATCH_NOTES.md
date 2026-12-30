@@ -26,6 +26,20 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 **Fighting**
 
 - **People fall like people.** No more set animations for it. Knees go, heads drop, someone running goes over forwards, and they end up lying however the ground lets them.
+- **They go to ground.** Caught in the open, soldiers drop flat and shoot from there, crawl to somewhere better, and get up and run from a grenade. Somebody lying down is a small target, and hard to see over a kerb.
+- **It hurts your aim.** A bullet that hits you knocks the gun about, worst of all in the arm.
+
+**Your hands**
+
+- **You carry the gun like it weighs something.** With nothing going on it comes down and in. You shift your grip, hitch it up on your shoulder and turn it over to see that it's shut. Aim, shoot or run, and it's back where you want it at once.
+- **A thumb on the selector**, a finger to the lamp, and a hand on the drum when you turn the sights up or down.
+- **Running with a gun** swings it from side to side with your arms, and drops it a little with each boot.
+
+**Looks**
+
+- **Walls fall apart properly.** Plaster cracks and comes off in flakes, and the bricks behind it are chipped, burnt and smeared with lime. No two walls have the same patches.
+- **Rooms nobody has heated for years.** Damp comes through and leaves its tide marks, mould spreads in the corners, and paper comes away at the seams. One flat is a wreck and the next only wants painting.
+- **Paint chips.** Frames, gutters and shop fronts have rust or grey wood showing through.
 
 **Things to find**
 

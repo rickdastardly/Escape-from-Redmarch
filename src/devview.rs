@@ -700,6 +700,8 @@ fn look(
     p.stance = val("crouch").and_then(|c| c.parse().ok()).or(has("crouch").then_some(1.0));
     p.crouch = p.stance.unwrap_or(0.0);
     hands.light = has("light");
+    // `aside=mode:0.45` for one of the small things your hands do (asides.rs), `easy` for a gun let down.
+    *crate::asides::HELD.lock().unwrap() = Some((val("aside").and_then(|a| a.split_once(':')).and_then(|(a, u)| Some((crate::asides::named(a)?, u.parse().ok()?))), has("easy") as u8 as f32));
     if val("inspect").is_none() {
         hands.inspect = None;
     }

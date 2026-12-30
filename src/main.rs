@@ -58,6 +58,7 @@ mod gun_anim;
 mod gun_hud;
 mod gunfeel;
 mod armoury;
+mod asides;
 mod arsenal;
 mod guns;
 mod haven;
@@ -392,7 +393,7 @@ fn main() {
             audio::AudioPlugin,
             save::SavePlugin,
         ))
-        .add_plugins((bench::BenchPlugin, (optics::OpticsPlugin, daze::DazePlugin), trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, (market::MarketPlugin, shoppers::ShoppersPlugin)), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin, ((salvage::SalvagePlugin, sparks::SparksPlugin), ledger::LedgerPlugin, jobs::JobsPlugin, chiefs::ChiefsPlugin, night::NightPlugin, trips::TripsPlugin, forays::ForaysPlugin, board::BoardPlugin)), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, gun_anim::GunAnimPlugin, gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
+        .add_plugins((bench::BenchPlugin, (optics::OpticsPlugin, daze::DazePlugin), trade::TradePlugin, fire::FirePlugin, (skills::SkillsPlugin, deeds::DeedsPlugin, level::LevelPlugin, mags::MagsPlugin, (market::MarketPlugin, shoppers::ShoppersPlugin)), ((grenade::GrenadePlugin, throw_hand::ThrowHandPlugin), felling::FellingPlugin, ((salvage::SalvagePlugin, sparks::SparksPlugin), ledger::LedgerPlugin, jobs::JobsPlugin, chiefs::ChiefsPlugin, night::NightPlugin, trips::TripsPlugin, forays::ForaysPlugin, board::BoardPlugin)), gunfeel::GunfeelPlugin, (drops::DropsPlugin, reach::ReachPlugin, (gun_anim::GunAnimPlugin, asides::AsidesPlugin), gun_hud::GunHudPlugin, loading::LoadingPlugin), aid::AidPlugin, locks::LocksPlugin, power::PowerPlugin))
         .add_plugins((dress::DressPlugin, drive::DrivePlugin, cab::CabPlugin, quick::QuickPlugin, rest::RestPlugin, gym::GymPlugin, homestead::HomesteadPlugin, settle::SettlePlugin, airdrop::AirdropPlugin, uses::UsesPlugin, rack::RackPlugin))
         .add_plugins((health::HealthPlugin, ballistics::BallisticsPlugin))
         .add_plugins((calm_shaders::CalmShadersPlugin, surface::SurfacePlugin, skin::SkinPlugin, (finish::FinishPlugin, marking::MarkingPlugin, sway::SwayPlugin, weather::WeatherPlugin), fabric::FabricPlugin, scans::ScansPlugin, devview::DevViewPlugin))
