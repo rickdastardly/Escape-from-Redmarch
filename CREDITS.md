@@ -201,7 +201,7 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - Footsteps, impacts, cloth and items: Kenney "Impact Sounds" and "RPG Audio" (https://kenney.nl).
 - Some foley and hits: Warfork's CC0 sounds, and "100 CC0 SFX #2" by rubberduck (https://opengameart.org/content/100-cc0-sfx-2).
 - Fires: garsipal's ambience for Red Eclipse.
-- Wind, crickets, the generator, the shot past your ear, and the tones for a new rank or level: made for this game in code.
+- The generator, the shot past your ear, and the tones for a new rank or level: made for this game in code.
 
 # Build 28: the big map (23 Dec 2026)
 
@@ -279,3 +279,13 @@ From Freesound by way of the [FSD50K](https://zenodo.org/record/4060432) collect
 - `far_2`: "thunder.flac" by Prankoys, https://freesound.org/s/198496/
 - `far_3`: "2 distant thunder claps.wav" by mattoad, https://freesound.org/s/434352/
 - `far_4`: "Thunder 02" by olliehahn12, https://freesound.org/s/346275/
+
+## Wind and crows (`assets/audio/outdoors/`)
+
+From Freesound by way of the [ESC-50](https://github.com/karolpiczak/ESC-50) collection, each CC0, filtered and cut:
+
+- `gust`: "111224_04 wind.WAV" by toiletrolltube, https://freesound.org/s/179496/
+- `crow_1`: "crow 1" by pepv, https://freesound.org/s/188287/
+- `crow_2`: "crow.wav" by nigelcoop, https://freesound.org/s/75162/
+- `crow_3`: "crow.wav" by UncleSigmund, https://freesound.org/s/138344/
+- `crow_4`: "Crows_02.wav" by Q.K., https://freesound.org/s/56234/

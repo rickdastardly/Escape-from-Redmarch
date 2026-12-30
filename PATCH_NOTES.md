@@ -6,6 +6,26 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ### 30 Dec: forty-seven guns and proper weather, next build
 
+**A clear screen**
+
+- **Nothing on screen but the world.** Your body and its bars, the slots, the gun's name, the task and the clock slide in when they matter and out again after. Get hurt, thirsty or out of breath and you'll see it. Change guns and you'll see that. Otherwise there's nothing.
+- **No mini map.** You find your way by the street and the map on M. It's still there for anyone who wants it: Settings, Game, Mini map.
+- **Press ` for the lot**, for a few seconds. It can go on any key.
+- Rather have it all up? Settings, Game: "Health, slots and task on screen" to "Always".
+- **The wheel sets how fast you walk**, on its own, from a creep to a march. With the crouch key held it still sets how low you are.
+- **What you can do is one plain row** beside where you're looking, and messages come up low on the right.
+- **The bags are darker and plainer.** Thin grey edges, muted tiles, and only rare things have gold round them.
+
+**Light and steel**
+
+- **Guns are black, not blue.** A blacked or anodised finish is dull now and doesn't mirror the sky. Where it's rubbed through, you see bright metal.
+- **Shade is grey.** Shadows on a clear day used to go navy. The sky's paler and the whole picture is a little more tired.
+- **Burnt cars look burnt.** Scale and ash, where they used to shine.
+
+**It's quiet out there**
+
+- **The wind that never stopped has stopped.** Two loops ran behind everything, one all the time and one all night. Both are gone. On a calm day you hear your own boots, a crow now and then, and whoever's coming. When it really blows, you hear it gust.
+
 **Guns**
 
 - **29 more guns, 47 in all.** Pistols: TT-33, M9A1 and a .44 Mark 19. Submachine guns and machine pistols: vz. 61, MP 40, PPSh-41, UMP45, MP7A1, M1928A1, Uzi and M10. Shotguns: M870, M1014 and a coach gun. Rifles: Mosin M38, 98k, SV-98, SKS, M1, M14, SVD, AUG A1, FAMAS F1, 416 A5, M16A4, AK-15 and AK-104. Machine guns: M249 and MG3. The M4A1, MP5, Sterling, No. 4 and M1911 have new, better models too.

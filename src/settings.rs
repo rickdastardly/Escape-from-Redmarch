@@ -80,13 +80,15 @@ pub enum Action {
     // Added 30 Dec.
     /// The list of ways out, in an online raid.
     WaysOut,
+    /// Everything the screen leaves out, for a few seconds (quiet.rs).
+    Glance,
 }
 
 /// What an action is bound to when it isn't bound to anything (no keyboard has this key).
 pub const NONE: KeyCode = KeyCode::Abort;
 
 impl Action {
-    pub const ALL: [Action; 52] = [
+    pub const ALL: [Action; 53] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -139,6 +141,7 @@ impl Action {
         Action::Map,
         Action::MapZoom,
         Action::Tasks,
+        Action::Glance,
     ];
 
     pub fn label(self) -> &'static str {
@@ -177,7 +180,7 @@ impl Action {
             Action::Grenade => "Frag grenade (hold)",
             Action::Smoke => "Smoke grenade (hold)",
             Action::Prone => "Go prone",
-            Action::Quiet => "Silent / loud walk (hold + wheel)",
+            Action::Quiet => "Silent / loud walk",
             Action::Treat => "Treat worst wound (hold to choose)",
             Action::CheckMag => "Check magazine / clear jam",
             Action::CheckChamber => "Check chamber",
@@ -195,6 +198,7 @@ impl Action {
             Action::Glasses => "Field glasses (hold)",
             Action::BlindFire => "Fire blind (hold, lean for the side)",
             Action::WaysOut => "Ways out (online raids)",
+            Action::Glance => "Show health, slots and task",
         }
     }
 
@@ -254,6 +258,7 @@ impl Action {
             Action::BlindFire => KeyX,
             // (Upgrade has it too, and only in build mode: there's no building on a raid.)
             Action::WaysOut => KeyU,
+            Action::Glance => Backquote,
         }
     }
 }
@@ -383,6 +388,8 @@ pub struct Settings {
     pub map_turns: bool,
     /// Red marks pointing at whoever hit you.
     pub hit_marks: bool,
+    /// Bars, slots, the gun's name and the task show only when they've something to say (quiet.rs).
+    pub quiet_hud: bool,
     /// Which set of default keys `binds` was saved with.
     #[serde(default)]
     keys: u8,
@@ -418,11 +425,12 @@ impl Default for Settings {
             toggle_crouch: false,
             scavs: 1,
             map_scavs: 1,
-            map_size: 2,
+            map_size: 0,
             map_zoom: 1,
             map_round: true,
             map_turns: true,
             hit_marks: true,
+            quiet_hud: true,
             keys: KEYS_NOW,
             binds: Vec::new(),
         }
@@ -498,14 +506,18 @@ impl Binds {
     }
 }
 
-/// Build 29 aims for 200 frames a second, not 100, and doesn't wait for the screen.
-const PACE_NOW: u8 = 1;
+/// Build 29 aims for 200 frames a second, not 100, and doesn't wait for the screen (1). Build 35 has
+/// no mini map unless you ask for one (2).
+const PACE_NOW: u8 = 2;
 
 impl Settings {
     /// A file from before that, with what it came with left alone, gets the new defaults.
     fn quicken(mut self) -> Self {
-        if self.pace < PACE_NOW && self.vsync && self.keep_fps == 100 {
+        if self.pace < 1 && self.vsync && self.keep_fps == 100 {
             (self.vsync, self.keep_fps) = (false, 200);
+        }
+        if self.pace < 2 && self.map_size == 2 {
+            self.map_size = 0;
         }
         self.pace = PACE_NOW;
         self
@@ -611,6 +623,8 @@ mod tests {
         assert_eq!((read("(vsync: true, keep_fps: 100)").vsync, read("(vsync: true, keep_fps: 100)").keep_fps), (false, 200));
         assert_eq!(read("(vsync: true, keep_fps: 144)").keep_fps, 144);
         assert!(read("(vsync: true, keep_fps: 100, pace: 1)").vsync);
+        // The mini map goes for whoever never touched it, once.
+        assert_eq!(["(map_size: 2, pace: 1)", "(map_size: 1, pace: 1)", "(map_size: 2, pace: 2)"].map(|t| read(t).map_size), [0, 1, 2]);
     }
 
     /// Two actions on one key only where they can't both be meant: turning a piece and reloading,

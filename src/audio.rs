@@ -6,7 +6,8 @@
 //! * Gunfire gets quieter and duller with distance, arrives late, and is muffled by walls between
 //!   you and it or by the room it's fired in. Your own rings in a room and echoes off the trees.
 //! * Reloads are the separate sounds of what the hands are doing, in time with them (gun_anim.rs).
-//! * Wind is always there, quieter under a roof; crickets come out at night.
+//! * Out of doors it's quiet. Rain and gusts of wind come with the weather, and now and then there's a
+//!   crow a long way off. Nothing goes on all the time.
 
 use crate::{
     gun_anim::{Doing, moments},
@@ -89,6 +90,10 @@ pub enum SfxKind {
     Rubble,
     /// Thunder: overhead, or rolling about the hills.
     Thunder(bool),
+    /// Wind getting up, and dropping again.
+    Gust,
+    /// A crow somewhere.
+    Crow,
     /// One of each sort, for the sliders in the settings.
     Sample(u8),
 }
@@ -142,8 +147,6 @@ struct Ambience {
 
 #[derive(Clone, Copy, PartialEq)]
 enum AmbienceKind {
-    Wind,
-    Crickets,
     Rain,
     /// It running off roofs and dripping from gutters, which is most of what you hear of it indoors.
     Drips,
@@ -161,7 +164,7 @@ impl Plugin for AudioPlugin {
             .add_audio_source::<Voice>()
             .insert_resource(Bank::open(&crate::clips::folder()))
             .init_resource::<Ears>()
-            .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, hums, motors))
+            .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, outdoors, hums, motors))
             .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps).after(listen))
             .add_systems(Update, unheard)
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
@@ -445,6 +448,11 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
             SfxKind::TreeCrack => Play { near: 12.0, ..Play::new("world/tree", "crack", 1.0) },
             SfxKind::TreeFall => Play { near: 16.0, ..Play::new("world/tree", "fall", 1.0) },
             SfxKind::Rubble => Play { near: 8.0, ..Play::new("world/tree", "rubble", 0.9) },
+            SfxKind::Gust => {
+                let shut = s.ears.indoors;
+                Play::new("outdoors", "gust", 0.5 * (1.0 - 0.8 * shut)).dull(OPEN * (900.0 / OPEN).powf(shut))
+            }
+            SfxKind::Crow => Play::new("outdoors", "crow", 0.55).at(e.at, 28.0),
             SfxKind::Thunder(near) => {
                 let shut = s.ears.indoors;
                 Play::new("thunder", if near { "near" } else { "far" }, if near { 0.95 } else { 0.75 } * (1.0 - 0.35 * shut)).dull(OPEN * (900.0 / OPEN).powf(shut))
@@ -626,22 +634,19 @@ fn scav_footsteps(mut s: Speaker, players: Query<&Player>, body: Res<crate::heal
 // ---------------------------------------------------------------------------------------------
 // What goes on and on
 
-/// Wind, always; crickets at night. Both are out of doors, and sound it from inside.
-fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<Assets<Voice>>, (clock, out): (Res<DayClock>, Res<crate::weather::Elements>), ears: Res<Ears>, (master, settings): (Res<GlobalVolume>, Res<Settings>), mut q: Query<(&Ambience, Option<&mut AudioSink>)>) {
+/// Rain, and it running off things. Both are out of doors, and sound it from inside.
+fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<Assets<Voice>>, out: Res<crate::weather::Elements>, ears: Res<Ears>, (master, settings): (Res<GlobalVolume>, Res<Settings>), mut q: Query<(&Ambience, Option<&mut AudioSink>)>) {
     if q.is_empty() && bank.ready() {
         let mut rng = StdRng::seed_from_u64(1);
-        for (kind, take) in [(AmbienceKind::Wind, "wind"), (AmbienceKind::Crickets, "crickets"), (AmbienceKind::Rain, "rain"), (AmbienceKind::Drips, "drips")] {
+        for (kind, take) in [(AmbienceKind::Rain, "rain"), (AmbienceKind::Drips, "drips")] {
             let Some(clip) = bank.pick("ambience", take, &mut rng) else { continue };
             let knobs = Knobs::new(0.0, OPEN);
             let voice = voices.add(Voice { clip, pitch: 1.0, wait: 0.0, room: 0.0, looped: true, knobs: knobs.clone() });
             commands.spawn((Name::new(take), Ambience { kind, knobs }, AudioPlayer(voice), PlaybackSettings::ONCE));
         }
     }
-    let night = clock.is_night() as u8 as f32;
     for (a, sink) in &mut q {
         let want = match a.kind {
-            AmbienceKind::Wind => 0.6 + 0.2 * night + 0.4 * out.wind,
-            AmbienceKind::Crickets => 0.55 * night * (1.0 - (out.rain * 3.0).min(1.0)),
             AmbienceKind::Rain => 1.5 * out.rain.powf(0.6),
             AmbienceKind::Drips => (0.35 + 0.75 * ears.indoors) * out.rain.sqrt().max(0.5 * ((out.wet - 0.6) / 0.4).max(0.0)),
         };
@@ -654,6 +659,32 @@ fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<A
             if master.is_changed() {
                 sink.set_volume(master.volume);
             }
+        }
+    }
+}
+
+/// Seconds between one gust and the next, if there are any: it has to be blowing.
+fn gusts(wind: f32) -> Option<f32> {
+    (wind > 0.68).then(|| 34.0 - 26.0 * ((wind - 0.68) / 0.32).min(1.0))
+}
+
+/// The odd thing heard out of doors, with quiet in between: a gust when it's windy, and a crow by day
+/// when it isn't raining.
+fn outdoors(time: Res<Time>, clock: Res<DayClock>, out: Res<crate::weather::Elements>, ear: Query<&GlobalTransform, With<SpatialListener>>, mut sfx: MessageWriter<Sfx>, mut next: Local<Option<(StdRng, f32, f32)>>) {
+    let Ok(ear) = ear.single().map(|e| e.translation()) else { return };
+    let (rng, gust, crow) = next.get_or_insert_with(|| (StdRng::seed_from_u64(5), 6.0, 50.0));
+    let dt = time.delta_secs();
+    *gust -= dt;
+    if let (true, Some(every)) = (*gust <= 0.0, gusts(out.wind)) {
+        *gust = every * rng.random_range(0.6..1.5);
+        sfx.write(Sfx { kind: SfxKind::Gust, at: None });
+    }
+    *crow -= dt;
+    if *crow <= 0.0 {
+        *crow = rng.random_range(80.0..260.0);
+        if !clock.is_night() && out.rain < 0.05 {
+            let (way, far) = (rng.random_range(0.0..std::f32::consts::TAU), rng.random_range(70.0..150.0));
+            sfx.write(Sfx { kind: SfxKind::Crow, at: Some(ear + Vec3::new(way.cos() * far, 14.0, way.sin() * far)) });
         }
     }
 }
@@ -791,6 +822,15 @@ mod tests {
     fn files(folder: &str, take: &str) -> usize {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio").join(folder);
         std::fs::read_dir(&dir).map_or(0, |d| d.flatten().filter(|f| f.file_name().to_string_lossy().starts_with(take)).count())
+    }
+
+    #[test]
+    fn a_calm_day_is_quiet() {
+        assert_eq!(gusts(0.4), None);
+        assert!(gusts(0.7).unwrap() > gusts(1.0).unwrap() && gusts(1.0).unwrap() > 5.0);
+        assert!(files("outdoors", "gust") > 1 && files("outdoors", "crow") > 2);
+        // Nothing's kept going except what the weather asks for.
+        assert_eq!((files("ambience", "wind"), files("ambience", "crickets")), (0, 0));
     }
 
     #[test]

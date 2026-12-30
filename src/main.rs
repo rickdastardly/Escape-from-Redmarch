@@ -87,6 +87,7 @@ mod player;
 mod power;
 mod airdrop;
 mod quick;
+mod quiet;
 mod raid;
 // The server's half of it, which isn't kept here.
 #[cfg(feature = "referee")]

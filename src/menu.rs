@@ -186,6 +186,7 @@ pub(crate) enum Row {
     MapTurns,
     MapScavs,
     HitMarks,
+    QuietHud,
 }
 
 const GRAPHICS_ROWS: [Row; 15] = [
@@ -208,7 +209,7 @@ const GRAPHICS_ROWS: [Row; 15] = [
 /// Frame rates to choose from; 0 leaves everything as it's set.
 const KEEP: [u16; 7] = [0, 60, 100, 120, 144, 200, 240];
 const INPUT_ROWS: [Row; 4] = [Row::Sensitivity, Row::ToggleAim, Row::ToggleCrouch, Row::CtrlCrouch];
-const GAME_ROWS: [Row; 6] = [Row::Scavs, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
+const GAME_ROWS: [Row; 7] = [Row::Scavs, Row::QuietHud, Row::HitMarks, Row::MapSize, Row::MapShape, Row::MapTurns, Row::MapScavs];
 const SOUND_ROWS: [Row; 5] = [Row::Volume, Row::Mix(0), Row::Mix(1), Row::Mix(2), Row::Mix(3)];
 
 /// On the loading screen, where you're about to be: which territory, its name, and a line on it.
@@ -548,6 +549,7 @@ fn cycle(s: &mut Settings, row: Row, d: i32, rtx_ok: bool) {
         Row::MapTurns => s.map_turns = !s.map_turns,
         Row::MapScavs => s.map_scavs = wrap(s.map_scavs as i32 + d, 3) as u8,
         Row::HitMarks => s.hit_marks = !s.hit_marks,
+        Row::QuietHud => s.quiet_hud = !s.quiet_hud,
     }
 }
 
@@ -583,6 +585,7 @@ fn row_text(s: &Settings, row: Row, rtx_ok: bool) -> (&'static str, String) {
         Row::MapShape => ("Mini map shape", if s.map_round { "Round".into() } else { "Square".into() }),
         Row::MapTurns => ("Mini map turns with you", on(s.map_turns)),
         Row::MapScavs => ("Scavs on the mini map", ["None", "Seen or heard", "Everyone near"][s.map_scavs.min(2) as usize].to_string()),
+        Row::QuietHud => ("Health, slots and task on screen", if s.quiet_hud { "When needed".into() } else { "Always".into() }),
         Row::HitMarks => ("Show where hits come from", on(s.hit_marks)),
     }
 }
@@ -609,7 +612,7 @@ fn row_hint(row: Row) -> &'static str {
         Row::Volume => "",
         Row::Mix(0) => "Yours and theirs, near and far",
         Row::Mix(1) => "Footsteps, reloads, cloth and buckles",
-        Row::Mix(2) => "Wind, crickets, fires, engines and what bullets hit",
+        Row::Mix(2) => "Rain, wind, fires, engines and what bullets hit",
         Row::Mix(_) => "Everyone you meet, friendly or not",
         Row::CtrlCrouch => "As well as the crouch key",
         Row::ToggleAim => "Right mouse button",
@@ -619,6 +622,7 @@ fn row_hint(row: Row) -> &'static str {
         Row::MapShape => "The round one has a compass on its rim",
         Row::MapTurns => "Off, north is always at the top",
         Row::MapScavs => "Seen or heard: they fade once you lose track of them",
+        Row::QuietHud => "One key shows them all for a few seconds: see CONTROLS",
         Row::HitMarks => "Red marks round the middle of the screen",
     }
 }

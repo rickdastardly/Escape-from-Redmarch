@@ -338,7 +338,7 @@ fn rebuild(
     let root = commands
         .spawn((
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() },
-            BackgroundColor(Color::srgba(0.008, 0.010, 0.009, 0.86)),
+            BackgroundColor(Color::srgba(0.008, 0.009, 0.009, 0.96)),
             GlobalZIndex(10),
             crate::menu::KeepShown,
         ))
@@ -836,8 +836,8 @@ fn card<'a>(l: &'a mut ChildSpawnerCommands, inv: &Inventory, id: ItemId, name: 
     let mut e = l.spawn((
         mark,
         Node { width: px(210), flex_grow: 1.0, max_width: px(330), min_height: px(62), column_gap: px(10), align_items: AlignItems::Center, padding: UiRect::all(px(6)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() },
-        BackgroundColor(if ok { Color::srgba(0.25, 0.22, 0.12, 0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.025) }),
-        BorderColor::all(if ok { ACCENT.with_alpha(0.8) } else { Color::srgba(1.0, 1.0, 1.0, 0.07) }),
+        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if ok { 0.055 } else { 0.015 })),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, if ok { 0.22 } else { 0.06 })),
     ));
     e.with_children(|b| {
         let d = id.def();
@@ -1173,7 +1173,7 @@ fn wear_bar(t: &mut ChildSpawnerCommands, it: &Item) {
 
 fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option<(GridRef, u8, u8)>) {
     let (w, h) = it.size();
-    let base = it.id.tile_color();
+    let base = it.id.tile_color().mix(&Color::srgb(0.045, 0.048, 0.050), 0.38);
     let label = if let Some(c) = crate::guns::capacity(it) {
         it.rounds_known(c)
     } else if let Some(c) = crate::mags::holds(it.id) {
@@ -1185,11 +1185,11 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
     } else {
         String::new()
     };
-    // Rare finds get a gold edge, uncommon ones a brighter one.
+    // Rare finds get a gold edge. The rest are all the same thin grey one, on a dark tint of their kind.
     let edge = match it.id.rarity() {
-        crate::items::Rarity::Rare => ACCENT,
-        crate::items::Rarity::Uncommon => base.lighter(0.25),
-        crate::items::Rarity::Common => base.lighter(0.12),
+        crate::items::Rarity::Rare => ACCENT.with_alpha(0.75),
+        crate::items::Rarity::Uncommon => Color::srgb(0.36, 0.37, 0.37),
+        crate::items::Rarity::Common => Color::srgb(0.25, 0.26, 0.26),
     };
     let (tw, th) = (w as f32 * CPX - 4.0, h as f32 * CPX - 4.0);
     p.spawn((

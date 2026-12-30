@@ -91,6 +91,7 @@ fn setup(mut commands: Commands) {
     commands
         .spawn((
             Panel,
+            crate::quiet::Comes::Gun,
             Node {
                 position_type: PositionType::Absolute,
                 right: px(18),
@@ -186,7 +187,7 @@ fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show(
     (mode, hands, inv, binds): (Res<UiMode>, Res<Hands>, Res<Inventory>, Res<Binds>),
-    build: Res<crate::building::BuildState>,
+    (build, mut quiet): (Res<crate::building::BuildState>, ResMut<crate::quiet::Quiet>),
     players: Query<&Player>,
     mut panel: Query<&mut Visibility, With<Panel>>,
     mut rows: Query<(&Row, &mut Node), (Without<Full>, Without<Along>)>,
@@ -202,7 +203,10 @@ fn show(
     for mut v in &mut panel {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let (true, Some(it)) = (on, held) else { return };
+    let (true, Some(it)) = (on, held) else {
+        quiet.gun_talks = false;
+        return;
+    };
     let you = players.single().ok();
     let cap = crate::guns::capacity(it);
     let count_all = you.is_some_and(|p| p.knack.top.count);
@@ -215,6 +219,9 @@ fn show(
     let left = it.loaded as f32 / cap.unwrap_or(1).max(1) as f32;
     let auto = crate::weapons::can_auto(it.id) && hands.auto;
     let line = cap.and_then(|c| note(&hands, it, c, you.is_some_and(|p| p.rest > 0.3), |a| key_name(binds.key(a))));
+
+    // (A steady rest and a hot barrel aren't worth bringing it up for.)
+    quiet.gun_talks = hands.jam || hands.known > 0.0 || hands.seen > 0.0 || line.as_ref().is_some_and(|l| l.1 == RED) || !matches!(busy, Doing::Nothing);
 
     let shown = |r: Row| match r {
         Row::Rounds => cap.is_some(),

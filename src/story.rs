@@ -1256,6 +1256,7 @@ fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, cl
     commands
         .spawn((
             Tracker,
+            crate::quiet::Comes::Task,
             Pickable::IGNORE,
             Node { position_type: PositionType::Absolute, right: px(20), top: px(TRACKER_TOP), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
             BackgroundGradient::from(LinearGradient::to_left(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 100.0)])),

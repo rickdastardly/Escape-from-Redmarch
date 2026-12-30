@@ -599,7 +599,7 @@ fn movement(
         vitals.stamina = (vitals.stamina - rose * 2.5 * kg / 85.0).max(0.0);
     }
 
-    // How quietly you walk: a tap for silent or loud, or hold the key and set it with the wheel.
+    // How fast, and so how quietly, you walk: turn the wheel, or tap the key for silent or loud.
     let (was_down, set) = p.quiet_key;
     if held(Action::Quiet) {
         p.quiet_key = (true, was_down && set || wheel != 0.0);
@@ -611,6 +611,10 @@ fn movement(
             p.pace = if p.pace > 0.3 { 0.0 } else { 1.0 };
         }
         p.quiet_key = (false, false);
+        // The wheel by itself is how fast you walk.
+        if wheel != 0.0 && !on_key {
+            p.pace = (p.pace + wheel.signum() * 0.1).clamp(0.0, 1.0);
+        }
     }
 
     // Lean, as far as there's room. E leans right only when it has nothing to open or talk to.

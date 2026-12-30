@@ -134,9 +134,14 @@ fn fragment(
     // it's never neat.)
     let neat = steel * how.z * smoothstep(0.055, 0.12, grey);
     albedo = mix(albedo, vec3<f32>(0.070, 0.071, 0.074), neat * how.x);
-    albedo = mix(albedo, albedo * 0.85 + vec3<f32>(0.098, 0.099, 0.102), steel * how.x);
-    metal = mix(metal, max(metal, 0.94), steel * how.x);
+    // A phosphate or anodised finish is a dull black coat with the metal shut in under it: it doesn't
+    // mirror the sky. Bright steel and nickel do, and so does this where it's rubbed through (below).
+    let coated = steel * (1.0 - smoothstep(0.20, 0.42, grey)) * how.x;
+    albedo = mix(albedo, albedo * 0.85 + vec3<f32>(0.098, 0.099, 0.102), (steel - coated) * how.x);
+    albedo = mix(albedo, min(albedo, vec3<f32>(grey * 1.05)) * 0.40 + vec3<f32>(0.0125, 0.0120, 0.0113), coated);
+    metal = mix(mix(metal, max(metal, 0.94), steel * how.x), 0.28, coated);
     rough = mix(rough, clamp(rough, 0.40, 0.58), steel * how.x);
+    rough = mix(rough, clamp(rough + 0.18, 0.62, 0.80), coated);
     // Stocks are walnut, birch and beech in old varnish. None of them are red.
     albedo = mix(albedo, vec3<f32>(albedo.r * 0.95, max(albedo.g, albedo.r * 0.47), max(albedo.b, albedo.r * 0.19)), wood * 0.85 * how.x);
 

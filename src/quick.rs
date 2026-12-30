@@ -191,7 +191,7 @@ const PALE: Color = Color::srgb(0.93, 0.92, 0.88);
 
 fn setup(mut commands: Commands) {
     commands
-        .spawn((Strip, Node { position_type: PositionType::Absolute, bottom: px(18), width: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::FlexEnd, column_gap: px(4), ..default() }, Pickable::IGNORE, Visibility::Hidden))
+        .spawn((Strip, crate::quiet::Comes::Slots, Node { position_type: PositionType::Absolute, bottom: px(18), width: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::FlexEnd, column_gap: px(4), ..default() }, Pickable::IGNORE, Visibility::Hidden))
         .with_children(|p| {
             for k in 0..PLACES {
                 // Long guns need the width; a gap sets the ones you fill apart.

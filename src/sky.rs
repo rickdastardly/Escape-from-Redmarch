@@ -190,9 +190,10 @@ fn grading(punch: f32, cold: f32) -> ColorGrading {
     let gain = MID.powf(1.0 / power - 1.0);
     let all = ColorGradingSection { saturation: 0.97 - 0.22 * punch.min(1.0), gamma: 1.0 / power, gain, ..default() };
     // Shade under a clear sky is lit by nothing but blue, and black steel and tarmac went navy in it.
-    // The eye allows for that, so take some of it out. (Moonlight stays blue.)
+    // The eye allows for that, so take some of it out, and warm the whole picture a touch: shade comes out
+    // grey and sunlight a little yellow (the tint keeps that on the line daylight follows, or it goes pink). (Moonlight stays blue.)
     let shade = ColorGradingSection { saturation: 0.97 - 0.5 * punch.min(1.0), ..all };
-    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.96, exposure: -0.04 * punch.min(1.0), temperature: -0.0001 - 0.013 * punch.min(1.0) - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
+    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.96 - 0.13 * punch.min(1.0), exposure: -0.04 * punch.min(1.0), temperature: -0.0001 + 0.024 * punch.min(1.0) - 0.055 * cold, tint: 0.042 * cold - 0.026 * punch.min(1.0), ..default() }, shadows: shade, midtones: all, highlights: all }
 }
 
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.

@@ -58,7 +58,7 @@ It fetches the rest of the game and puts it in your menu.
 - **Grow:** thirty-one skills, eight weapon masteries and fifty levels, all earned by doing.
 - **Take on work:** three hundred and seventy-four tasks from people across the map, new jobs off the radio every day and week, eleven named bosses, and a trade with each of them.
 - **Trade:** twenty-four markets with five traders in each, where prices change by the day, you sell straight out of your truck, and there is a notice board for everything else.
-- **Find your way:** a mini map and a full map, both drawn from the world, with scavs you've spotted and marks you place yourself.
+- **Find your way:** a full map, and a mini map if you want one, both drawn from the world, with scavs you've spotted and marks you place yourself.
 
 ## Controls
 
@@ -66,7 +66,7 @@ It fetches the rest of the game and puts it in your menu.
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump or climb |
 | C, V | Crouch (hold and roll the wheel to choose how low), lie down |
-| Caps Lock | Quiet walking (hold and roll the wheel to choose how quiet) |
+| Mouse wheel, Caps Lock | How fast and how quietly you walk; silent or loud at a tap |
 | Q, E | Lean |
 | Left / right mouse | Fire or swing / aim down sights |
 | R, B, T, Y | Reload, fire mode, check the magazine, check the chamber |

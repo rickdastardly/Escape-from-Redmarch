@@ -87,7 +87,14 @@ impl Scans {
         let mut textures: HashMap<&str, Handle<StandardMaterial>> = HashMap::new();
         let mut models = HashMap::new();
         for (id, tex) in CARS.iter().map(|c| (c.id, c.id)).chain(FURNITURE) {
-            let mat = textures.entry(tex).or_insert_with(|| mats.add(kit.scan(&format!("vehicles/{tex}")))).clone();
+            let mat = textures.entry(tex).or_insert_with(|| {
+                let mut m = kit.scan(&format!("vehicles/{tex}"));
+                // Scorched steel is scale and ash, not a mirror for the sky.
+                if tex.starts_with("burned") {
+                    (m.metallic, m.base_color) = (0.22, Color::srgb(0.80, 0.66, 0.56));
+                }
+                mats.add(m)
+            }).clone();
             models.insert(id, (kit.mesh(&format!("vehicles/{id}.glb"), 0), mat));
         }
         let windows = CARS.iter().filter(|c| c.glass).map(|c| (c.id, kit.mesh(&format!("vehicles/{}.glb", c.id), 1))).collect();
