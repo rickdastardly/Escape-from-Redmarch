@@ -16,10 +16,18 @@ use crate::{
     menu::Menu,
 };
 use bevy::prelude::*;
-use std::{collections::VecDeque, path::Path, time::Instant};
+use std::{
+    collections::VecDeque,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 /// How long the menu says it's asking before it says it can't get through.
 const WAIT: f32 = 10.0;
+/// The server turns down a save that comes less than four seconds after the last, so there's this
+/// long between them, from when it answered. One it turned down is tried again after longer.
+pub(super) const APART: f32 = 4.2;
+const AGAIN: f32 = 15.0;
 
 /// What came down the line, put together. An error if it's there but can't be read, which most
 /// likely means a newer build of the game saved it.
@@ -53,12 +61,12 @@ pub enum Standing {
     /// Not to be reached just now. It's still trying.
     Away,
     /// It's no use trying, and why.
-    Off(&'static str),
+    Off(String),
 }
 
 const ODD: &str = "Your game on the server was saved by another version of Escape from Redmarch. Update the game to play it.";
 const ELSEWHERE: &str = "Your game's been played on another computer since, so nothing's being saved here. Quit and start again to pick it up.";
-const PASS: &str = "The server wouldn't let you in. Log in again on the launcher, and press Play there.";
+const TAKEN: &str = "You're playing on another computer now, so nothing's being saved here. Quit and start again to come back to it.";
 const STUCK: &str = "Two different games were found, and one couldn't be put by. There may be no room on the disk.";
 
 /// There's only one of these when the launcher said where your game is.
@@ -76,6 +84,8 @@ pub struct Solo {
     going: VecDeque<(u64, bool)>,
     /// One half of the last was turned down.
     refused: bool,
+    /// Not to send another before this.
+    next: Option<Instant>,
     since: Option<Instant>,
 }
 
@@ -85,7 +95,7 @@ impl Solo {
     }
 
     fn new(line: Line, path: String) -> Self {
-        Self { line, path, standing: Standing::Asking, agreed: 0, tried: Vec::new(), going: default(), refused: false, since: None }
+        Self { line, path, standing: Standing::Asking, agreed: 0, tried: Vec::new(), going: default(), refused: false, next: None, since: None }
     }
 
     pub fn standing(&self) -> &Standing {
@@ -97,39 +107,48 @@ impl Solo {
         last.is_some_and(|h| h.saved != 0 && h.saved != self.agreed)
     }
 
-    /// Send a save up, if there's a line. If there isn't, it goes when there is.
-    pub(super) fn send(&mut self, h: &Held) -> bool {
-        if self.standing != Standing::There || h.saved == 0 {
-            return false;
+    /// Send the last save up, if it isn't there, there's a line, and it's not too soon.
+    fn send(&mut self, last: Option<&Held>) {
+        let Some(h) = last.filter(|h| self.owes(Some(h))) else { return };
+        if self.standing != Standing::There || self.busy() || self.next.is_some_and(|t| Instant::now() < t) {
+            return;
         }
-        let Some((world, own)) = h.halves() else { return false };
+        let Some((world, own)) = h.halves() else { return };
         self.tried.push(h.saved);
         self.line.say(Say::World(world.clone()));
         self.line.say(Say::Own(own.clone()));
         self.going.extend([(h.saved, true), (h.saved, false)]);
-        true
     }
 
-    /// The server says a half got there, or didn't. True once a whole save has.
-    fn answered(&mut self, ok: bool, world: bool) -> bool {
+    fn busy(&self) -> bool {
+        !self.going.is_empty()
+    }
+
+    /// The server says a half got there, or didn't. Once it's answered for both, whether the whole
+    /// of it did.
+    fn answered(&mut self, ok: bool, world: bool) -> Option<bool> {
         while let Some((saved, w)) = self.going.pop_front() {
             if w {
                 self.refused = false;
             }
             if w == world {
                 self.refused |= !ok;
-                if w || self.refused {
-                    return false;
+                if w {
+                    return None;
+                }
+                self.next = Some(Instant::now() + Duration::from_secs_f32(if self.refused { AGAIN } else { APART }));
+                if self.refused {
+                    return Some(false);
                 }
                 self.agreed = saved;
                 self.tried.retain(|t| *t > saved);
                 // It's safe up there, so there's no more use for the one that was here.
                 clear(&self.path);
-                return true;
+                return Some(true);
             }
             self.refused = true;
         }
-        false
+        None
     }
 
     /// The server's game has come down. `begun` if you're already playing, when it's too late to
@@ -142,15 +161,14 @@ impl Solo {
         let saved = there.as_ref().map(|t| t.saved);
         self.standing = Standing::There;
         self.going.clear();
+        // (It counts afresh for each line.)
+        self.next = None;
         if begun {
             // The line's back. Unless it's been played somewhere else, what's here is newer.
             if saved.is_some_and(|s| s != self.agreed && !self.tried.contains(&s)) {
                 return Err(ELSEWHERE);
             }
             self.agreed = saved.unwrap_or(0);
-            if let Some(h) = last.as_ref().filter(|h| self.owes(Some(h))) {
-                self.send(h);
-            }
             return Ok(None);
         }
         self.agreed = saved.unwrap_or(0);
@@ -184,10 +202,7 @@ impl Solo {
             h.saved = if modern { now() } else { 0 };
             let held = if modern { Held::pack(&h) } else { Held::old(&h) };
             match held {
-                Ok(held) => {
-                    self.send(&held);
-                    *last = Some(held);
-                }
+                Ok(held) => *last = Some(held),
                 Err(e) => {
                     warn!("the game on this PC can't be sent: {e}");
                     return Err(ODD);
@@ -216,20 +231,23 @@ pub fn attend(solo: Option<ResMut<Solo>>, mut kept: ResMut<Kept>, mut menu: ResM
                     menu.touch();
                 }
                 Err(e) => {
-                    solo.standing = Standing::Off(e);
+                    solo.standing = Standing::Off(e.into());
                     notify.write(Notify(e.into()));
                 }
             },
-            Heard::Saved { ok, world } => {
-                if solo.answered(ok, world) {
+            Heard::Saved { ok, world } => match solo.answered(ok, world) {
+                // (Not if there's been another since.)
+                Some(true) if !solo.owes(kept.last.as_ref()) => {
                     if let Some(s) = kept.say.take() {
                         notify.write(Notify(s.into()));
                     }
-                } else if !ok {
-                    warn!("the server wouldn't take a save");
-                    notify.write(Notify("NOT SAVED. The server wouldn't take it".into()));
                 }
-            }
+                Some(false) => {
+                    warn!("the server wouldn't take a save");
+                    notify.write(Notify("NOT SAVED YET. The server wouldn't take it. Trying again".into()));
+                }
+                _ => {}
+            },
             Heard::Lost => {
                 solo.going.clear();
                 if solo.standing == Standing::There && kept.playing {
@@ -243,12 +261,15 @@ pub fn attend(solo: Option<ResMut<Solo>>, mut kept: ResMut<Kept>, mut menu: ResM
             Heard::Shut(why) => {
                 warn!("no more saving on the server: {why}");
                 solo.going.clear();
-                solo.standing = Standing::Off(PASS);
-                notify.write(Notify(PASS.into()));
+                // What the server says to one that's been taken over from.
+                let why = if why.starts_with("You've left") { TAKEN.into() } else { why };
+                notify.write(Notify(why.clone()));
+                solo.standing = Standing::Off(why);
             }
             _ => {}
         }
     }
+    solo.send(kept.last.as_ref());
     if solo.standing == Standing::Asking && solo.since.get_or_insert_with(Instant::now).elapsed().as_secs_f32() > WAIT {
         solo.standing = Standing::Away;
     }
@@ -263,7 +284,6 @@ mod tests {
     use std::{
         net::TcpListener,
         sync::{Arc, Mutex},
-        time::Duration,
     };
     use tungstenite::Message;
 
@@ -328,8 +348,16 @@ mod tests {
                         let (w, o) = { let k = h.0.lock().unwrap(); (k.0.clone(), k.1.clone()) };
                         _ = s.send(Message::Binary([vec![10], w].concat().into()));
                         _ = s.send(Message::Binary([vec![11], o].concat().into()));
+                        let mut wrote = [None::<Instant>; 2];
                         while let Ok(m) = s.read() {
                             let Message::Binary(b) = m else { continue };
+                            // As the real one does.
+                            let w = &mut wrote[usize::from(b[0] - 10)];
+                            if w.is_some_and(|t| t.elapsed() < Duration::from_secs(4)) {
+                                _ = s.send(Message::Text(format!(r#"{{"saved":false,"what":{}}}"#, b[0]).into()));
+                                continue;
+                            }
+                            *w = Some(Instant::now());
                             match b[0] {
                                 10 => h.0.lock().unwrap().0 = b[1..].to_vec(),
                                 _ => h.0.lock().unwrap().1 = b[1..].to_vec(),
@@ -383,11 +411,9 @@ mod tests {
     }
 
     fn save(app: &mut App, f: &SaveFile) {
-        app.world_mut().resource_scope(|w, mut kept: Mut<Kept>| {
+        app.world_mut().resource_scope(|_, mut kept: Mut<Kept>| {
             kept.playing = true;
-            let h = Held::pack(f).unwrap();
-            w.resource_mut::<Solo>().send(&h);
-            kept.last = Some(h);
+            kept.last = Some(Held::pack(f).unwrap());
         });
     }
 
@@ -443,6 +469,48 @@ mod tests {
         }
     }
 
+    /// Saves closer together than the server will have them: the last one still gets there.
+    #[test]
+    fn saves_in_a_hurry_all_count() {
+        let ((call, server), f) = (Server::open(), Folder::new("hurry"));
+        let mut a = app(&f, &call);
+        until(&mut a, "through", |s| s.standing == Standing::There);
+        for n in 1..=3 {
+            save(&mut a, &game(n, n as u64 * 10));
+            a.update();
+        }
+        until(&mut a, "saved", |s| s.agreed == 30);
+        assert_eq!((server.day(), a.world().resource::<Solo>().refused), (Some(3), false));
+    }
+
+    /// The same against the real server: `REDMARCH_SOLO` and `REDMARCH_PASS` say where, as they do
+    /// for the game. It has to be a world with nothing in it.
+    #[test]
+    #[ignore]
+    fn the_real_server() {
+        let (call, a, b) = (Call::solo().unwrap(), Folder::new("real-a"), Folder::new("real-b"));
+        a.old(&game(40, 0));
+        let mut one = app(&a, &call);
+        until(&mut one, "moved up", |s| s.agreed != 0);
+        assert!(a.files().is_empty());
+        save(&mut one, &game(41, 100));
+        one.update();
+        save(&mut one, &game(42, 200));
+        until(&mut one, "saved", |s| s.agreed == 200);
+        assert!(!one.world().resource::<Solo>().refused);
+        // Another computer, while the first's still in it.
+        let mut two = app(&b, &call);
+        until(&mut two, "fetched", |s| s.agreed == 200);
+        assert_eq!(day(&two), Some(42));
+        until(&mut one, "put out", |s| s.standing == Standing::Off(TAKEN.into()));
+        save(&mut two, &game(43, 300));
+        until(&mut two, "saved", |s| s.agreed == 300);
+        drop(two);
+        let mut one = app(&a, &call);
+        until(&mut one, "fetched", |s| s.agreed == 300);
+        assert_eq!((day(&one), a.files().len() + b.files().len()), (Some(43), 0));
+    }
+
     /// The line drops while you're playing: the last save goes up when it's back.
     #[test]
     fn what_you_did_while_it_was_down_goes_up_after() {
@@ -464,7 +532,7 @@ mod tests {
         server.put(&game(9, 500));
         save(&mut a, &game(4, 600));
         server.down(false);
-        until(&mut a, "left alone", |s| s.standing == Standing::Off(ELSEWHERE));
+        until(&mut a, "left alone", |s| s.standing == Standing::Off(ELSEWHERE.into()));
         assert_eq!(server.day(), Some(9));
     }
 
@@ -478,7 +546,7 @@ mod tests {
         }
         f.old(&game(5, 0));
         let mut a = app(&f, &call);
-        until(&mut a, "left alone", |s| s.standing == Standing::Off(ODD));
+        until(&mut a, "left alone", |s| s.standing == Standing::Off(ODD.into()));
         save(&mut a, &game(6, 900));
         assert_eq!((server.0.lock().unwrap().0.as_slice(), f.files().len()), (&b"what's this"[..], 2));
     }

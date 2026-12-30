@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 const SAVE_FILE: &str = "saves/holdout.ron";
 const VERSION: u32 = 1;
 const AUTOSAVE_SECS: f32 = 60.0;
+const BIGGEST: usize = 2 * 1024 * 1024 - 16;
 
 #[derive(Serialize, Deserialize)]
 struct SaveFile {
@@ -283,6 +284,10 @@ impl Held {
     fn pack(f: &SaveFile) -> Result<Self, String> {
         let (world, own) = halves(f).ok_or("it won't go into halves")?;
         let (world, own) = (pack(&world), pack(&own));
+        // (The server hangs up on anything bigger.)
+        if world.len().max(own.len()) >= BIGGEST {
+            return Err("it's too big for the server".into());
+        }
         solo::read_there(&world, &own).map_err(|e| format!("it wouldn't load again: {e}"))?.ok_or("there's nothing in it")?;
         Ok(Self { saved: f.saved, data: Data::Packed(world, own) })
     }
@@ -347,6 +352,9 @@ pub struct Kept {
     pub playing: bool,
     /// Saves on their way up.
     pub sent: u8,
+    /// When the last one went, and whether there's another waiting till the server will have it.
+    went: Option<std::time::Instant>,
+    later: bool,
     /// The line dropped and it's back: save again, once it's known who runs the world.
     pub back: bool,
     /// What to say once it's there.
@@ -369,7 +377,13 @@ impl Kept {
 
     /// Whether there's a save that has yet to get to the server.
     pub fn owed(&self, solo: Option<&solo::Solo>) -> bool {
-        self.sent > 0 || self.playing && !self.online && solo.is_some_and(|s| s.owes(self.last.as_ref()))
+        self.sent > 0 || self.later || self.playing && !self.online && solo.is_some_and(|s| s.owes(self.last.as_ref()))
+    }
+
+    /// Whether it's too soon after the last for the server to take another of a shared world.
+    /// (solo.rs keeps count for your own.)
+    fn soon(&self) -> bool {
+        self.went.is_some_and(|t| t.elapsed().as_secs_f32() < solo::APART + 0.8)
     }
 
     /// What there is to go back to in your own game.
@@ -485,7 +499,7 @@ fn leave(mut kept: ResMut<Kept>, solo: Option<Res<solo::Solo>>, time: Res<Time<R
     let t = *t;
     if t > 0.3 && !owed || t.is_infinite() {
         exit.write(bevy::app::AppExit::Success);
-    } else if t > 5.0 && !kept.stuck {
+    } else if t > 10.0 && !kept.stuck {
         kept.stuck = true;
         *mode = UiMode::Menu;
         menu.go(crate::menu::Screen::Paused);
@@ -527,7 +541,10 @@ fn keys_and_autosave(
         req.write(SaveRequest::Load);
     }
     if std::mem::take(&mut kept.back) {
-        kept.sent = 0;
+        (kept.sent, kept.went) = (0, None);
+        req.write(SaveRequest::Save { auto: true });
+    }
+    if kept.later && !kept.soon() {
         req.write(SaveRequest::Save { auto: true });
     }
     // Autosave only while alive and playing, never mid-death.
@@ -559,14 +576,19 @@ fn save_game(
     (story, skills, level, been, quick, flags): (Res<crate::story::Story>, Res<Skills>, Res<crate::level::Level>, Res<crate::deeds::Been>, Res<crate::quick::Quick>, Res<crate::minimap::Flags>),
     (shelves, land, homes, time, garage): (crate::town::Shelves, Option<Res<crate::land::Land>>, Res<crate::homes::Homes>, Res<Time>, crate::drive::Garage),
     (bags, ties, ledger): (crate::drops::Bags, Res<crate::factions::Ties>, Res<crate::ledger::Ledger>),
-    (mut kept, line, friends, solo): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>, Option<ResMut<solo::Solo>>),
+    (mut kept, line, friends, solo): (ResMut<Kept>, Option<Res<crate::line::Line>>, Res<crate::coop::Friends>, Option<Res<solo::Solo>>),
 ) {
     let Some(auto) = reqs.read().filter_map(|r| if let SaveRequest::Save { auto } = r { Some(*auto) } else { None }).last() else { return };
     if kept.online {
         return;
     }
+    kept.later = false;
     if *mode == UiMode::Dead {
         notify.write(Notify("Can't save while dead".into()));
+        return;
+    }
+    if kept.shared() && kept.soon() {
+        kept.later = true;
         return;
     }
     let Ok((p, tr)) = player.single() else { return };
@@ -604,7 +626,7 @@ fn save_game(
         Ok(h) => h,
         Err(e) => {
             error!("Save failed: {e}");
-            notify.write(Notify("NOT SAVED. Something in it wouldn't load again (see the log)".into()));
+            notify.write(Notify(format!("NOT SAVED: {e}")));
             return;
         }
     };
@@ -618,10 +640,11 @@ fn save_game(
         }
         line.say(crate::line::Say::Own(own.clone()));
         kept.sent += 1;
+        kept.went = Some(std::time::Instant::now());
         !waits
     } else {
         // (With no server at all, which is only ever for trying things out, it's kept in mind.)
-        let sent = solo.is_none_or(|mut s| s.send(&held));
+        let sent = solo.is_none_or(|s| *s.standing() == solo::Standing::There);
         kept.last = Some(held);
         sent
     };

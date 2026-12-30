@@ -351,6 +351,26 @@ mod tests {
         assert_eq!(p.way_home(7), ("REDMARCH_SOLO", "wss://a.b/play?world=7".to_string()));
     }
 
+    /// Against the real server, at `REDMARCH_SITE`, with the name and password of an account there.
+    /// Says where its game is, for the game's own test (save/solo.rs).
+    #[test]
+    #[ignore]
+    fn the_real_server() {
+        let get = |k| std::env::var(k).unwrap();
+        let p = log_in(&get("REDMARCH_SITE"), &get("REDMARCH_NAME"), &get("REDMARCH_WORD"), "").unwrap_or_else(|e| panic!("{e:?}"));
+        let mut w = p.worlds().unwrap();
+        let id = p.alone(&mut w).unwrap();
+        assert!(w.iter().any(|w| w.id == id && w.alone(&p.name)));
+        assert_eq!(p.alone(&mut p.worlds().unwrap()), Ok(id), "only the one's ever made");
+        // Six worlds is all anybody can have. (Older servers count this one.)
+        while p.world("make", 0, "Another").is_ok() {}
+        let mut others: Vec<World> = p.worlds().unwrap().into_iter().filter(|w| !w.alone(&p.name)).collect();
+        assert!(others.len() >= 5);
+        others.retain(|w| p.world("drop", w.id, "").is_err());
+        assert!(others.is_empty());
+        println!("REDMARCH_SOLO={}\nREDMARCH_PASS={}", p.way_home(id).1, p.token);
+    }
+
     #[test]
     fn the_way_to_the_raids_is_as_safe_as_the_site() {
         let p = Pass { site: "https://a.b".into(), name: "Somebody".into(), token: "secret".into() };

@@ -91,7 +91,7 @@ struct Launcher {
     /// They've pressed Play, and it's waiting to hear where their game's kept.
     wants: Option<Instant>,
     /// Why they can't play just now.
-    cant: Option<[&'static str; 2]>,
+    cant: Option<[String; 2]>,
     /// What to say about how the game ended, if it didn't end well.
     ended: Option<&'static str>,
     job: Option<Arc<Job>>,
@@ -216,9 +216,9 @@ impl Launcher {
             ctx.request_repaint();
         } else if open {
             self.go(Page::Account);
-            self.cant = Some(["Log in to play", "Your game is kept on the server, so it's there on any computer."]);
+            self.cant = Some(["Log in to play", "Your game is kept on the server, so it's there on any computer."].map(Into::into));
         } else {
-            self.cant = Some(AWAY_NOW);
+            self.cant = Some(AWAY_NOW.map(Into::into));
         }
     }
 
@@ -235,7 +235,10 @@ impl Launcher {
             self.wants = None;
             self.play_alone(ctx);
         } else if since.elapsed() > Duration::from_secs(25) || asked && !busy {
-            (self.wants, self.cant) = (None, Some(AWAY_NOW));
+            // (It may have said why: they've as many worlds as there's room for, say.)
+            let why = look(&self.known).trouble.clone();
+            let cant = if why.is_empty() { AWAY_NOW.map(Into::into) } else { ["Couldn't get to your game on the server".into(), why] };
+            (self.wants, self.cant) = (None, Some(cant));
         } else {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -1415,8 +1418,8 @@ impl Launcher {
         }
         match (&now, self.ended) {
             _ if self.cant.is_some() => {
-                let [a, b] = self.cant.unwrap_or_default();
-                words(a, b);
+                let [a, b] = self.cant.clone().unwrap_or_default();
+                words(&a, &b);
             }
             (_, Some(e)) => {
                 words(e, "");

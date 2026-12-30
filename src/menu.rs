@@ -426,7 +426,10 @@ fn buttons(
                 menu.back_to = menu.screen;
                 menu.go(Screen::Settings);
             }
-            Btn::Quit => kept.go(&mut save),
+            Btn::Quit => {
+                kept.go(&mut save);
+                menu.dirty = true;
+            }
             Btn::Online => {
                 if raids.there() {
                     crate::raid::dial(&mut commands, &mut raids, &mut kept, &inv);
@@ -997,7 +1000,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                 None => Some(["LOG IN TO PLAY", "Your game is kept on the server. Close this, open the launcher, log in, and press Play there."]),
                 Some(Standing::Asking) => Some(["ONE MOMENT", "Getting your game from the server..."]),
                 Some(Standing::Away) => Some(["CAN'T REACH THE SERVER", "Your game is kept there, so there's nothing to play until it answers. Check your connection. It's still trying."]),
-                Some(Standing::Off(why)) => Some(["CAN'T PLAY JUST NOW", *why]),
+                Some(Standing::Off(why)) => Some(["CAN'T PLAY JUST NOW", why.as_str()]),
             };
             let side = menu.side;
             commands.spawn((MenuRoot, GlobalZIndex(50), Node { ..full.clone() })).with_children(|root| {
@@ -1114,7 +1117,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                             big_button(p, "SAVE GAME", Btn::SaveGame);
                         }
                         big_button(p, "SETTINGS", Btn::Settings);
-                        big_button(p, if kept.online { "QUIT" } else if kept.stuck { "QUIT WITHOUT SAVING" } else { "SAVE AND QUIT" }, Btn::Quit);
+                        big_button(p, if kept.online { "QUIT" } else if kept.stuck { "QUIT WITHOUT SAVING" } else if kept.leaving.is_some() { "SAVING..." } else { "SAVE AND QUIT" }, Btn::Quit);
                         if kept.stuck {
                             p.spawn((Text::new("Your last save hasn't reached the server. It's still trying, and the game will close by itself once it's there."), fonts::regular(16.0), TextColor(ACCENT), Node { max_width: px(400), margin: UiRect::left(px(20)), ..default() }));
                         }
