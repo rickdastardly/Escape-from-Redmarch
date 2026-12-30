@@ -390,7 +390,7 @@ fn update_lighting(
         // Through cloud the sun is a broad patch, not a disc: no hot highlights, softer shadows.
         dl.color = Color::srgb(1.0, 0.97, 0.93);
         // Rain clouds are thicker, and there's hardly a shadow under them.
-        dl.illuminance *= 1.0 - 0.94 * out.rain;
+        dl.illuminance *= 1.0 - 0.985 * out.rain;
     }
     // How much darker a downpour makes it, which the eye doesn't quite make up for.
     let gloom = 1.0 - 0.30 * out.rain;

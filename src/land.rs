@@ -198,7 +198,8 @@ pub type FarTrees = ExtendedMaterial<StandardMaterial, Fold>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct Fold {
-    /// x: how near you a tree is a real one, and its picture folds away.
+    /// x: how near you a tree is a real one, and its picture folds away. y: how far it leans in the
+    /// wind (sway.rs).
     #[uniform(100)]
     near: Vec4,
 }
@@ -257,7 +258,7 @@ impl Kit {
         Self {
             firs,
             sizes,
-            pictures: far.add(ExtendedMaterial { base: m::material(&m::FAR_FIRS, images, Color::WHITE), extension: Fold { near: Vec4::new(swap, 0.0, 0.0, 0.0) } }),
+            pictures: far.add(ExtendedMaterial { base: m::material(&m::FAR_FIRS, images, Color::WHITE), extension: Fold { near: Vec4::new(swap, crate::sway::TOP, 0.0, 0.0) } }),
             rocks,
             ores,
             log,
@@ -459,13 +460,17 @@ impl Plugin for LandPlugin {
     }
 }
 
-pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<Camps>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut far: ResMut<Assets<FarTrees>>) {
+pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<Camps>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut far: ResMut<Assets<FarTrees>>, (mut blowing, mut sways): (ResMut<crate::sway::Blowing>, ResMut<Assets<crate::sway::SwayMaterial>>)) {
     // HOLDOUT_LITE thins the world for quick test renders in a software renderer.
     let thin = std::env::var("HOLDOUT_LITE").is_ok() && !crate::trailer::active();
     let swap = if thin { 55.0 } else { SWAP };
     // (Filming on a slow machine can have the simpler trees begin nearer.)
     let swap = std::env::var("HOLDOUT_SWAP").ok().and_then(|v| v.parse().ok()).unwrap_or(swap);
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
+    for p in &kit.ferns {
+        blowing.add(&p.mat, crate::sway::Sway::FERN, &mats, &mut sways);
+    }
+    blowing.add(&kit.fibre_mat, crate::sway::Sway::FERN, &mats, &mut sways);
     commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false, wide: 0.0, again: false });
 }
 
@@ -681,8 +686,8 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
                     Transform::IDENTITY,
                     Visibility::default(),
                     children![
-                        (Mesh3d(look.bark.clone()), MeshMaterial3d(world.bark_mat.clone()), Transform::IDENTITY, seen(0.0, swap)),
-                        (Mesh3d(look.needles.clone()), MeshMaterial3d(world.needle_mat.clone()), Transform::IDENTITY, seen(0.0, swap))
+                        (Mesh3d(look.bark.clone()), MeshMaterial3d(world.bark_sway.clone()), Transform::IDENTITY, seen(0.0, swap)),
+                        (Mesh3d(look.needles.clone()), MeshMaterial3d(world.needle_sway.clone()), Transform::IDENTITY, seen(0.0, swap))
                     ],
                 ))
                 .id();

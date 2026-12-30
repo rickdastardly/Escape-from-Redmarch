@@ -39,10 +39,10 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
 }
 
 const SPOTS: &[Spot] = &[
-    Spot { gun: ItemId::Ak74m, says: "~ 5.45x39", way: Way::East, file: "ak74m", at: v(-0.01740, 0.0358, -0.0907), out: v(-1.000, -0.007, -0.000), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Rpk74, says: "~ 5.45x39", way: Way::East, file: "rpk74", at: v(-0.01740, 0.0358, -0.0907), out: v(-1.000, -0.007, -0.000), size: Vec2::new(0.062, 0.0135) },
+    Spot { gun: ItemId::Ak74m, says: "~ 5.45x39", way: Way::East, file: "ak74m", at: v(-0.01742, 0.0322, -0.0907), out: v(-1.000, -0.007, -0.000), size: Vec2::new(0.062, 0.0080) },
+    Spot { gun: ItemId::Rpk74, says: "~ 5.45x39", way: Way::East, file: "rpk74", at: v(-0.01742, 0.0322, -0.0907), out: v(-1.000, -0.007, -0.000), size: Vec2::new(0.062, 0.0080) },
     Spot { gun: ItemId::Saiga12, says: "~ 12x70  SAIGA-12", way: Way::East, file: "saiga12", at: v(-0.01734, 0.0192, -0.0892), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Vityaz, says: "~ 9x19 PP-19-01", way: Way::East, file: "vityaz", at: v(-0.01740, 0.0358, -0.0907), out: v(-1.000, -0.007, -0.000), size: Vec2::new(0.062, 0.0135) },
+    Spot { gun: ItemId::Vityaz, says: "~ 9x19 PP-19-01", way: Way::East, file: "vityaz", at: v(-0.01742, 0.0322, -0.0907), out: v(-1.000, -0.007, -0.000), size: Vec2::new(0.062, 0.0080) },
     Spot { gun: ItemId::Aks74u, says: "~ 5.45x39", way: Way::East, file: "aks74u", at: v(-0.01300, 0.0212, -0.1182), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Mr133, says: "MR-133  12x76", way: Way::East, file: "mr133", at: v(-0.01753, 0.0112, -0.0793), out: v(-1.000, -0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Vss, says: "9x39  VSS", way: Way::East, file: "vss", at: v(-0.01200, -0.0072, -0.1273), out: v(-1.000, -0.000, -0.000), size: Vec2::new(0.04, 0.0135) },
@@ -54,14 +54,14 @@ const SPOTS: &[Spot] = &[
     Spot { gun: ItemId::M4, says: "CARBINE CAL 5.56 MM M4A1", way: Way::West, file: "m4", at: v(-0.01360, -0.0008, -0.1147), out: v(-1.000, -0.000, -0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Mp5, says: "KAL. 9 MM x 19", way: Way::Old, file: "mp5", at: v(-0.01781, 0.0772, -0.0993), out: v(-1.000, -0.000, 0.000), size: Vec2::new(0.062, 0.0105) },
     Spot { gun: ItemId::Sterling, says: "GUN SUB-MACHINE 9 MM L34A1", way: Way::West, file: "sterling", at: v(-0.00363, 0.0182, -0.0373), out: v(-1.000, -0.001, 0.000), size: Vec2::new(0.062, 0.0105) },
-    Spot { gun: ItemId::No4, says: "No 4 MK 1  .303", way: Way::West, file: "no4", at: v(-0.01899, 0.0287, -0.1212), out: v(-0.991, 0.133, -0.006), size: Vec2::new(0.062, 0.0135) },
+    Spot { gun: ItemId::No4, says: "No 4 MK 1  .303", way: Way::West, file: "no4", at: v(-0.01225, 0.0489, -0.1150), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.062, 0.0050) },
     Spot { gun: ItemId::M1911, says: "U.S. PROPERTY  M1911A1", way: Way::States, file: "m1911", at: v(-0.00799, 0.0055, -0.0847), out: v(-1.000, 0.024, -0.001), size: Vec2::new(0.062, 0.0065) },
     Spot { gun: ItemId::Tt33, says: "~ 1943", way: Way::East, file: "tt33", at: v(-0.00877, 0.0035, -0.0718), out: v(-1.000, -0.001, -0.000), size: Vec2::new(0.05, 0.0065) },
     Spot { gun: ItemId::M9, says: "9 MM  M9", way: Way::States, file: "m9", at: v(-0.00671, 0.0338, -0.0643), out: v(-0.922, 0.388, -0.000), size: Vec2::new(0.05, 0.005) },
     Spot { gun: ItemId::Deagle, says: ".44 MAGNUM", way: Way::West, file: "deagle", at: v(-0.01250, 0.0025, -0.0513), out: v(-1.000, 0.007, -0.011), size: Vec2::new(0.032, 0.0065) },
     Spot { gun: ItemId::Skorpion, says: "VZ. 61  CAL 7.65", way: Way::Old, file: "skorpion", at: v(-0.01840, 0.0382, -0.0427), out: v(-1.000, -0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Mp40, says: "MP 40", way: Way::Old, file: "mp40", at: v(-0.02209, 0.0448, -0.0993), out: v(-1.000, -0.001, -0.000), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Ppsh, says: "_ 1943", way: Way::East, file: "ppsh", at: v(-0.02253, 0.0307, -0.0823), out: v(-1.000, -0.009, 0.001), size: Vec2::new(0.062, 0.0135) },
+    Spot { gun: ItemId::Ppsh, says: "_ 1943", way: Way::East, file: "ppsh", at: v(-0.02050, 0.0427, -0.0620), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.04, 0.0055) },
     Spot { gun: ItemId::Ump, says: "KAL. .45 ACP", way: Way::Old, file: "ump", at: v(-0.01978, 0.0628, -0.0907), out: v(-1.000, -0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Mp7, says: "KAL. 4.6x30", way: Way::Old, file: "mp7", at: v(-0.01395, 0.0262, -0.0793), out: v(-1.000, -0.002, 0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Thompson, says: "SUBMACHINE GUN CAL .45 M1A1", way: Way::States, file: "thompson", at: v(-0.02095, 0.0457, -0.0408), out: v(-1.000, -0.005, -0.000), size: Vec2::new(0.062, 0.0135) },
@@ -69,12 +69,12 @@ const SPOTS: &[Spot] = &[
     Spot { gun: ItemId::Mac10, says: "M10  CAL .45 AUTO", way: Way::West, file: "mac11", at: v(-0.01618, 0.0108, -0.0363), out: v(-1.000, -0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::M870, says: "12 GA. 2 3/4 OR 3 IN.", way: Way::West, file: "m870", at: v(-0.01528, 0.0248, -0.0333), out: v(-1.000, -0.001, 0.005), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::M1014, says: "M1014  12 GA. 3 IN.", way: Way::West, file: "m1014", at: v(-0.01399, 0.0262, -0.0903), out: v(-1.000, -0.005, 0.001), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Coach, says: "12 GA. 2 3/4 IN.", way: Way::West, file: "coach", at: v(-0.02912, 0.0262, -0.0558), out: v(-1.000, -0.000, -0.000), size: Vec2::new(0.05, 0.0135) },
-    Spot { gun: ItemId::Mosin, says: "_ 1943", way: Way::East, file: "mosin", at: v(-0.02094, 0.0352, -0.1678), out: v(-0.989, 0.146, 0.001), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Kar98, says: "MOD. 98", way: Way::Old, file: "kar98", at: v(-0.02102, 0.0398, -0.1633), out: v(-0.999, 0.037, 0.001), size: Vec2::new(0.062, 0.0135) },
+    Spot { gun: ItemId::Coach, says: "12 GA. 2 3/4 IN.", way: Way::West, file: "coach", at: v(-0.02675, 0.0300, -0.1010), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.030, 0.0135) },
+    Spot { gun: ItemId::Mosin, says: "_ 1943", way: Way::East, file: "mosin", at: v(-0.01515, 0.0492, -0.1930), out: v(-0.940, 0.330, 0.000), size: Vec2::new(0.05, 0.0060) },
+    Spot { gun: ItemId::Kar98, says: "MOD. 98", way: Way::Old, file: "kar98", at: v(-0.01815, 0.0580, -0.0833), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.038, 0.0085) },
     Spot { gun: ItemId::Sv98, says: "SV-98  7.62x54R", way: Way::East, file: "sv98", at: v(-0.01176, 0.0338, -0.1092), out: v(-0.997, 0.076, -0.000), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Sks, says: "~ 1954", way: Way::East, file: "sks", at: v(-0.01493, 0.0298, -0.1492), out: v(-1.000, -0.000, -0.000), size: Vec2::new(0.062, 0.0135) },
-    Spot { gun: ItemId::Garand, says: "U.S. RIFLE CAL .30 M1", way: Way::States, file: "garand", at: v(-0.02371, 0.0318, -0.0742), out: v(-1.000, 0.005, 0.006), size: Vec2::new(0.062, 0.0135) },
+    Spot { gun: ItemId::Sks, says: "~ 1954", way: Way::East, file: "sks", at: v(-0.01130, 0.0458, -0.1492), out: v(-1.000, 0.020, 0.000), size: Vec2::new(0.062, 0.0105) },
+    Spot { gun: ItemId::Garand, says: "U.S. RIFLE CAL .30 M1", way: Way::States, file: "garand", at: v(-0.01905, 0.0540, -0.0790), out: v(-1.000, 0.000, 0.000), size: Vec2::new(0.055, 0.0085) },
     Spot { gun: ItemId::M14, says: "U.S. RIFLE 7.62 MM M14", way: Way::States, file: "m14", at: v(-0.01995, 0.0607, -0.0617), out: v(-1.000, 0.003, 0.001), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Svd, says: "~ SVD 7.62x54R", way: Way::East, file: "svd", at: v(-0.01073, 0.0090, -0.1053), out: v(-1.000, -0.021, 0.005), size: Vec2::new(0.062, 0.0085) },
     Spot { gun: ItemId::Aug, says: "STG 77  5.56x45", way: Way::Old, file: "aug", at: v(-0.02284, 0.0442, 0.0192), out: v(-0.897, 0.441, 0.001), size: Vec2::new(0.062, 0.0105) },
@@ -86,6 +86,11 @@ const SPOTS: &[Spot] = &[
     Spot { gun: ItemId::M249, says: "M249 5.56 MM", way: Way::States, file: "m249", at: v(-0.01301, 0.0607, -0.0592), out: v(-1.000, -0.000, -0.000), size: Vec2::new(0.062, 0.0135) },
     Spot { gun: ItemId::Mg3, says: "MG3  7.62x51", way: Way::Old, file: "mg3", at: v(-0.03492, 0.0798, -0.0437), out: v(-1.000, -0.000, 0.000), size: Vec2::new(0.062, 0.0135) },
 ];
+
+/// Where on its model a gun's name and number are.
+pub fn spot(gun: ItemId) -> Option<Vec3> {
+    SPOTS.iter().find(|s| s.gun == gun).map(|s| s.at)
+}
 
 /// The number of the gun that's item `uid`.
 pub fn serial(gun: ItemId, uid: u32) -> String {

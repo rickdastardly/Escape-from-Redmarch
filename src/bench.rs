@@ -330,7 +330,8 @@ struct Lead;
 
 /// How high each row is and the gap under it: a rifle has more places than would fit at full size.
 fn rows(n: usize) -> (f32, f32) {
-    let each = (860.0 / n.max(1) as f32).min(60.0);
+    // (The whole screen is 900 high.)
+    let each = ((900.0 - TOP - 30.0) / n.max(1) as f32).min(60.0);
     (each * 0.9, each * 0.1)
 }
 const TOP: f32 = 150.0;
@@ -556,7 +557,8 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                         }
                     })
                     .with_children(|r| {
-                        icon_box(r, on, row - 8.0, false);
+                        // What it left the factory with has no picture of its own: a faint one of what could go there.
+                        icon_box(r, on.or_else(|| s.takes.first().copied()), row - 8.0, on.is_none());
                         r.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(0), ..default() }, Pickable::IGNORE)).with_children(|t| {
                             t.spawn((Text::new(s.label.to_uppercase()), font(if row < 48.0 { 10.0 } else { 11.0 }), TextColor(MUTED), Pickable::IGNORE));
                             let (name, col) = match (on, locked) {

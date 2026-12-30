@@ -22,7 +22,7 @@
 //! - `blind=<over|left|right>` holds the gun out blind, `jam=<dud|stovepipe|doublefeed|stuck>` jams it that way
 //!   (with `clearjam=` it's being put right), `hot=<0..1>` heats its barrel, and `dazed=<0..1>` as if by a blast
 //! - `pinned=<0..1>` as if rounds were passing close
-//! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
+//! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 4.4)
 //! - `draw=<0..1>` that far through bringing up what's in your hands, `swing=<s>` that long into a
 //!   blow with an axe or a pickaxe (`bite` if it's hit something)
 //! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink, `tripmine`, `fieldglasses` on their

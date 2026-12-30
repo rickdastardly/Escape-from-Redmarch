@@ -4,6 +4,35 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 30 Dec: forty-seven guns and proper weather, next build
+
+**Guns**
+
+- **29 more guns, 47 in all.** Pistols: TT-33, M9 and a .44 Mark XIX. Submachine guns: Skorpion, MP 40, PPSh-41, UMP45, MP7, Thompson, Uzi and M10. Shotguns: M870, M1014 and a coach gun. Rifles: M38, 98K, SV-98, L96, SKS, M1 Garand, M14, SVD, AUG, FAMAS, HK416, M16A2, AK-15 and AK-104. Machine guns: M249 and MG3. The M4A1, MP5, Sterling, No. 4 and M1911 have new, better models too.
+- **Each one is its own gun.** Real rounds, real magazines, its own weight, rate of fire, kick and reload. Clips go in from the top, the Garand throws its clip out, and the coach gun breaks open.
+- **Ten to eighteen places for parts on every gun.** Barrel, gas block, bolt, charging handle, spring, trigger, magazine well, sights, rails, handguard, grip, stock, butt pad, sling and what goes on the end. Parts from one gun fit others where they would in life.
+- **Look a gun over** and it comes right up to your eye. What it is and its own serial number are stamped in the steel, and no two are the same.
+- **Traders sell them, people carry them.** Better-armed groups have the better ones.
+
+**Weather**
+
+- **It rains.** Grey days can turn to drizzle, then a downpour, with thunder a few seconds behind the lightning. It drums on roofs and stops where there's something over your head. Puddles spread, and rings spread in the puddles.
+- **Things get wet.** Tarmac, slabs and walls darken, water beads on your gun, and coats soak through from the shoulders down. It all takes a while to dry.
+- **Mist** some mornings, thick enough to lose the end of the street.
+- **It matters.** Rain covers the noise you make, and nobody sees as far in rain or mist. That goes for you as well.
+- **Trees move.** Every trunk and branch, a little in a breeze and a lot in a storm. Ferns too.
+- Settings, Sky: "Changes" has all of it. The other settings stay as they were.
+
+**Fighting**
+
+- **People fall like people.** No more set animations for it. Knees go, heads drop, someone running goes over forwards, and they end up lying however the ground lets them.
+
+**Things to find**
+
+- **75 more things**, each with its own picture, weight, price and something written about it, and each turns up where you'd expect. Traders want some of them badly.
+
+---
+
 ### 29 Dec: fights that go wrong, next build
 
 **Guns**

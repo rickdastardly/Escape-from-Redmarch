@@ -479,11 +479,15 @@ fn fragment(
     }
 
     // Standing water on level ground: flat, dark and mirror-smooth, with a damp rim.
-    let dip = big.b * 0.6 + small.b * 0.4;
+    var dip = big.b * 0.6 + small.b * 0.4;
     // (0.35 is an ordinary damp day, which is what the shares of puddles are given for.)
     let sky = weather();
     let soak = (sky.x - 0.35) / 0.65;
-    let edge = 1.0 - wear.ground.y * (1.0 + 0.75 * soak);
+    // Paving has sunk here and there, a slab or two at a time, and rain finds every dip in it.
+    let walked = step(0.001, wear.ground.y) * step(surface.road.y, 0.001);
+    let sunk = lumps(wp.xz * vec2<f32>(0.9, 1.3)) * 0.62 + lumps(wp.xz * 3.1 + vec2<f32>(9.0, 2.0)) * 0.26 + lumps(wp.xz * 9.0) * 0.12;
+    dip = mix(dip, sunk * 0.72 + dip * 0.36, walked * max(soak, 0.0));
+    let edge = 1.0 - wear.ground.y * (1.0 + mix(0.75, 2.3, walked) * soak);
     let up = smoothstep(0.96, 0.995, ng.y) * step(0.001, wear.ground.y);
     let damp = smoothstep(edge - 0.22, edge, dip) * up * wear.ground.w;
     let water = smoothstep(edge - 0.015, edge + 0.045, dip) * up;
@@ -499,8 +503,8 @@ fn fragment(
         let all = soak * max(up, roof) * (1.0 - water);
         // (Never quite evenly: it dries on the high spots and lies in the low ones.)
         let lies = all * mix(0.72, 1.0, smoothstep(0.35, 0.60, dip));
-        albedo *= mix(1.0, 0.58, lies * (1.0 - damp * 0.7));
-        rough = mix(rough, min(rough, 0.30), lies * 0.85);
+        albedo *= mix(1.0, 0.50, lies * (1.0 - damp * 0.6));
+        rough = mix(rough, min(rough, 0.24), lies * 0.9);
         n = normalize(mix(n, ng, lies * 0.5));
         pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.55), lies);
         let wall = soak * driven;

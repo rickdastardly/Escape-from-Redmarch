@@ -5,6 +5,11 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::mesh_functions::{get_tag, get_world_from_local};
 
 @if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+
+@if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
     deferred::functions::deferred_output,
@@ -16,6 +21,14 @@ import bevy_pbr::render::{
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> what: vec4<f32>;
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+/// How soaked things out in the weather are, 0 to 1 (packed by src/weather.rs).
+fn soaked() -> f32 {
+    return saturate((f32((globals.frame_count >> 8u) & 255u) / 255.0 - 0.45) / 0.5);
+}
 
 fn hash3(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.1031);
@@ -128,6 +141,14 @@ fn fragment(
     // The nap of it catches the light at a glancing angle.
     let glance = 1.0 - saturate(dot(n, pbr_input.V));
     albedo *= 1.0 + 0.40 * glance * glance * glance * soft;
+
+    // Rain soaks in from the top down, in patches, and makes a shell shine.
+    let wet = soaked();
+    if (wet > 0.0) {
+        let reached = wet * smoothstep(-0.55, 0.45, ng.y + (lumps(p * 15.0) - 0.5) * 1.1 + wet * 0.25);
+        albedo *= 1.0 - reached * mix(0.18, 0.48, soft);
+        rough = mix(rough, rough * mix(0.45, 0.74, soft), reached);
+    }
 
     pbr_input.material.base_color = vec4<f32>(max(albedo, vec3<f32>(0.0)), pbr_input.material.base_color.a);
     pbr_input.material.perceptual_roughness = clamp(rough, 0.2, 0.96);

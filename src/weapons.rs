@@ -1767,13 +1767,26 @@ fn swing_pose(kind: HandKind, t: f32, bite: bool, vary: f32) -> (Vec3, Quat) {
 }
 
 /// How long looking a gun over takes.
-const INSPECT_SECS: f32 = 3.9;
+const INSPECT_SECS: f32 = 4.4;
 
-/// Eases the gun towards showing its right side, then its left, then back: how far each is on.
+/// Where the model of a gun stands in its view model.
+fn kit_at(kind: HandKind) -> Vec3 {
+    crate::arsenal::model(kind).map_or(Vec3::Z * crate::guns::AK_NOTCH_Z, |m| m.grip())
+}
+
+/// A gun held up so that what's stamped into it can be read: `at` on the model, square to your eye.
+fn read_pose(kind: HandKind, at: Vec3) -> Transform {
+    let far = if kind.is_handgun() { 0.20 } else { 0.235 };
+    // The left side to you, muzzle a little up, and the top leaning away to catch the light.
+    let turn = Quat::from_rotation_z(-0.13) * Quat::from_rotation_x(-0.10) * Quat::from_rotation_y(1.12);
+    Transform::from_translation(Vec3::new(-0.012, -0.030, -far) - turn * (kit_at(kind) + at)).with_rotation(turn)
+}
+
+/// Eases the gun towards showing its left side, then its right, then back: how far each is on.
 fn hands_over(turned: &mut (f32, f32), t: Option<f32>, dt: f32) {
     let want = match t {
-        Some(t) if t < 1.8 => (1.0, 0.0),
-        Some(t) if t < 3.6 => (0.0, 1.0),
+        Some(t) if t < 2.4 => (1.0, 0.0),
+        Some(t) if t < 4.1 => (0.0, 1.0),
         _ => (0.0, 0.0),
     };
     let k = 1.0 - (-dt * 7.0).exp();
@@ -1879,6 +1892,17 @@ pub fn animate_view_model(
                 [(Vec3::new(-0.06, 0.055, -0.13), Vec3::new(0.25, 0.85, 0.48)), (Vec3::new(-0.20, 0.06, -0.12), Vec3::new(0.22, -0.68, -0.55))]
             };
             let (a, b) = hands.turned;
+            // Close enough to read what's stamped on it, if anything is.
+            let spot = held.and_then(|i| crate::marking::spot(i.id));
+            let a = if let Some(at) = spot {
+                let near = read_pose(kind, at);
+                let a = a * a * (3.0 - 2.0 * a);
+                t.translation = t.translation.lerp(near.translation, a);
+                t.rotation = t.rotation.slerp(near.rotation, a);
+                0.0
+            } else {
+                a
+            };
             t.translation += l1 * a + l2 * b;
             let r = r1 * a + r2 * b;
             t.rotation *= Quat::from_euler(EulerRot::XYZ, r.x, r.y, r.z);
