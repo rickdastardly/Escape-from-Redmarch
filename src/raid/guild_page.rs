@@ -45,9 +45,9 @@ pub enum Field {
 pub struct Open {
     pub tab: Tab,
     field: Field,
-    name: String,
-    tag: String,
-    who: String,
+    pub(super) name: String,
+    pub(super) tag: String,
+    pub(super) who: String,
     /// Something that wants pressing twice.
     sure: Option<Tap>,
 }
@@ -182,7 +182,7 @@ fn panel<'a>(p: &'a mut ChildSpawnerCommands, wide: Option<f32>) -> bevy::ecs::s
     p.spawn((
         Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(14)), row_gap: px(if wide.is_some() { 1 } else { 6 }), border: UiRect::all(px(1)), min_height: px(0), ..size },
         BackgroundColor(Color::srgba(0.018, 0.021, 0.018, 0.95)),
-        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.25)),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.16)),
     ))
 }
 

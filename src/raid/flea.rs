@@ -26,7 +26,7 @@ pub const FROM: u32 = 10;
 /// How long a thing stays up.
 pub const LASTS: u32 = 48 * HOUR;
 /// How many to a page.
-pub const PAGE: usize = 12;
+pub const PAGE: usize = 11;
 /// Who a parcel's from when it's from here.
 pub const MARKET: u8 = 255;
 /// Numbers from here up are the city's own people's.

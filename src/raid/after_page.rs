@@ -25,8 +25,6 @@ pub enum Page {
     /// How it went: 0 the end of it, 1 who you killed, 2 what you learned, 3 how you are.
     Went(u8),
     Health,
-    /// Before going in, and as whom.
-    Insure(u8, As),
     Parcels,
 }
 
@@ -36,7 +34,6 @@ pub enum Tap {
     Open(Page),
     Next,
     Shut,
-    Go,
     Do(Affair),
 }
 
@@ -57,11 +54,6 @@ pub fn pressed(t: Tap, line: Option<&Line>, raids: &mut Raids) {
             }
         }
         Tap::Shut => raids.page = None,
-        Tap::Go => {
-            if let Some(Page::Insure(map, is)) = raids.page.take() {
-                super::enter(line, raids, map, is);
-            }
-        }
         Tap::Do(a) => {
             if let Some(l) = line {
                 ask(l, &Ask::About(a));
@@ -123,7 +115,6 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
     match (on, &raids.last) {
         (Page::Went(n @ 0..=2), Some(last)) => went(root, raids, last, n, down),
         (Page::Went(_), _) | (Page::Health, _) => health(root, raids, &hide, inv, stash, on, down),
-        (Page::Insure(..), _) => insure(root, raids, inv, stash),
         (Page::Parcels, _) => parcels(root, raids, now, down),
     }
 }
@@ -258,15 +249,12 @@ fn health(root: &mut ChildSpawnerCommands, raids: &Raids, hide: &Hideout, inv: &
     });
 }
 
-fn insure(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, stash: &Grid) {
+pub(super) fn insurance(p: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, stash: &Grid) {
     let money = have(ItemId::Cash, inv, stash);
     let all = on_you(inv);
-    sheet(root, 900.0, |p| {
+    {
         title(p, "INSURANCE", 40.0, INK);
         p.spawn(text("If you don't come back and nobody else carries it off, it's returned to you. It's for the one raid. What gets used up isn't covered, and nor are keys, blades and money.", 15.0, DIM));
-        if let Some(s) = &raids.said {
-            p.spawn(text(s.clone(), 15.0, ACCENT));
-        }
         p.spawn(text(format!("You have {money} notes."), 15.0, ACCENT));
         for ins in &INSURERS {
             let (what, cost) = raids.cover.quote(ins.who, inv);
@@ -298,10 +286,7 @@ fn insure(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, stash
                 });
             }
         });
-    }, |p| {
-        big_button(p, "GO IN", Btn::Between(Tap::Go));
-        big_button(p, "BACK", Btn::Between(Tap::Shut));
-    });
+    }
 }
 
 fn parcels(root: &mut ChildSpawnerCommands, raids: &Raids, now: u64, down: f32) {

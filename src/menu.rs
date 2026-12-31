@@ -873,6 +873,18 @@ pub(crate) fn place_name(at: Vec2) -> String {
 fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
     use crate::raid::Link;
     let up = raids.link == Link::Up && !raids.name.is_empty();
+    if up && !raids.waiting && !matches!(raids.page, Some(crate::raid::after_page::Page::Went(_))) {
+        root.spawn(Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() }).with_children(|col| {
+            col.spawn(Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() }).with_children(|root| online_page(root, raids, inv, scrolls, art, (sheets, materials), up));
+            crate::raid::bar::draw(col, raids);
+        });
+    } else {
+        online_page(root, raids, inv, scrolls, art, (sheets, materials), up);
+    }
+}
+
+fn online_page(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>), up: bool) {
+    use crate::raid::Link;
     if let (true, Some(on)) = (up, raids.page) {
         return crate::raid::after_page::page(root, raids, inv, on, scrolls.0[5]);
     }
@@ -880,7 +892,7 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
         return crate::raid::flea_page::page(root, raids, inv, scrolls);
     }
     if let (true, Some(pick)) = (up, raids.choosing) {
-        return crate::raid::choose_page(root, raids, pick, sheets, materials);
+        return crate::raid::choose_page(root, raids, pick, inv, art, sheets, materials);
     }
     if let (true, Some(who)) = (up, raids.at) {
         return crate::raid::stall_page::page(root, raids, inv, who, scrolls, art);
@@ -912,19 +924,9 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
             p.spawn(small("Eight maps, each with its own ways out. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
             p.spawn(Node { height: px(14), ..default() });
             big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "GO ON A RAID" }, Btn::Raid(crate::raid::Pick::Open));
-            big_button(p, "STASH AND GEAR", Btn::Stash);
+            big_button(p, "CHARACTER", Btn::Stash);
             big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout_page::Press::Open));
-            big_button(p, raids.guild_button(), Btn::Hide(crate::raid::hideout_page::Press::Guild(crate::raid::guild_page::Tap::Open)));
             big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout_page::Press::Trade));
-            big_button(p, "MARKET", Btn::Hide(crate::raid::hideout_page::Press::Flea(crate::raid::flea_page::Tap::Open)));
-            use crate::raid::after_page::{Page, Tap};
-            big_button(p, "HEALTH", Btn::Between(Tap::Open(Page::Health)));
-            if raids.parcels() > 0 {
-                big_button(p, "PARCELS", Btn::Between(Tap::Open(Page::Parcels)));
-            }
-        }
-        if up && raids.owed() {
-            p.spawn(small("Rowan owes you for a task.".into(), ACCENT));
         }
         if let Some(s) = &raids.said {
             p.spawn(small(s.clone(), ACCENT));
@@ -951,6 +953,11 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
         });
     }
     if up {
+        root.spawn((
+            Node { position_type: PositionType::Absolute, right: px(64), top: px(250), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(4), ..default() },
+            BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
+        ))
+        .with_children(|c| crate::raid::bar::board(c, raids));
         let load = inv.load();
         let guns: Vec<&str> = [crate::items::Slot::Primary, crate::items::Slot::Secondary, crate::items::Slot::Sidearm].into_iter().filter_map(|s| inv.slot(s)).map(|i| i.id.def().name).collect();
         root.spawn((Node { position_type: PositionType::Absolute, right: px(64), bottom: px(60), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(8), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)))).with_children(|c| {

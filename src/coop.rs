@@ -255,6 +255,11 @@ impl Friends {
         self.room.you == self.room.runs
     }
 
+    /// Everybody you've been told of, and where they were last heard to be standing.
+    pub fn standing(&self) -> Vec<(&str, Option<Vec3>)> {
+        self.them.values().map(|f| (f.name.as_str(), f.last.as_ref().map(|m| m.pose.at.into()))).collect()
+    }
+
     /// Whether something that only wants doing once is this game's to do: yours, if you're the
     /// nearest to where it is.
     pub fn falls_to_you(&self, at: Vec3, you: Vec3) -> bool {

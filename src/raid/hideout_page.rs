@@ -38,6 +38,8 @@ pub enum Press {
     DoUp(super::decor_page::Tap),
     /// The guild (guild_page.rs).
     Guild(super::guild_page::Tap),
+    /// Somewhere else, off the bar along the bottom.
+    Bar(super::bar::To),
 }
 
 /// A go in the gym. The mark runs along the bar and back, faster each time, and you push while
@@ -133,6 +135,7 @@ pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, inv: &Inventory
         Press::Stall(s) => super::stall_page::turn_to(s, raids, scrolls),
         Press::Desk(t) => super::stall_page::pressed(t, line, raids, inv, scrolls),
         Press::Between(t) => super::after_page::pressed(t, line, raids),
+        Press::Bar(to) => super::bar::pressed(to, line, raids, scrolls),
         Press::Flea(t) => super::flea_page::pressed(t, line, raids, scrolls),
         Press::Wants(on) => raids.wants = on,
         Press::DoUp(t) => super::decor_page::pressed(t, line, raids, inv, scrolls),
@@ -148,7 +151,7 @@ pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, inv: &Inventory
 
 /// Clocks and bars, and the page again when something's ready.
 pub fn tick(time: Res<Time<Real>>, mut raids: ResMut<Raids>, mut menu: ResMut<Menu>, mut texts: Query<(&Until, &mut Text)>, mut bars: Query<(&Filling, &mut Node)>, mut mark: Query<&mut Node, (With<Mark>, Without<Filling>)>, mut had: Local<u64>) {
-    if menu.screen != Screen::Online || raids.looking.is_none() && raids.page.is_none() && raids.board.is_none() && !raids.stand.up {
+    if menu.screen != Screen::Online {
         return;
     }
     if let Some(l) = &mut raids.lift {

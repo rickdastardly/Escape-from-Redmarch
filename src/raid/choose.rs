@@ -1,43 +1,78 @@
-//! Where to go: the maps, what's on just now, and whether you're going as yourself or as a scav.
+//! Going on a raid, a step at a time: who's going, where to, insuring what you're taking, and a last
+//! look at it all before you're let in.
 
 #![allow(deprecated)]
 
-use super::{Ask, Raids, ask, ground::GROUNDS, rules::As};
+use super::{
+    Ask, Raids, after, ask,
+    ground::{GROUNDS, Ground},
+    hideout_page::{Until, needs_line},
+    rules::As,
+};
 use crate::{
-    fonts,
+    desk, fonts,
+    items::{Category, Grid, Inventory, Item, Slot},
     line::Line,
-    menu::{ACCENT, Btn, DIM, INK, big_button},
+    menu::{ACCENT, Btn, DIM, INK},
     minimap::{MapMaterial, Pane, Sheets, spawn_pane},
 };
-use bevy::{prelude::*, text::LetterSpacing};
+use bevy::{ecs::system::EntityCommands, prelude::*, text::LetterSpacing};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Pick {
     Open,
     Shut,
+    Who(As),
     Map(u8),
+    /// The next step, and the one before.
+    On,
+    Back,
     Go(As),
     /// Never mind.
     Stay,
 }
 
-const MAP: f32 = 600.0;
+/// The steps, in order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Step {
+    #[default]
+    Who,
+    Where,
+    Insure,
+    Ready,
+}
+
+impl Step {
+    const ALL: [(Step, &'static str); 4] = [(Step::Who, "Who"), (Step::Where, "Where"), (Step::Insure, "Insurance"), (Step::Ready, "Ready")];
+
+    /// The one after, or before. (Nothing on a scav's yours to insure.)
+    fn then(self, is: As, on: bool) -> Option<Step> {
+        let all: Vec<Step> = Self::ALL.into_iter().map(|s| s.0).filter(|s| is == As::Yourself || *s != Step::Insure).collect();
+        let at = all.iter().position(|s| *s == self)?;
+        if on { all.get(at + 1).copied() } else { at.checked_sub(1).map(|n| all[n]) }
+    }
+}
+
+const MAP: f32 = 690.0;
+const GOOD: Color = Color::srgb(0.55, 0.76, 0.47);
+const BAD: Color = Color::srgb(0.80, 0.42, 0.34);
 
 pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
     raids.said = None;
     let (map, is) = raids.choosing.unwrap_or((raids.on.as_ref().map_or(0, |o| o.map), As::Yourself));
     match p {
-        Pick::Open => raids.choosing = Some((map, is)),
+        Pick::Open => (raids.choosing, raids.step) = (Some((map, is)), Step::Who),
         Pick::Shut => raids.choosing = None,
+        Pick::Who(is) => raids.choosing = Some((map, is)),
         Pick::Map(m) => raids.choosing = Some((m, is)),
+        Pick::On => raids.step = raids.step.then(is, true).unwrap_or(raids.step),
+        Pick::Back => match raids.step.then(is, false) {
+            Some(s) => raids.step = s,
+            None => raids.choosing = None,
+        },
         Pick::Go(is) => {
             raids.choosing = Some((map, is));
-            // (Nothing on a scav's yours to insure.)
-            if is == As::Yourself {
-                raids.page = Some(super::after_page::Page::Insure(map, is));
-            } else {
-                super::enter(line, raids, map, is);
-            }
+            super::enter(line, raids, map, is);
         }
         Pick::Stay => {
             raids.waiting = false;
@@ -48,75 +83,280 @@ pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
     }
 }
 
-pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, _): (u8, As), sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
+fn small(s: impl Into<String>, c: Color) -> (Text, TextFont, TextColor) {
+    (Text::new(s.into()), fonts::regular(15.0), TextColor(c))
+}
+
+fn big(s: impl AsRef<str>, size: f32, c: Color) -> impl Bundle {
+    (Text::new(s.as_ref().to_uppercase()), fonts::title(size), LetterSpacing::Px(size * 0.08), TextLayout::no_wrap(), TextColor(c))
+}
+
+/// Something to press, drawn like the ones on a trader's desk.
+fn go(p: &mut ChildSpawnerCommands, label: &str, loud: bool, t: Option<Pick>) {
+    desk::button(p, label, loud, t.map(|t| move |e: &mut EntityCommands| _ = e.insert((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Raid(t)))));
+}
+
+fn panel(node: Node) -> impl Bundle {
+    (
+        Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(18)), row_gap: px(8), border: UiRect::all(px(1)), min_height: px(0), ..node },
+        BackgroundColor(Color::srgba(0.018, 0.021, 0.018, 0.95)),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.16)),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As), inv: &Inventory, art: &AssetServer, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
+    let empty = Grid::new(1, 1);
+    let stash = raids.stash.as_ref().unwrap_or(&empty);
     let g = &GROUNDS[map as usize];
-    let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c));
-    let mins = |s: f32| (s / 60.0).ceil() as u32;
-    root.spawn((Node { width: percent(100), height: percent(100), padding: UiRect::axes(px(64), px(44)), column_gap: px(36), ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.84)))).with_children(|page| {
-        page.spawn(Node { width: px(330), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|p| {
-            p.spawn((Text::new("WHERE TO"), fonts::title(56.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::bottom(px(10)), ..default() }));
-            for (n, o) in GROUNDS.iter().enumerate() {
-                let on = raids.on.as_ref().filter(|w| w.map as usize == n && w.left.is_some());
+    root.spawn((Node { width: percent(100), height: percent(100), padding: UiRect::axes(px(28), px(18)), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(14), ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.86)))).with_children(|page| {
+        if raids.waiting {
+            return finding(page, raids, g, is);
+        }
+        page.spawn(Node { column_gap: px(34), flex_shrink: 0.0, ..default() }).with_children(|r| {
+            let mut gone = true;
+            for (n, (s, name)) in Step::ALL.into_iter().filter(|s| is == As::Yourself || s.0 != Step::Insure).enumerate() {
+                let on = s == raids.step;
+                gone &= !on;
+                let c = if on { ACCENT } else if gone { INK } else { DIM.with_alpha(0.55) };
+                r.spawn((Node { padding: UiRect::axes(px(8), px(4)), border: UiRect::bottom(px(2)), ..default() }, BorderColor::all(if on { ACCENT } else { Color::NONE }))).with_child(big(format!("{}  {name}", n + 1), 21.0, c));
+            }
+        });
+        page.spawn(Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), justify_content: JustifyContent::Center, column_gap: px(18), ..default() }).with_children(|p| match raids.step {
+            Step::Who => who(p, raids, is, inv, art),
+            Step::Where => place(p, raids, map, is, sheets, materials),
+            Step::Insure => _ = p.spawn(panel(Node { width: px(980), ..default() })).with_children(|p| super::after_page::insurance(p, raids, inv, stash)),
+            Step::Ready => ready(p, raids, g, map, is, inv, sheets, materials),
+        });
+        if let Some(s) = &raids.said {
+            page.spawn(small(s.clone(), ACCENT));
+        }
+        page.spawn(Node { column_gap: px(12), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|r| {
+            r.spawn(Node { width: px(150), ..default() }).with_children(|r| go(r, "BACK", false, Some(Pick::Back)));
+            let wait = is == As::Scav && raids.scav_at > raids.now();
+            r.spawn(Node { width: px(330), ..default() }).with_children(|r| match raids.step {
+                Step::Ready => go(r, "GO IN", true, (!wait).then_some(Pick::Go(is))),
+                _ => go(r, "NEXT", true, (!wait).then_some(Pick::On)),
+            });
+            r.spawn(Node { width: px(150), ..default() });
+        });
+    });
+}
+
+/// Yourself, or somebody nobody'll miss.
+fn who(p: &mut ChildSpawnerCommands, raids: &Raids, is: As, inv: &Inventory, art: &AssetServer) {
+    let mut card = |of: As, face: &str, name: &str, sub: String, f: &dyn Fn(&mut ChildSpawnerCommands)| {
+        let on = of == is;
+        p.spawn((Node { width: px(470), border: UiRect::all(px(2)), min_height: px(0), ..default() }, BorderColor::all(if on { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.12) }))).with_children(|p| {
+            p.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Raid(Pick::Who(of)), Node { width: percent(100), height: percent(100), overflow: Overflow::clip(), justify_content: JustifyContent::FlexEnd, flex_direction: FlexDirection::Column, ..default() }, BackgroundColor(Color::srgb(0.02, 0.022, 0.02)))).with_children(|p| {
+                p.spawn((ImageNode { image: art.load(format!("portraits/{face}.jpg")), color: Color::WHITE.with_alpha(if on { 1.0 } else { 0.38 }), ..default() }, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: px(466), height: px(582), ..default() }, Pickable::IGNORE));
                 p.spawn((
-                    Interaction::default(),
-                    bevy::ui::FocusPolicy::Block,
-                    Btn::Raid(Pick::Map(n as u8)),
-                    Node { padding: UiRect::axes(px(14), px(7)), border: UiRect::left(px(3)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
-                    BorderColor::all(Color::NONE),
-                    BackgroundColor(Color::NONE),
+                    Node { width: percent(100), flex_direction: FlexDirection::Column, row_gap: px(8), padding: UiRect::new(px(20), px(20), px(90), px(18)), ..default() },
+                    BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.0), 0.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.92), 42.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.97), 100.0)])),
+                    Pickable::IGNORE,
                 ))
-                .with_children(|b| {
-                    b.spawn((Text::new(o.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 23.0), LetterSpacing::Px(1.5), TextColor(if n == map as usize { ACCENT } else { INK })));
-                    if let Some(w) = on {
-                        b.spawn((Text::new(format!("{} IN THERE", w.inside)), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(ACCENT)));
-                    }
+                .with_children(|p| {
+                    p.spawn(big(name, 46.0, if on { ACCENT } else { INK }));
+                    p.spawn(small(sub, DIM));
+                    f(p);
                 });
-            }
-            p.spawn(Node { flex_grow: 1.0, ..default() });
-            big_button(p, "BACK", Btn::Raid(Pick::Shut));
+            });
         });
-        page.spawn((Node { width: px(MAP + 2.0), height: px(MAP + 2.0), flex_shrink: 0.0, border: UiRect::all(px(1)), ..default() }, BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.12)))).with_children(|m| {
-            let (at, r) = g.round();
-            let pane = Pane { size: Vec2::splat(MAP), at, mpp: r * 2.3 / MAP, turn: 0.0, round: false, big: true };
-            spawn_pane(m, pane, sheets, materials, ());
+    };
+    let (now, c) = (raids.now(), raids.cond.at(raids.now(), &raids.hide.at(raids.now()).good()));
+    let wait = raids.scav_at.saturating_sub(now);
+    card(As::Scav, "scav_hoodie", "Scav", "With whatever a scav has on. You can't lose anything of yours.".into(), &|p| {
+        p.spawn(small("You come in part way through. Scavs leave you be until you shoot one, and whatever you carry out is yours to keep.", INK));
+        if wait == 0 {
+            p.spawn(small("Ready to go", GOOD));
+        } else {
+            p.spawn((small(format!("Ready in {}", needs_line(wait)), BAD), Until(raids.scav_at, "Ready in ")));
+        }
+    });
+    card(As::Yourself, "soldier_03", &raids.name, format!("Level {}   Raids {}   Got out {}", after::level(raids.xp).0, raids.tally[0], raids.tally[1]), &|p| {
+        p.spawn(small("With what's on you now. If you don't get out you lose all of it but what's in your prison pocket.", INK));
+        p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(4), row_gap: px(4), ..default() }).with_children(|p| {
+            for i in worn(inv) {
+                thumb(p, i, 62.0, false);
+            }
         });
-        page.spawn(Node { flex_grow: 1.0, min_width: px(300), max_width: px(440), flex_direction: FlexDirection::Column, row_gap: px(6), ..default() }).with_children(|p| {
-            p.spawn((Text::new(g.name.to_uppercase()), fonts::title(38.0), LetterSpacing::Px(3.0), TextColor(INK)));
-            p.spawn(small(g.about.clone(), INK.with_alpha(0.85)));
-            p.spawn(small(format!("{} minutes, up to {} people, about {} scavs", g.mins, g.most, g.scavs), DIM));
-            if let Some(w) = raids.on.as_ref().filter(|w| w.map == map)
-                && let Some(left) = w.left
-            {
-                p.spawn(small(format!("On now: {} in there, {} minutes to go", w.inside, mins(left)), ACCENT));
-            }
-            p.spawn((Text::new("WAYS OUT"), fonts::bold(13.0), LetterSpacing::Px(1.5), TextColor(ACCENT), Node { margin: UiRect::top(px(8)), ..default() }));
-            for e in g.outs.iter() {
-                p.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
-                    r.spawn((Text::new(e.name.clone()), fonts::bold(13.0), TextColor(INK), Node { width: px(150), flex_shrink: 0.0, ..default() }));
-                    r.spawn((Text::new(if e.who == Some(As::Scav) { "Scavs only".into() } else { e.how.about() }), fonts::regular(13.0), TextColor(DIM)));
-                });
-            }
-            p.spawn(small("You get the ones furthest from where you come in.".into(), DIM));
-            p.spawn(Node { height: px(8), ..default() });
-            if raids.waiting {
-                big_button(p, "NEVER MIND", Btn::Raid(Pick::Stay));
-            } else {
-                big_button(p, "GO IN", Btn::Raid(Pick::Go(As::Yourself)));
-                let c = raids.cond.at(raids.now(), &raids.hide.at(raids.now()).good());
-                if !c.well() {
-                    p.spawn(small(format!("You're hurt: {:.0}% of what you should be. You'll go in like that.", c.whole() * 100.0), ACCENT));
-                }
-                let wait = raids.scav_at.saturating_sub(raids.now());
-                if wait == 0 {
-                    big_button(p, "GO IN AS A SCAV", Btn::Raid(Pick::Go(As::Scav)));
-                    p.spawn(small("With whatever a scav has on. You can't lose anything of yours, and scavs leave you be until you shoot one.".into(), DIM));
-                } else {
-                    p.spawn(small(format!("You can go in as a scav again in {} minutes.", wait.div_ceil(60)), DIM));
-                }
-            }
-            if let Some(s) = &raids.said {
-                p.spawn(small(s.clone(), ACCENT));
+        if c.well() {
+            p.spawn(small("In good health", GOOD));
+        } else {
+            p.spawn(small(format!("You're hurt: {:.0}% of what you should be. You'll go in like that.", c.whole() * 100.0), BAD));
+        }
+    });
+}
+
+/// What's on you, the big things first.
+fn worn(inv: &Inventory) -> Vec<&Item> {
+    use Slot::*;
+    let slots = [Primary, Secondary, Sidearm, Body, Head, Ears, Face, Eyes, Axe, Pick].into_iter().filter_map(|s| inv.slot(s));
+    slots.chain([&inv.rig, &inv.backpack].into_iter().flatten().map(|b| &b.0)).collect()
+}
+
+/// A picture of it, so high, and whether it's insured.
+fn thumb(p: &mut ChildSpawnerCommands, i: &Item, high: f32, safe: bool) {
+    let d = i.id.def();
+    let (w, h) = (d.w as f32, d.h as f32);
+    let wide = (high * (w / h).clamp(1.0, 2.6)).round();
+    p.spawn((Node { width: px(wide), height: px(high), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), ..default() }, BackgroundColor(i.id.tile_color().mix(&Color::srgb(0.03, 0.032, 0.03), 0.5)), BorderColor::all(if safe { GOOD.with_alpha(0.6) } else { Color::srgba(1.0, 1.0, 1.0, 0.10) }))).with_children(|f| {
+        if let Some(img) = crate::icons::icon(i.id) {
+            let k = ((wide - 8.0) / w).min((high - 8.0) / h);
+            f.spawn((ImageNode::new(img), Node { width: px(w * k), height: px(h * k), ..default() }));
+        }
+    });
+}
+
+fn place(page: &mut ChildSpawnerCommands, raids: &Raids, map: u8, is: As, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
+    let g = &GROUNDS[map as usize];
+    page.spawn(panel(Node { width: px(330), flex_shrink: 0.0, row_gap: px(3), ..default() })).with_children(|p| {
+        for (n, o) in GROUNDS.iter().enumerate() {
+            let on = raids.on.as_ref().filter(|w| w.map as usize == n && w.left.is_some());
+            p.spawn((
+                Interaction::default(),
+                bevy::ui::FocusPolicy::Block,
+                Btn::Raid(Pick::Map(n as u8)),
+                Node { padding: UiRect::axes(px(12), px(9)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
+                BackgroundColor(Color::NONE),
+            ))
+            .with_children(|b| {
+                b.spawn((Text::new(o.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 23.0), LetterSpacing::Px(1.5), TextColor(if n == map as usize { ACCENT } else { INK })));
+                b.spawn((Text::new(on.map_or(format!("{} MIN", o.mins), |w| format!("{} IN THERE", w.inside))), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(if on.is_some() { ACCENT } else { DIM })));
+            });
+        }
+    });
+    chart(page, g, MAP, sheets, materials);
+    page.spawn(panel(Node { flex_grow: 1.0, flex_basis: px(0), max_width: px(520), ..default() })).with_children(|p| {
+        about(p, raids, g, map);
+        p.spawn((Text::new("WAYS OUT"), fonts::bold(13.0), LetterSpacing::Px(1.5), TextColor(ACCENT), Node { margin: UiRect::top(px(8)), ..default() }));
+        for e in g.outs.iter().filter(|e| e.who.is_none_or(|w| w == is)) {
+            p.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
+                r.spawn((Text::new(e.name.clone()), fonts::bold(14.0), TextColor(INK), Node { width: px(170), flex_shrink: 0.0, ..default() }));
+                r.spawn((Text::new(if e.who == Some(As::Scav) { "Scavs only".into() } else { e.how.about() }), fonts::regular(14.0), TextColor(DIM)));
+            });
+        }
+        p.spawn(small("You get the ones furthest from where you come in.", DIM));
+    });
+}
+
+fn chart(p: &mut ChildSpawnerCommands, g: &Ground, size: f32, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
+    p.spawn((Node { width: px(size + 2.0), height: px(size + 2.0), flex_shrink: 0.0, border: UiRect::all(px(1)), ..default() }, BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.16)))).with_children(|m| {
+        let (at, r) = g.round();
+        spawn_pane(m, Pane { size: Vec2::splat(size), at, mpp: r * 2.3 / size, turn: 0.0, round: false, big: true }, sheets, materials, ());
+    });
+}
+
+fn about(p: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8) {
+    p.spawn(big(&g.name, 40.0, INK));
+    p.spawn(small(g.about.clone(), INK.with_alpha(0.85)));
+    p.spawn(small(format!("{} minutes, up to {} people, about {} scavs", g.mins, g.most, g.scavs), DIM));
+    if let Some(w) = raids.on.as_ref().filter(|w| w.map == map)
+        && let Some(left) = w.left
+    {
+        p.spawn(small(format!("On now: {} in there, {} minutes to go", w.inside, (left / 60.0).ceil() as u32), ACCENT));
+    }
+}
+
+/// What there is to say about what you're taking: what of, how you're off for it, and whether that'll do.
+pub(super) fn checks(inv: &Inventory) -> Vec<(&'static str, String, bool)> {
+    let bags = [&inv.pockets, &inv.pouch].into_iter().chain([&inv.rig, &inv.backpack].into_iter().flatten().map(|b| &b.1));
+    let loose: Vec<&Item> = bags.flat_map(|b| b.all()).collect();
+    let mut all = Vec::new();
+    let guns: Vec<&Item> = [Slot::Primary, Slot::Secondary, Slot::Sidearm].into_iter().filter_map(|s| inv.slot(s)).collect();
+    if guns.is_empty() {
+        all.push(("Gun", "None. You'll be going in with your fists.".into(), false));
+    }
+    for g in guns {
+        let round = g.round().and_then(|r| g.id.magazine().map(|_| r)).or(g.id.magazine().map(|m| m.1));
+        let same = |i: &Item| round.is_some_and(|r| i.id == r || i.id.def().cat == Category::Magazine && i.round() == Some(r));
+        let n: u32 = g.loaded as u32 + loose.iter().filter(|i| same(i)).map(|i| if i.id.def().cat == Category::Magazine { i.loaded as u32 } else { i.count as u32 }).sum::<u32>();
+        // (You don't know to the round what's in a magazine you haven't counted.)
+        let sure = g.sure() && loose.iter().filter(|i| same(i)).all(|i| i.id.def().cat != Category::Magazine || i.sure());
+        all.push(("Gun", if sure { format!("{}, {n} rounds", g.id.def().name) } else { format!("{}, {} rounds or so", g.id.def().name, (n + 5) / 10 * 10) }, n >= 10));
+    }
+    let has = |c: Category| loose.iter().filter(|i| i.id.def().cat == c).count();
+    let vest = inv.slot(Slot::Body).or(inv.rig.as_ref().map(|r| &r.0).filter(|r| r.id.armour().is_some()));
+    all.push(("Armour", vest.map_or("None".into(), |v| format!("{}, {:.0}%", v.id.def().name, v.condition * 100.0)), vest.is_some_and(|v| v.condition > 0.3)));
+    all.push(("Helmet", inv.slot(Slot::Head).map_or("None".into(), |h| h.id.def().name.into()), inv.slot(Slot::Head).is_some()));
+    let (med, food) = (has(Category::Medical), has(Category::Food));
+    let things = |n: usize| match n { 0 => "None".to_string(), 1 => "1 thing".into(), n => format!("{n} things") };
+    all.push(("Medicine", things(med), med > 0));
+    all.push(("Food and drink", things(food), food > 0));
+    all.push(("Pack", inv.backpack.as_ref().map_or("None. You'll have your pockets.".into(), |b| { let (u, of) = b.1.used(); format!("{}, {u} of {of} squares used", b.0.id.def().name) }), inv.backpack.is_some()));
+    all
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ready(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8, is: As, inv: &Inventory, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
+    page.spawn(panel(Node { width: px(500), ..default() })).with_children(|p| {
+        about(p, raids, g, map);
+        chart(p, g, 460.0, sheets, materials);
+    });
+    page.spawn(panel(Node { width: px(700), ..default() })).with_children(|p| {
+        if is == As::Scav {
+            p.spawn(big("As a scav", 40.0, INK));
+            p.spawn(small("You'll have on whatever a scav has on. You can't lose anything of yours, and scavs leave you be until you shoot one.", DIM));
+            return;
+        }
+        p.spawn(big("What you're taking", 40.0, INK));
+        for (of, what, will) in checks(inv) {
+            p.spawn((Node { column_gap: px(12), align_items: AlignItems::Center, min_height: px(34), padding: UiRect::horizontal(px(10)), flex_shrink: 0.0, border: UiRect::left(px(2)), ..default() }, BorderColor::all(if will { GOOD } else { BAD }), BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.03)))).with_children(|r| {
+                r.spawn((small(of, DIM), Node { width: px(150), flex_shrink: 0.0, ..default() }));
+                r.spawn(small(what, if will { INK } else { BAD }));
+            });
+        }
+        let all = after::on_you(inv);
+        let safe = all.iter().filter(|i| raids.cover.covered(i.uid)).count();
+        p.spawn(small(format!("{:.1} kg on you. {safe} of {} things insured.", inv.weight(), all.len()), DIM));
+        p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(5), row_gap: px(5), max_height: px(230), overflow: Overflow::clip(), ..default() }).with_children(|p| {
+            for i in all {
+                thumb(p, i, 62.0, raids.cover.covered(i.uid));
             }
         });
     });
+}
+
+/// While they find you one.
+fn finding(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, is: As) {
+    page.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(10), ..default() }).with_children(|p| {
+        p.spawn(big("Finding you a raid", 52.0, INK));
+        p.spawn(big(&g.name, 28.0, ACCENT));
+        p.spawn(small(if is == As::Scav { "Going in as a scav".to_string() } else { format!("Going in as {}", raids.name) }, DIM));
+        p.spawn(small("You'll be put in with whoever's going the same way.", DIM));
+        if let Some(s) = &raids.said {
+            p.spawn(small(s.clone(), ACCENT));
+        }
+        p.spawn(Node { width: px(300), margin: UiRect::top(px(30)), ..default() }).with_children(|r| go(r, "NEVER MIND", false, Some(Pick::Stay)));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::items::ItemId;
+
+    #[test]
+    fn a_scav_has_nothing_to_insure() {
+        let steps = |is| {
+            let mut all = vec![Step::Who];
+            while let Some(s) = all.last().unwrap().then(is, true) {
+                all.push(s);
+            }
+            all.len()
+        };
+        assert_eq!((steps(As::Yourself), steps(As::Scav)), (4, 3));
+        assert_eq!((Step::Ready.then(As::Scav, false), Step::Who.then(As::Scav, false)), (Some(Step::Where), None));
+    }
+
+    #[test]
+    fn it_says_what_you_have_forgotten() {
+        let mut inv = Inventory { slots: default(), rig: None, backpack: None, pockets: Grid::new(6, 2), pouch: Grid::new(3, 3), ..Inventory::starter() };
+        assert!(checks(&inv).iter().all(|c| !c.2));
+        inv.slots[Slot::Primary as usize] = Some(Item::loaded(ItemId::Rifle, 30).counted());
+        assert_eq!((checks(&inv)[0].1.as_str(), checks(&inv)[0].2), ("AKM assault rifle, 30 rounds", true));
+        let round = ItemId::Rifle.magazine().unwrap().1;
+        assert!(inv.pockets.insert(Item::new(round, 20)).is_none());
+        assert_eq!(checks(&inv)[0].1, "AKM assault rifle, 50 rounds");
+    }
 }

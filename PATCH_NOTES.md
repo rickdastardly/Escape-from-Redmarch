@@ -28,7 +28,7 @@ Online's still locked while there's more to do. This is what's been added to it,
 
 - **Start a guild,** with its own name, tag, colours and badge, and up to 16 of you in it.
 - **A hall underground that you all build.** Everybody puts in towards it. It starts as bad as your own did and is done up as you go.
-- **Everybody's hideout has a door onto it.** Your name's over it, with a lamp to say you're in. Walk down the passage and knock on somebody else's.
+- **Everybody's hideout has a door onto it.** Your name's over it, with a lamp to say you're in. Walk down the passage and knock on somebody else's. You're told when there's somebody at yours.
 - **Eight wings,** three levels each: a longer passage, shared stores, a radio room, a workshop, an infirmary, a counter, an armoury and a mess. They help everybody in the guild, wherever they are.
 - **Three jobs a week** to do between you, and ranks for who may do what.
 
@@ -54,6 +54,12 @@ Online's still locked while there's more to do. This is what's been added to it,
 - **Everything there is down the side,** with how many are up. Press the top of a column to sort by it.
 - **Buy some of a pile,** keep a list of what you're after, and see how each seller's thought of.
 - **Put things up at your own price.** It shows what the thing usually goes for. It costs a little to put something up, and a lot if the price is silly.
+
+**Getting about**
+
+- **A bar along the bottom** of every online page: main menu, hideout, character, traders, market, guild and health. It shows where there's something for you.
+- **Going in, a step at a time.** Who's going, where to, insuring it, and a last look at what you're taking. It tells you if you've no armour, no medicine or hardly any rounds.
+- **What's waiting for you** is on the front page: tasks to be paid for, things that are made, building that's done and parcels that are back.
 
 **Between raids**
 

@@ -2,6 +2,8 @@
 //! a real server. The first time in, the runner looks through a cupboard, cuts down a
 //! tree and gets out with what that came to. The second, the hunter's waiting for them.
 //! `raid,scavs` is one that goes after whoever lives there, and through their pockets.
+//! `raid,ann` and `raid,bo` stay out of them: they trade, build, start a guild and call on each other
+//! (evening.rs).
 //! `raid,see` is drawn, for having a look: the page for choosing, going in, the nearest way out, the map.
 
 use super::*;
@@ -45,6 +47,9 @@ pub fn plugin(app: &mut App, how: &str) {
     if let (true, Ok(file)) = (how == "see", std::env::var("HOLDOUT_HIDEOUT")) {
         app.add_systems(First, at_home(file));
         return;
+    }
+    if let "ann" | "bo" = how {
+        return super::evening::plugin(app, how == "ann");
     }
     if how == "see" {
         app.add_systems(First, see.after(bevy::ecs::message::MessageUpdateSystems));
@@ -395,6 +400,7 @@ fn see(
         0 if raids.stash.is_some() => next(&mut stage, "online"),
         1 if t > 25.0 => {
             choose::pressed(choose::Pick::Map(map), line.as_deref(), &mut raids);
+            raids.step = choose::Step::Where;
             menu.dirty = true;
             next(&mut stage, "choosing");
         }
@@ -618,7 +624,11 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
             raids.page = Some(Page::Went(0));
         }
         "health" => raids.page = Some(Page::Health),
-        "insure" => raids.page = Some(Page::Insure(0, rules::As::Yourself)),
+        "who" | "scav" | "where" | "insure" | "ready" | "finding" => {
+            (raids.page, raids.waiting) = (None, what == "finding");
+            raids.choosing = Some((2, if what == "scav" { rules::As::Scav } else { rules::As::Yourself }));
+            raids.step = match what { "where" => choose::Step::Where, "insure" => choose::Step::Insure, "ready" => choose::Step::Ready, _ => choose::Step::Who };
+        }
         "parcels" => raids.page = Some(Page::Parcels),
         "market" => raids.stand.up = true,
         // `market-guns`, `market-one`, `market-mine`, `market-buy`

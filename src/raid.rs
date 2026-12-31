@@ -33,8 +33,10 @@ use serde::{Deserialize, Serialize};
 pub mod after;
 pub mod after_page;
 mod choose;
+mod evening;
 pub use choose::{Pick, page as choose_page, pressed as chose};
 mod arrange;
+pub mod bar;
 pub mod decor;
 pub mod decor_page;
 pub mod guild;
@@ -184,6 +186,8 @@ pub enum Tell {
     Guild(Box<guild::Mine>),
     /// You're through the door: whose place it is, and how it's done up if it's not yours.
     At { place: guild::Where, theirs: Option<Box<hideout::Hideout>> },
+    /// There's somebody come round to yours, or they've all gone again.
+    Visit(bool),
     /// Not just now, and why.
     Wait(String),
     /// You'll go in when you can, and what that's waiting for.
@@ -282,6 +286,8 @@ pub struct Raids {
     /// was last told you were.
     place: guild::Where,
     theirs: Option<(String, hideout::Hideout)>,
+    /// Somebody from your guild's in your hideout.
+    visited: bool,
     /// Somebody's door you've knocked at.
     knocking: Option<String>,
     whereabouts: guild::Where,
@@ -318,6 +324,7 @@ pub struct Raids {
     /// What's on just now, and the page for choosing where to go: which map, and as whom.
     pub on: Option<Now>,
     pub choosing: Option<(u8, rules::As)>,
+    pub step: choose::Step,
     /// When you can go in as a scav, by the server's clock.
     pub scav_at: u64,
     /// Seconds until it closes.
@@ -341,11 +348,7 @@ pub struct Raids {
 impl Raids {
     /// There's somebody else could be in here with you: your guild's hall, or one of your hideouts.
     fn company(&self) -> bool {
-        self.walking && self.place != guild::Where::Home
-    }
-
-    pub fn guild_button(&self) -> &'static str {
-        if self.circle.guild.is_none() && !self.circle.asked.is_empty() { "GUILD (YOU'VE BEEN ASKED)" } else { "GUILD" }
+        self.walking && (self.place != guild::Where::Home || self.visited)
     }
 
     /// What the place you're in is like.
@@ -686,6 +689,12 @@ fn hear(
             Tell::Flea(f) => {
                 raids.flea = f;
                 menu.touch();
+            }
+            Tell::Visit(on) => {
+                if on && !raids.visited {
+                    notify.write(Notify("There's somebody at your door".into()));
+                }
+                raids.visited = on;
             }
             Tell::Wait(why) => {
                 raids.waiting = false;
