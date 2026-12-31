@@ -1,8 +1,12 @@
 //! Along the bottom of every online page: everywhere else there is to go, a press away.
 
+#![allow(deprecated)]
+
 use super::{
     Raids,
+    after::{SCAV, sender},
     after_page::{Page, Tap},
+    flea::MARKET,
     flea_page, guild_page,
     hideout::Doing,
     hideout_page::{Press, Until, needs_line},
@@ -107,7 +111,12 @@ fn news(raids: &Raids) -> Vec<(String, Option<u64>, Press)> {
         }
     }
     for p in &raids.cover.parcels {
-        all.push((format!("What you'd insured with {}", PEOPLE[p.who as usize].name), (p.at > now).then_some(p.at), Press::Between(Tap::Open(Page::Parcels))));
+        let what = match p.who {
+            SCAV => "What your scav brought out".into(),
+            MARKET => "A parcel from the market".into(),
+            who => format!("What you'd insured with {}", sender(who)),
+        };
+        all.push((what, (p.at > now).then_some(p.at), Press::Between(Tap::Open(Page::Parcels))));
     }
     for j in &hide.busy {
         let what = match &j.doing {
@@ -155,5 +164,16 @@ mod tests {
             let up = [raids.page.is_some(), raids.stand.up, raids.at.is_some(), raids.board.is_some()].into_iter().filter(|u| *u).count();
             assert_eq!(up, !matches!(to, To::Front | To::Hideout | To::Character) as usize, "{to:?}");
         }
+    }
+    /// Whoever a parcel's from, there's a line for it.
+    #[test]
+    fn a_parcel_from_anybody_has_a_line() {
+        let mut raids = Raids::default();
+        for who in [0, 2, MARKET, SCAV] {
+            raids.cover.parcels.push(crate::raid::after::Parcel { who, at: 0, until: 9, items: Vec::new() });
+        }
+        let all = news(&raids);
+        assert_eq!(all.len(), 4);
+        assert!(all[2].0.contains("market") && all[3].0.contains("scav"), "{all:?}", all = all.iter().map(|a| &a.0).collect::<Vec<_>>());
     }
 }

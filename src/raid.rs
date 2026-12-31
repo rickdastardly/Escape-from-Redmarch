@@ -53,6 +53,7 @@ pub mod lair;
 pub mod market;
 pub mod rules;
 pub mod stall_page;
+pub mod street;
 pub mod pieces;
 mod trial;
 pub mod ways;
@@ -173,6 +174,9 @@ pub struct Now {
     /// Seconds to go, if there's anybody in it.
     pub left: Option<f32>,
     pub inside: u8,
+    /// What time of day it is there, 0 to 1.
+    #[serde(default)]
+    pub hour: f32,
 }
 
 /// What the server says.
@@ -211,6 +215,8 @@ pub enum Tell {
     /// Something on the ground, and what it is if it's plain to see.
     Bag { n: u32, at: [f32; 3], name: String, grid: Grid },
     Gone(u32),
+    /// A supply drop coming down there, and how long ago it came out of the cloud.
+    Drop { at: [f32; 3], ago: f32 },
     Door { which: Stocked, open: bool },
     /// What came off something you've been at.
     Got(ItemId, u16),
@@ -269,6 +275,8 @@ pub struct Raids {
     pub last: Option<Result>,
     /// Asked to be let in.
     pub waiting: bool,
+    /// Since when, by the server's clock.
+    asked: u64,
     /// In one, or on the way.
     pub inside: bool,
     arrived: bool,
@@ -327,6 +335,8 @@ pub struct Raids {
     pub step: choose::Step,
     /// When you can go in as a scav, by the server's clock.
     pub scav_at: u64,
+    /// What's in a supply drop that isn't down yet: its number, and where.
+    crates: Vec<(u32, Vec3, Grid)>,
     /// Seconds until it closes.
     left: f32,
     leaving: Option<f32>,
@@ -346,6 +356,11 @@ pub struct Raids {
 }
 
 impl Raids {
+    /// Walking about a hideout, rather than out on a raid.
+    pub fn at_home(&self) -> bool {
+        self.walking && !self.inside
+    }
+
     /// There's somebody else could be in here with you: your guild's hall, or one of your hideouts.
     fn company(&self) -> bool {
         self.walking && (self.place != guild::Where::Home || self.visited)
@@ -479,9 +494,9 @@ impl Plugin for RaidPlugin {
             return;
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
-            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, flea_page::typing, guild_page::typing, whereabouts, after_things, crate::coop::names.run_if(|r: Res<Raids>| r.company())).run_if(online))
+            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, choose::waited, flea_page::typing, guild_page::typing, whereabouts, after_things, crate::coop::names.run_if(|r: Res<Raids>| r.company())).run_if(online))
             .add_systems(PostUpdate, hewing.run_if(online))
-            .add_systems(PostUpdate, (doors, dropped, look_over).chain().run_if(online));
+            .add_systems(PostUpdate, (crated, doors, tossed, dropped, look_over).chain().run_if(online));
         ways::plugin(app);
         lair::plugin(app);
         arrange::plugin(app);
@@ -524,6 +539,7 @@ pub fn hang_up(commands: &mut Commands, raids: &mut Raids, kept: &mut Kept, inv:
 pub fn enter(line: Option<&Line>, raids: &mut Raids, map: u8, is: rules::As) {
     if let (Some(line), false) = (line, raids.inside || raids.waiting) {
         raids.waiting = true;
+        raids.asked = raids.now();
         raids.said = Some("Getting you in...".into());
         ask(line, &Ask::Enter { map, is });
     }
@@ -614,7 +630,7 @@ fn hear(
     mut doors: Query<(&Stocked, &mut RoomDoor, &mut Locked)>,
     mut locks: Query<(&Stocked, &mut Locked), Without<RoomDoor>>,
     (mut notify, mut shots, mut hurt): (MessageWriter<Notify>, MessageWriter<Gunshot>, MessageWriter<Damage>),
-    (mut outing, mut homes, mut land, mut gone): (ResMut<Outing>, ResMut<crate::homes::Homes>, Option<ResMut<Land>>, ResMut<Gone>),
+    (mut outing, mut homes, mut land, mut gone, crates): (ResMut<Outing>, ResMut<crate::homes::Homes>, Option<ResMut<Land>>, ResMut<Gone>, Query<(), With<crate::airdrop::Drop>>),
 ) {
     let Some(line) = line else { return };
     if let Some(up) = heard.up.take() {
@@ -820,6 +836,10 @@ fn hear(
                 }
                 let grid = grid.again();
                 raids.boxes.insert(Place::Bag(n), print(&[&grid], None));
+                if name == crate::airdrop::NAME {
+                    raids.crates.push((n, at.into(), grid));
+                    continue;
+                }
                 commands.spawn((RaidBag(n), crate::drops::lying(&name, at.into(), grid)));
             }
             Tell::Gone(n) => {
@@ -827,9 +847,19 @@ fn hear(
                     if looting.0 == Some(e) {
                         looting.0 = None;
                     }
-                    commands.entity(e).despawn();
+                    if crates.contains(e) {
+                        commands.entity(e).remove::<(RaidBag, LootBox, Interactable)>();
+                    } else {
+                        commands.entity(e).despawn();
+                    }
                 }
+                raids.crates.retain(|c| c.0 != n);
                 raids.boxes.remove(&Place::Bag(n));
+            }
+            Tell::Drop { at, ago } => {
+                if let Ok(mut a) = crate::airdrop::ASK.lock() {
+                    *a = Some((at.into(), ago));
+                }
             }
             Tell::Door { which, open } => {
                 if let Some((_, mut d, mut l)) = doors.iter_mut().find(|d| *d.0 == which) {
@@ -1043,6 +1073,43 @@ fn doors(line: Option<Res<Line>>, mut raids: ResMut<Raids>, changed: Query<(&Sto
         let had = raids.blows.insert(*s, l.holds).unwrap_or(1.0);
         if l.holds < had {
             ask(&line, &Ask::Blow(*s));
+        }
+    }
+}
+
+/// What's in a supply drop goes in the crate once it's down here too, and they're all cleared away after.
+fn crated(mut commands: Commands, mut raids: ResMut<Raids>, mut colliders: ResMut<Colliders>, drops: Query<(Entity, &crate::airdrop::Drop, Has<RaidBag>)>, mut here: Local<Vec<Entity>>) {
+    if !raids.inside {
+        for e in here.drain(..) {
+            colliders.remove_entity(e);
+            commands.entity(e).try_despawn();
+        }
+        if !raids.crates.is_empty() {
+            raids.crates.clear();
+        }
+        return;
+    }
+    for (e, ..) in &drops {
+        if !here.contains(&e) {
+            here.push(e);
+        }
+    }
+    if raids.crates.is_empty() {
+        return;
+    }
+    raids.crates.retain(|(n, at, grid)| {
+        let Some((e, ..)) = drops.iter().find(|(_, d, has)| !has && d.landed() && d.to.distance(*at) < 3.0) else { return true };
+        commands.entity(e).insert((RaidBag(*n), LootBox { name: crate::airdrop::NAME.into(), grid: grid.clone(), hidden: Vec::new(), search_t: 0.0 }, crate::airdrop::search()));
+        false
+    });
+}
+
+/// Grenades you've thrown. (Before what's in your bags is looked over, so the server's heard where it went.)
+fn tossed(line: Option<Res<Line>>, raids: Res<Raids>, mut throws: MessageReader<crate::grenade::Throw>) {
+    let line = line.filter(|_| raids.inside);
+    for t in throws.read().filter(|t| t.by_player && t.show) {
+        if let Some(line) = &line {
+            crate::coop::say(line, &crate::coop::Word::Throw { kind: t.kind, from: t.from.to_array(), vel: t.vel.to_array(), fuse: None }, false);
         }
     }
 }

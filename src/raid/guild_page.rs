@@ -1,6 +1,8 @@
 //! The guild's page: who's in it, what's going up in its hall, what it's after this week and what
 //! it calls itself. And, for somebody who isn't in one, asking to be or starting one.
 
+#![allow(deprecated)]
+
 use super::{
     Ask, Raids, after, ask,
     guild::{self, Aim, COLOURS, Do, FOUNDER, FOUNDING, Guild, Here, NAME, Rank, TAG, Where, Wing},
@@ -12,7 +14,7 @@ use crate::{
     inventory_ui::Scroller,
     items::{Grid, Inventory, ItemId},
     line::Line,
-    menu::{ACCENT, Btn, DIM, INK, Menu, Screen, big_button},
+    menu::{ACCENT, Btn, DIM, INK, Menu, Screen},
 };
 use bevy::{
     input::{ButtonState, keyboard::{Key, KeyboardInput}},

@@ -41,6 +41,8 @@ struct Trial {
     shots: u32,
     /// Where they came in.
     from: Vec3,
+    /// Where whoever's hunted was last seen.
+    seen: Option<Vec3>,
 }
 
 pub fn plugin(app: &mut App, how: &str) {
@@ -56,7 +58,7 @@ pub fn plugin(app: &mut App, how: &str) {
         return;
     }
     let now = std::time::Instant::now();
-    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO })
+    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO, seen: None })
         .add_systems(First, attend.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
@@ -92,7 +94,7 @@ fn attend(
     mut boxes: Query<(Entity, &mut LootBox, &GlobalTransform, Option<&Stocked>, Option<&RaidBag>, Has<Locked>, Has<StashBox>)>,
     (terrain, colliders, mut nav): (Option<Res<Terrain>>, Res<Colliders>, ResMut<Nav>),
     (window, trees): (Query<Entity, With<bevy::window::PrimaryWindow>>, Query<(Entity, &ResourceNode, &Transform), (With<Planted>, Without<Depleted>)>),
-    (mut send, binds): (Send, Res<Binds>),
+    (mut send, binds, mut arm): (Send, Res<Binds>, ResMut<crate::grenade::Arm>),
     mut end: MessageWriter<AppExit>,
 ) {
     // No faster than somebody with a screen would see it.
@@ -106,6 +108,11 @@ fn attend(
     let forward = Held::Key(binds.key(Action::Forward));
     let k = &mut *k;
     let friend = others.iter().filter(|(_, s, t)| s.afar.is_some_and(|a| (a.id != 0) == k.scavs) && !s.dead && t.translation.y > -1000.0).min_by(|a, b| a.2.translation.distance(at).total_cmp(&b.2.translation.distance(at))).map(|o| (o.0, o.2.translation));
+    // A supply drop's worth leaving off for.
+    if matches!(k.doing, Doing::Looting | Doing::Cutting) && boxes.iter().any(|b| b.4.is_some() && b.1.name == crate::airdrop::NAME) {
+        info!("RAID a crate's come down");
+        k.go(Doing::Robbing);
+    }
     if t > k.said {
         k.said = t + 5.0;
         info!("RAID {:?} {t:.0} s, at {:.1?}, health {:.0}, {} things, line {:?}, them {:.1?}, {:?} {:?}", k.doing, at.to_array(), body.overall(), inv.pockets.items.len(), raids.link, friend.map(|f| f.1.to_array()), *mode, menu.screen);
@@ -302,18 +309,28 @@ fn attend(
                         p.yaw += t * 0.8;
                     }
                 } else {
-                    walk(&mut send, k, &mut p, at, 1.0);
+                    let to = k.seen.unwrap_or(at);
+                    walk(&mut send, k, &mut p, to, 3.0);
+                    send.set(Held::Key(binds.key(Action::Sprint)), true, w);
                 }
                 return;
             };
-            // (Time for them to have had a look round.)
-            if !k.scavs && t < 20.0 && k.shots == 0 {
-                walk(&mut send, k, &mut p, at, 1.0);
-                return;
-            }
+            k.seen = Some(them);
+            send.set(Held::Key(binds.key(Action::Sprint)), them.distance(at) > 25.0, w);
             let eye = at + Vec3::Y * 1.6;
             let to = them + Vec3::Y * 1.2 - eye;
             let clear = colliders.raycast(eye, to.normalize(), to.length() - 0.6).is_none();
+            // Anything to throw goes first, from far enough off.
+            let beat = t % 3.0;
+            if clear && beat < 0.4 && (12.0..24.0).contains(&to.length()) && inv.count(ItemId::FragGrenade) > 0 {
+                walk(&mut send, k, &mut p, them, 100.0);
+                (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), (to.length() - 17.0) * 0.012);
+                if beat > 0.25 && arm.held.is_none() {
+                    info!("RAID throwing one from {:.0} m", to.length());
+                    arm.held = Some((ItemId::FragGrenade, 5.0, KeyCode::F24));
+                }
+                return;
+            }
             if !clear || to.length() > if k.scavs { 45.0 } else { 18.0 } {
                 walk(&mut send, k, &mut p, them, 6.0);
                 return;
@@ -468,7 +485,7 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
             hide.on = true;
             (hide.cards, hide.tags) = (level * 9, level * 11);
         }
-        (raids.page, raids.at, raids.stand) = default();
+        (raids.page, raids.at, raids.stand, raids.choosing) = default();
         (raids.doing_up, raids.carry, raids.xp) = (None, None, 900_000);
         // `@file` anywhere in it is how it's been done up, and `do:` something on the page for that.
         if let Some(d) = words.iter().find_map(|w| w.strip_prefix('@')).and_then(|f| std::fs::read_to_string(f).ok()) {
@@ -614,7 +631,10 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         xp: vec![(For::Kills, 1920), (For::Heads, 160), (For::Looking, 228), (For::Found, 651), (For::Time, 257), (For::Out, 1104)],
         ran: false,
     };
+    // (One thing up at a time.)
+    (raids.page, raids.at, raids.board, raids.choosing, raids.waiting, raids.stand.up) = (None, None, None, None, false, false);
     match what {
+        "front" => raids.last = None,
         "won" | "kills" | "learned" | "hurt" => {
             raids.last = Some(went(End::Out, None));
             raids.page = Some(Page::Went(["won", "kills", "learned", "hurt"].iter().position(|w| *w == what).unwrap_or(0) as u8));

@@ -7,7 +7,6 @@ use super::{
     Ask, End, Raids, Result, after::*, ask,
     hideout::{Hideout, have},
     hideout_page::{Press, Until, needs_line as line_of, press},
-    rules::As,
 };
 use crate::{
     fonts,
@@ -302,7 +301,7 @@ fn parcels(root: &mut ChildSpawnerCommands, raids: &Raids, now: u64, down: f32) 
             for (n, b) in raids.cover.parcels.iter().enumerate() {
                 let here = b.at <= now;
                 row(p, |r| {
-                    cell(r, 100.0, PEOPLE.get(b.who as usize).map_or("Market", |p| p.name), 17.0, INK);
+                    cell(r, 100.0, sender(b.who), 17.0, INK);
                     r.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, min_width: px(0), padding: UiRect::vertical(px(6)), ..default() }).with_children(|c| {
                         if here {
                             let names: Vec<&str> = b.items.iter().map(|i| i.id.def().name).collect();

@@ -167,6 +167,8 @@ fn who(p: &mut ChildSpawnerCommands, raids: &Raids, is: As, inv: &Inventory, art
     let wait = raids.scav_at.saturating_sub(now);
     card(As::Scav, "scav_hoodie", "Scav", "With whatever a scav has on. You can't lose anything of yours.".into(), &|p| {
         p.spawn(small("You come in part way through. Scavs leave you be until you shoot one, and whatever you carry out is yours to keep.", INK));
+        let s = raids.deals.street;
+        p.spawn(small(format!("{} ({:+.2})", super::street::word(s), s as f32 / 100.0), if s < 0 { BAD } else { DIM }));
         if wait == 0 {
             p.spawn(small("Ready to go", GOOD));
         } else {
@@ -251,10 +253,11 @@ fn about(p: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8) {
     p.spawn(big(&g.name, 40.0, INK));
     p.spawn(small(g.about.clone(), INK.with_alpha(0.85)));
     p.spawn(small(format!("{} minutes, up to {} people, about {} scavs", g.mins, g.most, g.scavs), DIM));
-    if let Some(w) = raids.on.as_ref().filter(|w| w.map == map)
-        && let Some(left) = w.left
-    {
-        p.spawn(small(format!("On now: {} in there, {} minutes to go", w.inside, (left / 60.0).ceil() as u32), ACCENT));
+    if let Some(w) = raids.on.as_ref().filter(|w| w.map == map && w.ready) {
+        let on = w.left.map(|left| format!("On now: {} in there, {} minutes to go. ", w.inside, (left / 60.0).ceil() as u32)).unwrap_or_default();
+        let mins = (w.hour * 24.0 * 60.0) as u32;
+        let dark = !(0.24..0.77).contains(&w.hour);
+        p.spawn(small(format!("{on}It's {}:{:02} there{}", mins / 60, mins % 60, if dark { ", and dark" } else { "" }), ACCENT));
     }
 }
 
@@ -294,6 +297,9 @@ fn ready(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8, is
         chart(p, g, 460.0, sheets, materials);
     });
     page.spawn(panel(Node { width: px(700), ..default() })).with_children(|p| {
+        if let Some(g) = raids.circle.guild.as_ref().filter(|g| is == As::Yourself && g.who.len() > 1) {
+            p.spawn(small(format!("Go in within a minute of somebody else from {} and you'll start beside them.", g.name), ACCENT));
+        }
         if is == As::Scav {
             p.spawn(big("As a scav", 40.0, INK));
             p.spawn(small("You'll have on whatever a scav has on. You can't lose anything of yours, and scavs leave you be until you shoot one.", DIM));
@@ -317,17 +323,32 @@ fn ready(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8, is
     });
 }
 
+/// How long you've been waiting, from then.
+#[derive(Component)]
+pub struct Since(u64);
+
+pub fn waited(raids: Res<Raids>, mut texts: Query<(&Since, &mut Text)>) {
+    for (s, mut t) in &mut texts {
+        let n = raids.now().saturating_sub(s.0);
+        let s = format!("{}:{:02}", n / 60, n % 60);
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
+}
+
 /// While they find you one.
 fn finding(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, is: As) {
     page.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(10), ..default() }).with_children(|p| {
         p.spawn(big("Finding you a raid", 52.0, INK));
         p.spawn(big(&g.name, 28.0, ACCENT));
+        p.spawn((big("0:00", 34.0, INK), Since(raids.asked)));
         p.spawn(small(if is == As::Scav { "Going in as a scav".to_string() } else { format!("Going in as {}", raids.name) }, DIM));
         p.spawn(small("You'll be put in with whoever's going the same way.", DIM));
         if let Some(s) = &raids.said {
             p.spawn(small(s.clone(), ACCENT));
         }
-        p.spawn(Node { width: px(300), margin: UiRect::top(px(30)), ..default() }).with_children(|r| go(r, "NEVER MIND", false, Some(Pick::Stay)));
+        p.spawn(Node { margin: UiRect::top(px(30)), ..default() }).with_children(|r| go(r, "NEVER MIND", false, Some(Pick::Stay)));
     });
 }
 

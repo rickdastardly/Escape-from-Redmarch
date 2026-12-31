@@ -90,8 +90,8 @@ pub const STALLS: &[Stall] = &[
         (Ammo9, 1, 30, 8), (Ammo9x18, 1, 30, 8), (Ammo45, 1, 30, 5), (PistolMag, 1, 1, 6), (MakarovMag, 1, 1, 6), (M1911Mag, 1, 1, 6), (SterlingMag, 1, 1, 4), (Ammo762x25, 1, 30, 6),
         (TtMag, 1, 1, 6), (MacMag, 1, 1, 6),
         (StechkinMag, 2, 1, 4), (VityazMag, 2, 1, 4), (Mp5Mag, 2, 1, 4), (AmmoCase, 2, 1, 1), (M9Mag, 2, 1, 6), (SkorpionMag, 2, 1, 4), (UziMag, 2, 1, 4), (Mp40Mag, 2, 1, 4),
-        (Ammo9Hp, 2, 30, 4),
-        (Ammo556, 3, 30, 6), (M4Mag, 3, 1, 6), (Ammo762x51, 3, 20, 4), (SlrMag20, 3, 1, 4), (PpshDrum, 3, 1, 2), (ThompsonDrum, 3, 1, 2), (UmpMag, 3, 1, 4), (Ammo556Hp, 3, 30, 4),
+        (Ammo9Hp, 2, 30, 4), (SmokeGrenade, 2, 1, 4),
+        (Ammo556, 3, 30, 6), (M4Mag, 3, 1, 6), (Ammo762x51, 3, 20, 4), (SlrMag20, 3, 1, 4), (PpshDrum, 3, 1, 2), (ThompsonDrum, 3, 1, 2), (UmpMag, 3, 1, 4), (Ammo556Hp, 3, 30, 4), (FragGrenade, 3, 1, 3),
         (SlrMag30, 4, 1, 2), (FamasMag, 4, 1, 4), (AugMag, 4, 1, 4), (M14Mag, 4, 1, 4), (Ammo9Ap, 4, 20, 2),
         (MagCase, 4, 1, 1),
     ], swaps: &[
@@ -183,6 +183,9 @@ pub struct Dealings {
     /// Swaps made on this day: who with, and which.
     #[serde(default)]
     pub swapped: Vec<(u8, u8, u16)>,
+    /// What the scavs make of you (street.rs).
+    #[serde(default)]
+    pub street: i16,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

@@ -169,6 +169,17 @@ pub fn insurer(who: u8) -> Option<&'static Insurer> {
     INSURERS.iter().find(|i| i.who == who)
 }
 
+/// Who a parcel's from when it's what you came out with as a scav and hadn't room for.
+pub const SCAV: u8 = 254;
+
+/// Who that's from, for the list.
+pub fn sender(who: u8) -> &'static str {
+    match who {
+        SCAV => "Your scav",
+        _ => crate::story::PEOPLE.get(who as usize).map_or("Market", |p| p.name),
+    }
+}
+
 /// Things on their way back, or there to be collected.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Parcel {

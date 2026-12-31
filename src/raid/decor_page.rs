@@ -1,6 +1,8 @@
 //! Doing the hideout up: a page down one side of the screen, so that you can see the room behind it
 //! change. Walls, floors and lights, then furniture, then what goes on show.
 
+#![allow(deprecated)]
+
 use super::{
     Ask, Raids, after, ask,
     decor::{self, Change, Goes, Kind, Own, Side, looks},

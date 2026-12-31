@@ -2,6 +2,8 @@
 //! under a parachute somewhere near you, marked with orange smoke. What's in it is new and worth
 //! having, and scavs can see smoke as well as you can.
 //!
+//! In a raid online it's the server that says where and when, and what's in it (raid.rs).
+//!
 //! `HOLDOUT_DROP=x,z` brings one down there as soon as the game starts, to look at.
 
 use crate::{
@@ -51,6 +53,12 @@ pub struct Drop {
     day: u32,
 }
 
+impl Drop {
+    pub fn landed(&self) -> bool {
+        self.landed
+    }
+}
+
 #[derive(Component)]
 struct Canopy;
 #[derive(Component)]
@@ -79,7 +87,7 @@ pub fn hour(day: u32) -> Option<f32> {
 
 /// What's in one: a gun that has never been fired and rounds for it, something to wear, medicine
 /// and parts.
-fn cargo(rng: &mut impl Rng) -> Vec<Item> {
+pub fn cargo(rng: &mut impl Rng) -> Vec<Item> {
     use ItemId::*;
     fn one<T: Copy>(of: &[T], rng: &mut impl Rng) -> T {
         of[rng.random_range(0..of.len())]
@@ -102,15 +110,20 @@ fn cargo(rng: &mut impl Rng) -> Vec<Item> {
     out
 }
 
+/// What makes it something to look through.
+pub fn search() -> Interactable {
+    Interactable { kind: Interact::Loot, label: "Search supply drop".into(), radius: 0.95 }
+}
+
 /// Everything about one follows from where it comes down.
 fn seeded(to: Vec3) -> rand::rngs::StdRng {
     rand::SeedableRng::seed_from_u64((to.x.to_bits() as u64) << 32 | to.z.to_bits() as u64)
 }
 
-/// Open, level ground a fair walk from you and clear of your base.
-fn landing(terrain: &Terrain, colliders: &Colliders, me: Vec3, base: Option<Vec3>, rng: &mut impl Rng) -> Option<Vec3> {
+/// Open, level ground that far from you and clear of your base.
+pub fn landing(terrain: &Terrain, colliders: &Colliders, me: Vec3, base: Option<Vec3>, far: std::ops::Range<f32>, rng: &mut impl Rng) -> Option<Vec3> {
     (0..90).find_map(|_| {
-        let (a, d) = (rng.random_range(0.0..TAU), rng.random_range(110.0..230.0));
+        let (a, d) = (rng.random_range(0.0..TAU), rng.random_range(far.clone()));
         let at = me.xz() + Vec2::from_angle(a) * d;
         let y = terrain.height(at.x, at.y);
         let level = [(2.5, 0.0), (-2.5, 0.0), (0.0, 2.5), (0.0, -2.5)].iter().all(|(x, z)| (terrain.height(at.x + x, at.y + z) - y).abs() < 0.55);
@@ -127,7 +140,7 @@ fn schedule(
     (terrain, colliders, base, world): (Res<Terrain>, Res<Colliders>, Res<BaseInfo>, Res<WorldAssets>),
     mut drops: ResMut<Drops>,
     (mut meshes, mut mats): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
-    (players, friends): (Query<&Transform, With<Player>>, Res<crate::coop::Friends>),
+    (players, friends, kept): (Query<&Transform, With<Player>>, Res<crate::coop::Friends>, Res<crate::save::Kept>),
     mut rng: ResMut<WorldRng>,
     mut notify: MessageWriter<Notify>,
     mut was: Local<Option<(u32, f32)>>,
@@ -149,8 +162,8 @@ fn schedule(
         return;
     }
     let rng = &mut rng.0;
-    let due = due && friends.yours();
-    let Some((to, t)) = asked.or_else(|| due.then(|| landing(&terrain, &colliders, me.translation, base.center, rng)).flatten().map(|to| (to, 0.0))) else { return };
+    let due = due && friends.yours() && !kept.online;
+    let Some((to, t)) = asked.or_else(|| due.then(|| landing(&terrain, &colliders, me.translation, base.center, 110.0..230.0, rng)).flatten().map(|to| (to, 0.0))) else { return };
     let (cloth_mesh, cloth, line_mesh, cord) = drops
         .parts
         .get_or_insert_with(|| {
@@ -185,7 +198,7 @@ fn fall(
     mut colliders: ResMut<Colliders>,
     mut smokes: ResMut<Assets<FireMaterial>>,
     mut drops: ResMut<Drops>,
-    (scav, friends): (Res<ScavAssets>, Res<crate::coop::Friends>),
+    (scav, friends, kept): (Res<ScavAssets>, Res<crate::coop::Friends>, Res<crate::save::Kept>),
     players: Query<&Transform, (With<Player>, Without<Drop>)>,
     mut crates: Query<(Entity, &mut Drop, &mut Transform, &Children, Option<&LootBox>)>,
     mut cloths: Query<&mut Transform, (With<Canopy>, Without<Drop>, Without<Player>)>,
@@ -221,7 +234,9 @@ fn fall(
             crate::trailer::log_shot("thud");
             d.t = 0.0;
             *t = Transform::from_translation(d.to).with_rotation(Quat::from_rotation_y(d.yaw));
-            commands.entity(e).insert((LootBox::filled(NAME, 6, 8, cargo(&mut seeded(d.to))), Interactable { kind: Interact::Loot, label: "Search supply drop".into(), radius: 0.95 }));
+            if !kept.online {
+                commands.entity(e).insert((LootBox::filled(NAME, 6, 8, cargo(&mut seeded(d.to))), search()));
+            }
             colliders.add(Collider { entity: e, pos: d.to + Vec3::Y * HALF.y, shape: Shape::Box { half: HALF, yaw: d.yaw }, kind: ColKind::Prop, solid: true });
             let beside = d.to + Quat::from_rotation_y(d.yaw) * Vec3::new(1.05, 0.0, 0.3);
             commands.spawn((
@@ -239,7 +254,7 @@ fn fall(
             }
             // Whoever else saw it, on their way in from the far side.
             let away = (d.to - me).with_y(0.0).normalize_or(Vec3::X);
-            let some = if friends.falls_to_you(d.to, me) && !crate::haven::Haven::default().holds(d.to.xz(), 30.0) { 2 + (clock.day as usize / 3).min(2) } else { 0 };
+            let some = if !kept.online && friends.falls_to_you(d.to, me) && !crate::haven::Haven::default().holds(d.to.xz(), 30.0) { 2 + (clock.day as usize / 3).min(2) } else { 0 };
             for i in 0..some {
                 let side = Quat::from_rotation_y((i as f32 - 1.0) * 0.16) * away;
                 let from = d.to + side * rng.random_range(62.0..80.0);
@@ -385,7 +400,7 @@ pub struct AirdropPlugin;
 
 impl Plugin for AirdropPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drops>().add_systems(Update, (schedule, fall, smoke).chain().run_if((crate::raid::offline).and_then(resource_exists::<ScavAssets>).and_then(resource_exists::<WorldAssets>)));
+        app.init_resource::<Drops>().add_systems(Update, (schedule, fall, smoke).chain().run_if(resource_exists::<ScavAssets>.and_then(resource_exists::<WorldAssets>)));
     }
 }
 

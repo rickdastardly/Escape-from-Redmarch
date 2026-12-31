@@ -61,6 +61,15 @@ Online's still locked while there's more to do. This is what's been added to it,
 - **Going in, a step at a time.** Who's going, where to, insuring it, and a last look at what you're taking. It tells you if you've no armour, no medicine or hardly any rounds.
 - **What's waiting for you** is on the front page: tasks to be paid for, things that are made, building that's done and parcels that are back.
 
+**Raids**
+
+- **Three more places to go:** Harrock, Barrowgate and Grindle, each with its own ways in and out. That's all eleven cities.
+- **It says what time it is there** before you go in. About one raid in four's after dark.
+- **Go in with your guild.** Anybody from it who goes in within a minute of you starts beside you.
+- **Grenades and smoke** work in raids now, for you and for whoever lives there. They're in shops, in the odd box, and you can make them.
+- **Supply drops.** More than half of all raids have one. Everybody's told which way, and so is everybody who lives there.
+- **What the scavs make of you.** Go in as one and leave them be, and the next one's ready sooner and better armed. Shoot them and it's the other way round, until they shoot you on sight.
+
 **Between raids**
 
 - **You come out as hurt as you were in there.** It mends with time, quicker in a better hideout. Or use what's in your stash, or have Mara see to it. She doesn't charge your first few times.
@@ -70,6 +79,7 @@ Online's still locked while there's more to do. This is what's been added to it,
 
 **Put right**
 
+- **Names on the raid maps** aren't cut off at the right-hand edge.
 - **Online, the game was putting gangs out and taking them away again twice a second.** It's stopped, and the game has less to do.
 
 ---

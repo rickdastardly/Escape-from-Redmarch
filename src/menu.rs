@@ -921,7 +921,7 @@ fn online_page(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv:
         };
         p.spawn(small(how, DIM));
         if up {
-            p.spawn(small("Eight maps, each with its own ways out. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
+            p.spawn(small("Eleven cities, each with its own ways out. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
             p.spawn(Node { height: px(14), ..default() });
             big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "GO ON A RAID" }, Btn::Raid(crate::raid::Pick::Open));
             big_button(p, "CHARACTER", Btn::Stash);
