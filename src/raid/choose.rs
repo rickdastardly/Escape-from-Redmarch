@@ -59,7 +59,7 @@ const BAD: Color = Color::srgb(0.80, 0.42, 0.34);
 
 pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
     raids.said = None;
-    let (map, is) = raids.choosing.unwrap_or((raids.on.as_ref().map_or(0, |o| o.map), As::Yourself));
+    let (map, is) = raids.choosing.unwrap_or((raids.on.first().map_or(0, |o| o.map), As::Yourself));
     match p {
         Pick::Open => (raids.choosing, raids.step) = (Some((map, is)), Step::Who),
         Pick::Shut => raids.choosing = None,
@@ -214,7 +214,7 @@ fn place(page: &mut ChildSpawnerCommands, raids: &Raids, map: u8, is: As, sheets
     let g = &GROUNDS[map as usize];
     page.spawn(panel(Node { width: px(330), flex_shrink: 0.0, row_gap: px(3), ..default() })).with_children(|p| {
         for (n, o) in GROUNDS.iter().enumerate() {
-            let on = raids.on.as_ref().filter(|w| w.map as usize == n && w.left.is_some());
+            let on: Option<u32> = raids.on.iter().filter(|w| w.map as usize == n && w.left.is_some()).map(|w| w.inside as u32).reduce(|a, b| a + b);
             p.spawn((
                 Interaction::default(),
                 bevy::ui::FocusPolicy::Block,
@@ -224,7 +224,7 @@ fn place(page: &mut ChildSpawnerCommands, raids: &Raids, map: u8, is: As, sheets
             ))
             .with_children(|b| {
                 b.spawn((Text::new(o.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 23.0), LetterSpacing::Px(1.5), TextColor(if n == map as usize { ACCENT } else { INK })));
-                b.spawn((Text::new(on.map_or(format!("{} MIN", o.mins), |w| format!("{} IN THERE", w.inside))), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(if on.is_some() { ACCENT } else { DIM })));
+                b.spawn((Text::new(on.map_or(format!("{} MIN", o.mins), |n| format!("{n} IN THERE"))), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(if on.is_some() { ACCENT } else { DIM })));
             });
         }
     });
@@ -253,7 +253,9 @@ fn about(p: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8) {
     p.spawn(big(&g.name, 40.0, INK));
     p.spawn(small(g.about.clone(), INK.with_alpha(0.85)));
     p.spawn(small(format!("{} minutes, up to {} people, about {} scavs", g.mins, g.most, g.scavs), DIM));
-    if let Some(w) = raids.on.as_ref().filter(|w| w.map == map && w.ready) {
+    // (If there's more than one, the newest: that's the one you could go in.)
+    let left = |w: &super::Now| w.left.unwrap_or(f32::MAX);
+    if let Some(w) = raids.on.iter().filter(|w| w.map == map && w.ready).max_by(|a, b| left(a).total_cmp(&left(b))) {
         let on = w.left.map(|left| format!("On now: {} in there, {} minutes to go. ", w.inside, (left / 60.0).ceil() as u32)).unwrap_or_default();
         let mins = (w.hour * 24.0 * 60.0) as u32;
         let dark = !(0.24..0.77).contains(&w.hour);

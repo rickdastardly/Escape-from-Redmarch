@@ -196,7 +196,7 @@ pub enum Tell {
     Wait(String),
     /// You'll go in when you can, and what that's waiting for.
     Queue(String),
-    On(Now),
+    On(Vec<Now>),
     Begin { map: u8, is: rules::As, at: [f32; 3], yaw: f32, ways: Vec<Way>, left: f32, time: f32 },
     /// How your ways out are now.
     Ways(Vec<(u8, rules::Stands)>),
@@ -330,7 +330,7 @@ pub struct Raids {
     stray: Option<f32>,
     prompt: Option<String>,
     /// What's on just now, and the page for choosing where to go: which map, and as whom.
-    pub on: Option<Now>,
+    pub on: Vec<Now>,
     pub choosing: Option<(u8, rules::As)>,
     pub step: choose::Step,
     /// When you can go in as a scav, by the server's clock.
@@ -723,7 +723,7 @@ fn hear(
                 menu.touch();
             }
             Tell::On(now) => {
-                raids.on = Some(now);
+                raids.on = now;
                 if menu.screen == Screen::Online {
                     menu.touch();
                 }
