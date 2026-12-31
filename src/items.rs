@@ -213,6 +213,55 @@ pub enum ItemId {
     ShootingGlasses,
     BallisticGoggles,
     WeldGoggles,
+    // Added 26 Dec for build 33: injectors (pens.rs), and ways of seeing further (night.rs).
+    CourserPen, OxPen, ClotPen, HawkPen, MendPen, NightGoggles, FieldGlasses, TripMine,
+    // (Goods from here on: goods.rs. Co-op sends these by number, so new ones go last.)
+    Bolts, SteelPipe, Planks, Glue, Cement, Hose, WeldingRods, TapeMeasure, RatchetSet, Hacksaw, PipeWrench,
+    BoltCutters, SolderingIron, Whetstone, FileSet, Twine, GunOil, CleaningKit, AirFilter, FilterCartridge,
+    MotorOil, LampOil, Gunpowder, PowerCord, Relay, Capacitors, Fuses, SolarPanel, ElectricMotor, PowerSupply,
+    Processor, MemorySticks, CoolingFan, FlashDrive, OldCamera, HandheldGame, RadioValves, SignalCable,
+    SatPhone, ThermalCore, Syringes, SurgicalSpirit, Peroxide, TestTubes, Antibiotics, SalineBottle, Reagent,
+    Microscope, Stethoscope, Thermometer, RubberGloves, Defibrillator, XrayPlates, Towel, Bleach, WashingPowder,
+    Toothpaste, Razor, Scissors, AlarmClock, Teapot, WritingPaper, Paperback, Sugar, TeaTin, Salt, ChinaCat,
+    PlayingCards, ChessSet, VinylRecord, SilverSpoons, PearlNecklace, Brooch, Scent, EnamelEgg, OilPainting,
+    PhotoAlbum, BrassCompass, TinGlobe, PrayerBook, Censer, SurveyMap, SealedOrders, Microfilm, RubberStamp,
+    Sardines, TomatoSoup, OatBar, AppleJuice, BrownAle, Gherkins, RationPack, EnergyDrink, FishingReel, MessTin,
+    BootPolish, RailwayLamp,
+    // For the guns in armoury.rs: kit.rs.
+    Tt33, M9, Deagle, Skorpion, Mp40, Ppsh, Ump, Mp7, Thompson, Uzi,
+    Mac10, M870, M1014, Coach, Mosin, Kar98, Sv98, Sks, Garand, M14,
+    Svd, Aug, Famas, Hk416, M16, Ak15, Ak104, M249, Mg3, TtMag,
+    M9Mag, DeagleMag, SkorpionMag, Mp40Mag, PpshDrum, UmpMag, Mp7Mag, ThompsonDrum, UziMag, MacMag,
+    Sv98Mag, M14Mag, SvdMag, AugMag, FamasMag, M249Box, Mg3Drum, Ammo44, Ammo46, Ammo762x25,
+    Ammo3006, Ammo792, Ammo54R, Ammo54RAp, Ammo9Ap, Ammo9Hp, Ammo556Ap, Ammo556Hp, Ammo762x51Ap, Ammo45Ap,
+    Ammo12gFlechette, BirdcageHider, ProngHider, TankBrake, VentedBrake, LongSuppressor, WideSuppressor, QuadHandguard, SlimHandguard, HeavyBarrel,
+    LightBarrel, GasRegulator, StubbyGrip, TallGrip, FoldingGrip, MicroDot, CompactScope, HuntingScope, ScopeRail,
+    CarbineStock, HeavyStock, CollapsingStock, RailStock, RubberisedGrip, StippledGrip, MouldedGrip, ErgoGrip, ScaledGrip, RecoilPad,
+    CheekRest, QuickSling, MatchTrigger, StiffSpring, PolishedBolt, BigHandle, Magwell, GripTape, NightSights, LightHammer,
+    PistolLight,
+    // More to find: finds.rs.
+    GoldWatch, SignetRing, CarriageClock, BronzeLion, ChinaVase, CigaretteCase, Decanter, FirstEdition, CarvedOwl,
+    SilverTeapot, Banknotes, BearerBonds, WoodenHorse, OperaGlasses, Violin, BottledShip, FountainPen, FlightRecorder, RadarTile,
+    ImageTube, GasAnalyser, BrokenScreen, PlugAdaptor, StrongMagnet, UvLamp, LithiumCell, HeatingElement, TabletComputer,
+    BodyCamera, NetworkSwitch, LockedDrive, VeinFinder, TapeRecorder, InsulatingTape, Sealant, Chain, Padlock, BallBearings,
+    AngleGrinder, SpiritLevel, FireExtinguisher, PressureGauge, Crowbar, TinSnips, Sandpaper, WoolBlanket, SewingKit, Kettle,
+    FryingPan, InsectSpray, VacuumFlask, Firelighters, Thermite, CoalSack, FuelAdditive, Candles, WaterTablets, BloodPlasma,
+    Vitamins, Ophthalmoscope, Ventilator, GreyFolder, Blueprints, IdPass, SpringSet, AramidCloth, ParachuteSilk, Noodles,
+    RyeLoaf, FarmCheese, SausageRing, PeaTin, JamJar, Moonshine, Cordial,
+    // More for guns: mods.rs.
+    ThreadCap, FlameBooster, RadialBrake, ToothBrake, TriHider, ConeHider, ChamberBrake, WedgeComp, StubSuppressor, FlowSuppressor, HexSuppressor, OffsetSuppressor,
+    PistolStub, PistolComp, DuckChoke, BreachBrake, ShotSuppressor, AngledGrip, RidgeGrip, KnobGrip, SkeletonFore, PodGrip, PanelGrip, FlaredGrip,
+    LightGuard, ShellGuard, HexGuard, TanGuard, AkRailGuard, AkSlotGuard, AkWoodGuard, SteepGrip, SlimGrip, FluteGrip, HoleGrip, WideGrip,
+    TailGrip, WoodGrip, MiniStock, RifleStock, LightStock, PrecisionStock, WireStock, TubeStock, PlankStock, ThumbholeStock, MiniDot, OpenDot,
+    BoxDot, ScoutScope, HoloMagnifier, PatrolScope, FarScope, SmallLight, BigLight, GreenLaser, ComboLight, PistolLaser, PistolCombo, MatchBarrel,
+    LinedBarrel, LowBlock, VentedTube, LightBolt, CoatedBolt, HeavyBuffer, CaptiveSpring, HairTrigger, TwoStageTrigger, LatchHandle, HookHandle, QuickRelease,
+    CompetitionWell, RubberPanels, WoodPanels, FibreSights, TallSights, BobbedHammer, GelPad, LeatherCheek, PaddedSling, SnapSling, Mag556x20, Mag556x40,
+    Mag556x60, Mag545x60, Mag762x10, Mp5Mag20, Mp5Mag50, M9Mag20, M1911Mag11, UziMag40, MacMag50, SkorpionMag30, Mp7Mag20, AugMag42,
+    SaigaMag12, SvdMag20, M14Mag10,
+    // More guns in armoury.rs.
+    Ak74, Ak101, Ak103, Ak105, Ak12, Rpk, Saiga12k, M4Cqb, M16A2, Hk417, ThompsonM1, M21, M45, Mp5Sd, Mp5k, AsVal, Svds, SawnOff, Obrez, M9130, M590, M870Short, Pb,
+    Ak101Mag, Hk417Mag, ThompsonMag,
+    P17, Scar, Vector, G36, Ax, P17Mag, ScarMag, VectorMag, G36Mag, AxMag,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -285,12 +334,12 @@ impl ItemId {
             Stechkin => d("Stechkin APS pistol", "APS", 2, 1, 1, Weapon, "9x18, 20-round magazine. A pistol with a full-auto setting."),
             M4 => d("M4A1 carbine", "M4A1", 5, 2, 1, Weapon, "5.56x45, 30-round magazine, auto and semi. American, light and very straight."),
             L85 => d("L85A2 rifle", "L85A2", 5, 2, 1, Weapon, "5.56x45, 30-round magazine, auto and semi. British. Takes the same magazines as the M4A1."),
-            No4 => d("Lee-Enfield No.4 rifle", "No.4", 6, 2, 1, Weapon, ".303, 10-round magazine, bolt action. British. One shot, one round the bolt, and it carries for ever."),
+            No4 => d("Lee-Enfield rifle", "SMLE", 6, 2, 1, Weapon, ".303, 10-round magazine, bolt action. British. One shot, one round the bolt, and it carries for ever."),
             No4Mag => d(".303 10-round magazine", "10 RD", 1, 1, 1, Magazine, ".303. For the Lee-Enfield."),
             Ammo303 => d(".303 rounds", ".303", 1, 1, 40, Ammo, "Big old rimmed rounds for the Lee-Enfield."),
             M1911 => d("M1911A1 pistol", "M1911", 2, 1, 1, Weapon, ".45 ACP, 7-round magazine. American. Seven is usually enough."),
             Mp5 => d("MP5A3 submachine gun", "MP5", 4, 2, 1, Weapon, "9x19, 30-round magazine, auto and semi. German, and as steady as they come."),
-            Sterling => d("L2A3 Sterling submachine gun", "STERLING", 4, 2, 1, Weapon, "9x19, 34-round magazine out of the side, auto and semi. British."),
+            Sterling => d("L34A1 silenced Sterling", "STERLING", 4, 2, 1, Weapon, "9x19, 34-round magazine out of the side, auto and semi. British, and silenced as it was built."),
             M4Mag => d("5.56 30-round magazine", "30 RD", 1, 2, 1, Magazine, "5.56x45. For the M4A1."),
             M1911Mag => d("M1911 7-round magazine", "7 RD", 1, 1, 1, Magazine, ".45 ACP. For the M1911A1."),
             Mp5Mag => d("MP5 30-round magazine", "30 RD", 1, 2, 1, Magazine, "9x19. For the MP5."),
@@ -416,12 +465,12 @@ impl ItemId {
             SaigaMag => "Eight shells in a fat plastic box. Load it with buckshot, or slugs, and remember which.",
             M4 => "The M4A1, shipped over by the thousand before the ports shut. It hardly climbs, it reaches further than you'd think, and it likes to be kept clean.",
             L85 => "The L85A2, the British Army's own: magazine behind the trigger, so a full-length barrel in something you can swing round a doorway. Heavy, and very straight.",
-            No4 => "The Lee-Enfield No.4. Your great-grandfather could get fifteen aimed shots off in a minute with one of these. Start with one.",
+            No4 => "The Lee-Enfield, Mark Three. Your great-grandfather could get fifteen aimed shots off in a minute with one of these. Start with one.",
             No4Mag => "Ten .303, stacked just so, so the rims don't catch.",
             Ammo303 => ".303 British. It went through two wars and most of an empire's deer.",
             M1911 => "The M1911A1. Somebody's grandfather brought it home and never mentioned it. One big slow .45 does what two nines do.",
             Mp5 => "The MP5A3, out of a police locker. It fires from a closed bolt, so the first round goes exactly where the rest will.",
-            Sterling => "The Sterling L2A3, carried by every British driver, signaller and cook for forty years. The magazine comes out of the left, so mind the door frames.",
+            Sterling => "The Sterling L34A1: the gun every British driver, signaller and cook carried for forty years, with a silencer for a barrel. You hear the bolt and not much else. The magazine comes out of the left, so mind the door frames.",
             M4Mag => "A light alloy box for thirty 5.56. Dents if you kneel on it.",
             M1911Mag => "Seven fat .45s in a single row.",
             Mp5Mag => "Thirty 9x19 in a gentle curve.",
@@ -558,7 +607,7 @@ impl ItemId {
         match self {
             GoldChain | IntelFolder | SafeKey | Rifle | RaidPack | FieldRucksack | PlateCarrier | ArmorCarrier | AssaultHelmet | Ak74m | M4 | L85 | No4 | Ammo303 | Ammo556 | Rpk74 | Saiga12 | Vss | Slr | Ammo762x51 | SlrMag30 | Ammo9x39 | SurgicalKit | Adrenaline | Ammo762Ap | Ammo545Ap | Suppressor762 | Suppressor545 | PrismSight | LongScope | Mag762x45 | Mag545x45 | VssMag20 | RailHandguard => Rarity::Rare,
             Wristwatch | FuelCan | ChemistKey | CrateKey | CircuitBoard | Pistol | Medkit | HikingPack | ChestRig | Ammo762 | AssaultPack | DuffelBag | TacticalVest | SteelHelmet | CompositeHelmet | RailCover | BlackFurniture | Aks74u | M1911 | Mp5 | Sterling | M4Mag | No4Mag | M1911Mag | Mp5Mag | SterlingMag | Ammo45 | Vityaz | Stechkin | SaigaMag | VityazMag | StechkinMag | Mr133 | Ammo545 | ClottingGauze | SalineDrip | Painkillers | Ammo12gSlug | SuppressorPistol | MuzzleBrake | Choke | Foregrip | SideRail | RedDot | HoloSight | Brake556 | Bipod | HandStop | RubberGrip | FoldingStock | PolymerMag | ShellTube | WeaponLight | LaserSight | FragGrenade | SmokeGrenade => Rarity::Uncommon,
-            other => if let Some(w) = crate::gear::find(other) { w.rarity() } else if crate::goods::GOODS.iter().any(|g| g.id == other) { crate::goods::find(other).rarity() } else { Rarity::Common },
+            other => if let Some(w) = crate::gear::find(other) { w.rarity() } else if crate::goods::knows(other) { crate::goods::find(other).rarity() } else { Rarity::Common },
         }
     }
 
@@ -853,17 +902,13 @@ impl ItemId {
             ItemId::Mr133 => Some((6, ItemId::Ammo12g)),
             ItemId::Rpk74 => Some((45, ItemId::Ammo545)),
             ItemId::Saiga12 => Some((8, ItemId::Ammo12g)),
-            ItemId::Vityaz | ItemId::Mp5 => Some((30, ItemId::Ammo9)),
+            ItemId::Vityaz => Some((30, ItemId::Ammo9)),
             ItemId::L85 => Some((30, ItemId::Ammo556)),
-            ItemId::No4 => Some((10, ItemId::Ammo303)),
-            ItemId::M4 => Some((30, ItemId::Ammo556)),
-            ItemId::M1911 => Some((7, ItemId::Ammo45)),
-            ItemId::Sterling => Some((34, ItemId::Ammo9)),
             ItemId::Stechkin => Some((20, ItemId::Ammo9x18)),
             ItemId::Vss => Some((10, ItemId::Ammo9x39)),
             ItemId::Slr => Some((20, ItemId::Ammo762x51)),
             ItemId::Makarov => Some((8, ItemId::Ammo9x18)),
-            _ => None,
+            _ => crate::armoury::find(self).map(|g| (g.holds, g.rounds[0])),
         }
     }
 
@@ -873,15 +918,14 @@ impl ItemId {
         match self {
             Rifle | MagAkm | PolymerMag | Mag762x45 => &[Ammo762, Ammo762Ap],
             Ak74m | Aks74u | Rpk74 | Mag545x30 | Mag545x45 => &[Ammo545, Ammo545Ap],
-            Mr133 | Saiga12 | SaigaMag => &[Ammo12g, Ammo12gSlug],
+            Mr133 | Saiga12 | SaigaMag => &[Ammo12g, Ammo12gSlug, Ammo12gFlechette],
             Vss | VssMag10 | VssMag20 => &[Ammo9x39],
-            Slr | SlrMag20 | SlrMag30 => &[Ammo762x51],
-            Pistol | PistolMag | Vityaz | VityazMag | Mp5 | Mp5Mag | Sterling | SterlingMag => &[Ammo9],
-            M4 | M4Mag | L85 => &[Ammo556],
-            No4 | No4Mag => &[Ammo303],
-            M1911 | M1911Mag => &[Ammo45],
+            Slr | SlrMag20 | SlrMag30 => &[Ammo762x51, Ammo762x51Ap],
+            Pistol | PistolMag | Vityaz | VityazMag => &[Ammo9, Ammo9Ap, Ammo9Hp],
+            M4Mag | L85 => &[Ammo556, Ammo556Ap, Ammo556Hp],
             Makarov | MakarovMag | Stechkin | StechkinMag => &[Ammo9x18],
-            _ => &[],
+            _ if crate::mods::usual(self) != self => crate::mods::usual(self).rounds(),
+            _ => crate::armoury::find(self).or_else(|| crate::armoury::magazine_of(self)).map_or(&[], |g| g.rounds),
         }
     }
 
@@ -897,17 +941,23 @@ impl ItemId {
 
     /// Rifles and shotguns: they go in the primary and secondary slots.
     pub fn is_long_gun(self) -> bool {
-        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr | ItemId::Rpk74 | ItemId::Saiga12 | ItemId::Vityaz | ItemId::M4 | ItemId::L85 | ItemId::No4 | ItemId::Mp5 | ItemId::Sterling)
+        matches!(self, ItemId::Rifle | ItemId::Ak74m | ItemId::Aks74u | ItemId::Mr133 | ItemId::Vss | ItemId::Slr | ItemId::Rpk74 | ItemId::Saiga12 | ItemId::Vityaz | ItemId::L85) || crate::armoury::find(self).is_some_and(|g| !g.pistol())
     }
 
     /// Pistols: they go in the sidearm slot.
     pub fn is_handgun(self) -> bool {
-        matches!(self, ItemId::Pistol | ItemId::Makarov | ItemId::Stechkin | ItemId::M1911)
+        matches!(self, ItemId::Pistol | ItemId::Makarov | ItemId::Stechkin) || crate::armoury::find(self).is_some_and(|g| g.pistol())
     }
 }
 
 /// Every gun, for "fits" lists on ammunition.
-pub const GUNS: [ItemId; 18] = [ItemId::L85, ItemId::No4, ItemId::Rifle, ItemId::Ak74m, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Aks74u, ItemId::Vityaz, ItemId::Slr, ItemId::Vss, ItemId::Mr133, ItemId::Saiga12, ItemId::Pistol, ItemId::Makarov, ItemId::Stechkin];
+#[rustfmt::skip]
+pub const GUNS: [ItemId; 75] = [
+    ItemId::L85, ItemId::No4, ItemId::Rifle, ItemId::Ak74m, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Aks74u, ItemId::Vityaz, ItemId::Slr, ItemId::Vss, ItemId::Mr133, ItemId::Saiga12, ItemId::Pistol, ItemId::Makarov, ItemId::Stechkin,
+    ItemId::Tt33, ItemId::M9, ItemId::Deagle, ItemId::Skorpion, ItemId::Mp40, ItemId::Ppsh, ItemId::Ump, ItemId::Mp7, ItemId::Thompson, ItemId::Uzi, ItemId::Mac10, ItemId::M870, ItemId::M1014, ItemId::Coach, ItemId::Mosin, ItemId::Kar98, ItemId::Sv98, ItemId::Sks, ItemId::Garand, ItemId::M14, ItemId::Svd, ItemId::Aug, ItemId::Famas, ItemId::Hk416, ItemId::M16, ItemId::Ak15, ItemId::Ak104, ItemId::M249, ItemId::Mg3,
+    ItemId::Ak74, ItemId::Ak101, ItemId::Ak103, ItemId::Ak105, ItemId::Ak12, ItemId::Rpk, ItemId::Saiga12k, ItemId::M4Cqb, ItemId::M16A2, ItemId::Hk417, ItemId::ThompsonM1, ItemId::M21, ItemId::M45, ItemId::Mp5Sd, ItemId::Mp5k, ItemId::AsVal, ItemId::Svds, ItemId::SawnOff, ItemId::Obrez, ItemId::M9130, ItemId::M590, ItemId::M870Short, ItemId::Pb,
+    ItemId::P17, ItemId::Scar, ItemId::Vector, ItemId::G36, ItemId::Ax,
+];
 
 static NEXT_UID: AtomicU32 = AtomicU32::new(1);
 
@@ -1257,7 +1307,7 @@ pub enum GridRef {
 
 /// Equipment slots on the character, Tarkov-style: weapons and harvesting tools worn ready to
 /// draw (number keys), not packed in a grid.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Slot {
     Primary,
     Secondary,
@@ -1720,10 +1770,12 @@ impl Inventory {
         grids.into_iter().find_map(|g| g.find_mut(uid))
     }
 
-    /// Everything carried that has seen better days, worn things first, with what mending takes.
+    /// Everything carried that has seen better days, worn things first, with what mending takes:
+    /// half the metal, with a socket set or a roll of files to do it properly.
     pub fn repairs(&self) -> Vec<(&Item, Vec<(ItemId, u16)>)> {
+        let handy = self.count(RatchetSet) + self.count(FileSet) > 0;
         let worn = self.slots.iter().flatten().chain([&self.rig, &self.backpack].into_iter().flatten().map(|(i, _)| i));
-        worn.chain(self.grids().flat_map(|g| g.items.iter()).map(|p| &p.item)).filter_map(|i| repair_cost(i).map(|c| (i, c))).collect()
+        worn.chain(self.grids().flat_map(|g| g.items.iter()).map(|p| &p.item)).filter_map(|i| repair_cost(i).map(|c| (i, c.into_iter().map(|(id, n)| (id, if id == MetalParts && handy { n.div_ceil(2) } else { n })).collect()))).collect()
     }
 
     /// One fewer of the item `uid` in the grids, gone when it was the last.
@@ -1924,6 +1976,47 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: FaceGuard, qty: 1, needs: &[(MetalParts, 12), (Cloth, 1)], station: Station::Workbench },
     Recipe { out: Pistol, qty: 1, needs: &[(MetalParts, 12), (Wood, 4)], station: Station::Workbench },
     Recipe { out: Rifle, qty: 1, needs: &[(MetalParts, 25), (Wood, 10)], station: Station::Workbench },
+    // Out of what turns up in cupboards and garages (goods.rs).
+    Recipe { out: MetalParts, qty: 5, needs: &[(SteelPipe, 1)], station: Station::Workbench },
+    Recipe { out: MetalParts, qty: 3, needs: &[(Bolts, 4)], station: Station::Hand },
+    Recipe { out: Wood, qty: 20, needs: &[(Planks, 1)], station: Station::Hand },
+    Recipe { out: CircuitBoard, qty: 1, needs: &[(Capacitors, 2), (Relay, 1), (CopperWire, 1)], station: Station::Workbench },
+    Recipe { out: Ammo9, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 4)], station: Station::Workbench },
+    Recipe { out: Ammo545, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: Ammo762, qty: 40, needs: &[(Gunpowder, 1), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: Ammo12g, qty: 20, needs: &[(Gunpowder, 1), (MetalParts, 4), (Cloth, 1)], station: Station::Workbench },
+    Recipe { out: ClottingGauze, qty: 2, needs: &[(Cloth, 2), (Peroxide, 1)], station: Station::Hand },
+    Recipe { out: SalineDrip, qty: 1, needs: &[(SalineBottle, 1), (Syringes, 1)], station: Station::Hand },
+    Recipe { out: SurgicalKit, qty: 1, needs: &[(Scissors, 1), (SurgicalSpirit, 1), (Syringes, 2), (RubberGloves, 1), (Bandage, 2)], station: Station::Workbench },
+    Recipe { out: TripMine, qty: 1, needs: &[(FragGrenade, 1), (Twine, 1)], station: Station::Hand },
+    Recipe { out: FuelCan, qty: 1, needs: &[(LampOil, 1), (MotorOil, 1)], station: Station::Workbench },
+    Recipe { out: WaterFilter, qty: 1, needs: &[(FilterCartridge, 1), (Hose, 1), (Cloth, 1)], station: Station::Workbench },
+    Recipe { out: Respirator, qty: 1, needs: &[(FilterCartridge, 1), (Cloth, 2), (Glue, 1)], station: Station::Workbench },
+    Recipe { out: Jerky, qty: 3, needs: &[(CannedStew, 1), (Salt, 1)], station: Station::Fire },
+    Recipe { out: HotStew, qty: 1, needs: &[(TomatoSoup, 1)], station: Station::Fire },
+    Recipe { out: Cloth, qty: 5, needs: &[(Towel, 1)], station: Station::Hand },
+    Recipe { out: Stone, qty: 80, needs: &[(Cement, 1), (LakeWater, 1)], station: Station::Hand },
+    Recipe { out: CopperWire, qty: 1, needs: &[(PowerCord, 2)], station: Station::Hand },
+    Recipe { out: Batteries, qty: 2, needs: &[(CoolingFan, 1), (Fuses, 1)], station: Station::Workbench },
+    Recipe { out: CircuitBoard, qty: 2, needs: &[(PowerSupply, 1)], station: Station::Workbench },
+    Recipe { out: CircuitBoard, qty: 3, needs: &[(MemorySticks, 1), (HandheldGame, 1)], station: Station::Workbench },
+    Recipe { out: PowerCell, qty: 1, needs: &[(CarBattery, 1), (SolarPanel, 1), (PowerCord, 1)], station: Station::Workbench },
+    Recipe { out: HandRadio, qty: 1, needs: &[(RadioValves, 1), (Relay, 1), (Batteries, 1)], station: Station::Workbench },
+    Recipe { out: PatrolHeadset, qty: 1, needs: &[(HandRadio, 1), (SignalCable, 1)], station: Station::Workbench },
+    Recipe { out: WeaponLight, qty: 1, needs: &[(LightBulbs, 1), (Batteries, 2), (MetalParts, 6), (Glue, 1)], station: Station::Workbench },
+    Recipe { out: RedDot, qty: 1, needs: &[(OldCamera, 1), (Glue, 1), (Batteries, 1)], station: Station::Workbench },
+    Recipe { out: HoloSight, qty: 1, needs: &[(OldCamera, 1), (CircuitBoard, 1), (Batteries, 1)], station: Station::Workbench },
+    Recipe { out: PrismSight, qty: 1, needs: &[(Microscope, 1), (MetalParts, 6)], station: Station::Workbench },
+    Recipe { out: NightGoggles, qty: 1, needs: &[(ThermalCore, 1), (Batteries, 2)], station: Station::Workbench },
+    Recipe { out: Suppressor545, qty: 1, needs: &[(AirFilter, 1), (SteelPipe, 1), (WeldingRods, 2)], station: Station::Workbench },
+    Recipe { out: Suppressor762, qty: 1, needs: &[(AirFilter, 1), (SteelPipe, 1), (WeldingRods, 2), (MetalParts, 4)], station: Station::Workbench },
+    Recipe { out: GunOil, qty: 1, needs: &[(MotorOil, 1)], station: Station::Hand },
+    Recipe { out: CleaningKit, qty: 1, needs: &[(GunOil, 1), (Toothpaste, 1), (Cloth, 2), (Twine, 1)], station: Station::Hand },
+    Recipe { out: Medkit, qty: 1, needs: &[(SurgicalSpirit, 1), (Bandage, 2)], station: Station::Hand },
+    Recipe { out: Adrenaline, qty: 1, needs: &[(Syringes, 1), (EnergyDrink, 2)], station: Station::Workbench },
+    Recipe { out: MendPen, qty: 1, needs: &[(Reagent, 1), (Antibiotics, 1), (Syringes, 1)], station: Station::Workbench },
+    Recipe { out: ClotPen, qty: 1, needs: &[(Reagent, 1), (ClottingGauze, 1), (Syringes, 1)], station: Station::Workbench },
+    Recipe { out: Fertiliser, qty: 1, needs: &[(WashingPowder, 1), (Potatoes, 4)], station: Station::Hand },
 ];
 
 impl Recipe {
@@ -1989,6 +2082,12 @@ pub fn roll_loot(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
 
 /// The same, in territory `land`: the keys in it are mostly for there.
 pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::Rng) -> Vec<Item> {
+    let mut out = usual_loot(kind, land, rng);
+    out.extend(crate::kit::more(kind, rng));
+    out
+}
+
+fn usual_loot(kind: LootTable, land: Option<usize>, rng: &mut impl rand::Rng) -> Vec<Item> {
     let mut out = Vec::new();
     let notes: u16 = rng.random_range(40..260);
     // Guns turn up worn, more or less.
@@ -2259,6 +2358,129 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
             maybe(0.06, Item::new(GoldChain, 1), &mut out);
             maybe(0.3, Item::new(Crackers, 1), &mut out);
         }
+        LootTable::Kitchen => {
+            maybe(0.45, Item::new(CannedStew, 1), &mut out);
+            maybe(0.35, Item::new(Crackers, 2), &mut out);
+            maybe(0.3, Item::new(Water, 1), &mut out);
+            maybe(0.12, Item::new(Batteries, 2), &mut out);
+            maybe(0.05, Item::new(Cash, 20), &mut out);
+        }
+        LootTable::Fridge => {
+            maybe(0.55, Item::new(Water, 1), &mut out);
+            maybe(0.25, Item::new(Water, 1), &mut out);
+            maybe(0.1, Item::new(CannedStew, 1), &mut out);
+        }
+        LootTable::Bedroom => {
+            maybe(0.5, Item::new(Cloth, 4), &mut out);
+            maybe(0.35, Item::new(Cash, 40), &mut out);
+            maybe(0.12, Item::new(Wristwatch, 1), &mut out);
+            maybe(0.07, Item::new(GoldChain, 1), &mut out);
+            maybe(0.2, Item::new(Painkillers, 1), &mut out);
+            maybe(0.05, worn(Makarov, 4), &mut out);
+        }
+        LootTable::Bookcase => {
+            maybe(0.12, Item::new(Cash, 30), &mut out);
+            maybe(0.03, Item::new(SafeKey, 1), &mut out);
+            maybe(0.05, Item::new(IntelFolder, 1), &mut out);
+        }
+        LootTable::Office => {
+            maybe(0.05, Item::new(ChemistKey, 1), &mut out);
+            maybe(0.07, Item::new(SafeKey, 1), &mut out);
+            maybe(0.35, Item::new(Cash, 30), &mut out);
+            maybe(0.3, Item::new(Batteries, 2), &mut out);
+            maybe(0.25, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.1, Item::new(IntelFolder, 1), &mut out);
+            maybe(0.25, Item::new(Crackers, 1), &mut out);
+        }
+        LootTable::Computer => {
+            maybe(0.4, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.25, Item::new(CopperWire, 1), &mut out);
+            maybe(0.03, Item::new(IntelFolder, 1), &mut out);
+        }
+        LootTable::Gaming => {
+            maybe(0.35, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.2, Item::new(CopperWire, 1), &mut out);
+        }
+        LootTable::Servers => {
+            maybe(0.6, Item::new(CircuitBoard, 2), &mut out);
+            maybe(0.5, Item::new(CopperWire, 2), &mut out);
+            maybe(0.08, Item::new(IntelFolder, 1), &mut out);
+        }
+        LootTable::Classroom => {
+            maybe(0.3, Item::new(Batteries, 2), &mut out);
+            maybe(0.3, Item::new(Crackers, 1), &mut out);
+            maybe(0.2, Item::new(Bandage, 1), &mut out);
+            maybe(0.15, Item::new(Cash, 15), &mut out);
+        }
+        LootTable::Laboratory => {
+            maybe(0.5, Item::new(Bandage, 3), &mut out);
+            maybe(0.35, Item::new(ClottingGauze, 1), &mut out);
+            maybe(0.4, Item::new(SalineDrip, 1), &mut out);
+            maybe(0.3, Item::new(SurgicalKit, 1), &mut out);
+            maybe(0.25, Item::new(Adrenaline, 1), &mut out);
+            maybe(0.4, Item::new(Painkillers, 1), &mut out);
+        }
+        LootTable::Locker => {
+            maybe(0.4, Item::new(Cloth, 4), &mut out);
+            maybe(0.3, Item::new(Bandage, 2), &mut out);
+            maybe(0.25, Item::new(Cash, 40), &mut out);
+            maybe(0.3, Item::new(Ammo545, 30), &mut out);
+            maybe(0.2, Item::new(Mag545x30, 1), &mut out);
+            maybe(0.15, Item::new(ChestRig, 1), &mut out);
+            maybe(0.1, Item::new(AssaultPack, 1), &mut out);
+            maybe(0.05, Item::new(CrateKey, 1), &mut out);
+        }
+        LootTable::Evidence => {
+            maybe(0.5, Item::new(Cash, notes), &mut out);
+            maybe(0.3, worn(Pistol, 0), &mut out);
+            maybe(0.2, worn(Makarov, 0), &mut out);
+            maybe(0.1, worn(M1911, 0), &mut out);
+            maybe(0.12, worn(Mr133, 0), &mut out);
+            maybe(0.4, Item::new(Ammo9, 20), &mut out);
+            maybe(0.25, Item::new(Ammo9x18, 16), &mut out);
+            maybe(0.2, Item::new(GoldChain, 1), &mut out);
+            maybe(0.2, Item::new(IntelFolder, 1), &mut out);
+        }
+        LootTable::Church => {
+            maybe(0.4, Item::new(Cash, 60), &mut out);
+            maybe(0.5, Item::new(Cloth, 4), &mut out);
+            maybe(0.05, Item::new(GoldChain, 1), &mut out);
+        }
+        LootTable::Bin => {
+            maybe(0.35, Item::new(Cloth, 2), &mut out);
+            maybe(0.3, Item::new(MetalParts, 2), &mut out);
+            maybe(0.15, Item::new(Water, 1), &mut out);
+            maybe(0.15, Item::new(Crackers, 1), &mut out);
+            maybe(0.1, Item::new(CannedStew, 1), &mut out);
+            maybe(0.1, Item::new(Batteries, 1), &mut out);
+            maybe(0.04, Item::new(CrateKey, 1), &mut out);
+            maybe(0.04, Item::new(ChemistKey, 1), &mut out);
+        }
+        LootTable::Boot => {
+            maybe(0.4, Item::new(MetalParts, 4), &mut out);
+            maybe(0.35, Item::new(Water, 1), &mut out);
+            maybe(0.25, Item::new(CannedStew, 1), &mut out);
+            maybe(0.3, Item::new(Cloth, 4), &mut out);
+            maybe(0.3, Item::new(Bandage, 2), &mut out);
+            maybe(0.08, Item::new(Medkit, 1), &mut out);
+            maybe(0.15, Item::new(FuelCan, 1), &mut out);
+            maybe(0.2, Item::new(Ammo9, 15), &mut out);
+            maybe(0.12, Item::new(HikingPack, 1), &mut out);
+            maybe(0.08, Item::new(DuffelBag, 1), &mut out);
+            maybe(0.1, Item::new(Hatchet, 1), &mut out);
+        }
+        LootTable::Cargo => {
+            maybe(0.6, Item::new(MetalParts, 8), &mut out);
+            maybe(0.4, Item::new(Cloth, 6), &mut out);
+            maybe(0.3, Item::new(CannedStew, 2), &mut out);
+            maybe(0.25, Item::new(Batteries, 4), &mut out);
+            maybe(0.25, Item::new(CircuitBoard, 1), &mut out);
+            maybe(0.15, Item::new(FuelCan, 1), &mut out);
+            maybe(0.15, Item::new(Medkit, 1), &mut out);
+            maybe(0.2, Item::new(Ammo12g, 12), &mut out);
+        }
+        // (Only what `goods::more` has for them.)
+        LootTable::OnDesk | LootTable::OnTable | LootTable::OnBench | LootTable::OnMantel | LootTable::OnBedside | LootTable::OnCounter | LootTable::OnAltar | LootTable::OnBunk => {}
     }
     // Gun parts turn up where guns and tools do, and some guns come with parts already on them.
     let mut p: f32 = match kind {
@@ -2267,7 +2489,7 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
         LootTable::Safe => 0.7,
         LootTable::Marked => 0.95,
         LootTable::Locked => 0.3,
-        LootTable::Tools | LootTable::Industrial => 0.2,
+        LootTable::Tools | LootTable::Industrial | LootTable::Evidence | LootTable::Locker => 0.2,
         LootTable::Scav => 0.12,
         _ => 0.0,
     };
@@ -2277,6 +2499,14 @@ pub fn roll_loot_in(kind: LootTable, land: Option<usize>, rng: &mut impl rand::R
     }
     out.extend(crate::goods::more(kind, land, rng));
     out.extend(crate::gear::found(kind, rng).map(|id| Item::new(id, 1)));
+    // Now and then somebody's been here first; and now and then nobody ever has.
+    if land.is_some() && kind.ordinary() {
+        match rng.random::<f32>() {
+            p if p < 0.09 => out.truncate(rng.random_range(0..2)),
+            p if p > 0.93 => (0..2).for_each(|_| out.extend(crate::goods::more(kind, land, rng))),
+            _ => {}
+        }
+    }
     for it in &mut out {
         it.mods = crate::guns::random_parts(it.id, 0.3, rng);
     }
@@ -2323,13 +2553,59 @@ pub enum LootTable {
     Locked,
     /// Jerrycans standing about in garages: some still have something in them.
     Fuel,
+    /// Cupboards over a sink: tins, tea, and what cleans the floor.
+    Kitchen,
+    /// Cold once: things to drink, mostly.
+    Fridge,
+    /// Chests of drawers by a bed: what people didn't leave out.
+    Bedroom,
+    /// Books, records and games.
+    Bookcase,
+    /// Council desks and filing cabinets: paper, and what was kept on discs.
+    Office,
+    /// What's inside an office computer.
+    Computer,
+    /// And inside one somebody saved up for.
+    Gaming,
+    /// A rack of servers.
+    Servers,
+    /// A teacher's desk, with what was taken off the class.
+    Classroom,
+    /// The cupboard the nurses had to sign for.
+    Laboratory,
+    /// A soldier's own things.
+    Locker,
+    /// What the police took off people.
+    Evidence,
+    /// A vestry sideboard.
+    Church,
+    /// What people threw away.
+    Bin,
+    /// The backs of cars.
+    Boot,
+    /// Crates and boxes on their way somewhere, by boat or by rail.
+    Cargo,
+    // Out on top of things, one at a time (`lying`).
+    OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk,
 }
 
 impl LootTable {
-    #[cfg(test)]
-    pub const ALL: [LootTable; 17] = {
+    /// Not in anything: something left out on a desk, a table or a bench. One thing or nothing.
+    pub fn lying(self) -> bool {
         use LootTable::*;
-        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel]
+        matches!(self, OnDesk | OnTable | OnBench | OnMantel | OnBedside | OnCounter | OnAltar | OnBunk)
+    }
+
+    /// Something anyone might have been through, or missed. (Not what's locked up or in somebody's
+    /// pockets.)
+    fn ordinary(self) -> bool {
+        use LootTable::*;
+        !self.lying() && !matches!(self, Safe | Marked | Locked | Fuel | Till | Scav | Bin | Laboratory)
+    }
+
+    pub const ALL: [LootTable; 41] = {
+        use LootTable::*;
+        [Military, Civilian, Scav, Medical, Industrial, Till, Desk, Groceries, MedCabinet, Tools, Wardrobe, Suitcase, Stash, Safe, Marked, Locked, Fuel, Kitchen, Fridge, Bedroom, Bookcase, Office, Computer, Gaming, Servers, Classroom, Laboratory, Locker, Evidence, Church, Bin, Boot, Cargo, OnDesk, OnTable, OnBench, OnMantel, OnBedside, OnCounter, OnAltar, OnBunk]
     };
 }
 
@@ -2443,6 +2719,20 @@ mod tests {
         let w0 = inv.weight();
         inv.unequip(Slot::Primary);
         assert!(inv.weight() < w0);
+    }
+
+    #[test]
+    fn whatever_you_make_fits_in_your_hand_and_makes_nobody_rich() {
+        for r in RECIPES {
+            assert!(r.qty >= 1 && r.qty <= r.out.def().stack, "{} of {:?} is more than a stack", r.qty, r.out);
+            assert!(r.needs.iter().all(|(id, n)| *id != r.out && *n > 0 && *n as u32 <= id.def().stack as u32 * 8), "{:?}", r.out);
+        }
+        // Bought at the worst price and sold at the best, out of what turns up in cupboards.
+        let first = RECIPES.iter().position(|r| r.out == HotStew && r.needs[0].0 == TomatoSoup).unwrap();
+        for r in &RECIPES[first..] {
+            let (cost, worth) = (r.needs.iter().map(|(i, n)| i.value() * *n as u32).sum::<u32>() as f32, (r.out.value() * r.qty as u32) as f32);
+            assert!(worth * 0.85 <= cost * 1.25 && worth >= cost * 0.25, "{:?} is worth {worth} and costs {cost}", r.out);
+        }
     }
 
     #[test]

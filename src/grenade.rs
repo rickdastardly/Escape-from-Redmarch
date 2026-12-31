@@ -49,6 +49,13 @@ pub struct Live {
     show: bool,
 }
 
+impl Live {
+    /// You threw it.
+    pub fn mine(&self) -> bool {
+        self.by_player
+    }
+}
+
 /// Smoke hanging about. Nobody sees through the middle of it.
 #[derive(Component)]
 pub struct Cloud {
@@ -249,7 +256,7 @@ fn fly(
     mut live: Query<(Entity, &mut Live, &mut Transform), (Without<Scav>, Without<Player>)>,
     mut scavs: Query<(&Transform, &mut Scav), Without<Player>>,
     mut players: Query<(&mut Player, &Transform)>,
-    (fx, world, mut mats): (Res<FxAssets>, Res<WorldAssets>, ResMut<Assets<FireMaterial>>),
+    (fx, world, mut mats, mode): (Res<FxAssets>, Res<WorldAssets>, ResMut<Assets<FireMaterial>>, Res<UiMode>),
     mut rng: ResMut<WorldRng>,
     (mut hurt, mut breaks, mut shots, mut sfx): (MessageWriter<Damage>, MessageWriter<StructureDamage>, MessageWriter<Gunshot>, MessageWriter<Sfx>),
 ) {
@@ -312,6 +319,9 @@ fn fly(
                 hurt.write(Damage { part, amount: dmg, pen: 16.0, from: at });
             }
             p.shake = p.shake.max((1.25 - d / 32.0).max(0.0));
+            if *mode == UiMode::Play {
+                p.dazed = p.dazed.max(crate::daze::by_blast(d, harm > 0.0) * p.knack.shaken.max(0.5));
+            }
         }
         for c in colliders.near(at.xz(), 4.0) {
             if !g.show && matches!(c.kind, ColKind::Structure | ColKind::Rampart) {

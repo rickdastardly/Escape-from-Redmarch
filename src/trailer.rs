@@ -235,6 +235,19 @@ struct Foe {
     /// What he carries, instead of whatever he'd have picked up.
     #[serde(default)]
     gun: Option<ItemId>,
+    /// One of the city chiefs (which of `chiefs::CHIEFS`), in all they wear.
+    #[serde(default)]
+    chief: Option<u8>,
+    /// Fighting, he keeps within this many metres of where he's put, so the camera doesn't lose him.
+    #[serde(default)]
+    leash: Option<f32>,
+    /// What they're passing the time with, and which way they face at it.
+    #[serde(default)]
+    act: Option<(crate::campworks::Act, f32)>,
+    /// The saved frames he's hit on, by rounds from where the player's standing (0 for none). The
+    /// last of them is the end of him.
+    #[serde(default)]
+    hit: [u32; 4],
 }
 
 fn whole() -> f32 {
@@ -287,6 +300,10 @@ struct Plan {
     /// Saved frames with W held (0 = from the start of the warm-up).
     #[serde(default)]
     walk: Option<(u32, u32)>,
+    /// First person: keys held down between these saved frames (0 = from the start of the warm-up),
+    /// to step, lean, crouch and run with.
+    #[serde(default)]
+    hold: Vec<(crate::settings::Action, u32, u32)>,
     /// Build mode: place a foundation on these saved frames.
     #[serde(default)]
     build: Vec<u32>,
@@ -307,6 +324,9 @@ struct Plan {
     parts: Vec<ItemId>,
     #[serde(default)]
     lobs: Vec<Lob>,
+    /// Sandbags stacked where these are, and which way round (0 is lengthways along x).
+    #[serde(default)]
+    bags: Vec<(Vec2, f32)>,
     /// The gun is dry by this saved frame, and R is pressed.
     #[serde(default)]
     reload: Option<u32>,
@@ -342,6 +362,21 @@ struct Plan {
     /// across (z) something turned this far from east towards south: a town's streets, say.
     #[serde(default)]
     from: Option<(Vec2, f32)>,
+    /// Night goggles on your head, swung down on this saved frame (0 has them down already).
+    #[serde(default)]
+    goggles: Option<u32>,
+    /// Field glasses up from this saved frame to that one.
+    #[serde(default)]
+    glasses: Option<(u32, u32)>,
+    /// Tripwires of yours: where, and which way round.
+    #[serde(default)]
+    wires: Vec<(Vec2, f32)>,
+    /// The journal's page of skills is open, and they climb as it runs.
+    #[serde(default)]
+    skills: bool,
+    /// Working out on one of these, stood at `camp`. (`fire` is when you put your back into it.)
+    #[serde(default)]
+    gym: Option<building::Piece>,
 }
 
 impl Plan {
@@ -371,6 +406,15 @@ impl Plan {
         // (Where the scavs are is counted from the camp already, so these only turn.)
         for p in self.foes.iter_mut().flat_map(|f| [Some(&mut f.at), f.goal.as_mut()]).flatten() {
             *p = Vec2::from_angle(turn).rotate(*p);
+        }
+        for (at, yaw) in &mut self.wires {
+            (*at, *yaw) = (f.out(*at), *yaw - turn);
+        }
+        for (at, yaw) in &mut self.bags {
+            (*at, *yaw) = (f.out(*at), *yaw - turn);
+        }
+        for (_, yaw) in self.foes.iter_mut().filter_map(|f| f.act.as_mut()) {
+            *yaw -= turn;
         }
         self
     }
@@ -420,6 +464,8 @@ struct Trailer {
     cast: bool,
     /// How many shots have had their scenery arrive.
     settled: usize,
+    /// Frames since the one you are aiming at last showed himself.
+    unseen: u32,
 }
 
 pub struct TrailerPlugin;
@@ -433,10 +479,14 @@ impl Plugin for TrailerPlugin {
         let shots: Vec<usize> = if want.trim() == "all" { (0..plans().len()).collect() } else { want.split(',').filter_map(|w| plans().iter().position(|p| p.name == w.trim().split(':').next().unwrap_or_default())).collect() };
         let out = std::env::var("HOLDOUT_TRAILER_OUT").unwrap_or_else(|_| "footage".into());
         info!("trailer: filming {:?} into {out}", shots.iter().map(|&i| &plans()[i].name).collect::<Vec<_>>());
+        // (There's a fight filmed on the shelter's own doorstep, where there never is one in the game.)
+        app.insert_resource(crate::haven::Haven(Vec2::splat(1.0e6)));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps())))
-            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0 })
+            .insert_resource(Trailer { out, shots, cur: 0, frame: 0, k: 0, staged: false, foes: Vec::new(), target: None, base_yaw: 0.0, loot_target: None, done_at: None, last: None, holding: false, raising: false, cast: false, settled: 0, unseen: 0 })
             .add_systems(Update, hold_still.before(direct))
             .add_systems(Update, direct.before(crate::player::look).before(crate::weapons::aim_and_fire).before(crate::building::place))
+            .add_systems(Update, open_fire.after(direct))
+            .add_systems(Update, better_yourself.after(direct).before(crate::player::look))
             .add_systems(Update, drive_pickup.after(direct).before(crate::player::look))
             .add_systems(Update, frame_camera.after(crate::player::camera_motion).after(crate::weapons::aim_and_fire))
             // (After everything that builds panels, or a new one shows for a single frame.)
@@ -444,6 +494,28 @@ impl Plugin for TrailerPlugin {
             .add_systems(Update, (clear_camera_path, rest_camera.after(direct)))
             .add_systems(Update, letterbox.run_if(wide))
             .add_systems(Last, write_shots);
+    }
+}
+
+/// Rounds for the ones who are to be hit on cue, when the camera isn't behind the gun.
+fn open_fire(mut commands: Commands, st: Res<Trailer>, fx: Option<Res<crate::weapons::FxAssets>>, me: Query<&Transform, (With<Player>, Without<Scav>)>, mut scavs: Query<(&Transform, &mut Scav), Without<Player>>) {
+    use crate::ballistics::{Bullet, round, spawn_bullet};
+    let (Some((_, now)), Some(fx), Ok(me)) = (st.last, fx, me.single()) else { return };
+    for (e, f) in &st.foes {
+        if now == 0 || !f.hit.contains(&now) {
+            continue;
+        }
+        let Ok((t, mut s)) = scavs.get_mut(*e) else { continue };
+        if f.hit.iter().max() == Some(&now) {
+            s.hp = s.hp.min(1.0);
+        }
+        let from = me.translation + Vec3::Y * 1.4;
+        // The middle of the chest, standing or kneeling, high and low by turns.
+        let to = t.translation + s.skull * (0.68 + 0.04 * (now % 3) as f32);
+        let r = round(ItemId::Ammo762x51);
+        let dir = (to - from).normalize();
+        spawn_bullet(&mut commands, &fx, Bullet::new(from, dir, r.speed, r, true, None), from, true);
+        log_shot("player");
     }
 }
 
@@ -520,6 +592,7 @@ fn direct(
     (mut mouse, mut keys): (ResMut<ButtonInput<MouseButton>>, ResMut<ButtonInput<KeyCode>>),
     (ba, wa, mut colliders, mut grid): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>, ResMut<Colliders>, ResMut<BaseGrid>),
     (things, mut looting, mut throws): (Query<(Entity, &GlobalTransform, &Interactable), Without<crate::locks::Locked>>, ResMut<Looting>, MessageWriter<crate::grenade::Throw>),
+    (binds, mut sight, mut wires): (Res<crate::settings::Binds>, ResMut<crate::night::Sight>, MessageWriter<crate::trips::Set>),
     (mut nodes, mut blows): (Query<(Entity, &mut crate::world::ResourceNode, &Transform, Option<&crate::world::TreeLook>), (Without<Scav>, Without<Player>, Without<crate::world::Depleted>)>, MessageWriter<crate::felling::Blow>),
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -570,6 +643,9 @@ fn direct(
                     Some(side) => crate::ai::spawn_for(&mut commands, people, &terrain, at, at, f.raid, role, side, None, f.gun, &mut rng.0),
                     None => crate::ai::spawn_armed(&mut commands, people, &terrain, at, at, f.raid, role, f.gun, &mut rng.0),
                 };
+                if let Some(n) = f.chief {
+                    crate::chiefs::dress(&mut commands, e, n);
+                }
                 if f.target {
                     st.target = Some(e);
                 }
@@ -586,6 +662,14 @@ fn direct(
                 let low = if n.kind == crate::world::NodeKind::Tree { 1.5 } else { 0.5 * t.scale.y };
                 (p.yaw, p.pitch) = look_angles(ptr.translation + Vec3::Y * STAND_EYE, t.translation + Vec3::Y * low);
                 st.base_yaw = p.yaw;
+            }
+            if let (Some(ba), Some(wa)) = (&ba, &wa) {
+                // (Two shots at one place share them.)
+                let there: Vec<Vec2> = st.shots[..st.cur].iter().flat_map(|&i| plans()[i].bags.iter().map(|b| b.0)).collect();
+                for &(at, yaw) in plan.bags.iter().filter(|b| !there.contains(&b.0)) {
+                    let piece = building::Plan { piece: building::Piece::Sandbags, pos: Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, depth: 0.0, slot: building::Slot::Free };
+                    building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, building::Make::Wood, true, None);
+                }
             }
             st.cast = true;
         }
@@ -634,7 +718,7 @@ fn direct(
         mouse.release_all();
         keys.release_all();
         st.foes.clear();
-        st.target = None;
+        (st.target, st.unseen) = (None, 0);
         st.loot_target = None;
         looting.0 = None;
         // Nobody but the shot's own scavs, who are put in once the place is up.
@@ -669,6 +753,10 @@ fn direct(
         } else {
             inv.hands = None;
         }
+        inv.slots[crate::items::Slot::Eyes.idx()] = plan.goggles.map(|_| Item::new(ItemId::NightGoggles, 1));
+        if plan.glasses.is_some() && inv.count(ItemId::FieldGlasses) == 0 {
+            let _ = inv.add(Item::new(ItemId::FieldGlasses, 1));
+        }
     }
 
     if st.k == 1 {
@@ -677,8 +765,16 @@ fn direct(
             s.hp = f.hp;
             s.mag = f.rounds.unwrap_or(s.mag);
             s.raid = f.raid;
+            s.holds = f.leash.filter(|_| f.free).map(|far| (plan.camp + f.at, far));
             s.awareness = if f.fight || f.free { 1.0 } else { 0.0 };
             s.mode = if f.fight || f.free { Mode::Engage } else { Mode::Idle };
+            if let Some((act, yaw)) = f.act {
+                s.post = Some(crate::campworks::Post { at: plan.camp + f.at, yaw, act });
+                (s.posted, s.yaw) = (true, yaw);
+            }
+        }
+        for &(at, yaw) in &plan.wires {
+            wires.write(crate::trips::Set { at: Vec3::new(at.x, terrain.height(at.x, at.y), at.y), yaw, yours: true });
         }
     }
 
@@ -686,7 +782,8 @@ fn direct(
         // However many pieces are due by this frame, less those by the last.
         let due = |k: u32| if preview() { k as usize * 100 } else { (k.saturating_sub(FORT.1 - 1) as f32 * FORT.2) as usize };
         for (piece, make) in crate::building::yard(&terrain, FORT.0).into_iter().take(due(k)).skip(due(k - 1)) {
-            crate::building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, make, true, None);
+            let e = crate::building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, piece, make, true, None);
+            commands.entity(e).insert(crate::building::JustPut::new(0.21));
         }
     }
     for l in plan.lobs.iter().filter(|l| l.k == st.k) {
@@ -700,7 +797,13 @@ fn direct(
     for (e, mut t, mut s) in &mut scavs {
         match st.foes.iter().find(|f| f.0 == e).map(|f| f.1) {
             // Left to it.
-            Some(f) if f.free => {}
+            Some(f) if f.free => {
+                // (But they've just seen you, and know what you're about.)
+                if !s.dead && f.side.is_none() && st.k <= warm(plan) {
+                    s.last_seen = Some(player_pos);
+                    s.awareness = 1.0;
+                }
+            }
             Some(f) if f.fight => {
                 if !s.dead {
                     s.mode = Mode::Engage;
@@ -709,6 +812,11 @@ fn direct(
                     // Stand and fight in the open where the shot can see them.
                     s.cover = None;
                     s.cover_t = 99.0;
+                    if let Some(far) = f.leash {
+                        let post = plan.camp + f.at;
+                        let at = post + (t.translation.xz() - post).clamp_length_max(far);
+                        (t.translation.x, t.translation.z) = (at.x, at.y);
+                    }
                 }
             }
             Some(f) if f.goal.is_some() => {
@@ -756,6 +864,13 @@ fn direct(
         _ = crate::world::harvest_hit(&mut commands, &mut colliders, &terrain, e, &mut n, t, look, Vec3::new(from.x, at.y, from.y), tool, wa, (1.0, force + 0.001), &mut rng.0);
         blows.write(crate::felling::Blow { node: e, kind: n.kind, at, normal: -dir, dir, left: (n.hp / n.max).max(0.0), theirs: false });
     }
+    sight.goggles = plan.goggles.is_some_and(|g| saved.unwrap_or(0) >= g);
+    let glasses = binds.key(crate::settings::Action::Glasses);
+    if plan.glasses.is_some_and(|(a, b)| saved.is_some_and(|k| (a..=b).contains(&k))) {
+        keys.press(glasses);
+    } else {
+        keys.release(glasses);
+    }
     if let View::Fp { ads, .. } = plan.view {
         hands.force_ads = ads;
         let eye = ptr.translation + Vec3::Y * STAND_EYE;
@@ -767,14 +882,34 @@ fn direct(
                 st.target = Some(next.0);
             }
         }
+        // Against those who fight by their own wits, whoever's showing: the nearest to where the
+        // gun already points. With nobody to shoot at, it stays where the last of them went.
+        let free = st.foes.iter().any(|f| f.1.free);
+        let shows = |e: Entity| scavs.get(e).is_ok_and(|t| !t.2.dead && t.2.sees);
+        st.unseen = if st.target.is_some_and(shows) { 0 } else { st.unseen + 1 };
+        if free && (st.unseen > 7 || !target_up) {
+            let off = |e: Entity| scavs.get(e).map_or(9.0, |t| ((look_angles(eye, t.1.translation + Vec3::Y).0 - p.yaw + PI).rem_euclid(TAU) - PI).abs());
+            if let Some(next) = st.foes.iter().map(|f| f.0).filter(|e| shows(*e)).min_by(|a, b| off(*a).total_cmp(&off(*b))) {
+                (st.target, st.unseen) = (Some(next), 0);
+            }
+        }
         if let Some(target) = st.target.and_then(|e| scavs.get(e).ok()) {
-            let (yaw, pitch) = look_angles(eye, target.1.translation + Vec3::Y * 1.3);
+            let (mut yaw, mut pitch) = look_angles(eye, target.1.translation + if free { target.2.skull * 0.76 } else { Vec3::Y * 1.3 });
             // Snap on the setup frame, then track: a swing to a new target takes a few frames.
-            let ease = if st.k == 0 { 1.0 } else { 0.3 };
+            let mut ease = if st.k == 0 { 1.0 } else { 0.3 };
+            if free {
+                // A pair of hands, not a machine: a little behind, and never quite still.
+                let t = st.k as f32 / fps() as f32;
+                yaw += 0.0035 * (t * 2.3).sin() + 0.002 * (t * 5.1 + 1.0).sin();
+                pitch += 0.003 * (t * 2.9 + 0.6).sin();
+                ease = if st.k <= 1 { 1.0 } else if st.unseen > 0 { 0.0 } else { 0.2 };
+            }
             let dy = (yaw - p.yaw + PI).rem_euclid(TAU) - PI;
             p.yaw += dy * ease;
             p.pitch += (pitch - p.pitch) * ease;
-            (p.recoil, p.recoil_hold) = (default(), Vec2::ZERO);
+            if !free {
+                (p.recoil, p.recoil_hold) = (default(), Vec2::ZERO);
+            }
         }
         // The magazine in your lap, and rounds going into it on their frames.
         if !plan.press.is_empty() {
@@ -786,7 +921,15 @@ fn direct(
                 log_shot("press");
             }
         }
-        let trigger = in_burst && (target_up || plan.foes.is_empty());
+        let trigger = in_burst && (target_up || plan.foes.is_empty()) && (!free || st.unseen < 8);
+        for &(what, a, b) in &plan.hold {
+            let key = binds.key(what);
+            if saved.map_or(a == 0, |k| (a..=b).contains(&k)) {
+                keys.press(key);
+            } else {
+                keys.release(key);
+            }
+        }
         if plan.reload.is_some() && saved == plan.reload {
             if let Some(uid) = inv.hand_item().map(|i| i.uid) {
                 if let Some(it) = inv.find_mut(uid) {
@@ -876,6 +1019,53 @@ fn direct(
     }
     st.last = saved.map(|k| (plan_i, k));
     st.k += 1;
+}
+
+/// The shots of skills climbing, and of what makes them climb.
+#[allow(clippy::too_many_arguments)]
+fn better_yourself(
+    mut commands: Commands,
+    st: Res<Trailer>,
+    terrain: Res<Terrain>,
+    (ba, wa): (Option<Res<BuildAssets>>, Option<Res<WorldAssets>>),
+    (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
+    (mut skills, mut journal): (ResMut<crate::skills::Skills>, ResMut<crate::journal::Journal>),
+    (mut mode, mut workout): (ResMut<UiMode>, ResMut<crate::gym::Workout>),
+    pieces: Query<&building::Structure>,
+    mut at: Local<Option<(usize, Entity, bool)>>,
+) {
+    let Some((cur, plan)) = st.shots.get(st.cur).map(|&i| (st.cur, &plans()[i])) else { return };
+    if st.k == 0 || st.holding {
+        return;
+    }
+    if plan.skills {
+        let far = (st.k as f32 - warm(plan) as f32).max(0.0) / plan.frames as f32;
+        let full = crate::skills::Skills::sample();
+        // Each in its own time, so that they don't all go up together.
+        let now = crate::skills::Skills(std::array::from_fn(|i| full.0[i] * (0.25 + far * (0.9 + 0.13 * (i * 7 % 11) as f32)).min(1.0)));
+        // (A new page is a frame behind, so not every frame.)
+        if *mode != UiMode::Journal || st.k % 3 == 0 {
+            *skills = now;
+            journal.open_at(crate::journal::Tab::Skills);
+        }
+        *mode = UiMode::Journal;
+    }
+    if let (Some(piece), Some(ba), Some(wa)) = (plan.gym, &ba, &wa) {
+        if at.is_none_or(|a| a.0 != cur) {
+            let pos = Vec3::new(plan.camp.x, terrain.height(plan.camp.x, plan.camp.y), plan.camp.y);
+            let spot = building::Plan { piece, pos, yaw: 0.0, depth: 0.0, slot: building::Slot::Free };
+            let e = building::spawn_made(&mut commands, ba, wa, &mut colliders, &mut grid, spot, building::Make::Wood, true, None);
+            *at = Some((cur, e, false));
+        }
+        // (Once it's stood there.)
+        if let Some((_, e, begun @ false)) = at.as_mut()
+            && let Ok(s) = pieces.get(*e)
+        {
+            workout.begin(*e, piece, (s.plan.pos, 0.0));
+            *begun = true;
+        }
+        *mode = UiMode::Workout;
+    }
 }
 
 /// Gets the pickup going for a shot that wants it, and keeps your eyes on the road.
@@ -979,7 +1169,8 @@ fn frame_camera(
         }
         View::Intro { from, to } => Some(crate::cinema::intro_pose(&terrain, from + (to - from) * u.clamp(0.0, 1.0))),
     };
-    let hide = pose.is_some();
+    // (At the bag your hands are fists, not whatever was in them.)
+    let hide = pose.is_some() || plan.gym.is_some();
     for mut v in &mut view {
         v.set_if_neq(if hide { Visibility::Hidden } else { Visibility::Inherited });
     }

@@ -306,7 +306,7 @@ fn position_local_to_clip(world_from_local: mat4x4<f32>, local: vec3<f32>, tag: 
     let turned = (world_from_local * vec4(local, 0.0)).xyz;
     var off = world_from_local[3].xyz - view_bindings::view.world_position;
     if (tag & 0x40000000u) != 0u {
-        off += (vec3<f32>(vec3<u32>(tag >> 20u, tag >> 10u, tag) & vec3<u32>(1023u)) - 512.0) / 250000.0;
+        off += (vec3<f32>(vec3<u32>(tag >> 16u, tag >> 8u, tag) & vec3<u32>(255u)) - 128.0) / 80000.0;
     }
     return position_from_eye_to_clip(off + turned, world_from_local[3].xyz + turned);
 }",

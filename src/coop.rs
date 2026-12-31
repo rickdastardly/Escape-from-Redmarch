@@ -28,17 +28,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
 /// Goes up whenever the words below change: two games that don't speak the same don't play together.
-const TALK: u16 = 3;
+pub const TALK: u16 = 4;
 /// How long a friend has to get you up, and how long it takes them.
 const HELD_ON: f32 = 120.0;
 const GETTING_UP: f32 = 4.0;
 /// Times a second the others hear where you are.
 const RATE: f32 = 20.0;
 /// How far behind a friend is shown, seconds: enough for a couple of words to go missing.
-const BEHIND: f64 = 0.16;
+pub const BEHIND: f64 = 0.16;
 /// Times a second they hear about everybody else your game looks after, and how near to a friend
 /// somebody has to be to be worth a word.
-const FOLK_RATE: f32 = 12.0;
+pub const FOLK_RATE: f32 = 12.0;
 const FOLK_NEAR: f32 = 260.0;
 /// A friend this near somebody still wants them there when you've gone.
 const STAYS: f32 = 200.0;
@@ -99,18 +99,18 @@ pub enum Word {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Me {
     /// By their own clock, seconds.
-    when: f64,
-    pose: Pose,
-    gun: Option<ItemId>,
-    mods: Vec<ItemId>,
-    down: bool,
+    pub when: f64,
+    pub pose: Pose,
+    pub gun: Option<ItemId>,
+    pub mods: Vec<ItemId>,
+    pub down: bool,
     /// The truck they're in, and whether somebody else is driving it.
-    seat: Option<(u16, bool)>,
-    asleep: bool,
+    pub seat: Option<(u16, bool)>,
+    pub asleep: bool,
     /// Everything they've got on.
-    worn: Vec<ItemId>,
+    pub worn: Vec<ItemId>,
     /// The light on their gun's on.
-    light: bool,
+    pub light: bool,
 }
 
 /// Everything there is to know of a scav to put one just like them in another game.
@@ -130,16 +130,22 @@ pub struct Soul {
     pose: Pose,
 }
 
+impl Soul {
+    pub fn of(who: u32, s: &Scav, at: Vec3) -> Self {
+        Self { who, looks: s.looks.clone(), gun: s.weapon, mods: s.mods.clone(), vest: s.vest, helmet: s.helmet, pack: s.pack, also: s.also.clone(), side: s.side, role: s.role.told(), raid: s.raid, pose: s.pose(at) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shot {
     /// Whose gun: 0 for the player's own.
-    who: u32,
-    from: [f32; 3],
+    pub who: u32,
+    pub from: [f32; 3],
     /// One for each bullet or pellet: which way and how fast.
-    ways: Vec<[f32; 3]>,
-    round: ItemId,
-    gun: ItemId,
-    loud: f32,
+    pub ways: Vec<[f32; 3]>,
+    pub round: ItemId,
+    pub gun: ItemId,
+    pub loud: f32,
 }
 
 /// A blow, before whoever it lands on has had their armour take its share.
@@ -270,6 +276,13 @@ impl Friends {
         }
     }
 
+    /// Put away everybody their games look after.
+    pub fn see_off(&mut self, commands: &mut Commands) {
+        for (e, _) in self.them.values_mut().flat_map(|f| f.souls.drain()).map(|s| s.1) {
+            commands.entity(e).try_despawn();
+        }
+    }
+
     /// Whether anybody's here but you.
     pub fn company(&self) -> bool {
         self.them.values().any(|f| f.known)
@@ -287,7 +300,8 @@ impl Friends {
 
     /// Where they all are, for the maps.
     pub fn places(&self) -> impl Iterator<Item = (Vec2, &'static str)> + '_ {
-        self.them.values().filter(|f| f.known).filter_map(|f| Some((Vec3::from_array(f.last.as_ref()?.pose.at).xz(), f.label)))
+        // (Somebody with no name is nobody you know.)
+        self.them.values().filter(|f| f.known && !f.name.is_empty()).filter_map(|f| Some((Vec3::from_array(f.last.as_ref()?.pose.at).xz(), f.label)))
     }
 
     /// Somebody who isn't asleep, if anybody isn't.
@@ -325,7 +339,7 @@ pub struct CoopPlugin;
 
 impl Plugin for CoopPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Friends>().init_resource::<Ours>();
+        app.init_resource::<Friends>().init_resource::<Ours>().init_resource::<Asides>();
         let Some(call) = Call::asked() else { return };
         app.insert_resource(Line::open(call))
             .add_systems(PreUpdate, hear.run_if(resource_exists::<ScavAssets>))
@@ -335,6 +349,21 @@ impl Plugin for CoopPlugin {
             .add_systems(Update, show_folk.run_if(resource_exists::<ScavAssets>))
             .add_systems(PostUpdate, (tell, tell_shots, pass_on, tell_folk, tell_tasks, tell_throws));
     }
+}
+
+/// What came up the line that isn't about friends, kept for raid.rs.
+#[derive(Resource, Default)]
+pub struct Asides {
+    pub raid: Vec<tungstenite::Bytes>,
+    /// The line's up, or down for now, or down for good and why.
+    pub up: Option<Result<bool, String>>,
+}
+
+/// On a raid everybody else is a stranger: they're shown as friends are, but only what the server
+/// lets on, and nobody says who they are.
+pub fn raid(app: &mut App) {
+    let on = |line: Option<Res<Line>>, assets: Option<Res<ScavAssets>>, kept: Res<crate::save::Kept>| kept.online && line.is_some() && assets.is_some();
+    app.add_systems(PreUpdate, hear.run_if(on)).add_systems(Update, (show, show_folk).run_if(on)).add_systems(PostUpdate, (tell, tell_shots).run_if(on));
 }
 
 pub fn say(line: &Line, w: &Word, loose: bool) {
@@ -352,7 +381,7 @@ pub fn hear(
     (mut clock, mut rng, fx, exposure): (ResMut<DayClock>, ResMut<WorldRng>, Res<FxAssets>, Res<ExposureState>),
     (mut hurt, mut shots, mut notify): (MessageWriter<Damage>, MessageWriter<Gunshot>, MessageWriter<Notify>),
     (assets, mut homes, mut ours): (Res<ScavAssets>, ResMut<Homes>, ResMut<Ours>),
-    (mut shared, mut kept): (ResMut<crate::share::Shared>, ResMut<crate::save::Kept>),
+    (mut shared, mut kept, mut asides): (ResMut<crate::share::Shared>, ResMut<crate::save::Kept>, ResMut<Asides>),
     (land, nodes, mut throws, mut blows): (Option<Res<crate::land::Land>>, Query<&crate::world::ResourceNode>, MessageWriter<Throw>, MessageWriter<Blow>),
     (mut story, yours): (ResMut<crate::story::Story>, Query<&Transform, (With<Player>, Without<Scav>)>),
     mut scavs: Query<(&mut Scav, &mut Transform)>,
@@ -369,19 +398,29 @@ pub fn hear(
     for h in line.hear() {
         match h {
             // (You're only in once your own game's how it was left.)
-            Heard::In { world, own } => kept.arrived(world, own),
+            Heard::In { world, own } => {
+                kept.arrived(world, own);
+                ours.back = kept.begun;
+            }
+            Heard::Raid(data) => {
+                asides.raid.push(data);
+            }
             Heard::Room(room) => {
                 let here = |n: u8| room.people.iter().any(|p| p.n == n);
                 friends.them.retain(|n, f| {
                     if !here(*n) {
-                        notify.write(Notify(format!("{} has left", f.name)));
+                        if !kept.online {
+                            notify.write(Notify(format!("{} has left", f.name)));
+                        }
                         away(&mut commands, f);
                     }
                     here(*n)
                 });
                 for p in room.people.iter().filter(|p| p.n != room.you) {
                     if !friends.them.contains_key(&p.n) {
-                        notify.write(Notify(format!("{} is here", p.name)));
+                        if !kept.online {
+                            notify.write(Notify(format!("{} is here", p.name)));
+                        }
                         friends.them.insert(p.n, Friend { name: p.name.clone(), label: Box::leak(p.name.clone().into_boxed_str()), ..default() });
                         // (They weren't there to hear it the first time.)
                         (ours.again, ours.camps) = (true, Vec::new());
@@ -389,6 +428,8 @@ pub fn hear(
                     }
                 }
                 friends.room = room;
+                // (What was saved while the line was down never got there.)
+                kept.back |= std::mem::take(&mut ours.back);
                 shared.using.retain(|n, _| friends.them.contains_key(n));
                 homes.theirs = friends.them.values().flat_map(|f| f.camps.iter().copied()).collect();
             }
@@ -501,10 +542,14 @@ pub fn hear(
                         (s.dead, s.death_t, s.fall, s.yaw, s.head, s.blast, s.hp) = (true, 0.0, fall, yaw, head, blast, 0.0);
                         s.by_player = by == Some(you);
                         s.afar = None;
+                        if kept.online {
+                            // (What was on them is lying there for whoever gets to it: raid.rs.)
+                            continue;
+                        }
                         let boss = s.role == Role::Sexton;
                         let items = serde_json::from_str::<Vec<Item>>(&left).unwrap_or_default().into_iter().map(Item::again).collect();
                         commands.entity(e).insert(crate::share::Fallen(n, who));
-                        lie(&mut commands, e, boss, LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, 9, items));
+                        lie(&mut commands, e, boss.then_some("the Sexton"), LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, 9, items));
                     }
                     Word::Gone(who) => {
                         if let Some((e, _)) = f.souls.remove(&who)
@@ -600,9 +645,16 @@ pub fn hear(
                 kept.sent = kept.sent.saturating_sub(1);
                 if !ok {
                     warn!("the server wouldn't take a save");
+                    kept.say = Some("NOT SAVED. The server wouldn't take it");
+                }
+                if let (0, Some(s)) = (kept.sent, kept.say) {
+                    notify.write(Notify(s.into()));
+                    kept.say = None;
                 }
             }
+            Heard::Up => asides.up = Some(Ok(true)),
             Heard::Lost => {
+                asides.up = Some(Ok(false));
                 if !friends.them.is_empty() {
                     notify.write(Notify("Lost touch with the server. Trying again.".into()));
                 }
@@ -611,6 +663,7 @@ pub fn hear(
                 }
                 friends.room = default();
             }
+            Heard::Shut(why) if kept.online => asides.up = Some(Err(why)),
             Heard::Shut(why) => {
                 notify.write(Notify(format!("You're on your own now. {why}")));
             }
@@ -842,7 +895,7 @@ fn take_lead(mut shared: ResMut<crate::share::Shared>, mut trucks: Query<&mut cr
 fn tell(
     line: Res<Line>,
     time: Res<Time<Real>>,
-    friends: Res<Friends>,
+    (friends, kept): (Res<Friends>, Res<crate::save::Kept>),
     (mode, inv, hands, clock): (Res<UiMode>, Res<Inventory>, Res<Hands>, Res<DayClock>),
     you: Query<(&Transform, &Player)>,
     (driving, trucks): (Res<crate::drive::Driving>, Query<&crate::drive::Truck>),
@@ -852,7 +905,7 @@ fn tell(
     if fired.iter().any(|b| b.by_player) {
         *shots = shots.wrapping_add(1);
     }
-    if friends.them.is_empty() {
+    if friends.them.is_empty() && !kept.online {
         return;
     }
     *next -= time.delta_secs();
@@ -873,7 +926,7 @@ fn tell(
     let seat = driving.truck.and_then(|e| trucks.get(e).ok()).map(|t| (t.n as u16, driving.ride));
     let held = inv.hand_item();
     let gun = held.filter(|i| i.id.magazine().is_some());
-    let ready = gun.is_some() && !p.sprinting && (hands.ads > 0.2 || p.since_shot < 2.5);
+    let ready = gun.is_some() && !p.sprinting && (hands.ads > 0.2 || hands.blind.length() > 0.5 || p.since_shot < 2.5);
     let me = Me {
         when: time.elapsed_secs_f64(),
         pose: Pose {
@@ -887,6 +940,9 @@ fn tell(
             raised: ready,
             reload: [hands.reload.unwrap_or(0.0), hands.reload_total],
             shots: *shots,
+            blind: hands.blind.length() > 0.5,
+            ready: false,
+            prone: p.prone > 0.5,
             rest: None,
         },
         gun: held.map(|i| i.id),
@@ -895,14 +951,14 @@ fn tell(
         seat,
         asleep: *mode == UiMode::Asleep,
         worn: crate::gear::outfit(&inv).into_iter().flatten().collect(),
-        light: hands.light && held.is_some_and(|i| i.mods.contains(&ItemId::WeaponLight)),
+        light: held.map(|i| crate::mods::beams(&i.mods)).is_some_and(|(lamp, dot)| lamp && hands.lamp(dot)),
     };
     say(&line, &Word::Me(me), true);
 }
 
-fn tell_shots(line: Res<Line>, friends: Res<Friends>, inv: Res<Inventory>, ours: Res<Ours>, mut shots: MessageReader<Gunshot>, fired: Query<&Bullet, Added<Bullet>>, scavs: Query<&Scav>) {
+fn tell_shots(line: Res<Line>, (friends, kept): (Res<Friends>, Res<crate::save::Kept>), inv: Res<Inventory>, ours: Res<Ours>, mut shots: MessageReader<Gunshot>, fired: Query<&Bullet, Added<Bullet>>, scavs: Query<&Scav>) {
     let heard: Vec<&Gunshot> = shots.read().filter(|s| s.gun.is_some() && s.crack.is_none()).collect();
-    if friends.them.is_empty() {
+    if friends.them.is_empty() && !kept.online {
         return;
     }
     let mut all: HashMap<Option<Entity>, Vec<&Bullet>> = HashMap::new();
@@ -936,6 +992,8 @@ pub struct Ours {
     camps: Vec<u16>,
     /// You've said hello.
     begun: bool,
+    /// The line's back up after it dropped.
+    back: bool,
     /// Somebody's come who hasn't been told of any of them.
     again: bool,
     /// Sides with something new to hold against you all, and who it was done to.
@@ -1026,7 +1084,7 @@ fn tell_folk(
             continue;
         }
         let pose = s.pose(t.translation);
-        let soul = |who| Soul { who, looks: s.looks.clone(), gun: s.weapon, mods: s.mods.clone(), vest: s.vest, helmet: s.helmet, pack: s.pack, also: s.also.clone(), side: s.side, role: s.role.told(), raid: s.raid, pose: s.pose(t.translation) };
+        let soul = |who| Soul::of(who, s, t.translation);
         if let Some(id) = ours.id(e) {
             if again {
                 say(&line, &Word::New(soul(id)), false);
@@ -1333,7 +1391,7 @@ mod tests {
     use super::*;
 
     fn pose(x: f32) -> Pose {
-        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0, rest: None }
+        Pose { at: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0, look: [0.0; 2], speed: 4.0, crouch: false, aiming: false, raised: false, reload: [0.0; 2], shots: 0, blind: false, ready: false, prone: false, rest: None }
     }
 
     /// Words late by up to 80 ms, a fifth of them lost and some out of order: a friend running
@@ -1416,7 +1474,7 @@ mod tests {
                 shots += 1;
                 say(&line, &Word::Shot(Shot { who: 0, from: [spot[0], spot[1] + 1.45, spot[2] - 0.8], ways: vec![[0.0, 5.0, -850.0]], round: ItemId::Ammo545, gun: ItemId::Ak74m, loud: 150.0 }), false);
             }
-            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots, rest: None };
+            let pose = Pose { at: spot, yaw, pitch: 0.0, look: [0.0; 2], speed: if still { 0.0 } else { 1.5 }, crouch: false, aiming: still, raised: still, reload: [0.0; 2], shots, blind: false, ready: false, prone: false, rest: None };
             say(&line, &Word::Me(Me { when: t, pose, gun: Some(ItemId::Ak74m), mods: vec![ItemId::WeaponLight], down: false, seat, asleep: false, worn: vec![ItemId::AssaultHelmet, ItemId::PlateCarrier, ItemId::RaidPack], light: true }), true);
             std::thread::sleep(std::time::Duration::from_millis(50));
         }

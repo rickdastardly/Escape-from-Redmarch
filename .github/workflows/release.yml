@@ -73,7 +73,7 @@ jobs:
           git config core.sparseCheckout true && printf 'tools/mac/\nPATCH_NOTES.md\n' > .git/info/sparse-checkout
           git fetch -q --depth 1 --filter=blob:none origin "$sha" && git checkout -q FETCH_HEAD
           # (How it's packed is the newest way, whatever it was built from.)
-          git fetch -q --depth 1 --filter=blob:none origin "$branch" && git checkout -q FETCH_HEAD -- tools/mac
+          git fetch -q --depth 1 --filter=blob:none origin "$branch" && git checkout -q FETCH_HEAD -- tools/mac PATCH_NOTES.md
           cd .. && git clone -q --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
           cat files/pieces/EscapeFromRedmarch-Windows.zip.* > game.zip && rm -r files/pieces files/.git
           (grep Windows.zip files/SHA256.txt | sed 's/EscapeFromRedmarch-Windows.zip/game.zip/') | shasum -a 256 -c -

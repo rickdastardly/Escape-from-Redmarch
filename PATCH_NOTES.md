@@ -4,6 +4,288 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 31 Dec: seventy-five guns, ninety-nine parts and faces to trade with, next build
+
+**The front door**
+
+- **A new main menu.** You stand on the left as you are in your save, with what you had on and the gun you were carrying. The choices are down the middle, and a card tells you where you stopped, how you were and what you had.
+- **A new loading screen.** You, the place you're going, what's being got ready, a clock and a tip.
+
+**Guns**
+
+- **Twenty-eight more, seventy-five in all.** AK-74, AK-101, AK-103, AK-105, AK-12, RPK, Saiga-12K, Mk 18, M16A2, 417 A2, M1 Thompson, M21, M45, MP5SD, MP5K, AS Val, SVDS, a sawn-off, an obrez, M91/30, M590, M870 breacher and PB. And five made from nothing for this game: the P17 pistol, Mk 17, V45, G36 and the AX rifle.
+- **Eight new magazines** to go with them.
+- **Ninety-nine new weapon parts**: stocks, handguards, grips, muzzles, sights, mounts, foregrips, lamps and lasers. They change how the gun looks and how it handles, and they turn up in shops, on benches and in the wild.
+- **Lamps and lasers on pistols** work.
+
+**You**
+
+- **You speak.** Under your breath when you change magazines in a fight, out loud when you're hit, bleeding, jammed, out of rounds or down to the last magazine, and quietly when you get somebody in your sights. Two voices, or silence: Settings, Sound, "Your own voice". Nobody hears it but you.
+- **You breathe.** Run yourself out or hold a heavy gun up too long and you'll hear it, and so will anyone close by. Hold your breath for a shot and you'll let it go afterwards.
+- **You have weight.** You turn slower at a run and on your belly, and jumping and climbing tire your arms.
+
+**People**
+
+- **Traders look like traders.** Everyone you deal with has something of their own on: a rig, a pack, a cap, a headset, welding goggles. New pictures too, in front of what they've got to sell.
+- **Nobody's done any laundry.** The townspeople's clothes are faded, grubby and worn at the folds.
+- **Shoppers carry bags.**
+
+**The streets**
+
+- **Nobody sweeps them.** Dead leaves in the gutters, grit and crumbled mortar at the foot of the walls, broken glass, bits of brick, old newspapers, tins and packets, in every town and city.
+- **Shade isn't black.** On a bright day the ground under trees and beside walls picks up light from everything around it, so you can see what you're walking on.
+
+**Sound**
+
+- **The hum's gone.** There's no drone under everything any more, only what's there.
+- **Somebody else's trouble.** Now and then, a long way off, a few shots and maybe an answer.
+
+---
+
+### 30 Dec: forty-seven guns and proper weather, next build
+
+**A clear screen**
+
+- **Nothing on screen but the world.** Your body and its bars, the slots, the gun's name, the task and the clock slide in when they matter and out again after. Get hurt, thirsty or out of breath and you'll see it. Change guns and you'll see that. Otherwise there's nothing.
+- **No mini map.** You find your way by the street and the map on M. It's still there for anyone who wants it: Settings, Game, Mini map.
+- **Press O for the lot**, for a few seconds, and the time.
+- Rather have it all up? Settings, Game: "Health, slots and task on screen" to "Always".
+- **The wheel sets how fast you walk**, on its own, from a creep to a march. With the crouch key held it still sets how low you are.
+- **What you can do is one plain row** beside where you're looking, and messages come up low on the right.
+- **The bags are darker and plainer.** Thin grey edges, muted tiles, and only rare things have gold round them.
+
+**Light and steel**
+
+- **Guns are black, not blue.** A blacked or anodised finish is dull now and doesn't mirror the sky. Where it's rubbed through, you see bright metal.
+- **Shade is grey.** Shadows on a clear day used to go navy. The sky's paler and the whole picture is a little more tired.
+- **Burnt cars look burnt.** Scale and ash, where they used to shine.
+
+**Keys**
+
+- **New default keys.** X lies down. 1 is the pistol, 2 the gun on your sling, 3 the one on your back. V draws the hatchet. T is the lamp or laser, Alt+T checks the magazine and clears a jam, Shift+T checks the chamber, L looks the gun over. N is the night goggles, O the time and how you are. Z twice drops your pack. Alt holds your breath, the middle mouse button looks around, and Alt+W fires blind.
+- **Your own keys are safe.** Anything you'd changed stays where you put it.
+- **Two keys at once.** Any action can go on Alt, Shift or Ctrl with another key, in Settings, Controls.
+
+**Handling**
+
+- **Hold R and choose the magazine.** The ones you carry come up on the right. The wheel picks, letting go loads it. A tap still takes the fullest to hand, and a second tap still drops the old one.
+- **Lean bit by bit.** Alt+A and Alt+D ease you round a corner as far as you like and you stay there. Q, E or a run brings you back.
+- **Sights with two powers.** With your eye to the 3.4x, 6x or 8x scope, hold Alt and turn the wheel for low or high.
+- **Scopes point where they say.** On most screens the round picture was the wrong size and off to one side, so the red chevron wasn't where your bullets went. It is now.
+- **Check the fire mode** with Alt+B. Ctrl+T goes between light, laser and both, on a gun that has the two.
+
+**Health**
+
+- **The health screen's been redrawn.** A bone grey figure that only colours where you're hurt. Small dark boxes round it with a bar, the number in it, and signs for bleeding and breaks. Health, blood, hydration and energy run along the bottom.
+
+**It's quiet out there**
+
+- **The wind that never stopped has stopped.** Two loops ran behind everything, one all the time and one all night. Both are gone. On a calm day you hear your own boots, a crow now and then, and whoever's coming. When it really blows, you hear it gust.
+
+**Guns**
+
+- **29 more guns, 47 in all.** Pistols: TT-33, M9A1 and a .44 Mark 19. Submachine guns and machine pistols: vz. 61, MP 40, PPSh-41, UMP45, MP7A1, M1928A1, Uzi and M10. Shotguns: M870, M1014 and a coach gun. Rifles: Mosin M38, 98k, SV-98, SKS, M1, M14, SVD, AUG A1, FAMAS F1, 416 A5, M16A4, AK-15 and AK-104. Machine guns: M249 and MG3. The M4A1, MP5, Sterling, No. 4 and M1911 have new, better models too.
+- **Each one is its own gun.** Real rounds, real magazines, its own weight, rate of fire, kick and reload. Clips go in from the top, drums hang underneath, and the coach gun breaks open.
+- **Ten to eighteen places for parts on every gun.** Barrel, gas block, bolt, charging handle, spring, trigger, magazine well, sights, rails, handguard, grip, stock, butt pad, sling and what goes on the end. Parts from one gun fit others where they would in life.
+- **Look a gun over** and it comes right up to your eye. What it is and its own serial number are stamped in the steel, and no two are the same.
+- **Traders sell them, people carry them.** Better-armed groups have the better ones.
+
+**Weather**
+
+- **It rains.** Grey days can turn to drizzle, then a downpour, with thunder a few seconds behind the lightning. It drums on roofs and stops where there's something over your head. Puddles spread, and rings spread in the puddles.
+- **Things get wet.** Tarmac, slabs and walls darken, water beads on your gun, and coats soak through from the shoulders down. It all takes a while to dry.
+- **Mist** some mornings, thick enough to lose the end of the street.
+- **It matters.** Rain covers the noise you make, and nobody sees as far in rain or mist. That goes for you as well.
+- **Trees move.** Every trunk and branch, a little in a breeze and a lot in a storm. Ferns too.
+- Settings, Sky: "Changes" has all of it. The other settings stay as they were.
+
+**Fighting**
+
+- **People fall like people.** No more set animations for it. Knees go, heads drop, someone running goes over forwards, and they end up lying however the ground lets them.
+- **They go to ground.** Caught in the open, soldiers drop flat and shoot from there, crawl to somewhere better, and get up and run from a grenade. Somebody lying down is a small target, and hard to see over a kerb.
+- **A garden wall won't stop them.** Low walls, sandbags and open windows are a way through now, and they'll climb one to get at you sooner than walk all the way round it.
+- **It hurts your aim.** A bullet that hits you knocks the gun about, worst of all in the arm.
+
+**Your hands**
+
+- **You carry the gun like it weighs something.** With nothing going on it comes down and in. You shift your grip, hitch it up on your shoulder and turn it over to see that it's shut. Aim, shoot or run, and it's back where you want it at once.
+- **A thumb on the selector**, a finger to the lamp, and a hand on the drum when you turn the sights up or down.
+- **An upright grip is something to hold.** Fit one and your front hand closes round it.
+- **Running with a gun** swings it from side to side with your arms, and drops it a little with each boot.
+
+**Looks**
+
+- **Walls fall apart properly.** Plaster cracks and comes off in flakes, and the bricks behind it are chipped, burnt and smeared with lime. No two walls have the same patches.
+- **Rooms nobody has heated for years.** Damp comes through and leaves its tide marks, mould spreads in the corners, and paper comes away at the seams. One flat is a wreck and the next only wants painting.
+- **Paint chips.** Frames, gutters and shop fronts have rust or grey wood showing through.
+
+**Things to find**
+
+- **75 more things**, each with its own picture, weight, price and something written about it, and each turns up where you'd expect. Traders want some of them badly.
+
+---
+
+### 29 Dec: fights that go wrong, next build
+
+**Guns**
+
+- **Fire without showing your head.** Hold Alt and W to put the gun up over whatever you're behind and shoot blind. Hold a lean key as well to put it round that side. It kicks like a mule and goes nowhere near where you'd like, but they do keep their heads down.
+- **Barrels get hot.** A few magazines without a rest and your shots start to spread, the muzzle smokes and the gun wears faster. The display by your ammo tells you. Leave it to cool, and it lasts longer without a suppressor on.
+- **Four ways to jam.** A dud, a case caught in the bolt, two rounds trying to go in at once, or a bolt stuck fast. Each has its own way of being put right, with its own hands, and some take a lot longer than others. A worn gun or a hot one does it more. T clears it, as before.
+
+**Fighting**
+
+- **They move like they've been trained.** One runs for the next bit of cover while the others keep your head down, and nobody goes until the last one's in. Shot at, they step out of the way with the gun still up. In the open they take a few steps, plant their feet, shoot and move again.
+- **They don't lean out the same way twice.** High, then on a knee, then only for a look, and the better ones find a new spot after a few. Bursts are long close up and short at a distance, and shooting on the move sends them wide.
+- **Guns come down between shots.** Behind cover the gun is held low and ready, and comes up on the way out. Searching for you, they sweep it from side to side.
+- **You can kneel behind sandbags.** They're a row higher now, and scavs use them for cover too.
+- **Scavs fire blind too.** Pinned down behind something low, some of them put the gun over the top and let go without looking.
+- **A near miss from a grenade leaves you reeling.** Your sight swims, your hands shake and your ears ring for a while. So does a bullet that your helmet stopped.
+
+**Voices**
+
+- **Everyone sounds like a person.** Every line in the game has been said again, by new voices that take after real people, most of them from around Britain and Ireland. No two people you meet share one.
+- **So do the people shooting at you.** Eight new voices that shout like they mean it.
+
+**Looks**
+
+- **Vests, packs and helmets up close.** Cloth is woven, webbing has gone pale where it rubs, mud has dried in the seams and paint has come off the edges. Everybody's has had a different life.
+
+---
+
+### Next build: online raids get bigger
+
+Still locked while it's being built. Only the owner's account can go in, to try it.
+
+- **Eight maps.** Cinderbrook, Port Merrow, Saint Orrin, Fort Aldous, Queenswell, Varnholt, Sallowmere and The Weald, each two to nearly three kilometres across. Pick one from a map of it before you go.
+- **Eleven ways out of each.** Some are always open. Others have a driver who wants paying, need something in your bags, only turn up on some raids, shut part way through, or have no power until somebody throws a switch across town. Cinderbrook has a train, and it doesn't wait.
+- **You come in on one side and get out on the other.** You're only given the ways out that are far from where you started, and always two or more you can count on. **U** lists them.
+- **Go in as a scav.** You're handed whatever there is, your own things stay at home, and what you get out with is yours. Scavs leave you alone until you shoot one.
+- **Up to twelve players for forty minutes,** with more scavs about.
+
+Fixed, for everybody:
+
+- **The map lines up with the ground.** Since the country grew to sixteen kilometres, the big map had been drawn at the wrong scale, and was black in the outer cities.
+
+---
+
+### 27 Dec: every gun worn in, demo build 34
+
+**How it looks**
+
+- **Every gun has a new finish.** Steel is dark and oiled with the odd rub down to bright metal, plastic is matt with a grain to it, wood is wood, and dirt sits in the corners. The more worn a gun is, the more of it you see along its edges.
+- **The M4A1 and MP5 have been reshaped.** The M4A1 has a railed handguard with ribbed covers and a proper grip pattern. The MP5 has its wide, grooved handguard, and a grip that fits your hand.
+- **New inventory pictures** of every gun, taken from the guns as they look now.
+- **New wood** on the RPK-74, Saiga-12, AKS-74U, Stechkin, No. 4 and M1911: laminated birch on the Russian ones, walnut on the others. Nothing's cherry red any more.
+- **Makers' marks.** The M4A1, L85A2, MP5, Sterling, No. 4 and M1911 have their calibre and a serial number stamped on them, and safe, semi and auto are marked round the M4A1's selector.
+- **Colder light and more contrast**, and a crisper picture.
+- **It's cloudy more often than not now**, the first morning included. Settings, Sky has "Clear" if you'd rather have the sun.
+- **The gun in your hands breathes with you.** It rises and falls with your chest, comes in close when you look at your feet, and rolls into your shoulder on its way up to your eye.
+
+**Things to find**
+
+- **97 new things to find**, each with its own picture, its own shape when it's lying about, and something written about it. Bolts, planks, pipe and cement; fuses, relays, processors and memory; syringes, antibiotics and a microscope; tea, sugar and bleach; pipe wrenches, bolt cutters and socket sets; sealed orders, microfilm, pearls and an enamelled egg.
+- **Things are where you'd look for them.** Fridges have drinks in them, filing cabinets have paper and rubber stamps, lockers in barracks have boot polish and gun oil, vestries have candlesticks and prayer books, and the backs of cars have motor oil and rope. Kitchens, bedrooms, bookcases, classrooms, laboratories, evidence boxes, bins and cargo each have their own too.
+- **Things are left out.** There might be a stamp on a desk, a hacksaw on a workbench, a teapot on a table or a thermometer by a hospital bed. Look at it and take it.
+- **Search the computers.** Offices have flat screens and black towers on their desks, and so do front desks and some teachers. Open one up for memory, a hard drive, a power supply or a fan, and if you're lucky a processor or a graphics card. A few are still switched on.
+- **Gaming PCs.** Some homes have one, with lights in it if there's still power. They're the place to look for a graphics card or a processor.
+- **Server racks.** Station houses, council offices and big police stations have one or two. There's more in them than in anything on a desk.
+- **Each territory has more of something.** Fish, rope and salt on the Merrow Coast, electronics on the Varn Flats, medicine in the Wells, army stores in the Marches, timber in the Weald.
+- **No two games have the same loot.** It used to be in the same cupboards every time you started again. Now and then somebody's been there first, and now and then nobody ever has. In a game you've already saved, whatever you've opened stays as you left it.
+- **More to make.** Pipe and bolts break down for metal, planks for wood, a tub of powder goes a long way at a workbench, and there's a surgical kit to be had out of scissors, spirit, syringes and gloves.
+- **Everybody's after something.** Each trader collects particular things. They pay more for them and most mornings they'll swap better gear for some. Look at an item closely and it says who wants it.
+- **Follow a survey map.** Somebody put a red cross on it. Right-click one, and the place goes on your map: walk there and there's a bag waiting.
+- **Bolt cutters cut padlocks.** Gun crates come open without a noise and without the key, until the cutters go blunt.
+- **Clean your gun anywhere.** Right-click a cleaning kit or a tin of gun oil with the gun in your hands. Carry a socket set or a roll of files and mending at a workbench takes half the metal.
+- **Jobs that send you looking.** Some of the radio's daily jobs are for particular things: the nurse's list, lamps for the winter, what the Garrison wrote down.
+- **Build the good stuff.** Sights out of an old camera or a microscope, night goggles out of a thermal core, suppressors out of pipe and an air filter, injectors out of what's in a laboratory.
+- **Eight more things to eat and drink**, from sardines to a day's rations. Eat and drink them like the rest.
+
+**Still being built**
+
+- **Online raids.** ONLINE is on the main menu, but it's locked for everybody until there's more of it. You'll go into a city with strangers, search it, and keep what you get out with. Single player and co-op are as they were.
+
+**Put right**
+
+- **Office chairs don't stick into the desks.** They're proper office chairs now, too.
+- **No more tasks that finish themselves.** A new game used to hand you 500 experience for a radio job that didn't exist yet, which took you straight to level 2.
+- **You can pick what's on a desk.** Looking at something small on top of a desk or a cabinet gets you that, not the drawers.
+- **You can eat everything that's food.** Chocolate, dried meat, honey, tinned peaches, condensed milk, lemonade, potatoes, cabbage and beetroot did nothing when you chose to eat them out of your own bags.
+- **The gun in your hands looks as worn as it is.** It could come out rusty when it was as good as new, and change as you moved.
+- **The L1A1's stock isn't black.** Half of it was inside out, so no light fell on it. Four bags and rigs, a hose and a compass had the same trouble.
+- **Bags on the ground look like bags.** Their straps hang down instead of standing up as if somebody were in them, and twelve of them have a back now, so you can't see inside.
+- **Your left hand holds the MP5 by its handguard**, not by the front sight.
+- **Grass next to a floor you've laid doesn't flicker**, and the patch you're standing in doesn't blink out while you lay it.
+
+**How things move**
+
+- **Cocking the MP5 and L1A1 looks right.** Your hand comes up from below to the handle, and your sleeve doesn't cross your eyes.
+- **Eating and drinking has something to see for all of it.** You bite, chew and tip up whatever it is, and it's the thing itself in your hand.
+- **A hammer in your hand while you build**, and it comes down when something goes up.
+- **Storage boxes open.** The lid lifts, you can see there are things in it, and it drops shut behind you.
+- **What you build drops into its place** with a knock and a small bounce, and so does what your people build.
+- **Doors have weight.** They take a moment to get going, carry a little past where they stop, and shut with a knock. Doors in houses make a sound now.
+- **Your view rises and falls once for every step.** It was doing it twice, so walking looked jittery.
+- **Lying down and getting up** starts slowly and settles, slower with a lot on your back.
+- **A hand comes up for the night goggles**, field glasses are lifted to your eyes in both hands, and setting a tripwire shows you staking it out.
+- **Filling a tank takes a can in your hands.** You tip it up and it glugs out, into a truck or a generator. Walk off halfway and you keep the can.
+- **Mending an engine is done with a spanner**, a few pulls at a time.
+- **Making things takes a moment.** A bar fills along the card and you hear the work. Click again for another, or hold Shift for five; they're made one after the other while your bags are open. Nothing's used up until it's done.
+- **Lanterns and candles waver**, and take a moment to catch and go out. Floodlights come up slowly.
+- **Sparks fly off steel.** Bullets and pickaxes ring on cars, gates and plated walls, throw sparks and leave a hole. A pickaxe strikes a few off rock too. Bullets leave splinters in crates now, not bullet holes in metal.
+- **Markets have customers.** They wander along the row, stop to look a stall over and move on, step round each other and out of your way, and get down when there's shooting.
+- **People go down from however they were standing.** Somebody shot while kneeling or aiming used to stand up straight for a moment before falling.
+- **What you drop falls** from your hands to the ground and settles there.
+- **You step up to the punch bag, the bench and the bar, and away again.** The bag goes on swinging after you've left it.
+- **You climb out of a truck** instead of being stood beside it all at once.
+- **You lie down to sleep.** You sit, lie back and look up before your eyes close, and get up again when you wake.
+- **Your head stays level as you lie down.** It used to tip right over sideways on the way, on a bed or on the bench, with your own shoulders in front of your eyes.
+- **A better blow with the pickaxe.** Both hands show on the handle from the wind-up to the hit. Your arm was in front of them before.
+- **Your pack slides off your shoulder** when you drop it.
+- **Your gun stays down until you're out of the cab.**
+- **Everybody else has weight as well.** They get going, stop and turn instead of doing it all at once, keep in step from a walk to a run, and go on for a pace or two when they're shot on the run.
+- **Messages move to the bottom of the screen while the map, tasks or skills are open**, instead of lying across them.
+- **Dropped food, field glasses and tripwires** lie there as themselves.
+
+---
+
+### 26 Dec: names on the list, demo build 33
+
+**Put right**
+
+- **Magazines, bolts and slides move again.** The new gun finish in build 32 stopped the game finding the parts that move, so your hands reloaded and the gun just sat there. The same goes for everybody else's guns, and for the magazine in your hand while you press rounds into it.
+- **Red dots and holographic sights work like real ones.** The dot used to be stuck to the glass, so it was off whenever the gun swayed, bobbed or kicked. Now it's always where the next round will go, and it slides about in the window as the gun moves. The glass is clear instead of milky, and it comes closer to your eye, so there's more to see through.
+
+**Your base**
+
+- **The people you recruit build about five times faster.** They used to share one job between all of them. Now everybody takes their own, jogs over and gets down on a knee with a hammer, so more people means a base goes up quicker.
+- **Friends who are with you lend a hand** while you're at your base, if anybody lives there.
+- **They turn up.** If your base was near other buildings, the people who said they'd come and live there sometimes never appeared. The same went for guards on ground you hold.
+- **They stay and mind the place.** They see off whoever comes to the base instead of going looking for trouble across the fields, and then they go back to work.
+- **Walls don't go up before the floor they stand on.**
+- **Send somebody out scavenging.** Anybody who lives with you will go out for food and medicine, for parts and tools, or for guns and ammunition. Each is a longer walk than the last, more dangerous, and worth more. What they find goes in your storage boxes. Now and then they limp home with half of it.
+
+**New work**
+
+- **Jobs off the radio, every day.** Three new ones each morning and a bigger one each week, from level 2. They're in the task log under today's jobs, with how long is left.
+- **Eleven names.** Every city has somebody it's afraid of: the Stoker in Cinderbrook, the Harbourmaster in Port Merrow, Colonel Reave at Fort Aldous and eight more. They aren't always about. When they are you'll hear, and they won't be alone. Each has a gun set up their own way and something in their pockets worth the trouble.
+
+- **A notice board at every market.** It's a new page on every market stall. Eighteen things are pinned up each day by people from all over, some of them bargains, some not, and some you won't see on any stall. Pin up your own and it goes for nearly full price, a few hours or a day later.
+
+**New kit**
+
+- **Injectors.** Five of them. Courser for running, Ox for carrying, Clot to stop every bleed, Hawk for steady hands and sharp ears, Mend to close you up. Each is very good for a minute or few, and then you pay for it.
+- **Night goggles.** Wear them over your eyes and press O. A dark street turns green and readable. By day they're a white wall.
+- **Field glasses.** Hold P to look eight times closer. They tell you how far it is.
+- **Tripwire mines.** Three and a half seconds on your knees and there's a wire across the doorway. You can pick them up again. They don't know whose side you're on.
+
+**Cars and trees**
+
+- **Take a pickaxe to a burnt out car.** Panels fly off, with metal parts, screws and wire. An axe gets half as much. Trucks you can drive and cars left parked are safe from it. One that's been picked clean is a rusty shell for a few days, and the whole street hears you do it.
+- **Felled trees clear themselves away** a few seconds after they land. The wood stays.
+
+---
+
 ### 26 Dec: somewhere safe to start, demo build 32
 
 **The place you start**

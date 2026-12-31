@@ -23,6 +23,9 @@ struct HurtOverlay;
 struct Dot;
 #[derive(Component)]
 struct PromptBox;
+/// The key beside it, for whoever has everything on screen.
+#[derive(Component)]
+struct PromptKey;
 
 /// The words of the prompt under the crosshair: the key (true), and what it does.
 #[derive(Component)]
@@ -72,7 +75,7 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((crate::minimap::MinimapPlugin, crate::body_hud::BodyHudPlugin))
+        app.add_plugins((crate::minimap::MinimapPlugin, crate::body_hud::BodyHudPlugin, crate::quiet::QuietPlugin))
             .init_resource::<Notifications>()
             .insert_resource(HelpTimer(16.0))
             .add_systems(Startup, setup_hud.in_set(crate::StartupSet::Late))
@@ -110,11 +113,12 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
         .spawn((Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() }, Pickable::IGNORE))
         .with_children(|p| {
             p.spawn((Dot, Node { width: px(3), height: px(3), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.7))));
-            let row = Node { position_type: PositionType::Absolute, top: percent(56), align_items: AlignItems::Center, column_gap: px(9), padding: UiRect::new(px(6), px(12), px(4), px(4)), border_radius: BorderRadius::all(px(4)), ..default() };
-            p.spawn((PromptBox, row, BackgroundColor(Color::srgba(0.03, 0.035, 0.035, 0.55)), Visibility::Hidden)).with_children(|r| {
-                r.spawn((Node { min_width: px(24), height: px(22), padding: UiRect::horizontal(px(6)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(0.93, 0.92, 0.88, 0.92))))
-                    .with_child((Prompt(true), Text::new(""), font(14.0), TextColor(Color::srgb(0.08, 0.09, 0.09))));
-                r.spawn((Prompt(false), Text::new(""), font(15.0), TextColor(Color::srgb(0.93, 0.92, 0.88)), shadow()));
+            // (One row of a plain list, a little to the right of where you're looking: pale, with dark words.)
+            let row = Node { position_type: PositionType::Absolute, left: percent(52.5), top: percent(52), min_width: px(150), align_items: AlignItems::Center, column_gap: px(9), padding: UiRect::axes(px(10), px(4)), border: UiRect::all(px(1)), ..default() };
+            p.spawn((PromptBox, row, BackgroundColor(Color::srgba(0.77, 0.77, 0.72, 0.92)), BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.55)), Visibility::Hidden)).with_children(|r| {
+                r.spawn((PromptKey, Node { min_width: px(24), height: px(22), padding: UiRect::horizontal(px(6)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(0.05, 0.055, 0.055, 0.92))))
+                    .with_child((Prompt(true), Text::new(""), font(14.0), TextColor(Color::srgb(0.93, 0.92, 0.88))));
+                r.spawn((Prompt(false), Text::new(""), font(15.0), TextColor(Color::srgb(0.06, 0.065, 0.065))));
             });
         });
     // Bottom left: survival panel. Icons, a bar with a slow "damage trail", the number, and a
@@ -131,6 +135,7 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
     let weight_icon = hud_png(include_bytes!("../assets/icons/hud/weight.png"), &mut images);
     commands
         .spawn((
+            crate::quiet::Comes::Vitals,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(18),
@@ -187,7 +192,7 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
             });
             });
         });
-    commands.spawn((ClockText, Text::new(""), font(12.0), TextColor(DIM), shadow(), Node { position_type: PositionType::Absolute, left: px(22), top: px(16), ..default() }));
+    commands.spawn((ClockText, crate::quiet::Comes::Clock, Text::new(""), font(12.0), TextColor(DIM), shadow(), Node { position_type: PositionType::Absolute, left: px(22), top: px(16), ..default() }));
     // Below the mini map (it used to sit underneath it, hiding messages like "Need 30 wood").
     commands.spawn((NotifyText, crate::menu::KeepShown, GlobalZIndex(60), Text::new(""), font(14.0), TextColor(Color::srgb(0.92, 0.90, 0.84)), shadow(), TextLayout::justify(Justify::Right), Node { position_type: PositionType::Absolute, right: px(22), top: px(246), max_width: px(420), ..default() }));
     // Build mode: a strip of pieces, what the chosen one costs against what you have, and why
@@ -244,7 +249,7 @@ fn setup_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>, art: Res
                     });
                 }
             });
-            p.spawn((DeathText(8), Text::new("Your gear is still on your body. Go back and get it."), font(15.0), TextColor(Color::NONE)));
+            p.spawn((DeathText(8), Text::new(""), font(15.0), TextColor(Color::NONE)));
             p.spawn((DeathText(9), Text::new("Space to get up at the shelter"), font(15.0), TextColor(Color::NONE)));
         });
 }
@@ -280,13 +285,14 @@ fn crosshair_and_prompt(
     inv: Res<Inventory>,
     mut dot: Query<&mut Visibility, (With<Dot>, Without<PromptBox>)>,
     mut row: Query<&mut Visibility, With<PromptBox>>,
+    (settings, mut cap): (Res<crate::settings::Settings>, Query<&mut Node, With<PromptKey>>),
     mut prompt: Query<(&Prompt, &mut Text)>,
 ) {
     let show_dot = *mode == UiMode::Play && (build.active || !hands.kind.is_gun()) && hands.ads < 0.3;
     for mut v in &mut dot {
         *v = if show_dot { Visibility::Inherited } else { Visibility::Hidden };
     }
-    let key = crate::settings::key_name(binds.key(crate::settings::Action::Interact));
+    let key = binds.name(crate::settings::Action::Interact);
     let words = if *mode != UiMode::Play {
         None
     } else if let Some((_, _, label)) = &focus.target {
@@ -299,9 +305,15 @@ fn crosshair_and_prompt(
     for mut v in &mut row {
         v.set_if_neq(if words.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     }
+    let shown = if settings.quiet_hud { Display::None } else { Display::Flex };
+    for mut n in &mut cap {
+        if n.display != shown {
+            n.display = shown;
+        }
+    }
     if let Some(words) = words {
         for (p, mut t) in &mut prompt {
-            let new = if p.0 { key } else { words };
+            let new = if p.0 { key.as_str() } else { words };
             if t.0 != new {
                 t.0 = new.to_string();
             }
@@ -380,17 +392,18 @@ fn clock_text(clock: Res<DayClock>, mut q: Query<&mut Text, With<ClockText>>) {
     }
 }
 
-fn notify_text(n: Res<Notifications>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut task: Query<&mut Node, (With<crate::story::Tracker>, Without<NotifyText>)>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
-    // Under the mini map in play; just above the bottom line over a full screen.
-    let low = matches!(*mode, UiMode::Inventory | UiMode::Bench | UiMode::Trade);
+fn notify_text(n: Res<Notifications>, medic: Res<crate::health::Medic>, mode: Res<UiMode>, settings: Res<crate::settings::Settings>, mut place: Query<&mut Node, With<NotifyText>>, mut task: Query<&mut Node, (With<crate::story::Tracker>, Without<NotifyText>)>, mut q: Query<(&mut Text, &mut TextColor), With<NotifyText>>) {
+    // Low on the right in play, over the gun's name (out of the way while you choose a wound to treat); just above
+    // the bottom line over a full screen.
+    let low = matches!(*mode, UiMode::Inventory | UiMode::Journal | UiMode::Bench | UiMode::Trade);
     for mut p in &mut place {
-        let (top, bottom, right) = if low { (auto(), px(44), px(34)) } else { (px(crate::minimap::below(&settings)), auto(), px(22)) };
-        if p.top != top {
+        let (top, bottom, right) = if low { (auto(), px(44), px(34)) } else if medic.choosing().is_none() { (auto(), px(118), px(22)) } else { (px(crate::minimap::below(&settings)), auto(), px(22)) };
+        if (p.top, p.bottom) != (top, bottom) {
             (p.top, p.bottom, p.right) = (top, bottom, right);
         }
     }
-    // The task you're on moves down out of their way.
-    let top = px((crate::minimap::below(&settings) + 6.0 + n.0.len() as f32 * 21.0).max(crate::story::TRACKER_TOP));
+    // The task you're on goes under the mini map, or where it would be.
+    let top = px(crate::minimap::below(&settings) + 6.0);
     for mut t in &mut task {
         if t.top != top {
             t.top = top;
@@ -440,7 +453,7 @@ fn build_panel(
     }
     let piece = PIECES[st.sel];
     let short: Vec<_> = piece.cost().iter().filter(|(id, n)| inv.count(*id) < *n as u32).collect();
-    let key = |a: crate::settings::Action| crate::settings::key_name(binds.key(a));
+    let key = |a: crate::settings::Action| binds.name(a);
     use crate::settings::Action as A;
     let have = |cost: &[(crate::items::ItemId, u16)]| cost.iter().map(|(id, n)| format!("{} {} / {}", id.def().name.to_uppercase(), inv.count(*id), n)).collect::<Vec<_>>().join("     ");
     let (msg, col) = if let Some((f, _)) = &st.fail {
@@ -509,7 +522,7 @@ fn death_screen(
     you: Query<&Transform, With<crate::player::Player>>,
     mut q: Query<(&mut Visibility, &mut BackgroundColor), With<DeathScreen>>,
     mut texts: Query<(&DeathText, &mut Text, &mut TextColor)>,
-    friends: Res<crate::coop::Friends>,
+    (friends, kept): (Res<crate::coop::Friends>, Res<crate::save::Kept>),
 ) {
     let dead = *mode == UiMode::Dead;
     for (mut v, mut bg) in &mut q {
@@ -540,6 +553,9 @@ fn death_screen(
             },
             3 => o.downed.to_string(),
             4 => crate::menu::place_name(at),
+            8 if kept.online => "What you had is lying there, for whoever gets to it.".into(),
+            8 => "Your gear is still on your body. Go back and get it.".into(),
+            9 if kept.online => "Space to go back".into(),
             9 => match friends.can_help(o.over) {
                 Some((who, left)) => format!("{who} can still get you up, for another {}:{:02}. Space to get up at the shelter instead", left as u32 / 60, left as u32 % 60),
                 None => "Space to get up at the shelter".into(),
@@ -555,32 +571,41 @@ fn death_screen(
 /// The controls, in the groups you'd look for them in.
 fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'static str)>); 4] {
     use crate::settings::Action as A;
-    let k = |a: A| crate::settings::key_name(binds.key(a)).to_string();
-    let two = |a: A, b: A| format!("{} / {}", crate::settings::key_name(binds.key(a)), crate::settings::key_name(binds.key(b)));
+    let k = |a: A| binds.name(a);
+    let two = |a: A, b: A| format!("{} / {}", binds.name(a), binds.name(b));
     let s = |t: &str| t.to_string();
     [
         ("MOVING", vec![
             (format!("{}{}{}{}", k(A::Forward), k(A::Left), k(A::Back), k(A::Right)), "Walk"),
             (k(A::Sprint), "Sprint"),
-            (k(A::Quiet).into(), "Silent or loud walk (hold + wheel to set)"),
+            (s("Wheel"), "How fast you walk"),
+            (k(A::Quiet), "Silent or loud walk"),
             (k(A::Crouch), "Crouch"),
             (format!("{} + wheel", k(A::Crouch)), "How low (hold)"),
             (k(A::Prone), "Lie down"),
             (two(A::LeanLeft, A::LeanRight), "Lean"),
+            (two(A::EaseLeft, A::EaseRight), "Lean bit by bit, and stay"),
             (k(A::Jump), "Jump or climb"),
-            (k(A::FreeLook), "Look around (hold)"),
+            (s("Middle mouse"), "Look around (hold)"),
         ]),
         ("FIGHTING", vec![
             (s("Left mouse"), "Fire or swing"),
             (s("Right mouse"), "Aim"),
-            (k(A::Sprint), "Hold your breath, aiming"),
+            (k(A::Breath), "Hold your breath, aiming"),
             (k(A::Reload), "Change magazine"),
             (k(A::CheckMag), "Check magazine, clear a jam"),
+            (k(A::BlindFire), "Fire blind (hold)"),
             (k(A::CheckChamber), "Check the chamber"),
             (k(A::Inspect), "Look over your gun"),
             (k(A::FireMode), "Single or automatic"),
             (two(A::ZeroUp, A::ZeroDown), "Set sights for distance"),
             (k(A::Light), "Light or laser"),
+            (k(A::LampMode), "Light, laser or both"),
+            (k(A::CheckMode), "Check the fire mode"),
+            (format!("Hold {}, wheel", k(A::Reload)), "Choose a magazine"),
+            (format!("{} + wheel", k(A::Breath)), "Sight power, aiming"),
+            (k(A::Goggles), "Night goggles, up or down"),
+            (k(A::Glasses), "Look through field glasses (hold)"),
         ]),
         ("GEAR AND WOUNDS", vec![
             (k(A::Inventory), "Inventory, magazines, health"),
@@ -591,11 +616,12 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (s("Hold 4 to 8"), "Choose what to treat with it"),
             (two(A::Hatchet, A::Pickaxe), "Hatchet, pickaxe"),
             (k(A::Holster), "Empty hands"),
-            (k(A::DropPack), "Drop your backpack"),
+            (k(A::DropPack), "Drop your backpack (twice)"),
             (k(A::ModRifle), "Work on the gun in hand"),
         ]),
         ("THE WORLD", vec![
             (k(A::Interact), "Pick up, open, talk, drive"),
+            (k(A::Glance), "How you are, slots, task, time"),
             (k(A::Jump), "Handbrake, at the wheel"),
             (k(A::Light), "Headlamps, at the wheel"),
             (k(A::BuildMode), "Build"),
@@ -608,7 +634,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
 }
 
 /// Whose work is in the game (the full list, with links, is in CREDITS.md).
-const CREDITS: &str = "Models from Sketchfab (CC-BY-4.0, full list in CREDITS.md): AKMN and AKMN ZENITCO by suspensy, AK-74M by FJH, AKS-74U by SpatialNeglect, L1A1 by Aperture Aerospace, MR-133 by VITALIY MARUSEV, VSS by Artem Goyko, PM by FractalStructure; packs and rigs by TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, britdawgmasterfunk and Pieter Ferreira; helmets by Connor S. Nielsen, zzzzzzetan and shamanoff; vehicles by Rashad Ibrahimli, ROH3D and Renafox; hands by bobeer; power poles by sergeilihandristov; skips by Colin.Greenall; safe by pixelgrapher; keys by tonken and meerschaumdigital. People: Microsoft Rocketbox (MIT). Skill icons: Lorc, Delapouite and others, game-icons.net (CC-BY-3.0). Gun sounds: Free Firearm Sound Library by Ben Jaszczak (CC0). Voices: Kokoro TTS (Apache 2.0). Type: Barlow (SIL Open Font Licence).";
+const CREDITS: &str = "Models from Sketchfab (CC-BY-4.0, full list in CREDITS.md): AKMN and AKMN ZENITCO by suspensy, AK-74M by FJH, AKS-74U by SpatialNeglect, L1A1 by Aperture Aerospace, MR-133 by VITALIY MARUSEV, VSS by Artem Goyko, PM by FractalStructure; packs and rigs by TwilightFox, InReality Solutions, Neslihan Cakmak, Sousinho, yronthal, Exactly, 00amza, britdawgmasterfunk and Pieter Ferreira; helmets by Connor S. Nielsen, zzzzzzetan and shamanoff; vehicles by Rashad Ibrahimli, ROH3D and Renafox; hands by bobeer; power poles by sergeilihandristov; skips by Colin.Greenall; safe by pixelgrapher; keys by tonken and meerschaumdigital. People: Microsoft Rocketbox (MIT). Skill icons: Lorc, Delapouite and others, game-icons.net (CC-BY-3.0). Gun sounds: Free Firearm Sound Library by Ben Jaszczak (CC0). Voices: after the CSTR VCTK Corpus (CC-BY-4.0) and voice donations (CC0), said by Chatterbox (MIT). Type: Barlow (SIL Open Font Licence).";
 
 /// A keycap: used here and in the hint.
 fn keycap(p: &mut ChildSpawnerCommands, key: &str, width: f32) {
@@ -624,6 +650,7 @@ fn help(
     mode: Res<UiMode>,
     time: Res<Time>,
     mut hint: ResMut<HelpTimer>,
+    settings: Res<crate::settings::Settings>,
     q: Query<Entity, With<Help>>,
     (mut open, mut shown): (Local<bool>, Local<u8>),
 ) {
@@ -645,11 +672,16 @@ fn help(
         commands.entity(e).despawn();
     }
     let ink = Color::srgb(0.88, 0.86, 0.80);
+    let quiet = settings.quiet_hud;
     match want {
         1 => {
             commands.spawn((Help, Node { position_type: PositionType::Absolute, left: px(22), top: px(44), column_gap: px(9), align_items: AlignItems::Center, ..default() })).with_children(|p| {
-                keycap(p, crate::settings::key_name(binds.key(crate::settings::Action::Help)), 0.0);
+                keycap(p, &binds.name(crate::settings::Action::Help), 0.0);
                 p.spawn((Text::new("shows the controls"), font(14.0), TextColor(ink), shadow()));
+                if quiet {
+                    keycap(p, &binds.name(crate::settings::Action::Glance), 0.0);
+                    p.spawn((Text::new("shows how you are, your slots and the task"), font(14.0), TextColor(ink), shadow()));
+                }
             });
         }
         2 => {

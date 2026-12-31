@@ -6,7 +6,8 @@
 //! * Gunfire gets quieter and duller with distance, arrives late, and is muffled by walls between
 //!   you and it or by the room it's fired in. Your own rings in a room and echoes off the trees.
 //! * Reloads are the separate sounds of what the hands are doing, in time with them (gun_anim.rs).
-//! * Wind is always there, quieter under a roof; crickets come out at night.
+//! * Out of doors it's quiet. Rain and gusts of wind come with the weather, and now and then there's a
+//!   crow a long way off. Nothing goes on all the time.
 
 use crate::{
     gun_anim::{Doing, moments},
@@ -56,6 +57,8 @@ pub enum SfxKind {
     Hit(Surface),
     Swing,
     Build,
+    /// Somebody else's hammer.
+    Tap,
     Hurt,
     /// Rummaging through a container while searching it.
     Rummage,
@@ -78,10 +81,19 @@ pub enum SfxKind {
     Crash,
     Thud,
     Clang,
+    /// A door in a house: its handle, and meeting its frame.
+    Latch,
+    Shut,
     /// A tree giving way, coming down, and a rock going to bits.
     TreeCrack,
     TreeFall,
     Rubble,
+    /// Thunder: overhead, or rolling about the hills.
+    Thunder(bool),
+    /// Wind getting up, and dropping again.
+    Gust,
+    /// A crow somewhere.
+    Crow,
     /// One of each sort, for the sliders in the settings.
     Sample(u8),
 }
@@ -135,8 +147,9 @@ struct Ambience {
 
 #[derive(Clone, Copy, PartialEq)]
 enum AmbienceKind {
-    Wind,
-    Crickets,
+    Rain,
+    /// It running off roofs and dripping from gutters, which is most of what you hear of it indoors.
+    Drips,
 }
 
 /// A fire or an engine: goes on as long as what makes it does.
@@ -151,8 +164,9 @@ impl Plugin for AudioPlugin {
             .add_audio_source::<Voice>()
             .insert_resource(Bank::open(&crate::clips::folder()))
             .init_resource::<Ears>()
-            .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, hums, motors))
-            .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps).after(listen))
+            .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, outdoors, hums, motors))
+            .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps, breathing, elsewhere).after(listen))
+            .add_systems(Update, unheard)
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
     }
 }
@@ -315,23 +329,19 @@ fn report(gun: HandKind, loud: f32) -> (&'static str, f32) {
     match gun {
         // Anything with a suppressor on it, or built round one.
         k if loud < 50.0 && k.is_handgun() => ("weapons/shots/quiet_pistol", 1.0),
-        HandKind::Slr if loud < 50.0 => ("weapons/shots/quiet", 0.88),
+        HandKind::Slr | HandKind::Made(19..=25) if loud < 50.0 => ("weapons/shots/quiet", 0.88),
         _ if loud < 50.0 => ("weapons/shots/quiet", 1.0),
+        k if let Some(g) = crate::armoury::of(k) => g.sound,
         HandKind::Ak74m => ("weapons/shots/ak545", 1.0),
         // A longer barrel, a deeper note.
         HandKind::Rpk74 => ("weapons/shots/ak545", 0.92),
         HandKind::Saiga12 => ("weapons/shots/shotgun", 1.06),
         HandKind::Vityaz => ("weapons/shots/p38", 0.93),
-        HandKind::M4 => ("weapons/shots/ak545", 1.045),
         HandKind::L85 => ("weapons/shots/ak545", 0.99),
-        HandKind::Mp5 => ("weapons/shots/p38", 0.89),
-        HandKind::Sterling => ("weapons/shots/p38", 0.84),
-        HandKind::M1911 => ("weapons/shots/pm", 0.82),
         HandKind::Stechkin => ("weapons/shots/pm", 1.07),
         // The short barrel's sharper and nastier.
         HandKind::Aks74u => ("weapons/shots/ak545", 1.09),
         HandKind::Slr => ("weapons/shots/l1a1", 1.0),
-        HandKind::No4 => ("weapons/shots/l1a1", 0.93),
         HandKind::Mr133 => ("weapons/shots/shotgun", 1.0),
         HandKind::Pistol => ("weapons/shots/p38", 1.0),
         HandKind::Makarov => ("weapons/shots/pm", 1.0),
@@ -394,6 +404,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 match what {
                     Surface::Wood => "impacts/wood",
                     Surface::Stone => "impacts/stone",
+                    Surface::Metal => "impacts/metal",
                     Surface::Dirt => "impacts/dirt",
                     Surface::Flesh => "impacts/flesh",
                 },
@@ -406,6 +417,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
                 s.play(Play::new("impacts/metal", "", 0.25).pitch(1.25).at(e.at, 6.0));
                 Play::new("impacts/wood", "", 0.9)
             }
+            SfxKind::Tap => Play::new("impacts/wood", "plank", 0.55).pitch(1.3),
             SfxKind::Hurt => Play::new("impacts/flesh", "heavy", 1.0),
             SfxKind::Rummage => {
                 crate::trailer::log_shot("rummage");
@@ -416,6 +428,11 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
             SfxKind::ItemPlace => Play::new("items", "", 0.7),
             SfxKind::Pin => Play::new("weapons/foley/pistol", "bolt_back", 0.7).pitch(1.5),
             SfxKind::Hiss => Play { near: 6.0, ..Play::new("weapons/foley", "hiss", 0.9) },
+            SfxKind::Latch => Play::new("weapons/foley/pistol", "bolt_back", 0.45).pitch(0.72),
+            SfxKind::Shut => {
+                s.play(Play::new("weapons/foley/pistol", "bolt_back", 0.35).pitch(0.62).at(e.at, 4.0));
+                Play::new("impacts/wood", "plank", 0.75).pitch(0.62)
+            }
             SfxKind::DoorOpen => Play::new("vehicle", "door_open", 0.8),
             SfxKind::DoorShut => Play::new("vehicle", "door_shut", 1.0),
             SfxKind::Starter => Play::new("vehicle", "starter", 0.9),
@@ -431,6 +448,15 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
             SfxKind::TreeCrack => Play { near: 12.0, ..Play::new("world/tree", "crack", 1.0) },
             SfxKind::TreeFall => Play { near: 16.0, ..Play::new("world/tree", "fall", 1.0) },
             SfxKind::Rubble => Play { near: 8.0, ..Play::new("world/tree", "rubble", 0.9) },
+            SfxKind::Gust => {
+                let shut = s.ears.indoors;
+                Play::new("outdoors", "gust", 0.5 * (1.0 - 0.8 * shut)).dull(OPEN * (900.0 / OPEN).powf(shut))
+            }
+            SfxKind::Crow => Play::new("outdoors", "crow", 0.55).at(e.at, 28.0),
+            SfxKind::Thunder(near) => {
+                let shut = s.ears.indoors;
+                Play::new("thunder", if near { "near" } else { "far" }, if near { 0.95 } else { 0.75 } * (1.0 - 0.35 * shut)).dull(OPEN * (900.0 / OPEN).powf(shut))
+            }
             SfxKind::Clang => Play::new("impacts/metal", "", 0.9),
             SfxKind::Skill => Play::new("ui", "skill", 0.8),
             SfxKind::Level => Play::new("ui", "level", 1.0),
@@ -461,7 +487,7 @@ fn effects(mut s: Speaker, mut sfx: MessageReader<Sfx>, hands: Res<Hands>) {
 fn works(gun: HandKind) -> &'static str {
     match gun {
         k if k.is_handgun() => "weapons/foley/pistol",
-        HandKind::Mr133 => "weapons/foley/shotgun",
+        k if matches!(k.like(), HandKind::Mr133) => "weapons/foley/shotgun",
         _ => "weapons/foley/rifle",
     }
 }
@@ -471,8 +497,8 @@ fn handling(mut s: Speaker, hands: Res<Hands>, players: Query<&Player>, mut was:
     let since = players.single().map_or(10.0, |p| p.since_shot);
     let (doing, u) = crate::gun_anim::doing(&hands);
     // The pump or the bolt after a shot goes by the clock, in seconds.
-    let pump = doing == Doing::Nothing && hands.kind == HandKind::Mr133 && since < 0.8;
-    let round = doing == Doing::Nothing && hands.kind == HandKind::No4 && since < 1.2;
+    let pump = doing == Doing::Nothing && hands.kind.pump() && since < 0.8;
+    let round = doing == Doing::Nothing && hands.kind.bolt() && since < 1.2;
     let (key, u) = if pump || round { (None, since) } else { (Some(doing), u) };
     let cues: Vec<(f32, &str, f32)> = if pump {
         vec![(0.27, "bolt_back", 0.75), (0.47, "bolt_home", 0.8)]
@@ -582,10 +608,71 @@ fn footsteps(mut s: Speaker, q: Query<&Player>, inv: Res<Inventory>, mut gait: L
     step(&mut s, p.ground, kg, vol * hush, hurry, None);
 }
 
+/// How hard you're breathing, 0 to 1: out of puff, or with your arms burning.
+fn puffed(stamina: f32, arms: f32) -> f32 {
+    ((42.0 - stamina) / 42.0).max((22.0 - arms) / 44.0).clamp(0.0, 1.0)
+}
+
+/// In and out, faster and louder the more you've spent, and one long one when you let go of a breath
+/// you've been holding.
+#[derive(Default)]
+struct Lungs {
+    next: f32,
+    out: bool,
+    held: f32,
+}
+
+fn breathing(mut s: Speaker, time: Res<Time>, vitals: Res<crate::player::Vitals>, q: Query<&Player>, mut lungs: Local<Lungs>) {
+    let Ok(p) = q.single() else { return };
+    let dt = time.delta_secs();
+    if p.breath {
+        lungs.held += dt;
+        lungs.next = 0.5;
+        lungs.out = false;
+        return;
+    }
+    if lungs.held > 1.5 {
+        s.play(Play::new("gear/breath", "letgo", 0.22 + 0.06 * lungs.held.min(4.0)));
+        lungs.next = 1.1;
+    }
+    lungs.held = 0.0;
+    lungs.next -= dt;
+    let k = puffed(vitals.stamina, vitals.arms);
+    if lungs.next > 0.0 || k <= 0.0 || vitals.health <= 0.0 {
+        return;
+    }
+    let (take, vol) = if lungs.out { ("out", 0.12 + 0.42 * k) } else { ("in", 0.08 + 0.34 * k) };
+    s.play(Play::new("gear/breath", take, vol).pitch(0.94 + 0.12 * k));
+    lungs.next = if lungs.out { 0.95 - 0.35 * k } else { 0.62 - 0.17 * k };
+    lungs.out = !lungs.out;
+}
+
+/// Somebody else's trouble: every few minutes, a long way off, a few shots and maybe an answer.
+fn elsewhere(mut s: Speaker, time: Res<Time>, mut next: Local<Option<(StdRng, f32)>>) {
+    let (rng, wait) = next.get_or_insert_with(|| (StdRng::seed_from_u64(19), 70.0));
+    *wait -= time.delta_secs();
+    let Some(ear) = s.ear().filter(|_| *wait <= 0.0) else { return };
+    *wait = rng.random_range(100.0..320.0);
+    const HEARD: [(&str, bool); 6] = [("weapons/shots/akm", true), ("weapons/shots/ak545", true), ("weapons/shots/l1a1", false), ("weapons/shots/shotgun", false), ("weapons/shots/akm", false), ("weapons/shots/ak545", true)];
+    let way = rng.random_range(0.0..std::f32::consts::TAU);
+    let mut t = 0.0;
+    for side in 0..rng.random_range(1..=3) {
+        let (gun, auto) = HEARD[rng.random_range(0..HEARD.len())];
+        let turn = way + side as f32 * 0.16;
+        let at = ear + Vec3::new(turn.cos() * 90.0, 24.0, turn.sin() * 90.0);
+        let loud = rng.random_range(0.10..0.20);
+        for _ in 0..rng.random_range(1..=if auto { 6 } else { 3 }) {
+            s.play(Play::new(gun, "far", loud).at(Some(at), 60.0).wait(t).dull(1_500.0));
+            t += if auto { rng.random_range(0.10..0.13) } else { rng.random_range(0.5..1.6) };
+        }
+        t += rng.random_range(0.6..2.8);
+    }
+}
+
 /// Scavs' footsteps, placed in the world, so you can hear someone coming through the trees.
-fn scav_footsteps(mut s: Speaker, players: Query<&Player>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
+fn scav_footsteps(mut s: Speaker, players: Query<&Player>, body: Res<crate::health::Body>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
     let Some(ear) = s.ear() else { return };
-    let hear = players.single().map_or(1.0, |p| p.knack.hear);
+    let hear = players.single().map_or(1.0, |p| p.knack.hear * if body.dosed(crate::items::ItemId::HawkPen) { 1.5 } else { 1.0 });
     for (e, tr, sc) in &scavs {
         if sc.dead {
             last.remove(&e);
@@ -608,31 +695,57 @@ fn scav_footsteps(mut s: Speaker, players: Query<&Player>, scavs: Query<(Entity,
 // ---------------------------------------------------------------------------------------------
 // What goes on and on
 
-/// Wind, always; crickets at night. Both are out of doors, and sound it from inside.
-fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<Assets<Voice>>, clock: Res<DayClock>, ears: Res<Ears>, (master, settings): (Res<GlobalVolume>, Res<Settings>), mut q: Query<(&Ambience, Option<&mut AudioSink>)>) {
+/// Rain, and it running off things. Both are out of doors, and sound it from inside.
+fn ambience(mut commands: Commands, mut bank: ResMut<Bank>, mut voices: ResMut<Assets<Voice>>, out: Res<crate::weather::Elements>, ears: Res<Ears>, (master, settings): (Res<GlobalVolume>, Res<Settings>), mut q: Query<(&Ambience, Option<&mut AudioSink>)>) {
     if q.is_empty() && bank.ready() {
         let mut rng = StdRng::seed_from_u64(1);
-        for (kind, take) in [(AmbienceKind::Wind, "wind"), (AmbienceKind::Crickets, "crickets")] {
+        for (kind, take) in [(AmbienceKind::Rain, "rain"), (AmbienceKind::Drips, "drips")] {
             let Some(clip) = bank.pick("ambience", take, &mut rng) else { continue };
             let knobs = Knobs::new(0.0, OPEN);
             let voice = voices.add(Voice { clip, pitch: 1.0, wait: 0.0, room: 0.0, looped: true, knobs: knobs.clone() });
             commands.spawn((Name::new(take), Ambience { kind, knobs }, AudioPlayer(voice), PlaybackSettings::ONCE));
         }
     }
-    let night = clock.is_night() as u8 as f32;
     for (a, sink) in &mut q {
         let want = match a.kind {
-            AmbienceKind::Wind => 0.75 + 0.2 * night,
-            AmbienceKind::Crickets => 0.55 * night,
+            AmbienceKind::Rain => 1.5 * out.rain.powf(0.6),
+            AmbienceKind::Drips => (0.35 + 0.75 * ears.indoors) * out.rain.sqrt().max(0.5 * ((out.wet - 0.6) / 0.4).max(0.0)),
         };
         // (It comes up over a second or two, not at once.)
-        let gain = a.knobs.gain() + (want * settings.mix[2] * (1.0 - 0.6 * ears.indoors) - a.knobs.gain()) * 0.02;
-        a.knobs.set(gain, (OPEN * (650.0 / OPEN).powf(ears.indoors)).min(ears.cutoff()));
+        let shut = if a.kind == AmbienceKind::Drips { 0.25 * ears.indoors } else { ears.indoors };
+        let gain = a.knobs.gain() + (want * settings.mix[2] * (1.0 - 0.6 * shut) - a.knobs.gain()) * 0.02;
+        a.knobs.set(gain, (OPEN * (650.0 / OPEN).powf(shut)).min(ears.cutoff()));
         // The volume setting is read when a sound starts, and these started long ago.
         if let Some(mut sink) = sink {
             if master.is_changed() {
                 sink.set_volume(master.volume);
             }
+        }
+    }
+}
+
+/// Seconds between one gust and the next, if there are any: it has to be blowing.
+fn gusts(wind: f32) -> Option<f32> {
+    (wind > 0.68).then(|| 34.0 - 26.0 * ((wind - 0.68) / 0.32).min(1.0))
+}
+
+/// The odd thing heard out of doors, with quiet in between: a gust when it's windy, and a crow by day
+/// when it isn't raining.
+fn outdoors(time: Res<Time>, clock: Res<DayClock>, out: Res<crate::weather::Elements>, ear: Query<&GlobalTransform, With<SpatialListener>>, mut sfx: MessageWriter<Sfx>, mut next: Local<Option<(StdRng, f32, f32)>>) {
+    let Ok(ear) = ear.single().map(|e| e.translation()) else { return };
+    let (rng, gust, crow) = next.get_or_insert_with(|| (StdRng::seed_from_u64(5), 6.0, 50.0));
+    let dt = time.delta_secs();
+    *gust -= dt;
+    if let (true, Some(every)) = (*gust <= 0.0, gusts(out.wind)) {
+        *gust = every * rng.random_range(0.6..1.5);
+        sfx.write(Sfx { kind: SfxKind::Gust, at: None });
+    }
+    *crow -= dt;
+    if *crow <= 0.0 {
+        *crow = rng.random_range(80.0..260.0);
+        if !clock.is_night() && out.rain < 0.05 {
+            let (way, far) = (rng.random_range(0.0..std::f32::consts::TAU), rng.random_range(70.0..150.0));
+            sfx.write(Sfx { kind: SfxKind::Crow, at: Some(ear + Vec3::new(way.cos() * far, 14.0, way.sin() * far)) });
         }
     }
 }
@@ -748,11 +861,24 @@ fn motors(
     }
 }
 
+/// With nothing to play them through (no speakers, or the headphones came out) sounds never start,
+/// so they never finish either. Any that have waited ten seconds are let go.
+fn unheard(mut commands: Commands, time: Res<Time<Real>>, mut wait: Local<f32>, mut stale: Local<bevy::platform::collections::HashSet<Entity>>, silent: Query<(Entity, &PlaybackSettings), (Without<AudioSink>, Without<SpatialAudioSink>)>) {
+    *wait += time.delta_secs();
+    if *wait < 10.0 {
+        return;
+    }
+    *wait = 0.0;
+    let now: bevy::platform::collections::HashSet<Entity> = silent.iter().filter(|(_, p)| matches!(p.mode, PlaybackMode::Despawn)).map(|(e, _)| e).collect();
+    for e in now.intersection(&stale) {
+        commands.entity(*e).try_despawn();
+    }
+    *stale = now;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const GUNS: [HandKind; 18] = [HandKind::L85, HandKind::No4, HandKind::M4, HandKind::Mp5, HandKind::Sterling, HandKind::M1911, HandKind::Rpk74, HandKind::Saiga12, HandKind::Vityaz, HandKind::Stechkin, HandKind::Slr, HandKind::Rifle, HandKind::Ak74m, HandKind::Aks74u, HandKind::Vss, HandKind::Mr133, HandKind::Pistol, HandKind::Makarov];
 
     fn files(folder: &str, take: &str) -> usize {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio").join(folder);
@@ -760,16 +886,36 @@ mod tests {
     }
 
     #[test]
+    fn you_only_pant_when_you_are_spent() {
+        assert_eq!(puffed(100.0, 100.0), 0.0);
+        assert_eq!(puffed(60.0, 40.0), 0.0);
+        assert!(puffed(5.0, 100.0) > puffed(25.0, 100.0));
+        assert!(puffed(100.0, 0.0) > 0.4);
+        for take in ["in", "out", "letgo"] {
+            assert!(std::fs::read_dir("assets/audio/gear/breath").unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with(take)), "{take}");
+        }
+    }
+
+    #[test]
+    fn a_calm_day_is_quiet() {
+        assert_eq!(gusts(0.4), None);
+        assert!(gusts(0.7).unwrap() > gusts(1.0).unwrap() && gusts(1.0).unwrap() > 5.0);
+        assert!(files("outdoors", "gust") > 1 && files("outdoors", "crow") > 2);
+        // Nothing's kept going except what the weather asks for.
+        assert_eq!((files("ambience", "wind"), files("ambience", "crickets")), (0, 0));
+    }
+
+    #[test]
     fn every_gun_has_its_recordings() {
-        for g in GUNS {
+        for g in crate::items::GUNS.into_iter().map(HandKind::from_item) {
             for loud in [20.0, 130.0] {
                 let (folder, _) = report(g, loud);
                 assert!(files(folder, "own") > 1, "{folder} own");
-                assert!(loud < 50.0 || files(folder, "near") > 1, "{folder} near");
+                assert!(loud < 50.0 || folder.ends_with("quiet") || files(folder, "near") > 1, "{folder} near");
                 assert!(folder.ends_with("pistol") || files(folder, "far") > 1, "{folder} far");
             }
-            for doing in [Doing::Swap { dry: true, fast: false }, Doing::Swap { dry: false, fast: true }, Doing::Look, Doing::Chamber, Doing::Out, Doing::Seat, Doing::Rack, Doing::Shells(3.0)] {
-                if (g == HandKind::Mr133) != matches!(doing, Doing::Shells(_)) && !matches!(doing, Doing::Look | Doing::Chamber | Doing::Rack) {
+            for doing in [Doing::Swap { dry: true, fast: false }, Doing::Swap { dry: false, fast: true }, Doing::Look, Doing::Chamber, Doing::Out, Doing::Seat, Doing::Rack, Doing::Cycle, Doing::Strip, Doing::Wrench, Doing::Shells(3.0)] {
+                if g.loose() != matches!(doing, Doing::Shells(_)) && !matches!(doing, Doing::Look | Doing::Chamber | Doing::Rack) {
                     continue;
                 }
                 let c = moments(g, doing);

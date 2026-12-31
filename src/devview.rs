@@ -10,6 +10,7 @@
 //!   (head turned, gun not)
 //! - `give=<Item+Item>` puts things in your bags, `calm` keeps scavs away
 //! - `parade` stands four scavs in front of you (`parade=3` nearer), `fell` shoots them dead, `trade=<mara|corwin>` (`page=1` swaps, `2` services),
+//!   `laid` has those flat on the ground with their guns up, `over=0.9` climbing over something that high,
 //!   `boom`, `fog`, `pin` a grenade going off or lying ahead, `freeze=<s>` stops time after that,
 //!   `skills` the journal's Skills tab with some practice put in
 //! - `map` the M screen (`map=<x>/<z>/<metres to a pixel>` for a part of it), `zoom=<0..2>` the mini map's
@@ -19,11 +20,14 @@
 //! - `carry=<Item+Item>` swaps your pack or your rig for that one, `open=<case>` opens one with a few
 //!   things in it, `bedload` fills the bed of the nearest pickup
 //! - `wear=<helmet>` puts one on your head; `HOLDOUT_GEARED=1` dresses every scav in armour
+//! - `blind=<over|left|right>` holds the gun out blind, `jam=<dud|stovepipe|doublefeed|stuck>` jams it that way
+//!   (with `clearjam=` it's being put right), `hot=<0..1>` heats its barrel, and `dazed=<0..1>` as if by a blast
 //! - `pinned=<0..1>` as if rounds were passing close
-//! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 3.9)
+//! - `inspect=<s>` holds the gun as it is that long into looking it over (0 to 4.4)
 //! - `draw=<0..1>` that far through bringing up what's in your hands, `swing=<s>` that long into a
 //!   blow with an axe or a pickaxe (`bite` if it's hit something)
-//! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink)
+//! - `aid=bandage@0.5` holds you halfway through using that (any medical item, food or drink, `tripmine`, `fieldglasses` on their
+//!   way up, or the `hammer`)
 //! - `burst=<s>` fires the gun for that long, a second after the view changes (with `freeze` a little
 //!   over a second later, the cases are caught in the air)
 //! - `truck=<n>` puts you at the wheel of the nth pickup (yaw and pitch from straight ahead), with
@@ -37,9 +41,12 @@
 //! - `who=<Sit|Warm|Work|Cook|Guard>` puts the nearest person at the nearest place to do that, and you
 //!   in front of them, `round=<radians>` further round
 //! - `press=<KeyF>` holds a key down (`Digit4` with a medkit on it)
+//! - `live` leaves the game to itself once you're in place, so that a key does all it would, and `stay`
+//!   doesn't put you anywhere. `step=<s>` lets no more time than that go by between pictures
 //! - `build=<n>` opens the build menu on its nth piece, `up=<m>` starts you that far off the ground.
 //!   `HOLDOUT_YARD=x,z` puts one of everything you can build there, and
 //!   `HOLDOUT_ROW=x,z` everything for a home and the gym, in a line
+//! - `rain=`, `mist=`, `wet=` and `wind=` (0 to 1) hold the weather there.
 //! - `train=<bag|bench|bar>` works out on the nearest of those, `pin=<0 to 1>` holding one moment
 //! - `settle=<n>` builds you a cabin on the most level ground near there (the log says where) and moves that many friends in, who build round it at once
 //!
@@ -48,10 +55,47 @@
 use crate::{items::{Inventory, Item, ItemId}, player::Player, rtx::RtxState, settings::Settings, sky::{DayClock, ExposureState}, terrain::Terrain, weapons::Hands};
 use bevy::prelude::*;
 
-const WEAPONS: [ItemId; 20] = [ItemId::L85, ItemId::No4, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Saiga12, ItemId::Vityaz, ItemId::Stechkin, ItemId::Slr, ItemId::Rifle, ItemId::Ak74m, ItemId::Aks74u, ItemId::Vss, ItemId::Mr133, ItemId::Pistol, ItemId::Makarov, ItemId::Hatchet, ItemId::Pickaxe];
 
 #[derive(Resource)]
 struct LookFile(String);
+
+/// `HOLDOUT_SHADERS=<folder>`: use the shaders in there instead of the ones built in, so that changing one
+/// doesn't mean building the game again.
+fn other_shaders(built_in: Res<bevy::asset::io::embedded::EmbeddedAssetRegistry>) {
+    let Some(dir) = std::env::var_os("HOLDOUT_SHADERS") else { return };
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if let (Ok(text), name) = (std::fs::read(f.path()), f.file_name()) {
+            let to = std::path::Path::new("holdout/shaders").join(name);
+            built_in.insert_asset(f.path(), &to, text);
+        }
+    }
+}
+
+/// And change with them: save one and the game uses it a second later.
+fn fresh_shaders(built_in: Res<bevy::asset::io::embedded::EmbeddedAssetRegistry>, server: Res<AssetServer>, time: Res<Time<Real>>, mut look: Local<f32>, mut last: Local<Option<std::time::SystemTime>>) {
+    *look -= time.delta_secs();
+    let Some(dir) = std::env::var_os("HOLDOUT_SHADERS").filter(|_| *look <= 0.0) else { return };
+    *look = 1.0;
+    let mut newest = *last;
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (Some(at), name) = (f.metadata().ok().and_then(|m| m.modified().ok()), f.file_name()) else { continue };
+        if last.is_some_and(|l| at > l)
+            && let Ok(text) = std::fs::read(f.path())
+        {
+            built_in.insert_asset(f.path(), &std::path::Path::new("holdout/shaders").join(&name), text);
+            server.reload(format!("embedded://holdout/shaders/{}", name.to_string_lossy()));
+            info!("changed {}", name.to_string_lossy());
+        }
+        newest = newest.max(Some(at));
+    }
+    *last = newest;
+}
+
+static LAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Everybody's to lie down and aim, to look at them.
+pub fn laid() -> bool {
+    LAID.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// An item by its name in the code, any case.
 fn item(name: &str) -> Option<ItemId> {
@@ -64,7 +108,8 @@ pub struct DevViewPlugin;
 impl Plugin for DevViewPlugin {
     fn build(&self, app: &mut App) {
         if let Ok(path) = std::env::var("HOLDOUT_LOOK") {
-            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
+            app.add_systems(PreStartup, other_shaders).add_systems(Update, fresh_shaders);
+            app.insert_resource(LookFile(path)).add_systems(PostUpdate, fly.before(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)).add_systems(Update, look.after(crate::player::camera_motion).before(crate::weapons::aim_and_fire)).add_systems(Update, (sides, weather, train, settle, bedload, boxes, who)).add_systems(PreUpdate, (truck, chop, press).chain().after(bevy::input::InputSystems));
         }
     }
 }
@@ -80,6 +125,9 @@ fn settle(
     (mut colliders, mut grid, mut ties): (ResMut<crate::physics::Colliders>, ResMut<crate::building::BaseGrid>, ResMut<crate::factions::Ties>),
     time: Res<Time>,
     mut since: Local<Option<f32>>,
+    mut said: Local<f32>,
+    scavs: Query<(&crate::ai::Scav, &Transform)>,
+    place: crate::menu::Place,
 ) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let Some(want) = line.split_whitespace().find_map(|w| w.strip_prefix("settle=")) else { return };
@@ -100,8 +148,30 @@ fn settle(
         ties.rev += 1;
         time.elapsed_secs()
     });
-    ties.camp.rush = true;
-    ties.camp.work = if time.elapsed_secs() - began < long { 900.0 } else { 0.0 };
+    // (After that they're left to do it by hand.)
+    ties.camp.rush = time.elapsed_secs() - began < long;
+    ties.camp.work = if ties.camp.rush { 900.0 } else { 0.0 };
+    *said -= time.delta_secs();
+    if *said < 0.0 {
+        *said = 1.5;
+        let about: Vec<_> = scavs.iter().filter(|(s, _)| s.side == crate::factions::Side::Yours).map(|(s, t)| (t.translation.xz().as_ivec2(), s.mode, s.goal.xz().as_ivec2(), s.post.map(|p| p.act), s.posted, s.taps, s.foe.is_some(), (s.awareness * 100.0) as i32, s.afar.is_some())).collect();
+        let to_come = ties.base.map(|b| (place.stands(b.0.xz()), place.missing(b.0.xz())));
+        info!("standing room {to_come:?}, {} live here, base {:?}, ring {:?}, about: {about:?}", crate::settle::living_here(&ties), ties.base, ties.camp.ring);
+    }
+}
+
+/// `rain=0.8`, `mist=0.5`, `wet=1` and `wind=1` hold the weather there.
+fn weather(file: Res<LookFile>, mut now: ResMut<crate::weather::Elements>) {
+    let line = std::fs::read_to_string(&file.0).unwrap_or_default();
+    let val = |k: &str| line.split_whitespace().find_map(|w| w.strip_prefix(k)).and_then(|v| v.parse::<f32>().ok());
+    let (rain, wet, mist, wind) = (val("rain="), val("wet="), val("mist="), val("wind="));
+    let fixed = [rain, wet, mist, wind].iter().any(Option::is_some).then(|| {
+        let r = rain.unwrap_or(0.0);
+        [r, wet.unwrap_or(if r > 0.0 { 1.0 } else { 0.35 }), mist.unwrap_or(0.0), wind.unwrap_or(0.4 + 0.4 * r)]
+    });
+    if now.fixed != fixed {
+        now.fixed = fixed;
+    }
 }
 
 /// `train=<bag|bench|bar>`: working out on the nearest one. `pin=<0 to 1>` holds one moment of it.
@@ -127,7 +197,7 @@ fn train(file: Res<LookFile>, pieces: Query<(Entity, &crate::building::Structure
 }
 
 /// `box=<0 to 2>`: a storage box of each make in a row in front of you, and with `inv` that one
-/// open, a full vest in it. `vest` opens the vest too.
+/// open, a full vest in it. `vest` opens the vest too, and `lid` only lifts its lid.
 #[allow(clippy::too_many_arguments)]
 fn boxes(
     file: Res<LookFile>,
@@ -158,7 +228,7 @@ fn boxes(
             made[k].0 = s.raise(&mut commands, &ba, &wa, &mut colliders, &mut grid);
         }
     }
-    let on = line.split_whitespace().any(|w| w == "inv");
+    let on = line.split_whitespace().any(|w| w == "inv" || w == "lid");
     looting.0 = on.then(|| made[n.min(2)].0);
     if on && line.split_whitespace().any(|w| w == "vest") && inv.open.is_none() {
         (inv.open, inv.dirty) = (Some(made[n.min(2)].1), true);
@@ -228,7 +298,8 @@ fn truck(
     }
     let all = crate::drive::doors(&trucks, &things);
     let of = |k: &str| val(k).and_then(|v| v.parse::<usize>().ok()).and_then(|i| all.get(i).copied());
-    if let Some((_, _, m)) = of("bytruck=") {
+    let live = line.split_whitespace().any(|w| w == "live") && *n > 10;
+    if let Some((_, _, m)) = of("bytruck=").filter(|_| !live) {
         if driving.truck.is_some() {
             *driving = default();
         }
@@ -262,7 +333,7 @@ fn truck(
 fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: ResMut<Inventory>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>, mut was: Local<(String, u32)>) {
     let line = std::fs::read_to_string(&file.0).unwrap_or_default();
     let want = line.split_whitespace().find_map(|w| w.strip_prefix("press="));
-    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::Digit4].into_iter().find(|k| format!("{k:?}") == w));
+    let want = want.and_then(|w| [KeyCode::KeyB, KeyCode::KeyF, KeyCode::KeyR, KeyCode::KeyV, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyO, KeyCode::KeyP, KeyCode::KeyN, KeyCode::Tab, KeyCode::Space, KeyCode::Digit4, KeyCode::Digit5].into_iter().find(|k| format!("{k:?}") == w));
     // (Once whatever else the line asks for is done.)
     if line != was.0 {
         *was = (line, 0);
@@ -274,9 +345,17 @@ fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: R
             keys.release(k);
         }
         if let Some(k) = want {
-            if k == KeyCode::Digit4 {
-                let id = crate::items::ItemId::Medkit;
-                quick.0[0] = Some(id);
+            // (Some magazines to choose from.)
+            if let (KeyCode::KeyR, Some(m)) = (k, inv.hand_item().and_then(crate::mags::fitted)) {
+                for n in [30, 30, 17, 6] {
+                    let _ = inv.add(Item::loaded(m, n.min(crate::mags::holds(m).unwrap_or(1))));
+                }
+            }
+            if k == KeyCode::KeyN {
+                inv.slots[crate::items::Slot::Eyes.idx()] = Some(Item::new(crate::items::ItemId::NightGoggles, 1));
+            }
+            if let Some((n, id)) = [(KeyCode::Digit4, 0, crate::items::ItemId::Medkit), (KeyCode::Digit5, 1, crate::items::ItemId::TripMine), (KeyCode::KeyP, 2, crate::items::ItemId::FieldGlasses)].into_iter().find(|x| x.0 == k).map(|x| (x.1, x.2)) {
+                quick.0[n] = (n < 2).then_some(id);
                 if inv.count(id) == 0 {
                     let _ = inv.add(Item::new(id, 1));
                 }
@@ -301,8 +380,13 @@ fn who(file: Res<LookFile>, terrain: Option<Res<Terrain>>, mut scavs: Query<(Ent
     for (_, mut s, _) in &mut scavs {
         (s.awareness, s.last_seen) = (0.0, None);
     }
-    if was.1.is_none_or(|e| !scavs.contains(e)) {
-        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))) else { return };
+    if act == "Boss" {
+        // A city's own, or one of the guards: `n=` which.
+        let n = val("n=").and_then(|n| n.parse().ok()).unwrap_or(0);
+        let Some(chief) = scavs.iter().find(|(_, s, _)| s.chief.is_some()).map(|(e, ..)| e) else { return };
+        was.1 = std::iter::once(chief).chain(scavs.iter().filter(|(_, s, _)| s.role == crate::ai::Role::Guard(chief)).map(|(e, ..)| e)).nth(n);
+    } else if was.1.is_none_or(|e| !scavs.contains(e)) {
+        let Some(post) = crate::region::REGION.sites_near(from).flat_map(crate::campworks::posts).filter(|p| format!("{:?}", p.act) == act).min_by(|a, b| a.at.distance(from).total_cmp(&b.at.distance(from))).or_else(|| (act == "Build").then_some(crate::campworks::Post { at: from, yaw: 0.0, act: crate::campworks::Act::Build })) else { return };
         let Some((e, mut s, mut t)) = scavs.iter_mut().filter(|(_, s, _)| !s.dead && s.afar.is_none() && s.perch.is_none()).min_by(|a, b| a.2.translation.xz().distance(from).total_cmp(&b.2.translation.xz().distance(from))) else { return };
         info!("devview: {act} at {} by somebody {:.0} m off", post.at, t.translation.xz().distance(from));
         t.translation = Vec3::new(post.at.x, terrain.height(post.at.x, post.at.y), post.at.y);
@@ -438,6 +522,12 @@ fn look(
     clock.t = hour / 24.0;
     let has = |w: &str| words.contains(&w);
     let val = |k: &str| words.iter().find_map(|w| w.strip_prefix(k).and_then(|w| w.strip_prefix('=')));
+    // `step=<s>`: no more time than that between one picture and the next, however long it takes to draw.
+    vtime.set_max_delta(std::time::Duration::from_secs_f32(val("step").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.25)));
+    // `live`: once you're in place, the game's left to itself.
+    if has("live") && *last == line && *frames > 3 {
+        return;
+    }
     if has("hud") || has("map") || val("map").is_some() || val("build").is_some() || has("inv") || has("health") || has("skills") || has("factions") || has("ask") || val("bench").is_some() || has("scope") || val("trade").is_some() {
         for (e, v) in hidden.drain(..) {
             if let Ok((_, mut u)) = ui.get_mut(e) {
@@ -482,6 +572,26 @@ fn look(
             }
         }
     }
+    {
+        use crate::faults::Fault;
+        let kind = [Fault::Dud, Fault::Stovepipe, Fault::DoubleFeed, Fault::Stuck].into_iter().find(|f| val("jam").is_some_and(|v| format!("{f:?}").eq_ignore_ascii_case(v)));
+        if let Some(f) = kind {
+            (hands.jam, hands.fault) = (true, f);
+        }
+        match val("blind") {
+            Some("left") => hands.blind = Vec2::NEG_X,
+            Some("right") => hands.blind = Vec2::X,
+            Some(_) => hands.blind = Vec2::Y,
+            None => {}
+        }
+        if let (Some(h), Some(uid)) = (val("hot").and_then(|v| v.parse::<f32>().ok()), inv.hands) {
+            let now = hands.barrels.of(uid);
+            hands.barrels.fired(uid, h - now);
+        }
+        if let Some(d) = val("dazed").and_then(|v| v.parse().ok()) {
+            p.dazed = d;
+        }
+    }
     if let Some(left) = part("clearjam") {
         (hands.clear, hands.reload_total) = (Some(left), 2.0);
     }
@@ -517,9 +627,7 @@ fn look(
         Some((ItemId::FragGrenade, if how == "hold" { Going::Holding(t) } else { Going::Thrown { ago: t, held: crate::grenade::READY } }))
     });
     if let Some((what, u)) = val("aid").and_then(|v| v.split_once('@')) {
-        use ItemId::*;
-        let all = [Bandage, ClottingGauze, Medkit, Tourniquet, Splint, SurgicalKit, SalineDrip, Adrenaline, Painkillers, Water, PineTea, CannedStew, Crackers];
-        if let (Some(id), Ok(u)) = (all.into_iter().find(|i| format!("{i:?}").eq_ignore_ascii_case(what)), u.parse::<f32>()) {
+        if let (Some(id), Ok(u)) = (item(what), u.parse::<f32>()) {
             let uid = inv.first_of(id).unwrap_or_else(|| {
                 let it = Item::new(id, 1);
                 let uid = it.uid;
@@ -527,7 +635,7 @@ fn look(
                 uid
             });
             // So long that it barely moves on.
-            medic.job = Some(crate::health::Job { uid, id, part: None, t: u * 1000.0, total: 1000.0 });
+            medic.job = Some(crate::health::Job { uid, id, part: None, t: u * 1000.0, total: 1000.0, on: None });
         }
     } else if val("aid").is_none() && medic.job.is_some_and(|j| j.total == 1000.0) {
         medic.job = None;
@@ -554,6 +662,7 @@ fn look(
         }
         return;
     }
+    LAID.store(has("laid"), std::sync::atomic::Ordering::Relaxed);
     if has("parade") || val("parade").is_some() || has("fell") {
         let ahead = Quat::from_rotation_y(yaw);
         let far = val("parade").and_then(|v| v.parse::<f32>().ok()).unwrap_or(5.5);
@@ -578,6 +687,14 @@ fn look(
             if !has("fell") {
                 (t.translation, s.home, s.goal) = (at, at, at);
                 (s.yaw, s.awareness) = (yaw + 2.5 + side * 0.9, 0.0);
+                if has("laid") {
+                    s.yaw = yaw + 1.9 + side * 0.5;
+                }
+                if let Some(high) = val("over").and_then(|v| v.parse().ok()) {
+                    // From left to right, each a bit further along.
+                    t.translation = s.halfway_over(at - ahead * Vec3::X * 0.55, at + ahead * Vec3::X * 0.55, high, 0.2 + 0.2 * n as f32);
+                    t.rotation = Quat::from_rotation_y(s.yaw);
+                }
             } else {
                 s.hp = 0.0;
             }
@@ -594,6 +711,8 @@ fn look(
     p.stance = val("crouch").and_then(|c| c.parse().ok()).or(has("crouch").then_some(1.0));
     p.crouch = p.stance.unwrap_or(0.0);
     hands.light = has("light");
+    // `aside=mode:0.45` for one of the small things your hands do (asides.rs), `easy` for a gun let down.
+    *crate::asides::HELD.lock().unwrap() = Some((val("aside").and_then(|a| a.split_once(':')).and_then(|(a, u)| Some((crate::asides::named(a)?, u.parse().ok()?))), has("easy") as u8 as f32));
     if val("inspect").is_none() {
         hands.inspect = None;
     }
@@ -632,7 +751,7 @@ fn look(
     hands.force_ads = has("ads");
     if let Some(name) = val("hold") {
         // By its name in the code (`hold=ak74m`), conjured up if need be.
-        if let Some(id) = item(name).filter(|i| WEAPONS.contains(i)) {
+        if let Some(id) = item(name).filter(|i| crate::items::GUNS.contains(i) || matches!(i, ItemId::Hatchet | ItemId::Pickaxe)) {
             if inv.first_of(id).is_none() {
                 let _ = inv.equip_container(Item::new(ItemId::RaidPack, 1));
                 // (No room for yet another: this one instead of the last.)
@@ -720,7 +839,7 @@ fn look(
     rtx.enabled = has("rtx") && rtx.supported;
     let up = val("up").and_then(|u| u.parse::<f32>().ok()).unwrap_or(0.0);
     // By a pickup, `truck` puts you there.
-    if val("bytruck").is_none() {
+    if val("bytruck").is_none() && !has("stay") {
         tr.translation = Vec3::new(x, terrain.height(x, z) + 0.1 + up, z);
         tr.rotation = Quat::from_rotation_y(yaw);
         (p.yaw, p.pitch, p.vel) = (yaw, pitch, Vec3::ZERO);

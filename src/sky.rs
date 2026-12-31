@@ -3,7 +3,7 @@
 //! camera: HDR, AgX, ambient occlusion, screen-space reflections and volumetric fog.
 
 use bevy::{
-    anti_alias::{fxaa::Fxaa, taa::TemporalAntiAliasing},
+    anti_alias::{contrast_adaptive_sharpening::ContrastAdaptiveSharpening, fxaa::Fxaa, taa::TemporalAntiAliasing},
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     core_pipeline::prepass::{DeferredPrepass, DepthPrepass, NormalPrepass},
@@ -109,10 +109,14 @@ pub struct Weather {
     pub overcast: bool,
 }
 
+/// Grey more often than not, and always on the first morning: it's that sort of place.
+pub fn grey(day: u32) -> bool {
+    day <= 1 || crate::carpentry::chance(day, 1987) < 0.62
+}
+
 /// It turns at midnight, when there's least to see of it. Everybody in a shared world has the same.
 fn turn_weather(settings: Res<crate::settings::Settings>, clock: Res<DayClock>, mut weather: ResMut<Weather>) {
-    let grey = clock.day > 1 && crate::carpentry::chance(clock.day, 1987) < 0.30;
-    let overcast = if settings.weather { grey } else { settings.overcast };
+    let overcast = if settings.weather { grey(clock.day) } else { settings.overcast };
     if weather.overcast != overcast {
         weather.overcast = overcast;
     }
@@ -170,8 +174,8 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
     ));
 }
 
-/// The colour grade: muted, like somewhere it's rained on for thirty years, with extra contrast (`punch`, 0 to 1) on cloudy days
-/// and hardly any at night, so that dark places stay readable. The contrast is a power curve around
+/// The colour grade: muted, like somewhere it's rained on for thirty years, a little cold, with extra contrast (`punch`, 0 to 1) on
+/// cloudy days and hardly any at night, so that dark places stay readable. The contrast is a power curve around
 /// a mid tone. Bevy's own `contrast` takes the same amount of light off every pixel, which turned
 /// everything below 4% grey, such as a shaded plinth, pure black.
 ///
@@ -181,14 +185,15 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
 /// `cold` (0 to 1) turns the light blue for cloudy nights, whose sky is a grey photo. It never quite
 /// reaches a neutral 0, because switching the white balance on and off rebuilds the shader.
 fn grading(punch: f32, cold: f32) -> ColorGrading {
-    const MID: f32 = 0.3;
+    const MID: f32 = 0.32;
     let power = 1.0 + 0.40 * punch;
     let gain = MID.powf(1.0 / power - 1.0);
-    let all = ColorGradingSection { saturation: 0.97 - 0.17 * punch.min(1.0), gamma: 1.0 / power, gain, ..default() };
+    let all = ColorGradingSection { saturation: 0.97 - 0.22 * punch.min(1.0), gamma: 1.0 / power, gain, ..default() };
     // Shade under a clear sky is lit by nothing but blue, and black steel and tarmac went navy in it.
-    // The eye allows for that, so take some of it out. (Moonlight stays blue.)
+    // The eye allows for that, so take some of it out, and warm the whole picture a touch: shade comes out
+    // grey and sunlight a little yellow (the tint keeps that on the line daylight follows, or it goes pink). (Moonlight stays blue.)
     let shade = ColorGradingSection { saturation: 0.97 - 0.5 * punch.min(1.0), ..all };
-    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.98, temperature: -0.0001 - 0.055 * cold, tint: 0.042 * cold, ..default() }, shadows: shade, midtones: all, highlights: all }
+    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.96 - 0.13 * punch.min(1.0), exposure: -0.04 * punch.min(1.0), temperature: -0.0001 + 0.024 * punch.min(1.0) - 0.055 * cold, tint: 0.042 * cold - 0.026 * punch.min(1.0), ..default() }, shadows: shade, midtones: all, highlights: all }
 }
 
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
@@ -214,6 +219,8 @@ pub fn camera_components() -> impl Bundle {
             TemporalAntiAliasing::default(),
             Bloom { intensity: 0.08, ..Bloom::NATURAL },
             grading(1.0, 0.0),
+            // Smoothing from frame to frame takes the edge off fine detail; this gives it back.
+            ContrastAdaptiveSharpening { enabled: true, sharpening_strength: 0.35, denoise: false },
             Vignette { intensity: 0.18, radius: 0.95, smoothness: 3.5, ..default() },
             DistanceFog {
                 color: Color::NONE,
@@ -252,7 +259,7 @@ fn reflections(steps: u32) -> ScreenSpaceReflections {
 
 /// The clear sky's light on everything.
 fn sky_light() -> AtmosphereEnvironmentMapLight {
-    AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() }
+    AtmosphereEnvironmentMapLight { intensity: 2.5, ..default() }
 }
 
 /// The clear sky's light is put away while the camera isn't drawing: the window is minimised, say.
@@ -345,7 +352,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 fn update_lighting(
     time: Res<Time>,
     settings: Res<crate::settings::Settings>,
-    clock: Res<DayClock>,
+    (clock, out): (Res<DayClock>, Res<crate::weather::Elements>),
     mut exposure_state: ResMut<ExposureState>,
     mut light: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Celestial>>,
     mut cam: Query<(&mut Exposure, &mut ColorGrading, Option<&mut DistanceFog>, Option<&mut VolumetricFog>, Option<(&mut Skybox, &mut EnvironmentMapLight)>), crate::figure::InTheWorld>,
@@ -383,12 +390,18 @@ fn update_lighting(
         dl.illuminance *= if h > -0.02 { OVERCAST_SUN } else { 0.4 };
         // Through cloud the sun is a broad patch, not a disc: no hot highlights, softer shadows.
         dl.color = Color::srgb(1.0, 0.97, 0.93);
+        // Rain clouds are thicker, and there's hardly a shadow under them.
+        dl.illuminance *= 1.0 - 0.985 * out.rain;
     }
+    // How much darker a downpour makes it, which the eye doesn't quite make up for.
+    let gloom = 1.0 - 0.30 * out.rain;
+    exposure_state.daylight *= gloom;
+    let lit = gloom * (1.0 + 1.9 * out.flash) + out.flash * 0.35 * (1.0 - day);
 
     // Sunlit walls and ground throw warm light back into the shade, which would be all sky blue
     // without it. (Under cloud there's no such difference.)
     let sunny = if overcast { 0.0 } else { smooth(0.02, 0.35, h) };
-    let level = 1500.0 * sunny;
+    let level = 2400.0 * sunny;
     // And at night eyes get used to the dark: enough of a cold glow in every corner to find your way by,
     // indoors too, however far open they are.
     let dim = NIGHT_EYES * 1.2 * 2f32.powf(exposure_state.ev100) * (1.0 - day);
@@ -427,8 +440,8 @@ fn update_lighting(
         *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.90 * day, 0.0) };
         exp.ev100 = exposure_state.ev100 - settings.brightness;
         if let Some((mut picture, mut env)) = sky {
-            picture.brightness = OVERCAST_NITS * glow;
-            env.intensity = OVERCAST_NITS * glow;
+            picture.brightness = OVERCAST_NITS * glow * lit;
+            env.intensity = OVERCAST_NITS * glow * lit;
         }
         let Some(mut fog) = fog else { return };
         // Bevy mixes fog in after exposure has been applied, so the fog colour is in display
@@ -436,7 +449,7 @@ fn update_lighting(
         // look at the current exposure, so dawn, dusk and night fog all sit near the sky colour.
         let exposure_mult = 1.0 / (1.2 * 2f32.powf(exposure_state.ev100));
         // (The HDRI's horizon is 0.73 units; the clear sky's haze is judged from the sun.)
-        let k = if overcast { OVERCAST_NITS * 0.73 * glow * exposure_mult } else { dl.illuminance * exposure_mult * 0.03 }.clamp(0.004, 0.42);
+        let k = if overcast { OVERCAST_NITS * 0.73 * glow * exposure_mult } else { dl.illuminance * exposure_mult * 0.03 }.clamp(0.004, 0.42) * gloom * (1.0 + 0.8 * out.flash);
         let haze = Vec3::new(0.62, 0.67, 0.72).lerp(Vec3::new(0.35, 0.42, 0.6), 1.0 - day);
         // Cloud light is close to neutral grey.
         let haze = if overcast { haze.lerp(Vec3::new(0.67, 0.69, 0.71), 0.55 * day) } else { haze };
@@ -447,9 +460,9 @@ fn update_lighting(
         // Thicker mist early and late, thinning by mid morning, when you can see right across a town.
         let thick = 1.0 - smooth(0.05, 0.5, h);
         let mist = 1.0 - exposure_state.thinned;
-        fog.falloff = FogFalloff::Exponential { density: (0.0027 + 0.0015 * thick) * mist };
+        fog.falloff = FogFalloff::Exponential { density: (0.0027 + 0.0015 * thick + 0.0050 * out.rain + 0.0125 * out.mist) * mist };
         for mut f in &mut haze_box {
-            f.density_factor = (0.0016 + 0.005 * thick) * mist;
+            f.density_factor = (0.0016 + 0.005 * thick + 0.002 * out.rain + 0.006 * out.mist) * mist;
             f.light_intensity = if overcast { 1.6 } else { 0.5 };
         }
         // In-scattering toward the sun is multiplied by the light's colour and the exposure in

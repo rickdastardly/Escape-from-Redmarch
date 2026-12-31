@@ -85,6 +85,8 @@ pub enum Act {
     Cook,
     /// Gun in hand, looking out.
     Guard,
+    /// Down on one knee with a hammer, putting something up (settle.rs).
+    Build,
 }
 
 /// Somewhere to be in a camp: where to stand, which way to face, and what for.
@@ -316,6 +318,7 @@ fn armourer(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
     household::deliver(b, j, Transform::from_translation(o.origin).with_rotation(o.rot));
     b.block("workbench", o.at(0.0, 0.47, 1.5), Vec3::new(0.9, 0.47, 0.33), o.yaw);
     b.place("weapon_crate", o.at(-0.98, 0.06, 0.55), o.yaw + PI * 0.5, Some(("Armourer's crate", 6, 4, LootTable::Military, 0.9)), loot);
+    b.on_top("weapon_crate", o.at(-0.98, 0.06, 0.55), o.yaw + PI * 0.5, LootTable::OnBench);
     b.place("toolbox", o.at(0.95, 0.06, 0.5), o.yaw - 0.4, Some(("Toolbox", 3, 2, LootTable::Tools, 0.6)), loot);
 }
 
@@ -641,7 +644,7 @@ fn cookhouse(b: &mut Builder, o: &Spot, rng: &mut StdRng, loot: &mut StdRng) {
     turned(b, o, [1.9, 0.8, 3.1], &[(0.07, 0.0), (0.07, 2.2), (0.14, 2.22), (0.0, 2.38)], 10, &iron, None);
     let pot = lathe(&[(0.0, 0.0), (0.15, 0.0), (0.16, 0.02), (0.16, 0.2), (0.17, 0.205), (0.15, 0.205), (0.15, 0.03), (0.0, 0.03)], 18, 1.0);
     b.piece(&pot, Transform::from_translation(o.at(1.42, 0.82, 2.96)).with_rotation(o.rot), iron.0.clone(), true);
-    b.place("shelves", o.at(-1.6, 0.0, d - 0.45), o.yaw + PI, Some(("Cook's stores", 5, 4, LootTable::Groceries, 0.8)), loot);
+    b.place("shelves", o.at(-1.6, 0.0, d - 0.45), o.yaw + PI, Some(("Cook's stores", 5, 4, LootTable::Kitchen, 0.8)), loot);
 }
 
 fn racks(b: &mut Builder, o: &Spot, rng: &mut StdRng) {

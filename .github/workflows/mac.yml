@@ -58,7 +58,10 @@ jobs:
           grep -q "DROPS finished: 0 failed" drops.log
           HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=beds "$game" 2>&1 | tail -5
           HOLDOUT_SKIP_MENU=1 HOLDOUT_MONKEY=11,3 "$game" 2>&1 | tail -5
-          ls -la "$HOME/Library/Application Support/Escape from Redmarch" "$HOME/Library/Application Support/Escape from Redmarch/saves"
+          # Its logs go in the player's Library. Saves are kept on the server, so there mustn't be any here.
+          kept="$HOME/Library/Application Support/Escape from Redmarch"
+          ls -la "$kept" "$kept/logs"
+          if [ -e "$kept/saves" ]; then echo "saves were left on this Mac"; ls -la "$kept/saves"; exit 1; fi
       - name: Draw it
         continue-on-error: true
         run: |

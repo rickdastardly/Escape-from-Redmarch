@@ -7,6 +7,11 @@ import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::mesh_functions::get_tag;
 
 @if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::mesh_view_bindings::globals;
+
+@if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
     deferred::functions::deferred_output,
@@ -18,6 +23,14 @@ import bevy_pbr::render::{
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> what: vec4<f32>;
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+/// How soaked things out in the weather are, 0 to 1 (packed by src/weather.rs).
+fn soaked() -> f32 {
+    return saturate((f32((globals.frame_count >> 8u) & 255u) / 255.0 - 0.45) / 0.5);
+}
 
 fn hash2(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(0.1031, 0.1030) + vec2<f32>(0.13, 0.71));
@@ -49,6 +62,8 @@ fn fragment(
     var tag = 0u;
 @if(VERTEX_OUTPUT_INSTANCE_INDEX) {
     tag = get_tag(in.instance_index);
+    // (With this bit it's a pair of arms of your own, and says something else: see steady.rs.)
+    tag = select(tag, 0u, (tag & 0x40000000u) != 0u);
 }
     let own = vec4<f32>(f32(tag & 255u), f32((tag >> 6u) & 255u), f32((tag >> 12u) & 255u), f32((tag >> 16u) & 255u)) / 255.0;
 
@@ -106,6 +121,14 @@ fn fragment(
     rough = mix(rough, 0.60 - sweat, skin);
     // Hair and beard lie in between.
     rough = mix(rough, 0.62, (1.0 - skin) * what.x);
+
+    // Rain soaks into cloth from the shoulders down, in patches, and stands on skin.
+    let wet = soaked();
+    if (wet > 0.0) {
+        let reached = wet * smoothstep(-0.55, 0.45, ng.y + (lumps(at * 1.9) - 0.5) * 1.1 + wet * 0.25);
+        albedo *= 1.0 - reached * mix(0.12, 0.46, body);
+        rough = mix(rough, rough * 0.70, reached);
+    }
 
     pbr_input.material.perceptual_roughness = clamp(rough, 0.35, 0.95);
     pbr_input.material.reflectance = mix(vec3<f32>(0.30), vec3<f32>(0.42), max(skin, hide));

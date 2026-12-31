@@ -6,10 +6,11 @@ use crate::{
     Interact, Interactable, Notify, UiMode,
     fonts,
     health::{self, Bleed, Body},
-    player::{Focus, Player, SpawnPoint, Vitals},
+    player::{Focus, Player, PlayerCamera, SpawnPoint, Vitals},
     save::SaveRequest,
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     sky::DayClock,
+    weapons::ViewRoot,
 };
 use bevy::prelude::*;
 
@@ -17,6 +18,10 @@ use bevy::prelude::*;
 const HOURS_A_SECOND: f32 = 1.1;
 /// Going under and coming round, seconds.
 const FADE: f32 = 1.3;
+/// Seconds it takes to sit down and lie back, and to get up. Your eyes close once you're nearly there.
+const LIE: f32 = 1.7;
+const RISE: f32 = 1.2;
+const HEAVY: f32 = 1.15;
 /// Anyone after you this close keeps you up, or gets you up.
 const TOO_CLOSE: f32 = 45.0;
 const WAKES_YOU: f32 = 26.0;
@@ -40,12 +45,16 @@ pub struct Sleep {
     bed: bool,
     /// The day of the last raid when you lay down, to notice a new one.
     raid: u32,
+    /// Where your eyes are with your head on the pillow, and which way your feet are (as a yaw).
+    pillow: Option<(Vec3, f32)>,
+    /// How far down you are: 0 on your feet, 1 on your back.
+    lay: f32,
 }
 
 impl Sleep {
     /// Fast asleep for as long as this is called, for a look at the screen (devview.rs).
     pub fn hold(&mut self) {
-        (self.left, self.dark, self.t) = (8.0, 1.0, 1.0);
+        (self.left, self.dark, self.t) = (8.0, 1.0, 2.0);
     }
 }
 
@@ -149,7 +158,9 @@ pub fn lie_down(
         notify.write(Notify(why.into()));
         return;
     }
-    *sleep = Sleep { left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, slept: 0.0, night: is_late(clock.t * 24.0), bed: bunk || built.is_some_and(|s| s.piece == crate::building::Piece::Bed), raid: dir.raided_day };
+    let bed = bag.compute_transform();
+    let pillow = pillow(&bed, built.map(|s| s.piece), me.translation);
+    *sleep = Sleep { pillow: Some(pillow), lay: 0.0, left: hours_from(clock.t * 24.0), dark: 0.0, t: 0.0, slept: 0.0, night: is_late(clock.t * 24.0), bed: bunk || built.is_some_and(|s| s.piece == crate::building::Piece::Bed), raid: dir.raided_day };
     *mode = UiMode::Asleep;
 }
 
@@ -180,7 +191,9 @@ fn asleep(
     *was = true;
     sleep.t += dt;
     let under = sleep.dark >= 1.0;
-    sleep.dark = (sleep.dark + dt / FADE).min(1.0);
+    if sleep.t > HEAVY {
+        sleep.dark = (sleep.dark + dt / FADE).min(1.0);
+    }
     // The night only goes by when everybody's asleep.
     let up_yet = friends.awake();
     if let (false, true, Some(who)) = (under, sleep.dark >= 1.0, up_yet) {
@@ -234,6 +247,63 @@ fn asleep(
     }
 }
 
+/// Where your eyes end up on this bed, and the way your feet go, given where you're standing.
+fn pillow(bed: &Transform, piece: Option<crate::building::Piece>, me: Vec3) -> (Vec3, f32) {
+    use crate::building::Piece;
+    let at = match piece {
+        Some(Piece::SleepingBag) => Vec3::new(0.0, 0.32, -0.72),
+        Some(Piece::Bed) => Vec3::new(0.0, 0.80, -0.70),
+        // (Somebody else's: there's only its middle to go by, so you lie facing the way you came.)
+        _ => {
+            let d = me - bed.translation;
+            return (bed.translation + Vec3::Y * 0.28, (-d.x).atan2(-d.z));
+        }
+    };
+    let feet = bed.rotation * Vec3::Z;
+    (bed.transform_point(at), (-feet.x).atan2(-feet.z))
+}
+
+/// Your view on the way down: you sit first, then swing round and lie back.
+fn lying(standing: &Transform, down: &Transform, lay: f32) -> Transform {
+    let ease = |a: f32, b: f32| {
+        let t = ((lay - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let (sink, back) = (ease(0.0, 0.72), ease(0.22, 1.0));
+    let mut at = standing.translation.lerp(down.translation, back);
+    at.y = standing.translation.y + (down.translation.y - standing.translation.y) * sink;
+    Transform { translation: at, rotation: crate::player::look_round(standing.rotation, down.rotation, back), ..*standing }
+}
+
+/// Lies you down as your eyes close, and gets you up again.
+fn recline(
+    time: Res<Time>,
+    mode: Res<UiMode>,
+    mut sleep: ResMut<Sleep>,
+    me: Query<&Transform, (With<Player>, Without<PlayerCamera>, Without<ViewRoot>)>,
+    mut cam: Query<&mut Transform, (With<PlayerCamera>, Without<ViewRoot>)>,
+    mut gun: Query<&mut Transform, With<ViewRoot>>,
+    mut up: Local<Option<Transform>>,
+) {
+    let Some((at, feet)) = sleep.pillow else { return };
+    let (Ok(me), Ok(mut ct)) = (me.single(), cam.single_mut()) else { return };
+    let dt = time.delta_secs().min(0.1);
+    let down = *mode == UiMode::Asleep;
+    sleep.lay = (sleep.lay + if down { dt / LIE } else { -dt / RISE }).clamp(0.0, 1.0);
+    if !matches!(*mode, UiMode::Asleep | UiMode::Play) || !down && sleep.lay <= 0.0 {
+        (sleep.pillow, sleep.lay, *up) = (None, 0.0, None);
+        return;
+    }
+    // (On your feet the view's set afresh every frame; asleep it's left where it was.)
+    let standing = if down { *up.get_or_insert(*ct) } else { *ct };
+    let back = me.rotation.inverse();
+    let flat = Transform { translation: back * (at - me.translation), rotation: back * Quat::from_rotation_y(feet) * Quat::from_rotation_x(1.12), ..default() };
+    *ct = lying(&standing, &flat, sleep.lay);
+    for mut g in &mut gun {
+        g.translation.y -= 1.3 * (sleep.lay * 2.6).min(1.0).powi(2);
+    }
+}
+
 #[derive(Component)]
 struct Lids;
 #[derive(Component)]
@@ -276,7 +346,7 @@ fn lids(mode: Res<UiMode>, clock: Res<DayClock>, binds: Res<Binds>, sleep: Res<S
         let (want, col) = match l.0 {
             0 => (format!("{h:02}:{:02}", m / 10 * 10), Color::srgb(0.86, 0.84, 0.78)),
             1 => (format!("Day {}", clock.day), Color::srgb(0.62, 0.60, 0.55)),
-            _ => (format!("{} to get up", key_name(binds.key(Action::Interact))), Color::srgb(0.45, 0.44, 0.41)),
+            _ => (format!("{} to get up", binds.name(Action::Interact)), Color::srgb(0.45, 0.44, 0.41)),
         };
         c.0 = col.with_alpha(a);
         if t.0 != want {
@@ -289,13 +359,33 @@ pub struct RestPlugin;
 
 impl Plugin for RestPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Sleep>().add_systems(Startup, setup).add_systems(Update, (labels, lie_down.before(crate::player::interact), asleep, lids).chain());
+        app.init_resource::<Sleep>().add_systems(Startup, setup).add_systems(Update, (labels, lie_down.before(crate::player::interact), asleep, lids).chain()).add_systems(PostUpdate, recline.before(TransformSystems::Propagate));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn you_lie_back_with_your_head_on_the_pillow() {
+        use crate::building::Piece;
+        for yaw in [0.0f32, 0.8, 2.5, -1.9] {
+            let bed = Transform::from_xyz(10.0, 3.0, -4.0).with_rotation(Quat::from_rotation_y(yaw));
+            let (at, feet) = pillow(&bed, Some(Piece::Bed), Vec3::ZERO);
+            // Down the bed from the pillow is where your feet are.
+            let foot = bed.transform_point(Vec3::new(0.0, 0.8, 0.9));
+            assert!((at + Quat::from_rotation_y(feet) * Vec3::NEG_Z * 1.6).distance(foot) < 0.01);
+            let standing = Transform::from_xyz(0.0, 1.62, 0.0).with_rotation(Quat::from_rotation_x(-0.6));
+            let flat = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(feet) * Quat::from_rotation_x(1.12));
+            let all: Vec<_> = (0..=100).map(|k| lying(&standing, &flat, k as f32 / 100.0)).collect();
+            assert!(all[0].translation.distance(standing.translation) < 1e-4 && all[100].translation.distance(at) < 1e-4);
+            assert!((all[100].rotation * Vec3::NEG_Z).y > 0.85, "looking up");
+            let far = standing.translation.distance(at);
+            assert!(all.windows(2).all(|w| w[0].translation.distance(w[1].translation) < far * 0.04 && w[0].rotation.angle_between(w[1].rotation) < 0.09));
+        }
+    }
+
     use crate::health::Part;
 
     #[test]

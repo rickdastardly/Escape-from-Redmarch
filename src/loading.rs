@@ -5,6 +5,7 @@
 use crate::{
     UiMode,
     arsenal::PISTOL_GRIP,
+    finish::MadeOf,
     gun_anim::{LeftArm, Moving, Role, upright},
     guns::ARMS,
     items::{Inventory, ItemId},
@@ -29,6 +30,13 @@ struct Shape {
 }
 
 fn shape(mag: ItemId) -> Option<Shape> {
+    // (One of mods.rs: the usual one, stretched.)
+    let usual = crate::mods::usual(mag);
+    if usual != mag {
+        let s = shape(usual)?;
+        let gun = crate::armoury::of(s.of).map_or(if s.of == HandKind::Rifle { ItemId::Rifle } else { ItemId::Ak74m }, |g| g.id);
+        return Some(Shape { long: crate::mods::stretch(gun, mag), ..s });
+    }
     use ItemId::*;
     let long = Vec3::new(1.0, 1.38, 1.15);
     let ak = |node, stretch| Shape { of: HandKind::Rifle, node, hold: Vec3::new(0.0, -0.150, -0.050), top: Vec3::new(0.0, -0.038, 0.017), long: stretch };
@@ -42,18 +50,24 @@ fn shape(mag: ItemId) -> Option<Shape> {
         Mag545x45 => ak74(Some((Vec3::new(0.0, 0.0, -0.13), long))),
         SaigaMag => Shape { of: HandKind::Saiga12, ..ak74(None) },
         VityazMag => Shape { of: HandKind::Vityaz, top: Vec3::new(0.0, 0.031, -0.120), hold: Vec3::new(0.0, -0.085, -0.155), ..ak74(None) },
-        M4Mag => Shape { of: HandKind::M4, top: Vec3::new(0.0, 0.017, -0.092), hold: Vec3::new(0.0, -0.085, -0.130), ..ak74(None) },
-        No4Mag => Shape { of: HandKind::No4, top: Vec3::new(0.0, 0.030, -0.104), hold: Vec3::new(0.0, -0.030, -0.137), ..ak74(None) },
-        Mp5Mag => Shape { of: HandKind::Mp5, top: Vec3::new(0.0, 0.012, -0.105), hold: Vec3::new(0.0, -0.095, -0.135), ..ak74(None) },
-        SterlingMag => Shape { of: HandKind::Sterling, top: Vec3::new(-0.017, 0.031, -0.142), hold: Vec3::new(-0.115, 0.031, -0.170), ..ak74(None) },
-        M1911Mag => Shape { of: HandKind::M1911, node: "Magazine_", hold: Vec3::new(0.0, -0.060, 0.004), top: Vec3::new(0.0, 0.009, 0.004), long: None },
         StechkinMag => Shape { of: HandKind::Stechkin, node: "", hold: Vec3::new(0.0, -0.060, 0.004), top: Vec3::new(0.0, -0.020, 0.010), long: None },
         SlrMag20 => slr("Magazine_20"),
         SlrMag30 => slr("Magazine_30"),
         VssMag10 | VssMag20 => Shape { of: HandKind::Vss, node: "", hold: Vec3::new(0.0, -0.045, -0.145), top: Vec3::new(0.0, 0.016, -0.108), long: None },
         PistolMag => Shape { of: HandKind::Pistol, node: "", hold: PISTOL_GRIP + Vec3::new(0.0, -0.050, 0.005), top: PISTOL_GRIP + Vec3::new(0.0, 0.004, 0.014), long: None },
         MakarovMag => Shape { of: HandKind::Makarov, node: "", hold: Vec3::new(0.0, -0.055, 0.004), top: Vec3::new(0.0, -0.020, 0.010), long: None },
-        _ => return None,
+        _ => {
+            use crate::armoury::Feed;
+            let g = crate::armoury::magazine_of(mag)?;
+            let w = g.works();
+            let hold = match g.feed {
+                // (It lies on its side.)
+                _ if g.id == Sterling => Vec3::new(-0.110, 0.038, -0.125),
+                Feed::Grip { low, high } => Vec3::new(0.0, low.0 + 0.4 * (high.0 - low.0), 0.5 * (low.1 + high.1)),
+                _ => w.hold,
+            };
+            Shape { of: g.kind, node: "Magazine_", hold, top: w.top, long: None }
+        }
     })
 }
 
@@ -88,15 +102,22 @@ fn work(h: &Hands, p: &Pressing, inv: &Inventory) -> Option<Work> {
 
 /// What's being shown. It stays a moment after you stop, while the hands go down.
 #[derive(Resource, Default)]
-struct Showing {
+pub struct Showing {
     now: Option<Work>,
     up: f32,
     built: Option<ItemId>,
 }
 
+impl Showing {
+    /// Whose magazine it is: its model has to be there to copy it from.
+    pub fn gun(&self) -> HandKind {
+        self.now.filter(|w| self.built != Some(w.mag)).and_then(|w| shape(w.mag)).map_or(HandKind::Empty, |s| s.of)
+    }
+}
+
 /// The magazine with the left hand round it, the right hand, and the round it brings.
 #[derive(Component)]
-struct LeftHand;
+pub struct LeftHand;
 #[derive(Component)]
 struct RightHand;
 #[derive(Component)]
@@ -116,7 +137,7 @@ impl Plugin for LoadingPlugin {
 }
 
 fn furnish(mut commands: Commands, server: Res<AssetServer>, root: Query<Entity, With<ViewRoot>>, lefts: Query<(&LeftArm, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, made: Query<(), With<LeftHand>>) {
-    let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m), made.is_empty()) else { return };
+    let (Ok(root), Some((left, hand, sleeve)), true) = (root.single(), lefts.iter().find(|l| l.0.kind == HandKind::Ak74m && !l.0.fist), made.is_empty()) else { return };
     let right = Mesh3d(server.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(format!("{ARMS}/aid_thin.glb"))));
     commands.entity(root).with_children(|r| {
         r.spawn((LeftHand, Transform::default(), Visibility::Hidden)).with_children(|l| {
@@ -155,8 +176,8 @@ fn build(
     mut commands: Commands,
     mut s: ResMut<Showing>,
     holder: Query<Entity, With<Mag>>,
-    parts: Query<(Entity, &Moving, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &ChildOf)>,
-    bodies: Query<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &Transform)>,
+    parts: Query<(Entity, &Moving, &Mesh3d, MadeOf, &ChildOf)>,
+    bodies: Query<(&Mesh3d, MadeOf, &Transform)>,
     (parents, children, names, vms): (Query<&ChildOf>, Query<&Children>, Query<&Name>, Query<&ViewModel>),
 ) {
     let (Some(w), Ok(holder)) = (s.now, holder.single()) else { return };
@@ -172,9 +193,9 @@ fn build(
         if role.0 != Role::Magazine || !parents.iter_ancestors(e).any(|a| vms.get(a).is_ok_and(|v| v.0 == shape.of)) || !named() {
             continue;
         }
-        commands.spawn((mesh.clone(), mat.clone(), base, NotShadowCaster, ChildOf(holder)));
+        mat.put_on(&mut commands.spawn((mesh.clone(), base, NotShadowCaster, ChildOf(holder))));
         for (mesh, mat, t) in children.get(e).into_iter().flatten().filter_map(|c| bodies.get(*c).ok()) {
-            commands.spawn((mesh.clone(), mat.clone(), base * *t, NotShadowCaster, ChildOf(holder)));
+            mat.put_on(&mut commands.spawn((mesh.clone(), base * *t, NotShadowCaster, ChildOf(holder))));
         }
         s.built = Some(w.mag);
     }

@@ -128,6 +128,7 @@ Guns (`assets/guns/`, normalised by `tools/build_gun.py`; item pictures rendered
 - VSS: "VSS Vintorez" by Artem Goyko, https://sketchfab.com/3d-models/vss-vintorez-18e1f60286d346728f650984f4ae70aa
 - PM pistol: "Makarov pistol" by FractalStructure, https://sketchfab.com/3d-models/makarov-pistol-706d9e315ed44f8ab140beb9c8325b4b
 - RPK-74, Saiga-12 and PP-19-01: made by us out of the pieces of the AK-74M above, reshaped, with new wood (`tools/build_family.py`). Stechkin APS: the same, from the PM pistol above.
+- All of them, and the AKM kit, have been changed by us since: worn edges and dirt worked into their pictures (`tools/wear_guns.py`) and new wood on some (`tools/make_wood.py`).
 
 The other downloads (more guns, pistols, tools) are listed with their licences in `docs/MODEL_SHORTLIST.md` and get credited here as each one goes into the game.
 
@@ -135,7 +136,12 @@ The other downloads (more guns, pistols, tools) are listed with their licences i
 
 ## Voices (`assets/voices/`)
 
-All spoken lines (narration, everyone you meet, the radio, what fighters shout) are synthesised offline by `tools/make_voices.py`. [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through `kokoro-onnx` (MIT) sets what each of the cast sounds like, every one a blend of its presets. [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) by Kyutai (model CC-BY-4.0, code MIT) through `sherpa-onnx` (Apache 2.0) performs the lines, and Moonshine (MIT) checks every word is there. No real person's voice was copied. No noise or crackle is added; the radio voice is only band-limited.
+All spoken lines (narration, everyone you meet, the radio, what fighters shout) are made offline by `tools/make_voices.py`. [Chatterbox](https://github.com/resemble-ai/chatterbox) by Resemble AI (MIT) says them, and everybody in the game takes after a different recording of a real person who gave it for speech work like this:
+
+- [CSTR VCTK Corpus](https://datashare.ed.ac.uk/handle/10283/3443) by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald, University of Edinburgh, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: used as the pattern for new speech; the recordings themselves aren't in the game.
+- Voice donations gathered by Kyutai for [Unmute](https://unmute.sh), CC0.
+
+Both come from Kyutai's [tts-voices](https://huggingface.co/kyutai/tts-voices), cleaned of noise there. None of the people recorded had any part in the game, or in what its characters say. Moonshine (MIT) through `sherpa-onnx` (Apache 2.0) checks every word is there, and UTMOS22 (SaruLab, MIT) how natural it sounds. No noise or crackle is added; the radio voice is only band-limited.
 
 ## Type (`assets/fonts/`)
 
@@ -195,7 +201,7 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - Footsteps, impacts, cloth and items: Kenney "Impact Sounds" and "RPG Audio" (https://kenney.nl).
 - Some foley and hits: Warfork's CC0 sounds, and "100 CC0 SFX #2" by rubberduck (https://opengameart.org/content/100-cc0-sfx-2).
 - Fires: garsipal's ambience for Red Eclipse.
-- Wind, crickets, the generator, the shot past your ear, and the tones for a new rank or level: made for this game in code.
+- The generator, the shot past your ear, and the tones for a new rank or level: made for this game in code.
 
 # Build 28: the big map (23 Dec 2026)
 
@@ -211,3 +217,75 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - Its engine, starter, doors and tyres (`assets/audio/vehicle/`, `assets/audio/world/truck/`): made for this game in code by `tools/make_truck_sounds.py`.
 - The hands on its wheel are the hands above, posed by `tools/pose_hands.py`.
 - The bags you put down (`assets/items/ground.glb`): the duffel bag, raid pack and field rucksack named above (Sousinho, yronthal, InReality Solutions, all CC-BY-4.0), made lighter and stood on the ground by `tools/build_dropped.py`.
+
+# More guns, weather and loot (30 Dec 2026)
+
+## Guns and gun parts (`assets/guns/`)
+
+From Sketchfab under [CC Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). `tools/found_guns.py` cut each one into its moving pieces, scaled it to its real size, lightened it, evened out its textures and painted out makers' names. The stocks, grips, scopes and rails on them are also used as parts for the other guns (`parts.glb`). The markings and serial numbers are ours (`src/marking.rs`, `tools/gun_letters.py`).
+
+- M4A1: "M4A1 Carbine" by MrM0lten, https://sketchfab.com/3d-models/9bb8f18ad94d4b468e447a2d43bd08b9
+- MP5: "MP5 submachinegun" by michaelkarel, https://sketchfab.com/3d-models/2a9ce66fe96643fc8f20927401e5054c
+- Sterling: "Sterling" by 94Zazen, https://sketchfab.com/3d-models/b4e289c03d074fb3bcd774e4eaaf2d07
+- No.4: "Lee Enfield SMLE MKIII" by skaveria, https://sketchfab.com/3d-models/7c35777ac96f4c6693b21a145a6dd7d5
+- M1911: "M1911A1" by skaveria, https://sketchfab.com/3d-models/cf0a40150a584b1d8c40222ca0c78fac
+- PPSh-41: "PPSh-41" by Artem.Goyko, https://sketchfab.com/3d-models/089bdfb09ada407da3e75cfcbe2180fe
+- Skorpion: "Škorpion vz. 61" by kutejnikov, https://sketchfab.com/3d-models/07bc7764f1d2460586c2907ff7f32753
+- Mosin: "Mosin`s carbine 1938" by egorbelous, https://sketchfab.com/3d-models/99cbe39fccfd45cab54675b2fdf157c3
+- SKS: "SKS" by jeandiz, https://sketchfab.com/3d-models/ea48b79acd354e4d8aa5ac901218ae5e
+- M870: "Remington 870 Tactical Shotgun" by johanpindeville, https://sketchfab.com/3d-models/7c8a8f89d3464573bea6bf06082677a1
+- M9: "Beretta M9A1" by hungdo, https://sketchfab.com/3d-models/94b88255551048d7990252946b5195be
+- MP40: "MP 40 (WW2 German Submachine Gun)" by warkarma, https://sketchfab.com/3d-models/da1d39301ce94391aef339cd27c26ff9
+- SV-98: "SV-98 Sniper Rifle with PKS-07 Scope" by jeandiz, https://sketchfab.com/3d-models/13bd2168f86a45fa82ab769e57a08b94
+- TT-33: "TT33 Tokarev Pistol" by white-horse, https://sketchfab.com/3d-models/e96197a0a9ed46b6aa74757b6ff4c2da
+- UMP45: "HK UMP - Lowpoly" by ImaGeniusMan, https://sketchfab.com/3d-models/77edc85265d4486d928fcb21c5175b10
+- MP7: "MP7" by Siedh, https://sketchfab.com/3d-models/d64bdb37ae224897917f6ad65a35a562
+- M249: "M249 light machine gun" by skaf13, https://sketchfab.com/3d-models/75cacc16a52640c7adb100d7294da244
+- AUG: "Aug A3 M1with Aimpoint micro T2" by lightningocelot, https://sketchfab.com/3d-models/73e9323ba9ed40bfb308babd29c68280
+- AK-12 family: "AK-12" by rwroclav, https://sketchfab.com/3d-models/f78ad7ae10ad4335b3ad81be3ec15bb0
+- M14: "M14 rifle" by dmovwge, https://sketchfab.com/3d-models/32b52a32190548e0a4a5dbbf4f903010
+- L96: "L96A1/ Generic Sniper Rifle" by BryanSanchinolo, https://sketchfab.com/3d-models/cb615ed6758d434e8bd54255eb756a1b
+- Garand: "M1 Garand ( US Rifle, Caliber .30, M1)" by Sky_Hunter, https://sketchfab.com/3d-models/1be4bb0f8c05423abdccb50b779de6e6
+- Thompson: "Thompson submachine gun" by Artem.Goyko, https://sketchfab.com/3d-models/5fe11dfebf734b4aa49c43545397abd1
+- Uzi: "Uzi" by frankestudios71, https://sketchfab.com/3d-models/a6bdc3eced8c4fb990545d5b9b53abab
+- Kar98k: "Kar98k (Mauser Karabiner 98k) bolt action rifle" by rivetech, https://sketchfab.com/3d-models/d2e0c38707c742d88ed4bd85df4ec8bf
+- MG3: "Rheinmetall MG3 Light Machine Gun" by vipinsanil4, https://sketchfab.com/3d-models/4a15e39a3cb34fcd9ca317177dbea800
+- FAMAS: "FAMAS" by Frostoise, https://sketchfab.com/3d-models/7d35e14ad8874d148ce9cc46e5765a6b
+- AK-105: "AK-105" by jeandiz, https://sketchfab.com/3d-models/1b0504501fed416fbecb84113e011e55
+- HK416: "HK 416 A7 (free download)" by r4m, https://sketchfab.com/3d-models/a16768f0ffa24737a4fe324a411cfbd9
+- M16: "M16 Assault Rifle" by jeandiz, https://sketchfab.com/3d-models/339d0f7b21024387853dd926a5d51b50
+- Coach gun: "Double Barrel Shotgun" by Pepego, https://sketchfab.com/3d-models/04741a40f2224cffafc343b0236d5bbe
+- M1014: "Shotgun- Benelli M90 (XM1014)" by NayoSkumfuk, https://sketchfab.com/3d-models/f4dcc609a4794a17bc1b53245e9a9744
+- MAC: "Machine Pistol MAC-11" by kutejnikov, https://sketchfab.com/3d-models/59b6839f305f44c5a9bc5c2762e7be93
+- Desert Eagle: "Desert Eagle" by ELIZION, https://sketchfab.com/3d-models/cabde59f5cf24effaf80536e35d04e95
+- SVD: "SVD (Dragunov) *Updated*" by WillyG99, https://sketchfab.com/3d-models/d4a9412275aa4974b146ad8ce9dc5fc2
+
+The pictures of them (`assets/icons/`) are rendered from the same models by `tools/gun_icons.py` and `tools/kit_icons.py`.
+
+## Things to find
+
+The 75 new things to loot and their pictures were made by us, in `tools/goods_more.py`.
+
+## Rain and thunder (`assets/audio/ambience/`, `assets/audio/thunder/`)
+
+From Freesound by way of the [FSD50K](https://zenodo.org/record/4060432) collection, all CC0, trimmed and made level by `tools/audio_normalize.py`:
+
+- `rain`: "Rainy Woods Ambience.wav" by morganpurkis, https://freesound.org/s/387225/
+- `drips`: "Rain Trickle.wav" by LanooskiProductions, https://freesound.org/s/394792/
+- `near_1`: "lightning strike.wav" by parnellij, https://freesound.org/s/74892/
+- `near_2`: "BIG THUNDER recorded in stereo with rain fall and lightning" by rcroller, https://freesound.org/s/424136/
+- `near_3`: "06/10/2014 huge thunder from lightning strike" by supercell10, https://freesound.org/s/336314/
+- `far_1`: "NM-Mejor-Lado-Thunder-01.wav" by aaronstar, https://freesound.org/s/194849/
+- `far_2`: "thunder.flac" by Prankoys, https://freesound.org/s/198496/
+- `far_3`: "2 distant thunder claps.wav" by mattoad, https://freesound.org/s/434352/
+- `far_4`: "Thunder 02" by olliehahn12, https://freesound.org/s/346275/
+
+## Wind and crows (`assets/audio/outdoors/`)
+
+From Freesound by way of the [ESC-50](https://github.com/karolpiczak/ESC-50) collection, each CC0, filtered and cut:
+
+- `gust`: "111224_04 wind.WAV" by toiletrolltube, https://freesound.org/s/179496/
+- `crow_1`: "crow 1" by pepv, https://freesound.org/s/188287/
+- `crow_2`: "crow.wav" by nigelcoop, https://freesound.org/s/75162/
+- `crow_3`: "crow.wav" by UncleSigmund, https://freesound.org/s/138344/
+- `crow_4`: "Crows_02.wav" by Q.K., https://freesound.org/s/56234/

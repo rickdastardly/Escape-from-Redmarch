@@ -98,7 +98,8 @@ pub fn figure(p: &mut ChildSpawnerCommands, art: &BodyArt, body: &Body, h: f32) 
             f.spawn((Piece(part), ImageNode::new(art.pieces[part.idx()].clone()).with_color(part_colour(body.frac(part))), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, Pickable::IGNORE));
         }
         let s = (h * 0.12).max(13.0);
-        for part in Part::ALL {
+        // (The big one on the health page has it all in the boxes round it.)
+        for part in Part::ALL.into_iter().filter(|_| h < 400.0) {
             let (x, y) = CENTRES[part.idx()];
             for bone in [false, true] {
                 let dx = if bone { s * 0.45 } else { -s * 0.45 };
@@ -114,9 +115,9 @@ pub fn figure(p: &mut ChildSpawnerCommands, art: &BodyArt, body: &Body, h: f32) 
     });
 }
 
-/// Sound flesh to ruin: pale green, amber, red, nearly black.
+/// Sound flesh to ruin: bone grey, amber, red, nearly black.
 pub fn part_colour(frac: f32) -> Color {
-    let stops = [(0.0, [0.16, 0.10, 0.10]), (0.02, [0.62, 0.10, 0.07]), (0.35, [0.86, 0.32, 0.16]), (0.65, [0.90, 0.70, 0.30]), (1.0, [0.66, 0.78, 0.60])];
+    let stops = [(0.0, [0.16, 0.10, 0.10]), (0.02, [0.62, 0.10, 0.07]), (0.35, [0.86, 0.32, 0.16]), (0.65, [0.82, 0.66, 0.34]), (0.92, [0.62, 0.64, 0.56]), (1.0, [0.60, 0.63, 0.57])];
     for w in stops.windows(2) {
         let ((a, ca), (b, cb)) = (w[0], w[1]);
         if frac <= b {
@@ -124,7 +125,7 @@ pub fn part_colour(frac: f32) -> Color {
             return Color::srgb(ca[0] + (cb[0] - ca[0]) * k, ca[1] + (cb[1] - ca[1]) * k, ca[2] + (cb[2] - ca[2]) * k);
         }
     }
-    Color::srgb(0.66, 0.78, 0.60)
+    Color::srgb(0.60, 0.63, 0.57)
 }
 
 fn figures(time: Res<Time>, body: Res<Body>, art: Res<BodyArt>, mut pieces: Query<(&Piece, &mut ImageNode), Without<Mark>>, mut marks: Query<(&Mark, &mut ImageNode, &mut Visibility), Without<Piece>>) {
@@ -251,6 +252,9 @@ pub fn ailment_list(body: &Body, hydration: f32, energy: f32) -> Vec<(u8, Color,
     } else if body.crash > 0.0 {
         v.push((5, amber, "Drained".into()));
     }
+    for (p, good, left) in body.doses() {
+        v.push((5, if good { blue } else { amber }, if good { format!("{} {left:.0}s", p.on.0) } else { p.off.0.to_string() }));
+    }
     if body.relief > 0.0 {
         v.push((4, blue, format!("Painkillers {}:{:02}", body.relief as u32 / 60, body.relief as u32 % 60)));
     }
@@ -291,7 +295,7 @@ pub fn chip(r: &mut ChildSpawnerCommands, art: &BodyArt, icon: u8, col: Color, t
 fn working(medic: Res<Medic>, hands: Res<Hands>, errands: Res<crate::errands::Errands>, mode: Res<UiMode>, mut boxes: Query<&mut Visibility, With<WorkBox>>, mut text: Query<&mut Text, With<WorkText>>, mut bar: Query<&mut Node, With<WorkBar>>) {
     let job = medic.job.map(|j| (format!("{}   {:.1}s", j.text(), (j.total - j.t).max(0.0)), j.t / j.total));
     // Clearing a jam gets the same bar; reloads and checks are plain to see in your hands.
-    let job = job.or_else(|| hands.clear.map(|t| ("Clearing the jam".to_string(), 1.0 - t / 1.25)));
+    let job = job.or_else(|| hands.clear.map(|t| ("Clearing the jam".to_string(), 1.0 - t / hands.reload_total.max(0.01))));
     let job = job.or_else(|| errands.busy());
     let show = job.is_some() && *mode == UiMode::Play;
     for mut v in &mut boxes {

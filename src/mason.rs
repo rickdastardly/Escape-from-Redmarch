@@ -5,6 +5,7 @@
 
 use crate::{
     Interact, Interactable,
+    computers::Rig,
     dress::Dressed,
     ground::Ground,
     items::{Item, LootBox, LootTable, roll_loot_in, ItemId},
@@ -19,7 +20,7 @@ use bevy::{
     platform::collections::HashMap,
     prelude::*,
 };
-use rand::rngs::StdRng;
+use rand::{SeedableRng, rngs::StdRng};
 
 type Mat = Handle<StandardMaterial>;
 
@@ -160,6 +161,11 @@ pub struct Stocked {
     pub nth: u16,
 }
 
+/// Where the numbers start for what's lying loose in a building, out of the way of its containers'.
+pub const LOOSE: u16 = 10_000;
+/// And for its computers', which came later than the rest.
+const COMPUTERS: u16 = 9_000;
+
 /// Somewhere of your own to keep things: what's in it stays there however long you're gone.
 #[derive(Component)]
 pub struct Kept;
@@ -168,6 +174,11 @@ pub struct Kept;
 /// with again once you've been gone a while.
 #[derive(Component)]
 pub struct Refills(pub LootTable);
+
+/// What sort of things are kept in it, for filling it some other way than it was built with.
+#[derive(Component)]
+#[cfg_attr(not(feature = "referee"), allow(dead_code))]
+pub struct Holds(pub LootTable);
 
 /// What a finish is, and whether it casts a shadow.
 type Finish = (AssetId<StandardMaterial>, bool);
@@ -188,6 +199,8 @@ pub struct Recipe {
     pub candles: Vec<Vec3>,
     /// Overhead cables.
     wires: Geo,
+    /// Where things might be left lying on something, and what's there.
+    loose: Vec<(Transform, LootTable, Vec<Item>)>,
 }
 
 /// How far off a prop is still worth drawing, and where its light copy takes over.
@@ -218,9 +231,20 @@ impl Recipe {
         self.things.iter().filter_map(|t| t.loot.as_ref().map(|l| (l.label.as_str(), t.at.translation)))
     }
 
+    /// The numbers its containers go by.
+    #[cfg(test)]
+    pub fn numbers(&self) -> impl Iterator<Item = u16> + '_ {
+        self.things.iter().filter_map(|t| t.loot.as_ref().map(|l| l.nth).or(t.door.as_ref().map(|_| t.nth)))
+    }
+
     /// How many things in it can be searched.
     pub fn boxes(&self) -> usize {
         self.things.iter().filter(|t| t.loot.is_some()).count()
+    }
+
+    /// Everything in it to search: what sort of thing, what it's called, where, and what it's shut with.
+    pub fn chests(&self) -> impl Iterator<Item = (LootTable, &str, Vec3, Option<Lock>)> + '_ {
+        self.things.iter().filter_map(|t| t.loot.as_ref().map(|l| (l.table, l.label.as_str(), t.at.translation, t.lock)))
     }
 
     /// Put it up. `site`: which one it is, if what's taken from it is to be remembered, and what
@@ -260,7 +284,7 @@ impl Recipe {
                 let turn = t.at.rotation;
                 let (yaw, half) = (turn.to_euler(EulerRot::YXZ).0, size.x * 0.5);
                 e.insert((
-                    crate::locks::RoomDoor { hinge: t.at.translation - turn * Vec3::X * half, yaw, into, half, open, angle: 0.0 },
+                    crate::locks::RoomDoor { hinge: t.at.translation - turn * Vec3::X * half, yaw, into, half, open, swing: default() },
                     LootBox::open("Door", 1, 1, vec![]),
                     Interactable { kind: Interact::Loot, label: "Locked room".into(), radius: 0.75 },
                     Visibility::default(),
@@ -293,7 +317,7 @@ impl Recipe {
                 e.insert(Interactable { kind: Interact::Loot, label: format!("Search {}", l.label.to_lowercase()), radius: l.radius });
                 let id = site.map(|site| Stocked { site, nth: l.nth });
                 let was = id.and_then(|id| {
-                    e.insert(id);
+                    e.insert((id, Holds(l.table)));
                     if id.site < crate::town::ALWAYS {
                         e.insert(Refills(l.table));
                     }
@@ -310,6 +334,22 @@ impl Recipe {
                 colliders.paint(id, Ground::Metal);
             }
             ids.push(id);
+        }
+        for (i, (at, table, items)) in self.loose.into_iter().enumerate() {
+            let Some(site) = site else { break };
+            let id = Stocked { site, nth: LOOSE + i as u16 };
+            let was = then(id, "Loose", 4, 4);
+            let always = site < crate::town::ALWAYS;
+            let b = was.map_or_else(|| LootBox::open("Loose", 4, 4, items), |w| w.0);
+            // (One that's always there gets something new now and then.)
+            if b.grid.items.is_empty() && !always {
+                continue;
+            }
+            let mut e = commands.spawn((Name::new("Loose"), crate::drops::Loose, id, at, Visibility::default(), b, Holds(table), Interactable { kind: Interact::Take, label: String::new(), radius: 0.16 }));
+            if always {
+                e.insert(Refills(table));
+            }
+            all.push(e.id());
         }
         if !self.candles.is_empty() {
             let mid = self.candles.iter().sum::<Vec3>() / self.candles.len() as f32 + Vec3::Y * 0.22;
@@ -344,13 +384,16 @@ pub struct Builder<'a> {
     /// How high its eaves are above the ground, if that's to show on its walls.
     pub top: Option<f32>,
     boxes: u16,
+    computers: u16,
     /// Which territory it's in, for whose keys turn up in it.
     pub land: usize,
+    /// Which lot of loot this is (`town::batch`).
+    pub batch: u32,
 }
 
 impl<'a> Builder<'a> {
     pub fn new(kit: &'a Kit, centre: Vec3, shell: bool) -> Self {
-        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0, land: 0 }
+        Self { kit, out: Recipe { centre, ..default() }, shell, inside: false, trim: kit.upvc.clone(), top: None, boxes: 0, computers: 0, land: 0, batch: 0 }
     }
 
     fn part(&mut self, mat: &Mat, shadow: bool) -> &mut Geo {
@@ -486,6 +529,66 @@ impl<'a> Builder<'a> {
         self.film(&mat, c, rot, size, Rect::from_corners(uv.min / 2048.0, uv.max / 2048.0));
     }
 
+    /// What's drifted together on the ground at `at`: the `nth` patch in `tools/make_litter.py`, `size`
+    /// across. `against` puts it up against a kerb or a wall instead, on the side `yaw` turns +Z to.
+    pub fn litter(&mut self, at: Vec3, yaw: f32, size: f32, nth: usize, against: bool) {
+        if self.shell {
+            return;
+        }
+        // (A little in from the patch's edges, so its neighbours don't show when it's small.)
+        const IN: f32 = 0.004;
+        let min = Vec2::new((nth % 4) as f32, (nth / 4 % 4) as f32) * 0.25;
+        let mut uv = Rect::from_corners(min + IN, min + 0.25 - IN);
+        let (turn, mut size, mut at) = (Quat::from_rotation_y(yaw), Vec2::splat(size), at);
+        if against {
+            // Half of it: it's thickest along the middle, and that's where the wall is.
+            uv.max.y = min.y + 0.125;
+            size.y *= 0.5;
+            at -= turn * Vec3::Z * size.y * 0.5;
+        }
+        let mat = self.kit.litter.clone();
+        self.film(&mat, at, turn * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2), size, uv);
+    }
+
+    /// A length of street nobody has swept: `spot` is a place on it, along, up from the road and
+    /// across, and `yaw` the way it runs. It has dice of its own, so that nothing else has moved.
+    pub fn unswept(&mut self, spot: impl Fn(f32, f32, f32) -> Vec3, yaw: f32, len: f32, half: f32, walk: f32) {
+        use rand::{Rng, SeedableRng};
+        use std::f32::consts::{PI, TAU};
+        // Leaves mostly, then grit, then what people dropped.
+        const DRIFT: [usize; 20] = [0, 1, 2, 4, 0, 1, 2, 4, 3, 5, 6, 7, 5, 6, 15, 15, 14, 1, 7, 13];
+        const LOOSE: [usize; 16] = [3, 3, 2, 6, 6, 6, 12, 13, 13, 14, 14, 10, 11, 8, 9, 15];
+        if self.shell {
+            return;
+        }
+        let o = spot(0.0, 0.0, 0.0);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(((o.x * 8.0) as i64 as u64) << 24 ^ (o.z * 8.0) as i64 as u64 ^ 0x117);
+        // Each at a height of its own, by a hair: two may lie across each other.
+        let mut n = 0;
+        let mut up = |base: f32| {
+            n += 1;
+            base + 0.0012 * (n % 9) as f32
+        };
+        for (every, how) in [(1.6, 0), (2.7, 1), (4.0, 2), (6.0, 3)] {
+            for _ in 0..(len / every * 2.0) as usize {
+                let s = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
+                let size = rng.random_range(1.1..2.6f32);
+                let x = rng.random_range(-0.5..0.5) * (len - size);
+                let to = yaw + if s > 0.0 { 0.0 } else { PI };
+                let drift = DRIFT[rng.random_range(0..DRIFT.len())];
+                let loose = LOOSE[rng.random_range(0..LOOSE.len())];
+                match how {
+                    // Along the gutter, and along the foot of the walls.
+                    0 => self.litter(spot(x, up(0.03), s * (half - 0.01)), to, size, drift, true),
+                    1 => self.litter(spot(x, up(0.156), s * (half + walk - 0.02)), to, size, drift, true),
+                    // Loose on the pavement, and on the road.
+                    2 => self.litter(spot(x, up(0.156), s * (half + walk * 0.5 + rng.random_range(-0.25..0.25))), rng.random_range(0.0..TAU), size.min(1.35), loose, false),
+                    _ => self.litter(spot(x, up(0.03), rng.random_range(-0.62..0.62) * half), rng.random_range(0.0..TAU), size, loose, false),
+                }
+            }
+        }
+    }
+
     /// A lit candle standing on `at`. They give their light together, from the middle of them.
     pub fn candle(&mut self, at: Vec3, r: f32, h: f32) {
         if self.shell {
@@ -568,6 +671,27 @@ impl<'a> Builder<'a> {
         i
     }
 
+    /// What's in a computer, standing at `at` (`household::deliver` draws it). It has dice and a
+    /// number of its own, so that everything else in the building stays as it was.
+    pub fn computer(&mut self, rig: Rig, at: Vec3, yaw: f32) {
+        if self.shell {
+            return;
+        }
+        let spot = (at.x.to_bits() as u64) << 32 ^ (at.z.to_bits() as u64) ^ (at.y.to_bits() as u64).rotate_left(23);
+        let rng = &mut StdRng::seed_from_u64(spot ^ (self.batch as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        self.computers += 1;
+        let (solid, (table, grid)) = (rig.solid(), rig.loot());
+        let (turn, (middle, half)) = (Quat::from_rotation_y(yaw), solid[0]);
+        let radius = (half.max_element() * 1.2).min(0.8);
+        let loot = Loot { label: rig.label().into(), grid, table, items: roll_loot_in(table, Some(self.land), rng), radius, nth: COMPUTERS + self.computers - 1 };
+        // (`player::focus` looks for a thing a little above where it is.)
+        let from = at + turn * middle - Vec3::Y * radius * 0.6;
+        let i = self.thing(Thing { prop: None, at: Transform::from_translation(from).with_rotation(turn), name: "Computer", loot: Some(loot), lock: None, metal: true, door: None, nth: 0 });
+        for (c, half) in solid {
+            self.out.solids.push((Some(i), at + turn * c, Shape::Box { half, yaw }, ColKind::Prop));
+        }
+    }
+
     /// Something to search that's drawn already, its middle at `at`: a fridge, a run of cupboards.
     /// `half`: how big it is, if there's nothing there yet to bump into.
     pub fn store(&mut self, label: &str, at: Vec3, yaw: f32, (w, h, table, radius): (u8, u8, LootTable, f32), half: Option<Vec3>, rng: &mut StdRng) {
@@ -580,6 +704,25 @@ impl<'a> Builder<'a> {
         if let Some(half) = half {
             self.out.solids.push((Some(i), at, Shape::Box { half, yaw }, ColKind::Prop));
         }
+    }
+
+    /// Somewhere a thing might have been left out: on a desk, or a bench. Dice of its own, so that
+    /// what's in the cupboards doesn't depend on it.
+    pub fn loose(&mut self, at: Vec3, yaw: f32, table: LootTable) {
+        if self.shell {
+            return;
+        }
+        let spot = (at.x.to_bits() as u64) << 32 ^ (at.z.to_bits() as u64) ^ (at.y.to_bits() as u64).rotate_left(17);
+        let rng = &mut StdRng::seed_from_u64(spot ^ (self.batch as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let items = roll_loot_in(table, Some(self.land), rng);
+        let turn = yaw + rand::Rng::random_range(rng, -0.6..0.6);
+        self.out.loose.push((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)), table, items));
+    }
+
+    /// The same, on top of a prop that's standing at `at`.
+    pub fn on_top(&mut self, prop: &str, at: Vec3, yaw: f32, table: LootTable) {
+        let high = self.kit.props[prop].size.y;
+        self.loose(at + Vec3::Y * high, yaw, table);
     }
 
     /// The locked door of a room, `at` the bottom of its middle, opening towards `into` along its

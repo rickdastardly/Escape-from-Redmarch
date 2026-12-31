@@ -57,8 +57,15 @@ struct Known {
     pass: Option<Pass>,
     /// Which face they picked on the website, if they have.
     look: u32,
+    /// Whether it's the owner's account.
+    owner: bool,
     friends: Friends,
     worlds: Vec<net::World>,
+    /// The one that keeps the game they play on their own.
+    alone: Option<i64>,
+    /// The site's been asked about the account, or there's nothing to ask, so there's no more to
+    /// wait for.
+    asked: bool,
     /// One that's just been made, to be opened.
     made: Option<i64>,
     /// It wants the six figures too.
@@ -83,6 +90,10 @@ struct Launcher {
     screen: Option<egui::TextureHandle>,
     quiet: bool,
     game: Option<(Child, Instant)>,
+    /// They've pressed Play, and it's waiting to hear where their game's kept.
+    wants: Option<Instant>,
+    /// Why they can't play just now.
+    cant: Option<[String; 2]>,
     /// What to say about how the game ended, if it didn't end well.
     ended: Option<&'static str>,
     job: Option<Arc<Job>>,
@@ -142,6 +153,8 @@ impl Launcher {
             screen: None,
             quiet: false,
             game: None,
+            wants: None,
+            cant: None,
             ended: None,
             job: None,
             by_itself: !flagged("update-by-hand"),
@@ -180,12 +193,74 @@ impl Launcher {
         self.film = film::Film::open(&picture, &sound, if self.quiet { 0.0 } else { 0.8 });
     }
 
+    /// Play on your own. That game's on the server, so there's nothing to play until it's known
+    /// where. (Builds before 35 keep it on the computer.)
+    fn play_alone(&mut self, ctx: &egui::Context) {
+        self.cant = None;
+        let (pass, alone, open, asked) = {
+            let k = look(&self.known);
+            (k.pass.is_some(), k.alone.is_some(), matches!(k.site, Some(Some(_))), k.asked)
+        };
+        if !self.at_least(35) || pass && alone {
+            self.play(ctx, None);
+        } else if pass || !asked {
+            self.wants = Some(Instant::now());
+            if pass {
+                self.ask(ctx, |known| {
+                    let Some(pass) = look(known).pass.clone() else { return Ok(()) };
+                    let mut w = pass.worlds()?;
+                    let a = pass.alone(&mut w)?;
+                    let mut k = look(known);
+                    (k.worlds, k.alone) = (w, Some(a));
+                    Ok(())
+                });
+            }
+            ctx.request_repaint();
+        } else if open {
+            self.go(Page::Account);
+            self.cant = Some(["Log in to play", "Your game is kept on the server, so it's there on any computer."].map(Into::into));
+        } else {
+            self.cant = Some(AWAY_NOW.map(Into::into));
+        }
+    }
+
+    /// They've pressed Play and it's finding out where their game is.
+    fn waited(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.wants else { return };
+        let (pass, alone, asked, busy) = {
+            let k = look(&self.known);
+            (k.pass.is_some(), k.alone.is_some(), k.asked, k.busy)
+        };
+        if pass && alone {
+            self.play(ctx, None);
+        } else if asked && !pass {
+            self.wants = None;
+            self.play_alone(ctx);
+        } else if since.elapsed() > Duration::from_secs(25) || asked && !busy {
+            // (It may have said why: they've as many worlds as there's room for, say.)
+            let why = look(&self.known).trouble.clone();
+            let cant = if why.is_empty() { AWAY_NOW.map(Into::into) } else { ["Couldn't get to your game on the server".into(), why] };
+            (self.wants, self.cant) = (None, Some(cant));
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     /// On your own, or in a world you share.
     fn play(&mut self, ctx: &egui::Context, world: Option<i64>) {
         self.film = None;
         self.ended = None;
         // (Handed over where nobody else on this computer can read it, and not on the command line.)
-        let way = world.and_then(|w| Some(look(&self.known).pass.as_ref()?.way_in(w))).into_iter().flatten();
+        (self.wants, self.cant) = (None, None);
+        let (pass, alone, owner, raids) = {
+            let k = look(&self.known);
+            (k.pass.clone(), k.alone, k.owner, k.site.clone().flatten().map(|s| s.raids).unwrap_or_default())
+        };
+        let way: Vec<_> = match (&pass, world) {
+            (Some(p), Some(w)) => p.way_in(w).into(),
+            (Some(p), None) => p.way_out(&raids, owner).into_iter().chain(alone.map(|w| p.way_home(w))).collect(),
+            (None, _) => Vec::new(),
+        };
         match std::process::Command::new(self.dir.join(work::EXE)).current_dir(&self.dir).envs(way).spawn() {
             Ok(c) => {
                 self.game = Some((c, Instant::now()));
@@ -319,8 +394,18 @@ impl Launcher {
             let site = look(known).site.clone().flatten().ok_or(Trouble::Said("Accounts aren't open yet.".into()))?;
             let pass = net::log_in(&site.door, &name, &password, &code)?;
             pass.write(&kept());
-            let (friends, worlds, face) = (pass.here(false).unwrap_or_default(), pass.worlds().unwrap_or_default(), pass.face().unwrap_or_default());
+            let (friends, worlds, (face, owner)) = (pass.here(false).unwrap_or_default(), pass.worlds(), pass.me().unwrap_or_default());
+            // (Only if it's known what's there, or another would be made whenever it didn't answer.)
+            let (worlds, alone) = match worlds {
+                Ok(mut w) => {
+                    let a = pass.alone(&mut w).ok();
+                    (w, a)
+                }
+                Err(_) => Default::default(),
+            };
             let mut k = look(known);
+            (k.alone, k.owner) = (alone, owner);
+            k.asked = true;
             (k.pass, k.friends, k.worlds, k.look, k.two) = (Some(pass), friends, worlds, face, false);
             Ok(())
         });
@@ -352,9 +437,15 @@ impl Launcher {
 
     /// Whether this copy of the game is one that can be played with friends.
     fn together(&self) -> bool {
-        THE_GAME.build_here(&self.dir).and_then(|b| b.split('.').next()?.parse::<u32>().ok()).is_some_and(|b| b >= 31)
+        self.at_least(31)
+    }
+
+    fn at_least(&self, build: u32) -> bool {
+        THE_GAME.build_here(&self.dir).and_then(|b| b.split('.').next()?.parse::<u32>().ok()).is_some_and(|b| b >= build)
     }
 }
+
+const AWAY_NOW: [&str; 2] = ["The server isn't answering", "Your game is kept there, so there's nothing to play until it's back. Try again in a minute."];
 
 /// Which launcher this is. The number goes up with every one that's released, and the same file goes
 /// on the release as `launcher.txt`.
@@ -384,7 +475,7 @@ fn flag(name: &str, on: bool) {
 /// The pass has been called in, or has run out.
 fn out(k: &mut Known) {
     _ = std::fs::remove_file(kept());
-    (k.pass, k.friends, k.worlds, k.look) = (None, Friends::default(), Vec::new(), 0);
+    (k.pass, k.friends, k.worlds, k.look, k.alone, k.owner) = (None, Friends::default(), Vec::new(), 0, None, false);
     k.trouble = "You've been logged out. Log in again to see your friends.".into();
 }
 
@@ -441,8 +532,14 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
             };
             if let Some(p) = pass {
                 let f = p.here(playing);
-                let w = p.worlds();
-                let face = p.face();
+                let mut w = p.worlds();
+                // (If it can't be made, it's only asked for again now and then.)
+                let had = look(&known).alone.is_some();
+                let alone = match &mut w {
+                    Ok(w) if w.iter().any(|w| w.alone(&p.name)) || had || round < 4 || round.is_multiple_of(10) => p.alone(w).ok(),
+                    _ => None,
+                };
+                let me = p.me();
                 let mut k = look(&known);
                 // (Unless they've logged out while it was asking.)
                 if k.pass.as_ref() == Some(&p) {
@@ -450,19 +547,19 @@ fn begin(known: Shared, address: PathBuf, ctx: egui::Context) {
                         Ok(f) => {
                             k.friends = f;
                             if let Ok(w) = w {
-                                k.worlds = w;
+                                (k.worlds, k.alone) = (w, alone);
                             }
-                            if let Some(f) = face {
-                                k.look = f;
+                            if let Some(me) = me {
+                                (k.look, k.owner) = me;
                             }
                         }
                         Err(Trouble::Out) => out(&mut k),
                         Err(_) => {}
                     }
                 }
-                drop(k);
-                ctx.request_repaint();
             }
+            look(&known).asked = true;
+            ctx.request_repaint();
             std::thread::sleep(Duration::from_secs(60));
         }
     });
@@ -514,6 +611,7 @@ impl eframe::App for Launcher {
                 }
             }
         }
+        self.waited(ctx);
         if self.fresh.load(Ordering::Relaxed) && self.game.is_none() && self.job.as_ref().is_some_and(|j| j.now() == Stage::Done) {
             self.fresh.store(false, Ordering::Relaxed);
             if std::process::Command::new(self.dir.join(work::LAUNCHER)).current_dir(&self.dir).spawn().is_ok() {
@@ -1010,7 +1108,8 @@ impl Launcher {
         let p = ui.painter().clone();
         let (worlds, friends, you, picked, busy, trouble) = {
             let k = look(&self.known);
-            (k.worlds.clone(), k.friends.friends.clone(), k.pass.as_ref().map(|p| p.name.clone()).unwrap_or_default(), k.look, k.busy, k.trouble.clone())
+            let who = k.pass.as_ref().map(|p| p.name.as_str()).unwrap_or_default();
+            (k.worlds.iter().filter(|w| !w.alone(who)).cloned().collect::<Vec<_>>(), k.friends.friends.clone(), k.pass.as_ref().map(|p| p.name.clone()).unwrap_or_default(), k.look, k.busy, k.trouble.clone())
         };
         if let Some(w) = look(&self.known).made.take() {
             (self.world, self.sure) = (w, false);
@@ -1153,7 +1252,7 @@ impl Launcher {
             if button(ui, Rect::from_min_size(at + vec2(320.0, 202.0), vec2(90.0, 40.0)), "Log out", false, true) {
                 _ = std::fs::remove_file(kept());
                 let mut k = look(&self.known);
-                (k.pass, k.friends, k.worlds, k.look) = (None, Friends::default(), Vec::new(), 0);
+                (k.pass, k.friends, k.worlds, k.look, k.alone, k.owner) = (None, Friends::default(), Vec::new(), 0, None, false);
                 drop(k);
                 std::thread::spawn(move || pass.leave());
             }
@@ -1297,7 +1396,7 @@ impl Launcher {
             if first {
                 if button(ui, big, "Play first", true, true) {
                     self.job.iter().for_each(|j| j.stop.store(true, Ordering::Relaxed));
-                    self.play(&ctx, None);
+                    self.play_alone(&ctx);
                     return;
                 }
                 if button(ui, small, "Stop", false, true) {
@@ -1314,7 +1413,16 @@ impl Launcher {
             button(ui, big, "Playing", true, false);
             return;
         }
+        if self.wants.is_some() {
+            words(&build, "Finding your game on the server.");
+            button(ui, big, "Starting", true, false);
+            return;
+        }
         match (&now, self.ended) {
+            _ if self.cant.is_some() => {
+                let [a, b] = self.cant.clone().unwrap_or_default();
+                words(&a, &b);
+            }
             (_, Some(e)) => {
                 words(e, "");
                 let x = pos2(EDGE, mid + 14.0);
@@ -1336,7 +1444,7 @@ impl Launcher {
         }
         if there && old {
             if button(ui, small, "Play", false, true) {
-                self.play(&ctx, None);
+                self.play_alone(&ctx);
             }
             if button(ui, big, "Update", true, true) {
                 self.update_game(&ctx);
@@ -1344,7 +1452,7 @@ impl Launcher {
         } else if there {
             let alone = self.page == Page::Worlds && look(&self.known).pass.is_some();
             if button(ui, big, if alone { "Play alone" } else { "Play" }, !alone, true) {
-                self.play(&ctx, None);
+                self.play_alone(&ctx);
             }
         } else if button(ui, big, "Install", true, true) {
             self.update_game(&ctx);

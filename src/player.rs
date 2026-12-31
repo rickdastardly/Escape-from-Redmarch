@@ -80,6 +80,7 @@ pub struct Player {
     pub lean_v: f32,
     /// Lying down, 0 to 1, and whether you mean to be.
     pub prone: f32,
+    pub prone_v: f32,
     pub want_prone: bool,
     /// Leaning: -1 left to 1 right.
     pub lean: f32,
@@ -92,6 +93,11 @@ pub struct Player {
     pub clatter: f32,
     /// Holding your breath to steady the sights.
     pub breath: bool,
+    /// Eased over to one side to stay there (-1 to 1), and which way it's going now.
+    pub eased: f32,
+    pub easing: f32,
+    /// The wheel's choosing something else (a magazine, a sight's power).
+    pub wheel_taken: bool,
     /// How hard the gun you're aiming is to hold up: 1 for a full rifle.
     pub burden: f32,
     /// How well the gun is propped on something: 0 in your arms alone, 1 on a sill or sandbags.
@@ -114,11 +120,20 @@ pub struct Player {
     pub gun_turn: Quat,
     /// How far the view still is from where your feet are, after a step up or down.
     pub step: f32,
+    /// Getting out of a truck: from your feet to where your eyes were at the wheel (less your height),
+    /// and seconds since.
+    pub climb_out: Option<(Vec3, f32)>,
+    /// Where your eyes belong on your shoulders, from your feet: they're elsewhere as you lie down or climb out.
+    pub eyes_at: Vec3,
     /// The last landing: how fast you were falling, and how long ago.
     pub landed: (f32, f32),
     /// Your knees giving, metres, and your head tipping as you set off and stop, radians.
     pub knees: Spring<f32>,
     pub tip: Spring<f32>,
+    /// Reeling from a blast or a knock on the helmet (daze.rs), 0 to 1.
+    pub dazed: f32,
+    /// The gun held out blind: round to the side (-1 to 1) and over the top (0 to 1).
+    pub blind: Vec2,
 }
 
 impl Default for Player {
@@ -142,10 +157,14 @@ impl Default for Player {
             stance: None,
             crouch_key: (false, false),
             quiet_key: (false, false),
+            eased: 0.0,
+            easing: 0.0,
+            wheel_taken: false,
             crouch_on: false,
             crouch_v: 0.0,
             lean_v: 0.0,
             prone: 0.0,
+            prone_v: 0.0,
             want_prone: false,
             lean: 0.0,
             pace: 1.0,
@@ -164,9 +183,13 @@ impl Default for Player {
             hold_glance: false,
             gun_turn: Quat::IDENTITY,
             step: 0.0,
+            climb_out: None,
+            eyes_at: Vec3::ZERO,
             landed: (0.0, 9.0),
             knees: default(),
             tip: default(),
+            dazed: 0.0,
+            blind: Vec2::ZERO,
         }
     }
 }
@@ -200,7 +223,7 @@ impl Player {
     /// How steady your stance is for shooting: 1 standing, less is better.
     pub fn sway(&self) -> f32 {
         let s = 1.0 - 0.3 * self.crouch;
-        (s + (0.4 - s) * self.prone) * (1.0 - 0.7 * self.rest) * (1.0 + 0.9 * self.pinned)
+        (s + (0.4 - s) * self.prone) * (1.0 - 0.7 * self.rest) * (1.0 + 0.9 * self.pinned) * (1.0 + 1.6 * self.dazed)
     }
 }
 
@@ -325,12 +348,15 @@ fn cursor_lock(mode: Res<UiMode>, showcase: Option<Res<crate::showcase::Showcase
     }
 }
 
-pub(crate) fn look(settings: Res<crate::settings::Settings>, binds: Res<crate::settings::Binds>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
+pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::night::Sight>, binds: Res<crate::settings::Binds>, (keys, mouse): (Res<ButtonInput<KeyCode>>, Option<Res<ButtonInput<MouseButton>>>), motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
     let Ok(mut p) = q.single_mut() else { return };
-    let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8);
+    let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8) * sight.steadier() * (1.0 - 0.4 * p.dazed);
     let dt = time.delta_secs();
-    let turn = Vec2::new(-motion.delta.x, -motion.delta.y) * sens;
-    if p.hold_glance || binds.pressed(&keys, crate::settings::Action::FreeLook) && p.ads < 0.1 {
+    // At a run you can only turn so sharply, and on your belly you have to shuffle round.
+    let nimble = if p.sprinting { 0.72 } else { 1.0 - 0.3 * p.prone };
+    let turn = Vec2::new(-motion.delta.x * nimble, -motion.delta.y) * sens;
+    let glance = mouse.is_some_and(|m| m.pressed(MouseButton::Middle)) || binds.pressed(&keys, crate::settings::Action::FreeLook);
+    if p.hold_glance || glance && p.ads < 0.1 {
         // Only your head turns: as far as a neck goes, and never past straight up or down.
         p.glance.x = (p.glance.x + turn.x).clamp(-1.35, 1.35);
         p.glance.y = (p.glance.y + turn.y).clamp((-FRAC_PI_2 + 0.05 - p.pitch).max(-0.9), (FRAC_PI_2 - 0.05 - p.pitch).min(0.9));
@@ -367,6 +393,14 @@ pub(crate) fn look(settings: Res<crate::settings::Settings>, binds: Res<crate::s
     p.pitch = (p.pitch + climbed.y).clamp(-FRAC_PI_2 + 0.05, FRAC_PI_2 - 0.05);
 }
 
+/// Partway from looking one way to looking another, as a head does it: round, and up or down, each
+/// on its own. (Turned the shortest way instead, the skyline tips right over halfway.)
+pub fn look_round(from: Quat, to: Quat, k: f32) -> Quat {
+    let (a, b) = (from.to_euler(EulerRot::YXZ), to.to_euler(EulerRot::YXZ));
+    let near = |a: f32, b: f32| a + (b - a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) * k - std::f32::consts::PI * k;
+    Quat::from_euler(EulerRot::YXZ, near(a.0, b.0), near(a.1, b.1), near(a.2, b.2))
+}
+
 /// What you'd climb if you jumped at it now: something solid between knee and chest height just
 /// ahead, with room to stand on it or beyond it.
 pub fn vault_ahead(colliders: &Colliders, terrain: &Terrain, pos: Vec3, fwd: Vec3) -> Option<Vault> {
@@ -401,7 +435,24 @@ pub fn vault_ahead(colliders: &Colliders, terrain: &Terrain, pos: Vec3, fwd: Vec
     None
 }
 
+/// Going from `pos` to `to` over what's in between, if it's low enough and there's nothing above it.
+pub fn vault_to(colliders: &Colliders, pos: Vec3, to: Vec3) -> Option<Vault> {
+    let way = (to - pos).with_y(0.0);
+    let (far, way) = (way.length(), way.normalize_or_zero());
+    let solid = |h: f32| colliders.raycast(pos + Vec3::Y * h, way, far + 0.1).is_some();
+    if far < 0.3 || solid(1.25) || solid(1.6) {
+        return None;
+    }
+    let high = (0..18).map(|i| 1.2 - 0.05 * i as f32).find(|h| solid(*h))?;
+    Some(Vault { from: pos, over: pos.y + high + 0.06, to, t: 0.0, secs: 0.42 + 0.3 * high + 0.12 * (far - 0.8).max(0.0) })
+}
+
 impl Vault {
+    /// The top of it, halfway across: somewhere to put a hand.
+    pub fn top(&self) -> Vec3 {
+        self.from.lerp(self.to, 0.5).with_y(self.over - 0.06)
+    }
+
     /// Where you are `t` seconds in: up first, then across, then down.
     pub fn at(&self) -> Vec3 {
         let k = (self.t / self.secs).clamp(0.0, 1.0);
@@ -488,10 +539,27 @@ fn movement(
     }
     let held = |a: Action| binds.pressed(&keys, a);
     let mut wish = Vec3::ZERO;
-    if held(Action::Forward) { wish.z -= 1.0; }
+    // (Out over what you're behind with Alt+W, you're not walking into it.)
+    let over = p.blind != Vec2::ZERO && held(Action::BlindFire) && binds.key(Action::BlindFire) == binds.key(Action::Forward);
+    if held(Action::Forward) && !over { wish.z -= 1.0; }
     if held(Action::Back) { wish.z += 1.0; }
     if held(Action::Left) { wish.x -= 1.0; }
     if held(Action::Right) { wish.x += 1.0; }
+    // Bit by bit to one side, and you stay there. (Reaching for Alt as you strafe doesn't start it.)
+    for (a, s) in [(Action::EaseLeft, -1.0), (Action::EaseRight, 1.0)] {
+        if binds.just_pressed(&keys, a) {
+            p.easing = s;
+        } else if p.easing == s && !held(a) {
+            p.easing = 0.0;
+        }
+    }
+    if p.easing != 0.0 {
+        let on = if p.easing < 0.0 { (Action::EaseLeft, Action::Left) } else { (Action::EaseRight, Action::Right) };
+        if binds.key(on.0) == binds.key(on.1) {
+            wish.x -= p.easing;
+        }
+        p.eased = (p.eased + p.easing * dt * 1.1).clamp(-1.0, 1.0);
+    }
 
     // Stance. Crouch gets you up off your belly; so does trying to jump or sprint.
     let mut crouching = held(Action::Crouch) || (settings.ctrl_crouch && keys.pressed(KeyCode::ControlLeft));
@@ -517,13 +585,16 @@ fn movement(
     }
     // Under something too low to kneel beneath, you stay down.
     let down = p.want_prone || p.prone > 0.5 && !colliders.room_at(tr.translation, RADIUS * 0.9, 1.15);
-    p.prone += ((if down { 1.0 } else { 0.0 }) - p.prone) * (dt * 4.5).min(1.0);
-    p.prone = if p.prone < 0.004 { 0.0 } else { p.prone };
+    // (All of you goes, so it's slow to start and it doesn't stop dead: slower still with a lot on
+    // your back, and getting up is harder than getting down.)
+    let mut belly = Spring { x: p.prone, v: p.prone_v };
+    belly.step(if down { 1.0 } else { 0.0 }, if down { 1.55 } else { 1.30 } - 0.45 * (inv.load().kg / 70.0).clamp(0.0, 1.0), 1.0, dt);
+    (p.prone, p.prone_v) = if !down && belly.x < 0.004 { (0.0, 0.0) } else { (belly.x.min(1.0), belly.v) };
     // Hold crouch to go all the way down. Turn the wheel while you hold it and you stop at that
     // height, and stay there when you let go; another tap stands you up. (With a toggle, the wheel
     // still wants the key held.)
     let on_key = held(Action::Crouch) || settings.ctrl_crouch && keys.pressed(KeyCode::ControlLeft);
-    let wheel = if build.active || medic.pick.is_some() { 0.0 } else { scroll.delta.y };
+    let wheel = if build.active || medic.pick.is_some() || p.wheel_taken { 0.0 } else { scroll.delta.y };
     let (was_held, turned) = p.crouch_key;
     if crouching {
         p.crouch_key = (true, was_held && turned || wheel != 0.0 && on_key);
@@ -556,7 +627,7 @@ fn movement(
         vitals.stamina = (vitals.stamina - rose * 2.5 * kg / 85.0).max(0.0);
     }
 
-    // How quietly you walk: a tap for silent or loud, or hold the key and set it with the wheel.
+    // How fast, and so how quietly, you walk: turn the wheel, or tap the key for silent or loud.
     let (was_down, set) = p.quiet_key;
     if held(Action::Quiet) {
         p.quiet_key = (true, was_down && set || wheel != 0.0);
@@ -568,6 +639,10 @@ fn movement(
             p.pace = if p.pace > 0.3 { 0.0 } else { 1.0 };
         }
         p.quiet_key = (false, false);
+        // The wheel by itself is how fast you walk.
+        if wheel != 0.0 && !on_key {
+            p.pace = (p.pace + wheel.signum() * 0.1).clamp(0.0, 1.0);
+        }
     }
 
     // Lean, as far as there's room. E leans right only when it has nothing to open or talk to.
@@ -575,7 +650,12 @@ fn movement(
     let mut lean = 0.0;
     if held(Action::LeanLeft) { lean -= 1.0; }
     if held(Action::LeanRight) && !e_busy { lean += 1.0; }
-    if p.sprinting || build.active {
+    if lean != 0.0 || p.sprinting || build.active || p.vault.is_some() {
+        p.eased = 0.0;
+    }
+    lean = if lean == 0.0 { p.eased } else { lean };
+    // (With the gun held out by itself, your head stays where it is.)
+    if p.sprinting || build.active || p.blind != Vec2::ZERO {
         lean = 0.0;
     }
     if lean != 0.0 {
@@ -646,6 +726,8 @@ fn movement(
         let climb = if wish.z < 0.0 && !body.limping() { vault_ahead(&colliders, &terrain, tr.translation, fwd) } else { None };
         if let Some(v) = climb.filter(|_| vitals.stamina > 8.0) {
             vitals.stamina = (vitals.stamina - 8.0 * mass).max(0.0);
+            // (Hauling yourself over is mostly arms.)
+            vitals.arms = (vitals.arms - 14.0 * mass).max(0.0);
             vitals.winded = 0.8;
             p.vault = Some(Vault { secs: v.secs * (1.0 + 0.5 * bulk), ..v });
             return;
@@ -656,6 +738,7 @@ fn movement(
             p.vel.y = 4.6 - 0.5 * bulk;
             p.grounded = false;
             vitals.stamina = (vitals.stamina - 11.0 * mass).max(0.0);
+            vitals.arms = (vitals.arms - 4.0 * mass).max(0.0);
             vitals.winded = 1.0;
         }
     }
@@ -728,9 +811,20 @@ fn movement(
     if p.knack.top.silent && p.crouch > 0.6 && !p.sprinting {
         p.noise = 0.0;
     }
-    p.noise = p.noise.max(p.clatter);
+    // Panting gives you away too.
+    p.noise = p.noise.max(p.clatter).max(9.0 * (1.0 - vitals.stamina / 25.0).max(0.0));
     p.clatter = (p.clatter - dt * 55.0).max(0.0);
     tr.translation = pos;
+}
+
+/// Seconds from the wheel to standing beside the door.
+const OUT: f32 = 0.62;
+
+/// How far your head still is from where it'll be, `u` of the way out: across, under the door frame, and up.
+fn climbing(from: Vec3, u: f32) -> Vec3 {
+    let u = u.clamp(0.0, 1.0);
+    let k = u * u * (3.0 - 2.0 * u);
+    from * (1.0 - k) - Vec3::Y * 0.13 * (u * std::f32::consts::PI).sin().powi(2)
 }
 
 pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query<&mut Player>, mut cam: Query<&mut Transform, With<PlayerCamera>>) {
@@ -740,7 +834,8 @@ pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query
     p.step *= (-time.delta_secs() * 11.0).exp();
     // A bad leg dips on every other step.
     let limp = if body.limping() { (0.5 + 0.5 * p.bob.sin()) * 0.06 * (p.moving / 2.0).min(1.0) } else { 0.0 };
-    let bob_y = (p.bob * 2.0).sin().abs() * 0.045 * amp - limp;
+    // Once a step: lowest as a foot comes down, highest as you pass over it.
+    let bob_y = (0.5 - 0.5 * (p.bob * 2.0).cos()) * 0.036 * amp - limp;
     let bob_x = p.bob.sin() * 0.03 * amp;
     p.shake = (p.shake - time.delta_secs() * 3.0).max(0.0);
     let s = p.shake * p.shake;
@@ -759,10 +854,19 @@ pub(crate) fn camera_motion(time: Res<Time>, body: Res<Body>, mut players: Query
     let (knees, tip) = (p.knees.x, p.tip.x.clamp(-0.03, 0.03));
     // Your weight goes over a little with a sidestep.
     let side = (Quat::from_rotation_y(-p.yaw) * p.vel).x / 3.5 * (1.0 - 0.7 * p.ads) * (1.0 - p.prone);
-    ct.translation = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees, 0.0) + shake;
+    let mut out = Vec3::ZERO;
+    if let Some((from, t)) = p.climb_out {
+        out = Quat::from_rotation_y(-p.yaw) * climbing(from, t / OUT);
+        p.climb_out = (t < OUT).then_some((from, t + dt));
+    }
+    p.eyes_at = Vec3::new(bob_x + lean * LEAN_SIDE, eye + p.step + bob_y - lean.abs() * 0.05 - heave * 0.16 - knees - p.blind.y * 0.08 * (1.0 - p.prone), 0.0) + shake;
+    ct.translation = p.eyes_at + out;
     let roll = Quat::from_rotation_z(bob_x * 0.15 + shake.x * 2.0 - lean * LEAN_ROLL + heave * 0.05 - side.clamp(-1.0, 1.0) * 0.009);
+    // Dazed, your head goes its own way.
+    let swim = crate::daze::swim(t, p.dazed);
+    let (roll, tip) = (roll * Quat::from_rotation_z(swim.z), tip + swim.y);
     let ahead = Quat::from_rotation_x(p.pitch - heave * 0.12 + tip) * roll;
-    ct.rotation = Quat::from_rotation_y(p.glance.x) * Quat::from_rotation_x(p.pitch + p.glance.y - heave * 0.12 + tip) * roll;
+    ct.rotation = Quat::from_rotation_y(p.glance.x + swim.x) * Quat::from_rotation_x(p.pitch + p.glance.y - heave * 0.12 + tip) * roll;
     // The gun stays pointing where the body does.
     p.gun_turn = ct.rotation.inverse() * ahead;
 }
@@ -828,7 +932,7 @@ fn under_fire(
     }
     let low = p.crouch.max(p.prone).max(p.rest);
     p.pinned = if *mode == UiMode::Dead { 0.0 } else { (p.pinned - time.delta_secs() * (0.28 + 0.30 * low)).max(0.0) };
-    let want = base + 0.62 * p.pinned * p.pinned.sqrt();
+    let want = base + 0.62 * p.pinned * p.pinned.sqrt() + 0.4 * p.dazed;
     if (dark.intensity - want).abs() > 1e-4 {
         dark.intensity = want;
     }
@@ -903,6 +1007,9 @@ fn take_damage(
         if through || !p.knack.top.no_bruise {
             crate::health::shot(&mut body, d.part, dmg, through, &mut rng);
         }
+        if d.part == Part::Head && !through {
+            p.dazed = p.dazed.max(crate::daze::by_helmet(d.amount) * p.knack.shaken.max(0.5));
+        }
         deeds.write(if through { Deed::Hurt(dmg) } else { Deed::Stopped });
         v.health = body.overall();
         v.hurt = 4.0;
@@ -952,7 +1059,7 @@ fn respawn(
     *mode = UiMode::Play;
 }
 
-fn focus(
+pub(crate) fn focus(
     mode: Res<UiMode>,
     terrain: Res<Terrain>,
     colliders: Res<Colliders>,
@@ -972,6 +1079,7 @@ fn focus(
     let d = ct.forward().as_vec3();
     let reach = 2.6;
     let mut best: Option<(f32, Entity, Interact, String)> = None;
+    let mut wide = 0.0;
     for (e, gt, it, vis) in &things {
         if matches!(vis, Some(Visibility::Hidden)) {
             continue;
@@ -986,17 +1094,20 @@ fn focus(
             // Not through a wall: some part of it has to be in the same room as you are.
             let near = if it.kind == Interact::Door { 0.5 } else { 0.2 };
             let seen = || [c, gt.translation() + Vec3::Y * 0.1, c + Vec3::Y * it.radius * 0.5].into_iter().any(|p| colliders.within_reach(o, p, near, e));
-            if t < reach && best.as_ref().is_none_or(|b| t < b.0) && seen() {
+            // (Something small on a desk comes before the desk, if you're looking at it.)
+            let first = best.as_ref().is_none_or(|b| if it.radius < wide * 0.7 { true } else { it.radius * 0.7 <= wide && t < b.0 });
+            if t < reach && first && seen() {
+                wide = it.radius;
                 best = Some((t, e, it.kind, it.label.clone()));
             }
         }
     }
     let wall = colliders.raycast(o, d, reach);
     // What you're looking straight at counts wherever on it you look: a door is taller than the
-    // reach of its handle.
-    if best.is_none()
-        && let Some(w) = &wall
+    // reach of its handle. (But not before something small that's lying on it.)
+    if let Some(w) = &wall
         && let Some((e, _, it, _)) = w.entity.and_then(|e| things.get(e).ok()).filter(|q| !matches!(q.3, Some(Visibility::Hidden)))
+        && (best.is_none() || wide >= it.radius * 0.7)
     {
         best = Some((w.dist, e, it.kind, it.label.clone()));
     }
@@ -1034,7 +1145,7 @@ pub(crate) fn interact(
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
     (mut structures, mut locks, mut rooms): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>, Query<&mut crate::locks::RoomDoor>),
     (mut truck, mut train, mut doors): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>),
-    (mut commands, fed, held): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>),
+    (mut commands, fed, held, mut medic): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>, ResMut<crate::health::Medic>),
 ) {
     if *mode != UiMode::Play {
         return;
@@ -1049,7 +1160,7 @@ pub(crate) fn interact(
             Some((e, kind, _)) => match (How::of(*kind), near(*e)) {
                 (Some(how), Ok(at)) => {
                     let shut = locks.get(*e).is_ok_and(|l| !l.unlocked);
-                    if let Some(l) = locks.get(*e).ok().filter(|l| shut && inv.count(l.lock.key()) == 0) {
+                    if let Some(l) = locks.get(*e).ok().filter(|l| shut && crate::locks::opener(&inv, l.lock).is_none()) {
                         notify.write(Notify(l.hint()));
                         return;
                     }
@@ -1078,7 +1189,15 @@ pub(crate) fn interact(
                 if let Ok(mut l) = locks.get_mut(*e)
                     && !l.unlocked
                 {
-                    notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
+                    if crate::locks::opener(&inv, l.lock) == Some(ItemId::BoltCutters) {
+                        let blunt = rand::random_bool(crate::locks::BLUNTS);
+                        if blunt {
+                            inv.take(ItemId::BoltCutters, 1);
+                        }
+                        notify.write(Notify(if blunt { "The padlock gives, and so do the bolt cutters".into() } else { "The padlock drops off".to_string() }));
+                    } else {
+                        notify.write(Notify(format!("The {} turns", l.lock.key().def().name.to_lowercase())));
+                    }
                     l.unlocked = true;
                     deeds.write(Deed::Unlocked);
                 }
@@ -1128,6 +1247,11 @@ pub(crate) fn interact(
             Interact::Generator => {
                 let Ok(mut s) = structures.get_mut(*e) else { return };
                 use crate::power::Turn;
+                // (A can takes a while to empty: `power::poured` has the rest of it.)
+                if let Some(uid) = crate::power::takes_a_can(&s, &inv) {
+                    medic.work = Some((ItemId::FuelCan, uid, *e));
+                    return;
+                }
                 notify.write(Notify(
                     match crate::power::use_generator(&mut s, &mut inv) {
                         Turn::Poured => "You pour a jerrycan into the tank",
@@ -1187,7 +1311,26 @@ pub(crate) fn interact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_round_keeps_the_skyline_level() {
+        let from = Quat::from_euler(EulerRot::YXZ, 3.0, -0.3, 0.0);
+        let to = Quat::from_euler(EulerRot::YXZ, -0.4, 1.1, 0.0);
+        for i in 0..=20 {
+            let k = i as f32 / 20.0;
+            let q = look_round(from, to, k);
+            assert!((q * Vec3::X).y.abs() < 1e-3, "tipped over at {k}");
+        }
+        assert!(look_round(from, to, 0.0).angle_between(from) < 1e-3 && look_round(from, to, 1.0).angle_between(to) < 1e-3);
+    }
     use crate::physics::{ColKind, Collider, Shape};
+
+    #[test]
+    fn you_climb_out_without_a_jump() {
+        let from = Vec3::new(1.55, 0.3, 0.1);
+        assert!(climbing(from, 0.0).distance(from) < 1e-4 && climbing(from, 1.0).length() < 1e-4);
+        assert!((0..60).all(|k| climbing(from, k as f32 / 60.0).distance(climbing(from, (k + 1) as f32 / 60.0)) < 0.05));
+    }
 
     fn wall(c: &mut Colliders, z: f32, half: Vec3) {
         c.add(Collider { entity: Entity::from_raw_u32(c.near(Vec2::ZERO, 50.0).len() as u32 + 1).unwrap(), pos: Vec3::new(0.0, half.y, z), shape: Shape::Box { half, yaw: 0.0 }, kind: ColKind::Prop, solid: true });

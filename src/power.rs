@@ -5,6 +5,7 @@ use crate::{
     Interactable, Notify,
     building::{BuildAssets, Piece, Structure},
     carpentry::FLOODS,
+    health::Finished,
     items::{Inventory, ItemId},
 };
 use bevy::prelude::*;
@@ -38,9 +39,25 @@ pub enum Turn {
     Dry,
 }
 
+/// The can that would go in: one does when most of it fits.
+pub fn takes_a_can(s: &Structure, inv: &Inventory) -> Option<u32> {
+    inv.first_of(ItemId::FuelCan).filter(|_| s.fill < TANK - CAN * 0.6)
+}
+
+/// A can's been emptied into one.
+fn poured(mut finished: MessageReader<Finished>, mut inv: ResMut<Inventory>, mut q: Query<&mut Structure>, mut notify: MessageWriter<Notify>) {
+    for f in finished.read().filter(|f| f.id == ItemId::FuelCan) {
+        if let Ok(mut s) = q.get_mut(f.on)
+            && s.piece == Piece::Generator
+            && use_generator(&mut s, &mut inv) == Turn::Poured
+        {
+            notify.write(Notify("The generator's tank takes the lot".into()));
+        }
+    }
+}
+
 pub fn use_generator(s: &mut Structure, inv: &mut Inventory) -> Turn {
-    // A can goes in when most of it fits.
-    if inv.count(ItemId::FuelCan) > 0 && s.fill < TANK - CAN * 0.6 {
+    if takes_a_can(s, inv).is_some() {
         inv.take(ItemId::FuelCan, 1);
         s.fill = (s.fill + CAN).min(TANK);
         return Turn::Poured;
@@ -191,9 +208,10 @@ fn beams(
     eye: Res<crate::sky::ExposureState>,
     posts: Query<(&Structure, &Transform)>,
     mut lights: Query<(Entity, &Beam, &mut SpotLight, &GlobalTransform)>,
-    player: Query<&Transform, With<crate::player::Player>>,
+    (player, time): (Query<&Transform, With<crate::player::Player>>, Res<Time>),
 ) {
     let me = player.single().map(|t| t.translation).unwrap_or_default();
+    let k = 1.0 - (-time.delta_secs() * 6.0).exp();
     let mut near: Vec<(f32, Entity)> = lights.iter().map(|(e, _, _, t)| (t.translation().distance(me), e)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (e, b, mut l, _) in &mut lights {
@@ -203,7 +221,9 @@ fn beams(
         };
         let lit = s.on && power.live(t.translation);
         // As lanterns and fires do: about as bright to look at whatever the eye is set to.
-        l.intensity = if lit { FLOOD_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0) } else { 0.0 };
+        // (They come up and die away: big lamps are slow.)
+        let (want, was) = (if lit { FLOOD_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0) } else { 0.0 }, l.intensity);
+        l.intensity = if (want - was).abs() < 1.0 { want } else { was + (want - was) * k };
         let shadows = lit && near.iter().take(2).any(|n| n.1 == e && n.0 < 45.0);
         if l.shadow_maps_enabled != shadows {
             l.shadow_maps_enabled = shadows;
@@ -249,7 +269,7 @@ pub struct PowerPlugin;
 
 impl Plugin for PowerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Power>().add_systems(Update, (run, beams, halos, cans).chain().run_if(resource_exists::<BuildAssets>));
+        app.init_resource::<Power>().add_systems(Update, (poured, run, beams, halos, cans).chain().run_if(resource_exists::<BuildAssets>));
     }
 }
 

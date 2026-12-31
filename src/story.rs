@@ -52,6 +52,18 @@ const DONE: Color = Color::srgb(0.55, 0.78, 0.45);
 pub enum Kind {
     Main,
     Side,
+    /// Off the radio, and gone tomorrow (jobs.rs).
+    Daily,
+}
+
+impl Kind {
+    pub fn tag(self) -> &'static str {
+        match self {
+            Kind::Main => "MAIN TASK",
+            Kind::Side => "SIDE TASK",
+            Kind::Daily => "TODAY'S JOB",
+        }
+    }
 }
 
 /// Where something has to happen: round a point (x, z, metres), or in a place by its name.
@@ -102,10 +114,11 @@ impl Tool {
     fn is(self, b: Blow) -> bool {
         use crate::weapons::HandKind as H;
         match (self, b) {
-            (Tool::Pistol, Blow::Gun(H::Pistol | H::Makarov | H::Stechkin | H::M1911)) => true,
-            (Tool::Shotgun, Blow::Gun(H::Mr133 | H::Saiga12)) => true,
-            (Tool::Rifle, Blow::Gun(H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74 | H::M4 | H::L85 | H::No4)) => true,
-            (Tool::Marksman, Blow::Gun(H::Slr | H::Vss)) => true,
+            (Tool::Pistol, Blow::Gun(k)) => k.is_handgun(),
+            // (Newer ones count as whatever they're most like.)
+            (Tool::Shotgun, Blow::Gun(k)) => matches!(k.like(), H::Mr133 | H::Saiga12),
+            (Tool::Rifle, Blow::Gun(k)) => matches!(k.like(), H::Rifle | H::Ak74m | H::Aks74u | H::Slr | H::Vss | H::Rpk74 | H::M4 | H::L85 | H::No4),
+            (Tool::Marksman, Blow::Gun(k)) => matches!(k.like(), H::Slr | H::Vss | H::No4),
             (Tool::Blade, Blow::Blade) | (Tool::Blast, Blow::Blast) => true,
             _ => false,
         }
@@ -121,6 +134,7 @@ pub enum Who {
     Sexton,
     Tide,
     Chapter,
+    Chief,
 }
 
 impl Who {
@@ -132,6 +146,7 @@ impl Who {
             Who::Sexton => f == Foe::Sexton,
             Who::Tide => f == Foe::Tide,
             Who::Chapter => f == Foe::Chapter,
+            Who::Chief => matches!(f, Foe::Chief | Foe::Sexton),
         }
     }
 }
@@ -374,12 +389,14 @@ pub struct Story {
     thanks: Vec<(Side, f32)>,
     /// Seconds until the next self-starting task may start (so briefings don't talk over each other).
     wait: f32,
+    /// How far on a save says you were with something that isn't here yet.
+    said: HashMap<usize, Vec<u32>>,
     /// Bumped on every change, for the UI.
     pub rev: u32,
 }
 
 impl Story {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut defs = Vec::new();
         for src in TERRITORIES {
             match parse(src) {
@@ -387,9 +404,18 @@ impl Story {
                 Err(e) => error!("task file: {e}"),
             }
         }
+        defs.extend((0..crate::jobs::SLOTS).map(crate::jobs::blank));
         let n = defs.len();
         let progress = defs.iter().map(|d| vec![0; d.objectives.len()]).collect();
-        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, done: Vec::new(), thanks: Vec::new(), wait: 4.0, rev: 0 }
+        Story { defs, status: vec![Status::Locked; n], progress, start_day: vec![0; n], tracked: None, offer: None, passed: None, done: Vec::new(), thanks: Vec::new(), wait: 4.0, said: HashMap::new(), rev: 0 }
+    }
+
+    /// A job of the day in its place, with nothing done of it but what a save said there was.
+    pub fn put(&mut self, i: usize, def: TaskDef) {
+        let said = self.said.remove(&i).unwrap_or_default();
+        self.progress[i] = (0..def.objectives.len()).map(|k| said.get(k).copied().unwrap_or(0)).collect();
+        self.defs[i] = def;
+        self.rev += 1;
     }
 
     pub fn index(&self, id: &str) -> Option<usize> {
@@ -414,6 +440,9 @@ impl Story {
             if let Some(i) = self.index(&s.id) {
                 self.status[i] = s.status;
                 self.start_day[i] = s.start_day;
+                if self.defs[i].kind == Kind::Daily {
+                    self.said.insert(i, s.progress.clone());
+                }
                 for (k, p) in s.progress.iter().enumerate().take(self.progress[i].len()) {
                     self.progress[i][k] = *p;
                 }
@@ -453,7 +482,8 @@ impl Story {
 
     /// Everything but talking to the contact is done.
     pub fn ready(&self, i: usize, inv: &Inventory, day: u32) -> bool {
-        self.status[i] == Status::Active && (0..self.defs[i].objectives.len()).all(|k| matches!(self.defs[i].objectives[k], Objective::Talk { .. }) || self.met(i, k, inv, day))
+        // (The places kept for the radio's jobs are empty until there are some.)
+        self.status[i] == Status::Active && !self.defs[i].objectives.is_empty() && (0..self.defs[i].objectives.len()).all(|k| matches!(self.defs[i].objectives[k], Objective::Talk { .. }) || self.met(i, k, inv, day))
     }
 
     /// Whether a task you're on has you out to kill whoever's at `p`.
@@ -473,7 +503,7 @@ impl Story {
         let p = &mut self.progress[i][k];
         if *p < target {
             // (What you make, pick up or see through yourself is yours alone.)
-            if self.done.len() < 64 && !matches!(self.defs[i].objectives[k], Objective::Hold { .. } | Objective::Craft { .. } | Objective::Gather { .. }) {
+            if self.done.len() < 64 && self.defs[i].kind != Kind::Daily && !matches!(self.defs[i].objectives[k], Objective::Hold { .. } | Objective::Craft { .. } | Objective::Gather { .. }) {
                 self.done.push((self.defs[i].id.clone(), k as u8, n));
             }
             *p = p.saturating_add(n).min(target);
@@ -651,7 +681,7 @@ impl Plugin for StoryPlugin {
             .add_message::<Opened>()
             .add_message::<TalkTo>()
             .add_systems(Startup, (spawn_people.in_set(crate::StartupSet::Late), dev_done))
-            .add_systems(Update, (track, practised, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started))
+            .add_systems(Update, (track, practised, company, talk, offer_keys, offer_ui, tracker_ui, markers).chain().run_if(started).run_if(crate::raid::offline))
             .add_systems(Update, (in_sight, string_up, rig_people).chain());
     }
 }
@@ -695,7 +725,7 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         ));
         let body = server.load(GltfAssetLabel::Scene(0).from_asset(p.model));
         commands
-            .spawn((Name::new(p.name), NpcBody { rigged: false }, Looks { body, up: None }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
+            .spawn((Name::new(p.name), NpcBody { rigged: false }, Looks { body, up: None }, crate::attire::Attire::new(crate::attire::of(p.id), p.model), Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
             .with_children(|c| {
                 c.spawn((Npc(i), Transform::from_xyz(0.0, 1.25, 0.0), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Talk to {}", p.name), radius: 0.9 }));
             });
@@ -916,7 +946,7 @@ fn track(
 
     // Unlock what's now open.
     for i in 0..story.defs.len() {
-        if story.status[i] == Status::Locked && level.level() >= story.defs[i].level && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
+        if story.status[i] == Status::Locked && !story.defs[i].objectives.is_empty() && level.level() >= story.defs[i].level && story.defs[i].requires.iter().all(|r| story.index(r).is_some_and(|j| story.status[j] == Status::Done)) {
             story.status[i] = Status::Available;
             changed = true;
         }
@@ -937,10 +967,14 @@ fn track(
         } else if let Some(i) = (0..story.defs.len()).find(|i| story.status[*i] == Status::Available && story.defs[*i].self_starting()) {
             start(&mut story, i, day);
             let who = story.defs[i].giver.clone();
-            say.write(Say::line(format!("task_{}_brief", story.defs[i].id), name_of(&who)));
-            let label = if story.defs[i].kind == Kind::Main { "New task" } else { "New side task" };
+            // (A day's job is read off a list: nobody makes a speech about it.)
+            let job = story.defs[i].kind == Kind::Daily;
+            if !job {
+                say.write(Say::line(format!("task_{}_brief", story.defs[i].id), name_of(&who)));
+            }
+            let label = if story.defs[i].kind == Kind::Main { "New task" } else if job { "Off the radio" } else { "New side task" };
             notify.write(Notify(format!("{label}: {}  (J for the task log)", story.defs[i].title)));
-            story.wait = voice::line(&format!("task_{}_brief", story.defs[i].id)).map(|l| l.0).unwrap_or(4.0) + 2.0;
+            story.wait = if job { 1.5 } else { voice::line(&format!("task_{}_brief", story.defs[i].id)).map(|l| l.0).unwrap_or(4.0) + 2.0 };
             changed = true;
         }
     }
@@ -985,7 +1019,11 @@ fn finish(story: &mut Story, i: usize, inv: &mut Inventory, spill: &mut Vec<Item
         story.tracked = (0..story.defs.len()).filter(|j| story.status[*j] == Status::Active).min_by_key(|j| (story.defs[*j].kind != Kind::Main, *j));
     }
     let who = def.turn_in.clone().unwrap_or(def.giver.clone());
-    say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+    if def.kind != Kind::Daily {
+        if def.kind != Kind::Daily {
+            say.write(Say::line(format!("task_{}_done", def.id), name_of(&who)));
+        }
+    }
     notify.write(Notify(format!("Task complete: {}", def.title)));
     if !got.is_empty() {
         notify.write(Notify(format!("Received: {}", got.join(", "))));
@@ -1152,7 +1190,7 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::setting
         .with_children(|r| {
             r.spawn((Node { width: px(760), flex_direction: FlexDirection::Column, padding: UiRect::all(px(26)), row_gap: px(8), border: UiRect::left(px(3)), ..default() }, BorderColor::all(GOLD), BackgroundColor(Color::srgba(0.03, 0.035, 0.03, 0.9))))
                 .with_children(|p| {
-                    let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+                    let tag = d.kind.tag();
                     p.spawn((Text::new(format!("{person}   /   {tag}")), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(3.0), TextColor(GOLD)));
                     p.spawn((Text::new(d.title.to_uppercase()), fonts::title(40.0), LetterSpacing::Px(2.0), TextColor(INK)));
                     p.spawn((Text::new(format!("\"{}\"", d.brief)), fonts::regular(18.0), TextColor(INK.with_alpha(0.9)), Node { margin: UiRect::vertical(px(6)), ..default() }));
@@ -1167,7 +1205,7 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::setting
                         p.spawn((Text::new(format!("Reward:  {}", r.join(",  "))), font(15.0), TextColor(GOLD), Node { margin: UiRect::top(px(6)), ..default() }));
                     }
                     p.spawn(Node { column_gap: px(12), margin: UiRect::top(px(14)), ..default() }).with_children(|b| {
-                        for (label, which) in [(format!("ACCEPT  ({})", crate::settings::key_name(binds.key(crate::settings::Action::Interact))), OfferBtn::Accept), ("TRADE  (T)".into(), OfferBtn::Trade), ("NOT NOW  (ESC)".into(), OfferBtn::Later)] {
+                        for (label, which) in [(format!("ACCEPT  ({})", binds.name(crate::settings::Action::Interact)), OfferBtn::Accept), ("TRADE  (T)".into(), OfferBtn::Trade), ("NOT NOW  (ESC)".into(), OfferBtn::Later)] {
                             b.spawn((
                                 Interaction::default(),
                                 bevy::ui::FocusPolicy::Block,
@@ -1218,12 +1256,13 @@ fn tracker_ui(mut commands: Commands, story: Res<Story>, inv: Res<Inventory>, cl
     commands
         .spawn((
             Tracker,
+            crate::quiet::Comes::Task,
             Pickable::IGNORE,
             Node { position_type: PositionType::Absolute, right: px(20), top: px(TRACKER_TOP), width: px(300), flex_direction: FlexDirection::Column, row_gap: px(3), padding: UiRect::all(px(10)), ..default() },
             BackgroundGradient::from(LinearGradient::to_left(vec![ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0), ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.0), 100.0)])),
         ))
         .with_children(|p| {
-            let tag = if d.kind == Kind::Main { "MAIN TASK" } else { "SIDE TASK" };
+            let tag = d.kind.tag();
             p.spawn((Text::new(tag), fonts::with(&fonts::TITLE_MEDIUM, 13.0), LetterSpacing::Px(2.5), TextColor(GOLD)));
             p.spawn((Text::new(d.title.to_uppercase()), fonts::title(24.0), LetterSpacing::Px(1.0), TextColor(INK)));
             for (k, o) in d.objectives.iter().enumerate() {

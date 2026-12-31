@@ -198,7 +198,8 @@ pub type FarTrees = ExtendedMaterial<StandardMaterial, Fold>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct Fold {
-    /// x: how near you a tree is a real one, and its picture folds away.
+    /// x: how near you a tree is a real one, and its picture folds away. y: how far it leans in the
+    /// wind (sway.rs).
     #[uniform(100)]
     near: Vec4,
 }
@@ -257,7 +258,7 @@ impl Kit {
         Self {
             firs,
             sizes,
-            pictures: far.add(ExtendedMaterial { base: m::material(&m::FAR_FIRS, images, Color::WHITE), extension: Fold { near: Vec4::new(swap, 0.0, 0.0, 0.0) } }),
+            pictures: far.add(ExtendedMaterial { base: m::material(&m::FAR_FIRS, images, Color::WHITE), extension: Fold { near: Vec4::new(swap, crate::sway::TOP, 0.0, 0.0) } }),
             rocks,
             ores,
             log,
@@ -362,6 +363,11 @@ pub struct Land {
     pub news: Vec<(Planted, f32)>,
     /// Every square in sight has its trees, as far as it goes.
     pub resting: bool,
+    /// How much further than usual to have the trunks and rocks standing (see `Town::wide`).
+    #[cfg_attr(not(feature = "referee"), allow(dead_code))]
+    pub wide: f32,
+    /// Everything's to be put out again as it was before anybody touched it.
+    again: bool,
 }
 
 impl Land {
@@ -375,6 +381,12 @@ impl Land {
         for q in self.patches.values_mut() {
             q.stale = true;
         }
+    }
+
+    /// As if nobody had ever been there.
+    pub fn afresh(&mut self) {
+        self.taken.clear();
+        self.again = true;
     }
 
     /// Whichever's standing there, if it's near enough to be.
@@ -406,6 +418,20 @@ impl Land {
             }
         }
         out
+    }
+
+    /// Whether the trunks and rocks round `p` are there to be bumped into, whatever else is still to come.
+    pub fn firm(&self, p: Vec2) -> bool {
+        let c = (p / SQUARE).floor().as_ivec2();
+        let s = (c.x, c.y);
+        !on_the_map(s) || self.patches.get(&s).is_some_and(|q| q.plants.as_ref().is_some_and(|l| q.rings[Ring::Solid as usize].upto >= l.len()))
+    }
+
+    /// The same for everywhere this close to `p`, for whoever has to know all of it (raid.rs).
+    #[cfg_attr(not(feature = "referee"), allow(dead_code))]
+    pub fn firm_within(&self, p: Vec2, r: f32) -> bool {
+        let (c, n) = ((p / SQUARE).floor().as_ivec2(), (r / SQUARE).ceil() as i32);
+        (-n..=n).flat_map(|i| (-n..=n).map(move |j| (c.x + i, c.y + j))).filter(|s| away(*s, p) < r).all(|s| self.firm((Vec2::new(s.0 as f32, s.1 as f32) + 0.5) * SQUARE))
     }
 
     /// Whether everything near `p` is standing.
@@ -441,20 +467,26 @@ impl Plugin for LandPlugin {
     }
 }
 
-pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<Camps>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut far: ResMut<Assets<FarTrees>>) {
+pub fn break_ground(mut commands: Commands, world: Res<WorldAssets>, camps: Res<Camps>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut far: ResMut<Assets<FarTrees>>, (mut blowing, mut sways): (ResMut<crate::sway::Blowing>, ResMut<Assets<crate::sway::SwayMaterial>>)) {
     // HOLDOUT_LITE thins the world for quick test renders in a software renderer.
     let thin = std::env::var("HOLDOUT_LITE").is_ok() && !crate::trailer::active();
     let swap = if thin { 55.0 } else { SWAP };
     // (Filming on a slow machine can have the simpler trees begin nearer.)
     let swap = std::env::var("HOLDOUT_SWAP").ok().and_then(|v| v.parse().ok()).unwrap_or(swap);
     let kit = Kit::new(&world, &mut meshes, &mut mats, &mut images, &mut far, swap);
-    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false });
+    for p in &kit.ferns {
+        blowing.add(&p.mat, crate::sway::Sway::FERN, &mats, &mut sways);
+    }
+    blowing.add(&kit.fibre_mat, crate::sway::Sway::FERN, &mats, &mut sways);
+    commands.insert_resource(Land { kit, patches: HashMap::default(), taken: HashMap::default(), camps: Arc::new(camps.0.clone()), swap, thin, news: Vec::new(), resting: false, wide: 0.0, again: false });
 }
 
 /// Keep note of what's been taken, so it's still gone if you walk off and come back.
-fn remember(time: Res<Time>, mut land: ResMut<Land>, cut: Query<(&Planted, &ResourceNode), Added<Depleted>>, picked: Query<(&Planted, &FiberPlant), Changed<FiberPlant>>, mut back: RemovedComponents<Depleted>, nodes: Query<&Planted>, stumps: Query<(Entity, &Stump)>, mut commands: Commands, mut due: Local<f32>) {
+fn remember(time: Res<Time>, mut land: ResMut<Land>, cut: Query<(&Planted, &ResourceNode), Added<Depleted>>, picked: Query<(&Planted, &FiberPlant), Changed<FiberPlant>>, mut back: RemovedComponents<Depleted>, nodes: Query<&Planted>, stumps: Query<(Entity, &Stump)>, mut commands: Commands, mut due: Local<f32>, kept: Res<crate::save::Kept>) {
     let now = time.elapsed_secs();
     let note = |land: &mut Land, p: Planted, left: f32| {
+        // (A raid's over long before anything grows back.)
+        let left = if kept.online { 1e6 } else { left };
         land.news.push((p, left));
         if land.taken.insert(p, now + left).is_none()
             && let Some(q) = land.patches.get_mut(&p.square)
@@ -498,14 +530,17 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     let p = cam.translation().xz();
     let now = time.elapsed_secs();
     let hurry = !land.ready(p);
-    let Land { kit, patches, taken, camps, swap, thin, resting, .. } = &mut *land;
-    let reach = |r: usize| [SOLID, *swap + 8.0, FLOOR][r];
+    let again = std::mem::take(&mut land.again);
+    let Land { kit, patches, taken, camps, swap, thin, resting, wide, .. } = &mut *land;
+    *resting &= !again;
+    let far = FAR.max(SOLID + *wide + 24.0);
+    let reach = |r: usize| [SOLID + *wide, *swap + 8.0, FLOOR][r];
 
     patches.retain(|s, q| {
         let d = away(*s, p);
         // (The leaves before the trunks they hang on, which would take them down too.)
         for (r, laid) in q.rings.iter_mut().enumerate().rev() {
-            if d > reach(r) + 24.0 && laid.upto > 0 {
+            if (again || d > reach(r) + 24.0) && laid.upto > 0 {
                 for e in laid.things.drain(..) {
                     colliders.remove_entity(e);
                     commands.entity(e).despawn();
@@ -516,7 +551,8 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
                 }
             }
         }
-        let keep = d < FAR + SQUARE;
+        let keep = d < far + SQUARE;
+        q.stale |= again;
         if !keep && let Some(e) = q.far {
             commands.entity(e).despawn();
         }
@@ -554,8 +590,8 @@ fn tend(mut commands: Commands, time: Res<Time>, terrain: Res<Terrain>, world: R
     *resting = busy == 0;
     if busy < HANDS {
         let c = (p / SQUARE).floor().as_ivec2();
-        let n = (FAR / SQUARE).ceil() as i32;
-        let mut wanted: Vec<(f32, Square)> = (-n..=n).flat_map(|j| (-n..=n).map(move |i| (c.x + i, c.y + j))).filter(|s| on_the_map(*s) && !patches.contains_key(s)).map(|s| (away(s, p), s)).filter(|(d, _)| *d < FAR).collect();
+        let n = (far / SQUARE).ceil() as i32;
+        let mut wanted: Vec<(f32, Square)> = (-n..=n).flat_map(|j| (-n..=n).map(move |i| (c.x + i, c.y + j))).filter(|s| on_the_map(*s) && !patches.contains_key(s)).map(|s| (away(s, p), s)).filter(|(d, _)| *d < far).collect();
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
         *resting &= wanted.is_empty();
         for (_, s) in wanted.into_iter().take(HANDS - busy) {
@@ -658,8 +694,8 @@ fn put(commands: &mut Commands, kit: &Kit, world: &WorldAssets, colliders: &mut 
                     Transform::IDENTITY,
                     Visibility::default(),
                     children![
-                        (Mesh3d(look.bark.clone()), MeshMaterial3d(world.bark_mat.clone()), Transform::IDENTITY, seen(0.0, swap)),
-                        (Mesh3d(look.needles.clone()), MeshMaterial3d(world.needle_mat.clone()), Transform::IDENTITY, seen(0.0, swap))
+                        (Mesh3d(look.bark.clone()), MeshMaterial3d(world.bark_sway.clone()), Transform::IDENTITY, seen(0.0, swap)),
+                        (Mesh3d(look.needles.clone()), MeshMaterial3d(world.needle_sway.clone()), Transform::IDENTITY, seen(0.0, swap))
                     ],
                 ))
                 .id();

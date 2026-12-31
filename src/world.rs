@@ -68,6 +68,9 @@ pub struct WorldAssets {
     pub stump_mat: Handle<StandardMaterial>,
     pub bark_mat: Handle<StandardMaterial>,
     pub needle_mat: Handle<StandardMaterial>,
+    /// The same two on a tree that's standing, blowing about.
+    pub bark_sway: Handle<crate::sway::SwayMaterial>,
+    pub needle_sway: Handle<crate::sway::SwayMaterial>,
     pub fire_pit: Handle<Mesh>,
     pub fire_pit_mat: Handle<StandardMaterial>,
     pub wood_crate: Handle<Mesh>,
@@ -95,12 +98,13 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camps>()
             .add_systems(Startup, (init_assets, populate, crate::land::break_ground, crate::street::spawn_street).chain().in_set(crate::StartupSet::World))
-            .add_systems(Update, (regrow_nodes, regrow_fiber, crate::street::interior_light));
+            .add_systems(Update, (regrow_nodes.run_if(crate::raid::offline), regrow_fiber, crate::street::interior_light));
     }
 }
 
-fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<crate::fire::FireMaterial>>, mut wires: ResMut<Assets<crate::scans::WireMaterial>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<crate::fire::FireMaterial>>, mut wires: ResMut<Assets<crate::scans::WireMaterial>>, mut mats: ResMut<Assets<StandardMaterial>>, mut sways: ResMut<Assets<crate::sway::SwayMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut rng = StdRng::seed_from_u64(5);
+    let (bark, needle) = (m::material(&m::FIR_BARK, &mut images, Color::WHITE), m::material(&m::FIR_TWIG, &mut images, Color::srgb(0.85, 0.9, 0.85)));
     use m::whole;
     let mut log = MeshBuilder::default();
     log.trunk(Vec3::ZERO, 1.0, 0.5, 0.5, 8, 1, &mut |_, _| lin(0.24, 0.17, 0.11), Vec3::ZERO);
@@ -111,8 +115,10 @@ fn init_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fir
         bedroll_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.30, 0.17, 0.12), perceptual_roughness: 0.95, reflectance: 0.15, ..default() }),
         stump: meshes.add(whole(&m::STUMP, |_| true)),
         stump_mat: mats.add(m::material(&m::STUMP.tex, &mut images, Color::WHITE)),
-        bark_mat: mats.add(m::material(&m::FIR_BARK, &mut images, Color::WHITE)),
-        needle_mat: mats.add(m::material(&m::FIR_TWIG, &mut images, Color::srgb(0.85, 0.9, 0.85))),
+        bark_sway: sways.add(crate::sway::swaying(&bark, crate::sway::Sway::TREE)),
+        needle_sway: sways.add(crate::sway::swaying(&needle, crate::sway::Sway::TREE)),
+        bark_mat: mats.add(bark),
+        needle_mat: mats.add(needle),
         fire_pit: meshes.add(whole(&m::FIRE_PIT, |_| true)),
         fire_pit_mat: mats.add(m::material(&m::FIRE_PIT.tex, &mut images, Color::WHITE)),
         wood_crate_top: whole(&m::WOOD_CRATE, |_| true).attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).map_or(0.6, |p| p.iter().fold(0.0, |y, v| v[1].max(y))),

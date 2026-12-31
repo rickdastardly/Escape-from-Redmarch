@@ -7,10 +7,11 @@ use crate::{
     factions::{Side, Ties},
     health::Part,
     items::{Category, Item, ItemId, LootBox, LootTable, Rarity, roll_loot},
-    limbs::{Cue, Hold, Limbs},
+    limbs::{Cue, DROPS, Hold, Limbs, RISES},
     physics::{ColKind, Colliders},
     player::{Player, PlayerCamera},
     sky::{DayClock, ExposureState},
+    spring::Spring,
     terrain::Terrain,
     weapons::{FxAssets, Gunshot, HandKind, gun, spawn_flash_light, spawn_muzzle_flash},
 };
@@ -59,9 +60,15 @@ pub struct Scav {
     peek_t: f32,
     /// The way round whatever's between them and where they're going.
     route: crate::nav::Route,
+    /// Going over a wall or through a window.
+    vault: Option<crate::player::Vault>,
     pub cover_t: f32,
     /// Crouched behind cover (lower profile, crouched aim pose).
     pub crouch: bool,
+    /// Flat on the ground, how far down they've got (0 to 1), and seconds before they think again about it.
+    pub prone: bool,
+    pub down: f32,
+    prone_t: f32,
     /// Rifle shouldered: standing still in a fight.
     pub aiming: bool,
     /// Body armour worn, and its condition. Dropped with everything else when they die.
@@ -72,6 +79,8 @@ pub struct Scav {
     /// And a rig over their armour, a hat, a mask, glasses, a headset: nothing that stops much.
     pub also: Vec<ItemId>,
     pub role: Role,
+    /// One of the city chiefs (chiefs.rs).
+    pub chief: Option<u8>,
     /// Whose people they are, and seconds they'll go on holding what you did against you.
     pub side: Side,
     pub riled: f32,
@@ -82,15 +91,38 @@ pub struct Scav {
     stung: (u32, f32),
     /// Goes where you go.
     pub follows: bool,
+    /// Where they live. They'll fight for it, but they've work to do: they don't go looking for one.
+    pub keeps: Option<Vec3>,
+    /// Holding this place: they fight from cover no further than this from here.
+    pub holds: Option<(Vec2, f32)>,
     /// Parts on their gun (guns.rs).
     pub mods: Vec<ItemId>,
     /// Rounds snapping past keep heads down: over 1 they stop shooting back. Fades quickly.
     pub suppress: f32,
+    /// Seconds left of holding the gun up over what they're behind and firing without looking.
+    pub blind: f32,
+    /// A quick step out of the line of fire: which way, and seconds left of it (below zero, seconds since).
+    dash: (Vec3, f32),
+    /// The hits and the near misses they've already reacted to.
+    minded: (u32, f32),
+    /// Fighting in the open: which way they're stepping (0 is planted, to shoot), and for how long.
+    strafe: (f32, f32),
+    /// On the way from one bit of cover to the next, while the others keep heads down for them.
+    bound: bool,
+    /// Down on a knee to lean out this time, and how many times they've leaned out from here.
+    knee: bool,
+    leaned: u8,
+    /// The gun's down off the eye, stock still in the shoulder: nothing to shoot at just now.
+    ready: bool,
     /// Hit in the leg: slower from then on. Hit in the arm: worse shots.
     pub lame: f32,
     pub shaky: f32,
     /// Just been hit: rocked back and thrown off for a moment.
     pub flinch: f32,
+    /// Metres a second along the ground, and radians a second round. A body has weight: it takes a
+    /// moment to get going, to stop and to turn, and it goes on a little when its legs give way.
+    going: Vec3,
+    turning: f32,
     /// The last round to hit them was yours.
     pub by_player: bool,
     /// How many times you've hit them, and from how far the last time.
@@ -137,10 +169,14 @@ pub struct Scav {
     pub hand: Vec3,
     /// The middle of the head as drawn, from the feet.
     pub skull: Vec3,
+    /// And their feet, if those aren't under them.
+    pub tail: Vec3,
     /// Where they're going to pass the time, or are passing it (campworks.rs), and whether they've
     /// got there.
     pub post: Option<crate::campworks::Post>,
     pub posted: bool,
+    /// Blows struck with a hammer, each of them heard (settle.rs).
+    pub taps: u32,
     /// The floor of the watchtower they're up, which they stay on.
     pub perch: Option<Vec3>,
     /// Somebody in a friend's game, not ours to move (coop.rs).
@@ -183,6 +219,11 @@ pub struct Pose {
     /// Seconds of a reload still to go, and how long it takes altogether.
     pub reload: [f32; 2],
     pub shots: u32,
+    /// Firing over something with their head down.
+    pub blind: bool,
+    /// Gun up, but off the eye.
+    pub ready: bool,
+    pub prone: bool,
     /// Sat down, or busy with something.
     pub rest: Option<crate::campworks::Act>,
 }
@@ -232,9 +273,18 @@ impl Role {
 }
 
 /// The middle of Market Row, where the Sexton walks.
-const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
+pub const ROW: Vec3 = Vec3::new(-4.0, 0.0, 96.0);
 
 impl Scav {
+    /// Stuck `k` of the way over something `high` metres, to look at them (devview.rs). Where that is.
+    pub fn halfway_over(&mut self, from: Vec3, to: Vec3, high: f32, k: f32) -> Vec3 {
+        // (A second of it takes an hour.)
+        let v = crate::player::Vault { from, to, over: from.y + high + 0.06, t: k * 3600.0, secs: 3600.0 };
+        self.yaw = self.yaw_to(to - from);
+        self.vault = Some(v);
+        v.at()
+    }
+
     /// Everything they've got on that shows.
     pub fn wearing(&self) -> Vec<ItemId> {
         self.vest.map(|v| v.0).into_iter().chain(self.helmet.map(|h| h.0)).chain(self.pack).chain(self.also.iter().copied()).collect()
@@ -271,22 +321,39 @@ impl Scav {
             route: default(),
             cover_t: 0.0,
             crouch: false,
+            prone: false,
+            down: 0.0,
+            prone_t: 0.0,
+            vault: None,
             aiming: false,
             vest: None,
             helmet: None,
             pack: None,
             also: Vec::new(),
             role: Role::Scav,
+            chief: None,
             side: Side::Loose,
             riled: 0.0,
             stung: (0, 0.0),
             foe: None,
             follows: false,
+            keeps: None,
+            holds: None,
             mods: Vec::new(),
             suppress: 0.0,
+            blind: 0.0,
+            dash: (Vec3::ZERO, -9.0),
+            minded: (0, 0.0),
+            strafe: (0.0, 0.0),
+            bound: false,
+            knee: false,
+            leaned: 0,
+            ready: false,
             lame: 0.0,
             shaky: 0.0,
             flinch: 0.0,
+            going: Vec3::ZERO,
+            turning: 0.0,
             by_player: false,
             frags: 0,
             frag_cd: 0.0,
@@ -313,8 +380,10 @@ impl Scav {
             look: Vec2::ZERO,
             muzzle: None,
             skull: Vec3::Y * 1.66,
+            tail: Vec3::ZERO,
             post: None,
             posted: false,
+            taps: 0,
             perch: None,
             afar: None,
             wounds: Vec::new(),
@@ -328,12 +397,21 @@ impl Scav {
     /// What the body should be doing. `felt` is how many shots and hits it has shown already.
     pub fn cue(&self, clip: usize, dt: f32, pos: Vec3, felt: (u32, u32)) -> Cue {
         let gun = HandKind::from_item(self.weapon);
-        let hold = if self.throw.is_some() {
+        let prone = self.prone || crate::devview::laid();
+        let hold = if crate::devview::laid() {
+            Hold::Aim
+        } else if self.vault.is_some() {
+            Hold::Ready
+        } else if self.throw.is_some() {
             Hold::Throw
         } else if self.heal_t > 0.0 && self.aiming {
             Hold::Heal
         } else if self.reload_t > 0.0 {
             Hold::Reload
+        } else if self.blind > 0.0 && self.aiming {
+            Hold::Blind
+        } else if self.ready && self.aiming {
+            Hold::Ready
         } else if self.aiming || self.raised {
             Hold::Aim
         } else if let Some(act) = self.at_rest() {
@@ -350,8 +428,9 @@ impl Scav {
             dt,
             pos,
             yaw: self.yaw,
-            step: self.aiming || matches!(hold, Hold::Rest(_)),
+            step: self.aiming || prone || self.vault.is_some() || matches!(hold, Hold::Rest(_)),
             crouch: self.crouch,
+            prone,
             hold,
             gun,
             carry: if gun.is_handgun() { (Vec3::new(0.03, -0.26, -0.36), 0.12, -0.75) } else { carry(clip) },
@@ -367,6 +446,7 @@ impl Scav {
             lean,
             beat: None,
             hips: None,
+            climb: self.vault.map(|v| (v.t / v.secs, v.top())),
         }
     }
 }
@@ -391,7 +471,7 @@ struct Mark {
 impl Mark {
     fn of(e: Entity, at: Vec3, s: &Scav) -> Self {
         let ahead = Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos());
-        Self { who: Some(e), side: s.side, at, eye: at + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 }, vel: ahead * s.speed, moving: (s.speed / 4.0).min(1.0), crouch: s.crouch as u8 as f32, prone: 0.0, lean: 0.0, roused: s.mode == Mode::Engage }
+        Self { who: Some(e), side: s.side, at, eye: at + Vec3::Y * s.eyes(), vel: ahead * s.speed, moving: (s.speed / 4.0).min(1.0), crouch: s.crouch as u8 as f32, prone: s.down, lean: 0.0, roused: s.mode == Mode::Engage }
     }
 }
 
@@ -506,11 +586,10 @@ pub struct ScavAssets {
     bodies: Vec<Handle<WorldAsset>>,
     graph: Handle<AnimationGraph>,
     clips: Vec<AnimationNodeIndex>,
+    moves: Vec<Handle<AnimationClip>>,
     /// The modular AKM kit (each scav fits a random set of parts) and textured pistol parts,
     /// both in "grip space" (grip at the origin, barrel along -Z).
     rifle: Handle<WorldAsset>,
-    /// The downloaded guns scavs carry too, already in grip space.
-    others: Vec<(ItemId, Handle<WorldAsset>)>,
     pistol: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Option<crate::gun_anim::Role>)>,
     /// Vests, helmets and packs (tools/render_loadout.py), each in the space of the bone it rides on.
     pub worn: [Handle<Gltf>; 2],
@@ -523,8 +602,10 @@ impl ScavAssets {
         let kit = crate::guns::GunKit::new(weapon, mods);
         if weapon == ItemId::Rifle {
             g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(self.rifle.clone()), Transform::from_translation(crate::guns::AK_GRIP_OFFSET)));
-        } else if let Some((_, scene)) = self.others.iter().find(|(id, _)| *id == weapon) {
-            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene.clone()), Transform::default()));
+        } else if let Some(m) = crate::arsenal::model(HandKind::from_item(weapon)) {
+            // (Kept only for as long as somebody has one.)
+            let scene = self.server.load(GltfAssetLabel::Scene(0).from_asset(m.path));
+            g.spawn((kit, crate::gun_anim::Theirs::default(), WorldAssetRoot(scene), Transform::default()));
         } else {
             for (m, mat, role) in &self.pistol {
                 let mut p = g.spawn((Mesh3d(m.clone()), MeshMaterial3d(mat.clone())));
@@ -570,6 +651,18 @@ pub struct HeldGun {
     /// Where it last was, relative to the scav, and how long since they let go of it.
     pub was: (Quat, Vec3),
     since: f32,
+}
+
+impl Scav {
+    /// What hit them last: where from, how hard and where.
+    pub fn blow(&self) -> (Vec3, f32, Part) {
+        self.knock
+    }
+
+    /// How fast they were going when they were last on their feet.
+    pub fn moving(&self) -> Vec3 {
+        self.going
+    }
 }
 
 impl HeldGun {
@@ -689,13 +782,14 @@ fn setup_assets(
     // All Rocketbox characters share one skeleton, so one set of clips drives every variant.
     let clips = [CLIP_AIM, CLIP_AIM_CROUCH, CLIP_CROUCH, CLIP_IDLE, CLIP_RUN, CLIP_WALK].map(|i| server.load(GltfAssetLabel::Animation(i).from_asset(files[0])));
     let more = (0..6).map(|i| server.load(GltfAssetLabel::Animation(i).from_asset("characters/scav_clips.glb")));
-    let (graph, nodes) = AnimationGraph::from_clips(clips.into_iter().chain(more));
+    let moves: Vec<Handle<AnimationClip>> = clips.into_iter().chain(more).collect();
+    let (graph, nodes) = AnimationGraph::from_clips(moves.iter().cloned());
     commands.insert_resource(ScavAssets {
         bodies,
         graph: graphs.add(graph),
         clips: nodes,
+        moves,
         rifle,
-        others: crate::arsenal::MODELS.iter().map(|m| (m.item(), server.load(GltfAssetLabel::Scene(0).from_asset(m.path)))).collect(),
         pistol,
         worn: WORN.map(|f| server.load(f)),
         server: server.clone(),
@@ -710,14 +804,15 @@ const SCAV_GUNS: &[(ItemId, f32)] = &[(ItemId::Rifle, 0.28), (ItemId::Ak74m, 0.1
 
 fn pick_weapon(rng: &mut impl Rng) -> ItemId {
     // `HOLDOUT_SCAV_GUN=Pistol` gives everyone that, to look at how it's held.
-    if let Some(id) = std::env::var("HOLDOUT_SCAV_GUN").ok().and_then(|g| SCAV_GUNS.iter().find(|(id, _)| format!("{id:?}") == g)) {
-        return id.0;
+    if let Some(id) = std::env::var("HOLDOUT_SCAV_GUN").ok().and_then(|g| crate::items::GUNS.into_iter().find(|id| format!("{id:?}") == g)) {
+        return id;
     }
-    let mut r = rng.random::<f32>();
-    for (id, p) in SCAV_GUNS {
+    let all = || SCAV_GUNS.iter().copied().chain(crate::armoury::GUNS.iter().filter(|g| !SCAV_GUNS.iter().any(|s| s.0 == g.id)).map(|g| (g.id, g.common as f32 * 0.007)));
+    let mut r = rng.random::<f32>() * all().map(|g| g.1).sum::<f32>();
+    for (id, p) in all() {
         r -= p;
         if r <= 0.0 {
-            return *id;
+            return id;
         }
     }
     ItemId::Rifle
@@ -994,7 +1089,9 @@ fn undress(looted: Query<(&Scav, &LootBox), Changed<LootBox>>, mut worn: Query<(
 /// How long the arms take to move from one pose to the next.
 const BLEND_SECS: f32 = 0.25;
 
-fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut scavs: Query<(&Transform, &mut Scav)>) {
+fn hear_shots(mut shots: MessageReader<Gunshot>, out: Option<Res<crate::weather::Elements>>, ties: Option<Res<Ties>>, mut scavs: Query<(&Transform, &mut Scav)>) {
+    // Rain drowns out a good deal.
+    let carry = out.map_or(1.0, |o| o.carry());
     for s in shots.read() {
         for (tr, mut sc) in &mut scavs {
             // (It's nothing to them if they've no quarrel with you, and yours stay by you.)
@@ -1004,14 +1101,14 @@ fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut sc
             }
             let d = tr.translation.distance(s.pos);
             if s.by_player {
-                if d < s.loud {
+                if d < s.loud * carry {
                     sc.awareness = (sc.awareness + 0.6).min(1.0);
                     if sc.mode != Mode::Engage {
                         sc.last_seen = Some(s.pos);
                         sc.mode = Mode::Search;
                     }
                 }
-            } else if d > 1.5 && d < s.loud.min(70.0) && matches!(sc.mode, Mode::Idle | Mode::Patrol) {
+            } else if d > 1.5 && d < s.loud.min(70.0) * carry && matches!(sc.mode, Mode::Idle | Mode::Patrol) {
                 // One of their own shooting at something: come and help.
                 (sc.last_seen, sc.mode) = (Some(s.pos), Mode::Search);
             }
@@ -1019,7 +1116,10 @@ fn hear_shots(mut shots: MessageReader<Gunshot>, ties: Option<Res<Ties>>, mut sc
     }
 }
 
-fn line_of_sight(from: Vec3, to: Vec3, colliders: &Colliders, terrain: &Terrain) -> bool {
+/// How far from the middle of their base settlers will go for somebody.
+const MINE: f32 = 40.0;
+
+pub fn line_of_sight(from: Vec3, to: Vec3, colliders: &Colliders, terrain: &Terrain) -> bool {
     let d = to - from;
     let len = d.length();
     let dir = d / len;
@@ -1041,7 +1141,7 @@ fn think(
     spawn: Res<crate::player::SpawnPoint>,
     hands: Res<crate::weapons::Hands>,
     clouds: Query<(&Transform, &crate::grenade::Cloud)>,
-    (settings, ties, haven): (Res<crate::settings::Settings>, Option<Res<Ties>>, Option<Res<crate::haven::Haven>>),
+    (settings, out, ties, haven): (Res<crate::settings::Settings>, Option<Res<crate::weather::Elements>>, Option<Res<Ties>>, Option<Res<crate::haven::Haven>>),
     mut was_busy: Local<bool>,
 ) {
     let dt = time.delta_secs();
@@ -1084,7 +1184,14 @@ fn think(
         let peace = |at: Vec3| haven.as_ref().is_some_and(|h| h.holds(at.xz(), 0.0));
         let calm = s.stung.1 <= 0.0 && !s.follows;
         let here = calm && peace(tr.translation);
-        if calm && foe.is_some_and(|m| here || peace(m.at)) {
+        // Whoever lives somewhere sees off what comes to it, and lets it go again.
+        let keeps = s.keeps;
+        let minding = |m: &Mark, slack: f32| keeps.is_none_or(|k| m.at.distance(k) < MINE + slack || m.at.distance(tr.translation) < 13.0 && tr.translation.distance(k) < MINE);
+        if calm && foe.is_some_and(|m| here || peace(m.at)) || foe.is_some_and(|m| !minding(m, 14.0)) {
+            foe = None;
+        }
+        // Somebody you caught sight of once and lost isn't somebody you're fighting.
+        if foe.is_some() && !s.sees && s.awareness <= 0.0 && !matches!(s.mode, Mode::Engage | Mode::Search) {
             foe = None;
         }
         if s.foe.is_some() && foe.is_none() {
@@ -1093,25 +1200,28 @@ fn think(
             (s.mode, s.idle_t, s.rush, s.sweep) = (Mode::Idle, 1.5, 0.0, 0);
         }
         if s.think <= 0.0 {
+            // Rain and mist hide you from them as they hide them from you.
+            let murk = out.as_ref().map_or(1.0, |o| o.sight());
             s.think = 0.2;
-            let eye = tr.translation + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
+            let eye = tr.translation + Vec3::Y * s.eyes();
             let to = eye_p - eye;
             let dist = to.length();
             let facing = Vec3::new(-s.yaw.sin(), 0.0, -s.yaw.cos());
             let angle = facing.angle_between(to.with_y(0.0).normalize_or_zero());
             // At night a lit torch gives you away from right across a field.
             let mut range = if clock.is_night() { if hands.light { 75.0 } else { 30.0 } } else { 80.0 };
+            range *= murk;
             // Low and still is hard to see; running is easy.
             range *= (1.0 - player.crouch * 0.35) * (1.0 - player.prone * 0.4) * if player.sprinting { 1.2 } else { 1.0 };
             let in_cone = angle < 1.25 || dist < 7.0 || s.mode == Mode::Engage;
             let protected = !minds || sheltered || (grace || in_safe_zone) && !s.raid && s.mode != Mode::Engage;
             let you = alive && !protected && dist < range && in_cone && line_of_sight(eye, eye_p, &colliders, &terrain) && !crate::grenade::smoked(eye, eye_p, clouds.iter());
             // Then anybody else they've a quarrel with, the nearest first.
-            let reach = if clock.is_night() { 34.0 } else { 75.0 };
+            let reach = if clock.is_night() { 34.0 } else { 75.0 } * murk;
             let mut near: Vec<(f32, &Mark)> = folk
                 .iter()
                 .filter(|m| m.who != Some(e) && (ties.as_ref().is_some_and(|t| t.at_war(s.side, m.side)) || s.riled > 0.0 && m.side == Side::Yours && s.side != Side::Yours))
-                .filter(|m| !(here || calm && peace(m.at)))
+                .filter(|m| !(here || calm && peace(m.at)) && minding(m, 0.0))
                 .map(|m| (m.at.distance(tr.translation), m))
                 .filter(|(d, m)| *d < reach && (s.mode == Mode::Engage || *d < 9.0 || facing.angle_between((m.at - tr.translation).with_y(0.0).normalize_or_zero()) < 1.25))
                 // (Whoever's with you doesn't start it.)
@@ -1127,7 +1237,7 @@ fn think(
         // Whoever it is they're after.
         let (mark, yours) = foe.map_or((ptr.translation, true), |m| (m.at, false));
         let dist = tr.translation.distance(mark);
-        s.suppress = (s.suppress - dt * if s.role == Role::Sexton { 1.2 } else { 0.55 }).max(0.0);
+        s.suppress = (s.suppress - dt * if s.role == Role::Sexton || s.chief.is_some() { 1.2 } else { 0.55 }).max(0.0);
         // Footsteps: they turn and come looking once they've heard enough.
         let quiet = !minds || !yours || sheltered || (grace || in_safe_zone) && !s.raid;
         if alive && !quiet && !s.sees && dist < player.noise && s.mode != Mode::Engage {
@@ -1168,7 +1278,7 @@ fn think(
     }
     for (at, side, mark) in seen_from {
         for (_, tr, mut s) in &mut scavs {
-            if !s.dead && s.side == side && !s.follows && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 {
+            if !s.dead && s.side == side && !s.follows && matches!(s.mode, Mode::Idle | Mode::Patrol) && tr.translation.distance(at) < 38.0 && s.keeps.is_none_or(|k| mark.distance(k) < MINE) {
                 (s.last_seen, s.mode, s.sweep) = (Some(mark), Mode::Search, 2);
                 s.awareness = s.awareness.max(0.7);
             }
@@ -1201,12 +1311,12 @@ fn act(
     // Filming the trailer, the camera can be away from the player: scavs aim at the player.
     let pcam = if crate::trailer::active() { ptr.translation + Vec3::Y * 1.6 } else { cam.single().map(|c| c.translation()).unwrap_or(ptr.translation + Vec3::Y * 1.6) };
     let rng = &mut rng.0;
-    // Where the gang's leader is, for those who keep close.
-    let boss = scavs.iter().find(|(_, _, s)| s.role == Role::Sexton && !s.dead).map(|(e, t, _)| (e, t.translation));
     let fighting = scavs.iter().filter(|(_, _, s)| !s.dead && s.mode == Mode::Engage).count() as i32;
     // Where everybody is, and the cover they've already picked.
     let others: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, _)| (e, t.translation)).collect();
     let taken: Vec<(Entity, Vec3)> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(e, _, s)| s.cover.map(|c| (e, c.at))).chain(others.iter().copied()).collect();
+    // Who's crossing open ground just now, and for which side.
+    let crossing: Vec<(Entity, Side)> = scavs.iter().filter(|(_, _, s)| !s.dead && s.bound && s.mode == Mode::Engage).map(|(e, _, s)| (e, s.side)).collect();
     // The seats and jobs that are taken.
     let mut busy: Vec<Vec2> = scavs.iter().filter(|(_, _, s)| !s.dead).filter_map(|(_, _, s)| s.post.map(|p| p.at)).collect();
     let folk: Vec<Mark> = scavs.iter().filter(|(_, _, s)| !s.dead).map(|(e, t, s)| Mark::of(e, t.translation, s)).collect();
@@ -1229,6 +1339,26 @@ fn act(
             continue;
         }
         s.raised = false;
+        // Halfway over something, there's nothing else they can do.
+        if let Some(v) = s.vault.as_mut() {
+            v.t += dt;
+            let v = *v;
+            let way = (v.to - v.from).with_y(0.0);
+            tr.translation = if v.t < v.secs { v.at() } else { v.to };
+            let off = crate::limbs::wrap(s.yaw_to(way) - s.yaw);
+            s.yaw += off * (1.0 - (-dt * 12.0).exp());
+            tr.rotation = Quat::from_rotation_y(s.yaw);
+            s.speed = way.length() / v.secs;
+            s.going = way.normalize_or_zero() * 1.8;
+            (s.aiming, s.crouch, s.ready, s.prone, s.out) = (false, false, false, false, false);
+            (s.stuck, s.turning) = (0.0, 0.0);
+            s.fire_cd = s.fire_cd.max(0.35);
+            s.vault = (v.t < v.secs).then_some(v);
+            continue;
+        }
+        // Down on their front, only while there's a fight on and something to be said for it.
+        let was_prone = std::mem::take(&mut s.prone);
+        s.prone_t -= dt;
         let to_player = mark.at - pos;
         let dist = to_player.length();
         let mut want = Vec3::ZERO;
@@ -1237,13 +1367,16 @@ fn act(
         let mut speed = 1.5;
         let mut face: Option<Vec3> = None;
         // Guards keep within a few steps of whoever they're guarding.
-        let ward = match (s.role, boss) {
-            (Role::Guard(who), Some((e, at))) if who == e && !crate::trailer::active() => Some(at),
+        let ward = match s.role {
+            Role::Guard(who) if !crate::trailer::active() => others.iter().find(|o| o.0 == who).map(|o| o.1),
             _ => None,
         };
         // And those with you keep to you: at a run if they've fallen behind.
         let mut late = 1.0f32;
-        if s.follows {
+        // (Lending a hand with your base while you're there, they get on with that.)
+        let building = s.post.is_some_and(|p| p.act == crate::campworks::Act::Build);
+        let follows = s.follows && !building;
+        if follows {
             let gap = pos.distance(you.at);
             s.home = you.at;
             if gap > 38.0 && s.mode != Mode::Idle && s.mode != Mode::Patrol && !s.sees {
@@ -1264,11 +1397,14 @@ fn act(
             // Falling behind, they jog to catch up.
             speed = if pos.distance(at) > 9.0 { 2.8 } else { 1.6 };
         }
-        if s.follows {
+        if building {
+            speed = 3.1;
+        }
+        if follows {
             speed = late;
         }
         // Whatever they were at, this comes first.
-        if s.post.is_some() && (!matches!(s.mode, Mode::Idle | Mode::Patrol) || s.follows || s.stung.1 > 0.0) {
+        if s.post.is_some() && (!matches!(s.mode, Mode::Idle | Mode::Patrol) || follows || s.stung.1 > 0.0) {
             (s.post, s.posted) = (None, false);
         }
         match s.mode {
@@ -1328,6 +1464,7 @@ fn act(
                 }
             }
             Mode::Search => {
+                (s.ready, s.bound) = (false, false);
                 speed = 2.6;
                 let target = s.last_seen.unwrap_or(s.home);
                 let d = (target - pos).with_y(0.0);
@@ -1355,9 +1492,12 @@ fn act(
                 } else {
                     (want, going) = (d.normalize(), Some(target));
                     // The last few steps with the gun up, ready for you.
-                    s.aiming = d.length() < 12.0;
+                    s.aiming = d.length() < 16.0;
                     if s.aiming {
-                        speed = 1.9;
+                        speed = 2.1;
+                        // Gun to one side and then the other, into whatever they're passing.
+                        let a = s.yaw_to(d) + 0.55 * (time.elapsed_secs() * 1.7 + e.index_u32() as f32).sin().clamp(-0.8, 0.8);
+                        face = Some(Vec3::new(-a.sin(), 0.0, -a.cos()));
                     }
                 }
                 s.crouch = false;
@@ -1367,6 +1507,24 @@ fn act(
                 face = Some(to_player);
                 speed = 2.8;
                 let flat = to_player.with_y(0.0).normalize_or_zero();
+                let aside = Vec3::new(-flat.z, 0.0, flat.x);
+                // Soldiers, chiefs and raiders have been taught this. The rest have picked it up.
+                let trained = s.role != Role::Scav || s.raid || s.chief.is_some() || matches!(s.side, Side::Garrison);
+                let covered = skill.team && crossing.iter().any(|c| c.0 != e && c.1 == s.side);
+                // Shot at, they don't stand there: a quick step out of the way, gun still up.
+                s.dash.1 -= dt;
+                let stung = s.hits != s.minded.0 || s.suppress > s.minded.1 + 0.3;
+                s.minded = (s.hits, s.suppress);
+                let hidden = s.cover.is_some_and(|c| !s.out && pos.with_y(c.at.y).distance(c.at) < 0.5);
+                if (stung || s.engaged_t < 0.1 && s.sees) && !hidden && s.dash.1 < -1.1 && s.heal_t <= 0.0 && s.perch.is_none() && rng.random::<f32>() < if trained { 0.85 } else { 0.55 } {
+                    let first = if rng.random::<bool>() { 1.0 } else { -1.0 };
+                    // (Back towards their cover, if they've just leaned out of it.)
+                    let first = s.cover.filter(|_| s.out).map_or(first, |c| (c.at - pos).dot(aside).signum());
+                    let free = |way: Vec3| colliders.raycast(pos + Vec3::Y * 0.9, way, 1.9).is_none();
+                    if let Some(way) = [first, -first].into_iter().map(|k| (aside * k - flat * 0.25).normalize_or_zero()).find(|w| free(*w)) {
+                        s.dash = (way, rng.random_range(0.35..0.6));
+                    }
+                }
                 // If they were sent to take the place, they won't trade shots across it all day: now and then
                 // one goes in while the others keep you busy.
                 let fit = s.hp > 55.0 && s.suppress < 0.5 && s.heal_t <= 0.0 && s.reload_t <= 0.0 && s.rush <= 0.0;
@@ -1388,6 +1546,10 @@ fn act(
                         s.shout = Some("heal");
                     }
                 }
+                // One moves at a time, and only once the last one's in.
+                if covered && s.cover_t <= 0.0 && s.cover.is_some() && !s.bound {
+                    s.cover_t = 0.4;
+                }
                 if s.heal_t <= 0.0 && (s.cover_t <= 0.0 || s.cover.is_some_and(|c| c.at.distance(mark.at) < 6.0)) {
                     // With someone else keeping you busy, some of them come round the side.
                     let friends = fighting - 1;
@@ -1395,9 +1557,12 @@ fn act(
                     // Sent to take the place off you, they come on from cover to cover: most of them, most of the time.
                     let on = if s.raid && friends > 0 && s.hp > 45.0 && rng.random::<f32>() < 0.65 { (dist - 9.0).clamp(0.0, 11.0) } else { 0.0 };
                     let around = pos + Vec3::new(-flat.z, 0.0, flat.x) * s.flank * 16.0 + flat * on.max(7.0 * s.flank.abs());
-                    let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6);
+                    let holds = s.holds;
+                    let full = |c: Vec3| taken.iter().any(|(o, t)| *o != e && t.distance(c) < 1.6) || holds.is_some_and(|(at, far)| c.xz().distance(at) > far);
                     s.cover = find_cover(around, 14.0, mark.eye, &colliders, &terrain, full).or_else(|| find_cover(pos, 26.0, mark.eye, &colliders, &terrain, full));
-                    s.cover_t = rng.random_range(6.0..12.0) + 3.0 * s.flank.abs();
+                    s.cover_t = if trained { rng.random_range(5.0..9.0) } else { rng.random_range(7.0..12.0) } + 3.0 * s.flank.abs();
+                    s.leaned = 0;
+                    s.bound = s.cover.is_some_and(|c| c.at.distance(pos) > 3.0);
                     if s.flank != 0.0 && rng.random::<f32>() < 0.5 {
                         s.shout = Some("flank");
                     }
@@ -1409,23 +1574,47 @@ fn act(
                 }
                 let mut holding = false;
                 if let Some(c) = s.cover {
+                    let was_out = s.out;
                     s.peek(&c, dt, pos, rng);
+                    if s.out && !was_out {
+                        // Never twice at the same height, or for the same time: sometimes it's only a look.
+                        s.leaned += 1;
+                        s.knee = !c.low && rng.random::<f32>() < 0.45;
+                        if rng.random::<f32>() < 0.25 {
+                            s.peek_t = rng.random_range(0.5..0.8);
+                        } else if trained && !c.low && dist > 16.0 && s.weapon.is_long_gun() && rng.random::<f32>() < 0.28 && room_to_lie(c.peek, s.yaw, mark.eye, &colliders, &terrain) {
+                            // Or flat on the ground, where nobody's looking for a head.
+                            s.peek_t = rng.random_range(4.0..6.5);
+                            s.prone_t = s.peek_t - RISES;
+                        }
+                        // They've seen where you shoot from. Somewhere else, after this one.
+                        if trained && s.leaned > 2 {
+                            s.cover_t = s.cover_t.min(s.peek_t + 0.5);
+                        }
+                    }
+                    if s.out && covered {
+                        // Somebody's running: stay on the gun until they're in.
+                        s.peek_t = s.peek_t.max(0.4);
+                    }
                     let d = (if s.out { c.peek } else { c.at } - pos).with_y(0.0);
                     if d.length() > 0.25 {
                         want = d.normalize();
                         let there = pos.with_y(c.at.y).distance(c.at) < c.at.distance(c.peek) + 0.4;
-                        speed = if there { 1.9 } else { 3.8 };
+                        // A short way, they go gun up and shooting. Further, head down and run.
+                        let fighting = s.sees && d.length() < 6.0 && s.suppress < 0.9 && s.reload_t <= 0.0;
+                        speed = if there { 2.2 } else if fighting { 2.9 } else { 4.7 };
                         going = (!there).then_some(c.at);
                         // (Shuffling out and back, the rifle stays up.)
                         holding = there;
-                        if d.length() > 2.5 {
+                        if d.length() > 2.5 && !fighting {
                             face = None;
                         }
                     } else {
                         holding = true;
                     }
                     if holding {
-                        s.crouch = c.low && !s.out;
+                        s.bound = false;
+                        s.crouch = if s.out { s.knee && (s.sees || s.lost_t < 0.5) } else { c.low };
                         // You've got round it: time to find somewhere better.
                         if s.sees && !s.out && d.length() < 0.25 {
                             s.cover_t -= dt * 6.0;
@@ -1447,15 +1636,50 @@ fn act(
                         (want, going) = (d.normalize(), Some(at));
                     }
                 } else if dist < 8.0 {
-                    // Backing off, and facing you.
-                    (want, speed) = (-flat, 2.2);
+                    // Backing off to one side, and facing you.
+                    (want, speed) = ((aside * if e.index_u32() % 2 == 0 { 0.7 } else { -0.7 } - flat).normalize_or_zero(), 2.8);
                 } else {
-                    // Caught in the open: down on a knee, or never still for long.
+                    // Caught in the open: a few steps one way, plant, shoot, a few the other.
                     holding = true;
-                    if !s.crouch {
-                        want = Vec3::new(-flat.z, 0.0, flat.x) * if (s.engaged_t * 1.2 + e.index_u32() as f32).sin() > 0.0 { 1.0 } else { -1.0 };
-                        speed = 1.5;
+                    s.crouch = false;
+                    // Or down on their front, if it's far enough for that to make them hard to hit; sooner with
+                    // rounds going past. Then up and off to somewhere else.
+                    let keen = (if trained { 0.35 } else { 0.08 }) + 0.6 * s.suppress.min(1.0);
+                    if s.prone_t < -3.5 && dist > 22.0 && s.weapon.is_long_gun() && rng.random::<f32>() < keen * dt && room_to_lie(pos, s.yaw, mark.eye, &colliders, &terrain) {
+                        s.prone_t = rng.random_range(4.5..9.0);
                     }
+                    s.strafe.1 -= dt;
+                    if s.strafe.1 <= 0.0 {
+                        let planted = s.strafe.0 != 0.0 && rng.random::<f32>() < 0.45;
+                        s.strafe = if planted { (0.0, rng.random_range(0.35..0.8)) } else { (if rng.random::<bool>() { 1.0 } else { -1.0 }, rng.random_range(0.5..1.2)) };
+                    }
+                    if s.strafe.0 != 0.0 && colliders.raycast(pos + Vec3::Y * 0.9, aside * s.strafe.0, 1.0).is_some() {
+                        s.strafe.0 *= -1.0;
+                    }
+                    // (Closer if it's a long shot, further back if you're on top of them.)
+                    let nearer = if dist > 24.0 { 0.45 } else if dist < 12.0 { -0.45 } else { 0.0 };
+                    want = (aside * s.strafe.0 + flat * nearer * s.strafe.0.abs()).normalize_or_zero();
+                    speed = if trained { 2.7 } else { 2.2 };
+                }
+                // Going to ground, or getting up again, takes them a moment that they can't do much else with.
+                if s.prone_t > 0.0 && s.rush <= 0.0 && s.throw.is_none() && dist > 9.0 && (s.sees || s.lost_t < 2.5 || !was_prone) {
+                    (s.prone, holding, going) = (true, true, None);
+                    s.dash.1 = s.dash.1.min(0.0);
+                    if s.cover.is_none() {
+                        // Pulling themselves along a bit between bursts.
+                        want = if s.fire_cd > 0.7 && s.down >= 1.0 { want } else { Vec3::ZERO };
+                    }
+                    (s.crouch, s.cover_t) = (true, s.cover_t.max(0.3));
+                } else {
+                    s.prone_t = s.prone_t.min(0.0);
+                }
+                if s.dash.1 > 0.0 {
+                    (want, speed, face, holding, going) = (s.dash.0, 3.1, Some(to_player), true, None);
+                    s.crouch = false;
+                }
+                if s.down > 0.0 {
+                    speed = speed.min(0.62);
+                    s.crouch = true;
                 }
                 if s.rush > 0.0 && dist > 3.5 {
                     // You're busy with your gun: now.
@@ -1480,20 +1704,38 @@ fn act(
                     holding = false;
                 }
                 // (Any time they face you and aren't running, it's with the gun up.)
-                s.aiming = holding || face.is_some() && speed <= 2.4 && !healing;
+                s.aiming = holding || face.is_some() && speed <= 3.3 && !healing;
+                // Nothing to shoot at from down here: the gun comes off the eye, and goes back up on the way out.
+                s.ready = holding && !s.out && !s.sees && s.dash.1 <= 0.0 && s.cover.is_some();
                 s.raised = s.sees && dist < 14.0 && face.is_some() && !healing;
                 if !holding {
                     s.crouch = false;
-                } else if s.suppress > 0.7 || s.reload_t > 0.0 || healing {
+                } else if s.dash.1 <= 0.0 && (s.suppress > 0.7 && s.cover.is_some() || s.reload_t > 0.0 && s.cover.is_some() || healing) {
                     s.crouch = true;
                 }
+                // Pinned behind something low, some put the gun over the top and let go without looking.
+                let hidden = holding && !s.out && s.cover.is_some_and(|c| c.low && pos.with_y(c.at.y).distance(c.at) < 0.4);
+                let able = hidden && !healing && s.reload_t <= 0.0 && s.throw.is_none() && s.mag > 2 && s.last_seen.is_some() && (4.0..45.0).contains(&dist);
+                if !able {
+                    s.blind = 0.0;
+                } else if s.blind > 0.0 {
+                    s.blind -= dt;
+                    if s.blind <= 0.0 {
+                        (s.fire_cd, s.burst) = (rng.random_range(1.0..2.2), 0);
+                    }
+                } else if (0.6..1.6).contains(&s.suppress) && s.fire_cd <= 0.0 && rng.random::<f32>() < 0.5 * dt {
+                    (s.blind, s.fire_cd, s.burst) = (rng.random_range(1.1..1.9), 0.45, 0);
+                }
+                let blind = s.blind > 0.0;
                 // Out of sight but not forgotten: with friends on the move, somebody keeps your
                 // head down by shooting at where you were.
-                let pinning = skill.team && !s.sees && holding && s.out && fighting > 1 && s.flank == 0.0 && s.lost_t > 0.6 && s.mag > 4 && (9.0..55.0).contains(&dist) && s.last_seen.is_some();
+                let pinning = skill.team && !s.sees && holding && s.out && fighting > 1 && s.flank == 0.0 && (s.lost_t > 0.6 || covered) && s.mag > 4 && (9.0..55.0).contains(&dist) && s.last_seen.is_some();
                 // Shooting.
                 s.fire_cd -= dt;
                 // Pinned down, they wait for a gap.
-                if (s.sees || pinning) && s.fire_cd <= 0.0 && s.reload_t <= 0.0 && s.suppress < 1.0 && !healing && s.throw.is_none() && s.up > 0.9 && (holding || dist < 10.0) {
+                let settled = s.down <= 0.0 || s.down >= 1.0 && s.speed < 0.2;
+                let ready = if blind { true } else { settled && (s.sees || pinning) && s.suppress < if s.prone { 1.4 } else { 1.0 } && s.up > 0.9 && (holding || s.aiming) };
+                if ready && s.fire_cd <= 0.0 && s.reload_t <= 0.0 && !healing && s.throw.is_none() {
                     let kind = HandKind::from_item(s.weapon);
                     let g = gun(kind);
                     let parts = crate::guns::combined(&s.mods);
@@ -1501,7 +1743,9 @@ fn act(
                     let round = crate::ballistics::round(s.weapon.rounds().first().copied().unwrap_or(ItemId::Ammo762));
                     let muzzle = barrel(&s, pos, &colliders);
                     let mut aim = mark.eye - Vec3::Y * if mark.prone > 0.5 { 0.05 } else { 0.35 };
-                    if pinning {
+                    if blind {
+                        aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.0;
+                    } else if pinning {
                         aim = s.last_seen.unwrap_or(mark.at) + Vec3::Y * 1.25;
                         if s.burst == 0 && rng.random::<f32>() < 0.3 {
                             s.shout = Some("pin");
@@ -1510,7 +1754,7 @@ fn act(
                     // They hold over for the drop and lead a runner, though not perfectly.
                     let speed = round.speed * g.barrel;
                     let (drop, eta) = crate::ballistics::drop_at(&round, speed, muzzle.distance(aim));
-                    aim += Vec3::Y * drop + if pinning { Vec3::ZERO } else { mark.vel.with_y(0.0) * eta * 0.75 };
+                    aim += Vec3::Y * drop + if pinning || blind { Vec3::ZERO } else { mark.vel.with_y(0.0) * eta * 0.75 };
                     let mut spread = (2.2 + dist * 0.05 + mark.moving * 0.4 - (s.engaged_t * 0.4).min(1.4)).max(0.8);
                     spread += 0.6 * mark.crouch + 0.5 * mark.prone + 0.5 * mark.lean.abs() + 2.2 * s.suppress + s.shaky;
                     if s.role != Role::Scav {
@@ -1519,7 +1763,15 @@ fn act(
                     if pinning {
                         spread += 1.2;
                     }
-                    spread *= skill.spread;
+                    // Elbows on the ground, it hardly moves.
+                    spread *= 1.0 - 0.25 * s.down;
+                    // On the move it goes wide.
+                    spread += 0.55 * s.speed.min(3.3);
+                    if blind {
+                        spread += 6.0;
+                    }
+                    // (They fire a good deal more than they used to: this keeps what it costs you about the same.)
+                    spread *= skill.spread * 1.12;
                     let base_dir = (aim - muzzle).normalize();
                     let jitter = Quat::from_euler(EulerRot::YXZ, rng.random_range(-1.0..1.0f32) * spread.to_radians(), rng.random_range(-1.0..1.0f32) * spread.to_radians(), 0.0);
                     let dir = jitter * base_dir;
@@ -1548,26 +1800,34 @@ fn act(
                         s.reload_t = rng.random_range(2.6..3.8);
                         s.reload_all = s.reload_t;
                         s.shout = Some("reload");
+                        if s.cover.is_none() {
+                            s.cover_t = 0.0;
+                        }
                     }
                     s.burst += 1;
-                    let burst_len = if g.auto { rng.random_range(2..5) } else if round.pellets > 1 { 1 } else { 2 };
-                    if s.burst >= burst_len {
+                    // Long bursts close up or for a friend on the move; two or three, or one at a time, further out.
+                    let burst_len = if g.auto { if dist < 11.0 || covered { rng.random_range(5..9) } else if dist > 38.0 { rng.random_range(1..3) } else { rng.random_range(2..5) } } else if round.pellets > 1 { 1 } else { 2 };
+                    if blind {
+                        // (Until their arms come down.)
+                        s.fire_cd = if g.auto { g.interval } else { rng.random_range(0.3..0.45) };
+                    } else if s.burst >= burst_len {
                         s.burst = 0;
                         // Shot said, and usually back behind it before you answer.
                         if s.out && rng.random::<f32>() < 0.65 {
                             s.peek_t = s.peek_t.min(0.3);
                         }
-                        s.fire_cd = rng.random_range(0.7..1.9) * if pinning { 1.4 } else { 1.0 };
+                        s.fire_cd = if covered { rng.random_range(0.3..0.7) } else { rng.random_range(0.5..1.5) * if pinning { 1.4 } else { 1.0 } };
                     } else {
                         s.fire_cd = if g.auto { g.interval } else { 0.35 };
                     }
                 }
             }
         }
+        s.down = (s.down + if s.prone { dt / DROPS } else { -dt / RISES }).clamp(0.0, 1.0);
         // A grenade over your cover flushes you out: from somewhere behind their own, if they've
         // not had a clear shot for a while.
         s.frag_cd -= dt;
-        if s.mode == Mode::Engage && s.frags > 0 && s.frag_cd <= 0.0 && *calm <= 0.0 && s.engaged_t > 6.0 && (10.0..27.0).contains(&dist) && !s.sees && s.lost_t < 4.0 {
+        if s.mode == Mode::Engage && s.down <= 0.0 && s.frags > 0 && s.frag_cd <= 0.0 && *calm <= 0.0 && s.engaged_t > 6.0 && (10.0..27.0).contains(&dist) && !s.sees && s.lost_t < 4.0 {
             s.frag_cd = rng.random_range(2.0..5.0);
             let from = pos + Vec3::Y * 1.75;
             let to = s.last_seen.unwrap_or(mark.at) + Vec3::new(rng.random_range(-2.0..2.0), 0.0, rng.random_range(-2.0..2.0));
@@ -1599,7 +1859,18 @@ fn act(
         }
         // Round corners and through doorways. Raiders come through what they can't get round.
         if let Some(at) = going.filter(|_| s.sidestep <= 0.0) {
+            // In a fight, or looking for one, the short way: over what's in between. (Raiders on your
+            // base have to come through it.)
+            s.route.climbs = matches!(s.mode, Mode::Engage | Mode::Search) && !s.raid && s.lame < 0.35 && s.perch.is_none();
             let way = s.route.steer(pos, at, dt, &mut nav, (&colliders, &terrain));
+            if way.is_some() && s.route.at_a_wall() {
+                if s.down > 0.05 || s.throw.is_some() || s.reload_t > 0.0 || s.heal_t > 0.0 {
+                    // (With their hands full, or still getting up, it has to wait.)
+                    speed = 0.0;
+                } else {
+                    s.vault = s.route.climb(pos, &mut nav, (&colliders, &terrain)).map(|v| crate::player::Vault { secs: v.secs * 1.35, ..v });
+                }
+            }
             if let Some(way) = way.filter(|_| s.route.whole || !s.raid) {
                 want = way;
                 if s.mode != Mode::Engage {
@@ -1620,6 +1891,8 @@ fn act(
                 s.shout = Some("nade");
             }
             (s.aiming, s.crouch, s.raised) = (false, false, false);
+            (s.prone, s.prone_t) = (false, 0.0);
+            speed *= 1.0 - 0.8 * s.down;
             (s.cover, s.cover_t) = (None, 0.0);
             s.fire_cd = s.fire_cd.max(0.8);
         }
@@ -1631,8 +1904,8 @@ fn act(
         // Not shoulder to shoulder.
         for (o, at) in &others {
             let apart = (pos - *at).with_y(0.0);
-            if *o != e && apart.length() < 0.9 {
-                let push = apart.normalize_or(if e.index_u32() > o.index_u32() { Vec3::X } else { Vec3::NEG_X }) * (0.9 - apart.length()) * 1.5;
+            if *o != e && apart.length() < 1.15 {
+                let push = apart.normalize_or(if e.index_u32() > o.index_u32() { Vec3::X } else { Vec3::NEG_X }) * (1.15 - apart.length()) * 1.6;
                 want = (want + push).clamp_length_max(1.0);
             }
         }
@@ -1641,7 +1914,11 @@ fn act(
             (want, s.cover) = (Vec3::ZERO, None);
         }
         // Move.
-        let step = want * speed * (1.0 - s.lame) * (1.0 - 0.8 * s.flinch) * dt;
+        let to = want * speed * (1.0 - s.lame) * (1.0 - 0.8 * s.flinch);
+        // (Quicker to stop than to get going, or they'd run out past the cover they were making for.)
+        let secs = if to.length_squared() < s.going.length_squared() { 0.07 } else { 0.15 };
+        s.going = if s.perch.is_some() || to == Vec3::ZERO && s.going.length_squared() < 0.0025 { Vec3::ZERO } else { to + (s.going - to) * (-dt / secs).exp() };
+        let step = s.going * dt;
         let mut next = pos + step;
         colliders.resolve(&mut next, 0.32, 1.8);
         if !terrain.in_play_area(next.x, next.z) || terrain.height(next.x, next.z) < terrain.water_at(next.x, next.z) - 0.6 {
@@ -1707,11 +1984,16 @@ fn act(
             let mut dyaw = target_yaw - s.yaw;
             while dyaw > std::f32::consts::PI { dyaw -= std::f32::consts::TAU; }
             while dyaw < -std::f32::consts::PI { dyaw += std::f32::consts::TAU; }
-            s.yaw += dyaw * (dt * 6.0).min(1.0);
+            let mut round = Spring { x: 0.0, v: s.turning };
+            // (Quicker on to somebody to shoot at than out for a stroll.)
+            round.step(dyaw, if s.aiming && s.mode == Mode::Engage { 2.5 } else { 1.45 }, 1.0, dt);
+            (s.yaw, s.turning) = (s.yaw + round.x, round.v);
+        } else {
+            s.turning = 0.0;
         }
         tr.rotation = Quat::from_rotation_y(s.yaw);
         // Eyes: on what they're fighting, on a noise they aren't sure of, or here and there.
-        let eyes = next + Vec3::Y * if s.crouch { EYES.1 } else { EYES.0 };
+        let eyes = next + Vec3::Y * s.eyes();
         let at = if s.sees { Some(mark.eye - Vec3::Y * 0.3) } else { s.last_seen.map(|p| p + Vec3::Y * 1.2) };
         s.pitch = at.filter(|_| s.mode == Mode::Engage).map_or(0.0, |a| (a.y - eyes.y).atan2(a.xz().distance(eyes.xz()).max(0.5)));
         let t = time.elapsed_secs() + e.index_u32() as f32 * 3.7;
@@ -1727,9 +2009,18 @@ fn act(
     }
 }
 
+/// Whether there's a body's length of clear, level ground behind `at` for somebody facing `yaw` to lie
+/// on, and a sight of `mark` from down there.
+fn room_to_lie(at: Vec3, yaw: f32, mark: Vec3, colliders: &Colliders, terrain: &Terrain) -> bool {
+    let back = Quat::from_rotation_y(yaw) * Vec3::Z;
+    let h = |p: Vec3| terrain.height(p.x, p.z);
+    let feet = at + back * 1.15;
+    (h(feet) - h(at)).abs() < 0.4 && (at.y - h(at)).abs() < 0.15 && colliders.raycast(at + Vec3::Y * 0.35, back, 1.4).is_none() && colliders.raycast(at + Vec3::Y * 0.35, -back, 0.7).is_none() && line_of_sight(at + Vec3::Y * EYE_PRONE, mark, colliders, terrain)
+}
+
 /// Where a shot leaves their gun: the muzzle, or short of whatever it's poking into.
 fn barrel(s: &Scav, pos: Vec3, colliders: &Colliders) -> Vec3 {
-    let tall = if s.crouch { 1.0 } else { 1.5 };
+    let tall = if s.prone { 0.34 } else if s.crouch { 1.0 } else { 1.5 };
     let guess = pos + Quat::from_rotation_y(s.yaw) * Vec3::new(0.06, tall, -0.85);
     let at = s.muzzle.filter(|m| m.xz().distance(pos.xz()) < 1.5 && (m.y - pos.y - tall).abs() < 0.8).unwrap_or(guess);
     let chest = pos + Vec3::Y * (at.y - pos.y);
@@ -1746,17 +2037,31 @@ impl Scav {
         use crate::campworks::Act;
         let calm = self.posted && !self.aiming && !self.crouch && matches!(self.mode, Mode::Idle);
         // (A gun won't go over a shoulder with a pack on it.)
-        self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (*a == Act::Sit || self.pack.is_none()))
+        self.post.map(|p| p.act).filter(|a| calm && *a != Act::Guard && (matches!(a, Act::Sit | Act::Build) || self.pack.is_none()))
+    }
+
+    /// How high their eyes are.
+    fn eyes(&self) -> f32 {
+        let up = if self.crouch { EYES.1 } else { EYES.0 };
+        up + (EYE_PRONE - up) * self.down
+    }
+
+    /// The way to face to look along `d`.
+    fn yaw_to(&self, d: Vec3) -> f32 {
+        if d.xz().length_squared() < 1e-6 { self.yaw } else { (-d.x).atan2(-d.z) }
     }
 
     pub fn pose(&self, at: Vec3) -> Pose {
-        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, rest: self.at_rest() }
+        Pose { at: at.to_array(), yaw: self.yaw, pitch: self.pitch, look: self.look.to_array(), speed: self.speed, crouch: self.crouch, aiming: self.aiming, raised: self.raised, reload: [self.reload_t.max(0.0), self.reload_all], shots: self.shots, blind: self.blind > 0.0, ready: self.ready, prone: self.prone, rest: self.at_rest() }
     }
 
     pub fn stand(&mut self, p: &Pose) {
         (self.yaw, self.pitch, self.look, self.speed) = (p.yaw, p.pitch, Vec2::from_array(p.look), p.speed);
         (self.crouch, self.aiming, self.raised, self.shots) = (p.crouch, p.aiming, p.raised, p.shots);
         [self.reload_t, self.reload_all] = p.reload;
+        self.blind = p.blind as u8 as f32;
+        self.ready = p.ready;
+        self.prone = p.prone;
         self.posted = p.rest.is_some();
         self.post = p.rest.map(|act| crate::campworks::Post { at: Vec2::ZERO, yaw: p.yaw, act });
     }
@@ -1813,6 +2118,8 @@ pub struct Cover {
 
 /// How high a scav's eyes are, standing and down on one knee.
 const EYES: (f32, f32) = (1.6, 1.0);
+/// And flat on the ground, up on their elbows.
+const EYE_PRONE: f32 = 0.45;
 
 /// The nearest good place to fight from within `reach` metres: behind a tree, a rock, a car or the
 /// corner of a building, out of sight of `threat` (someone's eyes) but a step from a clear shot at
@@ -1929,32 +2236,64 @@ fn die(commands: &mut Commands, e: Entity, s: &mut Scav, pos: Vec3, rng: &mut St
         items.push(Item::new(ItemId::Ammo545Ap, rng.random_range(20..45)));
         items.extend([ItemId::SafeKey, ItemId::IntelFolder, ItemId::GoldChain, ItemId::Medkit, ItemId::Adrenaline].map(|id| Item::new(id, 1)));
     }
+    if let Some(c) = s.chief {
+        items.extend(crate::chiefs::leaves(c));
+    }
     if s.side == Side::Garrison {
         items.push(Item::new(ItemId::DogTag, 1));
     }
     for _ in 0..s.frags {
         items.push(Item::new(ItemId::FragGrenade, 1));
     }
-    lie(commands, e, boss, LootBox::filled(if boss { "The Sexton" } else { "Scav body" }, 8, if boss || s.pack.is_some() { 9 } else { 7 }, items));
+    let big = boss || s.chief.is_some();
+    lie(commands, e, big.then_some(s.chief.map_or("the Sexton", |c| crate::chiefs::CHIEFS[c as usize].name)), LootBox::filled(if boss { "The Sexton" } else { s.chief.map_or("Scav body", |c| crate::chiefs::CHIEFS[c as usize].name) }, 8, if big { 11 } else if s.pack.is_some() { 9 } else { 7 }, items));
 }
 
 /// A body to search.
-pub fn lie(commands: &mut Commands, e: Entity, boss: bool, left: LootBox) {
-    commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: if boss { "Search the Sexton" } else { "Search body" }.into(), radius: 0.9 }));
+pub fn lie(commands: &mut Commands, e: Entity, boss: Option<&str>, left: LootBox) {
+    commands.entity(e).insert((left, Interactable { kind: Interact::Loot, label: boss.map_or("Search body".into(), |b| format!("Search {}", b.replacen("The ", "the ", 1))), radius: 0.9 }));
 }
+
+/// No clip at all.
+const LIMP: usize = usize::MAX;
 
 fn animate(
     time: Res<Time>,
-    terrain: Res<Terrain>,
-    a: Res<ScavAssets>,
-    mut scavs: Query<(&mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>)>,
+    (terrain, colliders): (Res<Terrain>, Res<Colliders>),
+    (a, all): (Res<ScavAssets>, Res<Assets<AnimationClip>>),
+    mut scavs: Query<(Entity, &mut Scav, &mut Transform, &mut Visibility, Option<&mut ScavRig>, Option<&Limbs>)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    for (mut s, mut tr, mut vis, rig) in &mut scavs {
+    let long = |clip: usize| a.moves.get(clip).and_then(|h| all.get(h)).map_or(1.0, |c| c.duration().max(0.05));
+    for (e, mut s, mut tr, mut vis, rig, limbs) in &mut scavs {
+        if s.dead && limbs.is_some_and(Limbs::falls) {
+            // (limbs.rs lets them fall. Nothing's to move their bones but that.)
+            s.death_t = (s.death_t + time.delta_secs() / 0.9).min(1.0);
+            if let Some(mut rig) = rig.filter(|r| r.clip != LIMP) {
+                if let Ok((mut p, _)) = players.get_mut(rig.player) {
+                    p.stop_all();
+                    rig.clip = LIMP;
+                }
+            }
+            continue;
+        }
         if s.dead {
             // Go down, then stay down, lying with the slope.
             if s.death_t < 1.0 {
                 s.death_t = (s.death_t + time.delta_secs() / 0.9).min(1.0);
+                // Shot on the run, they go down over the next couple of steps, not on the spot.
+                if s.going != Vec3::ZERO && s.afar.is_none() {
+                    let was = tr.translation;
+                    s.going *= (-time.delta_secs() * 5.5).exp();
+                    let mut next = was + s.going * time.delta_secs();
+                    colliders.resolve(&mut next, 0.32, 1.8);
+                    next.y = terrain.height(next.x, next.z).max(colliders.floor_under(next, 0.3, 0.5).unwrap_or(f32::MIN));
+                    if (next.y - was.y).abs() < 0.3 {
+                        tr.translation = next;
+                    } else {
+                        s.going = Vec3::ZERO;
+                    }
+                }
                 let lie = Quat::from_rotation_arc(Vec3::Y, terrain.normal(tr.translation.x, tr.translation.z));
                 let level = (terrain.height(tr.translation.x, tr.translation.z) - tr.translation.y).abs() > 0.12;
                 let k = if level { 0.0 } else { s.death_t * s.death_t };
@@ -1964,7 +2303,9 @@ fn animate(
                 let clip = [CLIP_DIE_BACK, CLIP_DIE_FRONT, CLIP_DIE_SIDE][s.fall as usize % 3];
                 if rig.clip != clip {
                     if let Ok((mut p, mut transitions)) = players.get_mut(rig.player) {
-                        transitions.play(&mut p, a.clips[clip], std::time::Duration::from_millis(140));
+                        // (From a crouch they're some of the way down already.)
+                        let low = ((1.60 - s.skull.y) / 0.42).clamp(0.0, 1.0);
+                        transitions.play(&mut p, a.clips[clip], std::time::Duration::from_millis(140)).seek_to(low * 0.36);
                         rig.clip = clip;
                     }
                 }
@@ -1993,7 +2334,18 @@ fn animate(
         };
         let node = a.clips[clip];
         if rig.clip != clip {
-            transitions.play(&mut player, node, std::time::Duration::from_secs_f32(BLEND_SECS)).repeat();
+            // From a walk into a run and back it's the same foot that comes down next. And people
+            // standing about don't all breathe together.
+            let from = if [CLIP_RUN, CLIP_WALK, CLIP_CARRY_RUN, CLIP_CARRY_WALK].contains(&clip) {
+                let was = rig.clip;
+                let gait = [CLIP_RUN, CLIP_WALK, CLIP_CARRY_RUN, CLIP_CARRY_WALK].contains(&was);
+                player.animation(a.clips[was.min(a.clips.len() - 1)]).filter(|_| gait).map_or(0.0, |p| (p.seek_time() / long(was)).fract())
+            } else if [CLIP_IDLE, CLIP_CARRY_IDLE].contains(&clip) {
+                (e.index_u32() as f32 * 0.381).fract()
+            } else {
+                0.0
+            };
+            transitions.play(&mut player, node, std::time::Duration::from_secs_f32(BLEND_SECS)).repeat().seek_to(from * long(clip));
             rig.clip = clip;
         } else {
             // Not seen until they're moving: the model stands with its arms out before that.
@@ -2132,7 +2484,7 @@ mod tests {
         let json = String::from_utf8_lossy(&d[20..20 + n]).into_owned();
         use ItemId::*;
         for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, ChestRig, HikingPack, AssaultPack, RaidPack, FieldRucksack, DuffelBag] {
-            let name = crate::icons::worn_layer(id).unwrap();
+            let name = crate::icons::model(id).unwrap();
             assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {}", WORN[0]);
         }
     }
@@ -2282,14 +2634,39 @@ mod tests {
         }
     }
 
+    /// Whoever lives at your base fights for it, and otherwise gets on with what they were doing.
+    #[test]
+    fn settlers_stay_and_mind_the_base() {
+        for (off, fights) in [(60.0, false), (30.0, true)] {
+            let far = Vec3::new(300.0, 0.0, 300.0);
+            let (mut app, all) = field(vec![(far, 0.0), (far - Vec3::Z * off, 0.0)]);
+            app.init_resource::<Ties>();
+            app.world_mut().get_mut::<Scav>(all[0]).unwrap().side = Side::Yours;
+            app.world_mut().get_mut::<Scav>(all[0]).unwrap().keeps = Some(far);
+            run(&mut app, 5.0);
+            assert_eq!(app.world().get::<Scav>(all[0]).unwrap().foe.is_some(), fights, "somebody {off} m off");
+        }
+    }
+
     /// What came of a fight.
     #[derive(Debug, Default)]
     struct Fight {
         frames: u32,
         hidden: u32,
         peeks: u32,
+        /// Times one of them put his gun over the top without looking.
+        blind: u32,
         shots: usize,
+        /// Damage that would have found you, a minute.
+        harm: f32,
+        /// Frames stood still in plain sight of you.
+        idle: u32,
         close: u32,
+        /// Times any of them went to ground, and frames they were moving faster than anybody crawls.
+        flat: u32,
+        slid: u32,
+        /// Times any of them went over a wall.
+        climbs: u32,
         /// How near any of them came to you.
         nearest: f32,
         /// The longest any of them went getting nowhere, seconds.
@@ -2301,6 +2678,12 @@ mod tests {
     /// `secs` of scavs, each starting `at` a place, against someone standing at `you`.
     /// `HOLDOUT_FIGHT=<file>` writes down who was where.
     fn fight(c: Colliders, t: Terrain, you: Vec3, at: &[Vec3], secs: f32, seed: u64, told: bool) -> Fight {
+        fight_under(c, t, you, at, secs, seed, told, 0.0, |_| {})
+    }
+
+    /// The same, with rounds passing so close that they never feel less than `fire` of it.
+    #[allow(clippy::too_many_arguments)]
+    fn fight_under(c: Colliders, t: Terrain, you: Vec3, at: &[Vec3], secs: f32, seed: u64, told: bool, fire: f32, how: fn(&mut Scav)) -> Fight {
         let ground = |p: Vec3| p.with_y(t.height(p.x, p.z));
         let you = ground(you);
         let yaw = |p: Vec3| (p - you).x.atan2((p - you).z);
@@ -2325,22 +2708,50 @@ mod tests {
                 (s.mode, s.last_seen) = (Mode::Search, Some(you));
             }
         }
+        for e in &all {
+            how(&mut app.world_mut().get_mut::<Scav>(*e).unwrap());
+        }
         let mut log = String::new();
         let mut end = Fight { nearest: f32::MAX, ..default() };
         let mut out = vec![false; all.len()];
+        let mut blind = vec![false; all.len()];
+        let mut flat = vec![false; all.len()];
+        let mut over = vec![false; all.len()];
         let mut going = vec![(Vec3::ZERO, 0.0f32); all.len()];
         for f in 0..(secs / 0.05) as u32 {
+            for e in &all {
+                let mut s = app.world_mut().get_mut::<Scav>(*e).unwrap();
+                s.suppress = s.suppress.max(fire);
+            }
             let t0 = std::time::Instant::now();
             app.update();
             end.slowest = end.slowest.max(t0.elapsed().as_secs_f32() * 1000.0);
             end.shots += app.world_mut().resource_mut::<Messages<Gunshot>>().drain().count();
+            let flying: Vec<(Entity, Vec3, Vec3, f32)> = app.world_mut().query::<(Entity, &Bullet)>().iter(app.world()).map(|(e, b)| (e, b.pos, b.vel, b.round.damage)).collect();
+            for (e, at, way, hurt) in flying {
+                let t = (you - at).with_y(0.0).dot(way) / way.with_y(0.0).length_squared().max(1e-3);
+                let by = at + way * t - Vec3::Y * 4.9 * t * t - you;
+                if t > 0.0 && by.xz().length() < 0.24 && (0.0..1.75).contains(&by.y) {
+                    end.harm += hurt * 60.0 / secs;
+                }
+                app.world_mut().despawn(e);
+            }
             let now: Vec<(Vec3, &Scav)> = all.iter().map(|e| (app.world().get::<Transform>(*e).unwrap().translation, app.world().get::<Scav>(*e).unwrap())).collect();
             for (i, (p, s)) in now.iter().enumerate() {
                 end.frames += 1;
                 end.nearest = end.nearest.min(p.distance(you));
                 end.hidden += (s.cover.is_some() && !s.sees) as u32;
                 end.peeks += (s.out && !out[i]) as u32;
+                end.idle += (s.sees && s.speed < 0.3 && s.cover.is_none_or(|c| p.distance(c.at) > 2.5)) as u32;
                 out[i] = s.out;
+                end.blind += (s.blind > 0.0 && !blind[i]) as u32;
+                blind[i] = s.blind > 0.0;
+                end.flat += (s.prone && !flat[i]) as u32;
+                end.slid += (s.down >= 1.0 && s.prone && s.speed > 1.0) as u32;
+                flat[i] = s.prone;
+                end.climbs += (s.vault.is_some() && !over[i]) as u32;
+                over[i] = s.vault.is_some();
+                assert!(s.blind <= 0.0 || s.cover.is_some_and(|c| c.low) && !s.out, "firing blind from nowhere");
                 end.close += now.iter().enumerate().any(|(j, q)| j != i && q.0.distance(*p) < 0.7) as u32;
                 // Meaning to be somewhere else, and not getting any nearer to it.
                 let to = s.cover.filter(|c| p.distance(c.at) > 2.0);
@@ -2358,30 +2769,32 @@ mod tests {
         end
     }
 
+    /// A street to fight in.
+    fn street() -> Colliders {
+        let mut c = Colliders::default();
+        let mut n = 0;
+        let mut put = |at: Vec3, half: Vec3, kind| {
+            n += 1;
+            c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
+        };
+        // Shops down both sides with alleys between them, two cars and a barrel in the road.
+        for z in [0.0, 14.0, 28.0, 42.0] {
+            for side in [-1.0, 1.0] {
+                put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
+                put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+                put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
+            }
+        }
+        put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
+        put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
+        put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
+        c
+    }
+
     /// Four of them against someone standing in a street, for a minute: they get behind things, lean
     /// out, shoot, and keep clear of each other.
     #[test]
     fn a_fight() {
-        let street = || {
-            let mut c = Colliders::default();
-            let mut n = 0;
-            let mut put = |at: Vec3, half: Vec3, kind| {
-                n += 1;
-                c.add(crate::physics::Collider { entity: Entity::from_raw_u32(5000 + n).unwrap(), pos: at, shape: crate::physics::Shape::Box { half, yaw: 0.0 }, kind, solid: true });
-            };
-            // Shops down both sides with alleys between them, two cars and a barrel in the road.
-            for z in [0.0, 14.0, 28.0, 42.0] {
-                for side in [-1.0, 1.0] {
-                    put(Vec3::new(side * 9.0, 1.6, z), Vec3::new(0.15, 1.6, 5.0), ColKind::Masonry);
-                    put(Vec3::new(side * 13.0, 1.6, z - 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
-                    put(Vec3::new(side * 13.0, 1.6, z + 5.0), Vec3::new(4.0, 1.6, 0.15), ColKind::Masonry);
-                }
-            }
-            put(Vec3::new(-4.0, 0.7, 24.0), Vec3::new(0.95, 0.7, 2.2), ColKind::Prop);
-            put(Vec3::new(4.5, 0.7, 19.0), Vec3::new(2.2, 0.7, 0.95), ColKind::Prop);
-            put(Vec3::new(0.5, 0.45, 27.0), Vec3::new(0.35, 0.45, 0.35), ColKind::Prop);
-            c
-        };
         let four = [Vec3::new(-6.0, 0.0, 30.0), Vec3::new(-2.0, 0.0, 33.0), Vec3::new(3.0, 0.0, 31.0), Vec3::new(7.0, 0.0, 34.0)];
         // Four fights: how one of them goes has a lot of luck in it, and whether anybody charges.
         let ends: Vec<_> = (4..8).map(|seed| fight(street(), Terrain::flat(), Vec3::ZERO, &four, 60.0, seed, false)).collect();
@@ -2391,6 +2804,24 @@ mod tests {
         }
         let (hidden, frames) = ends.iter().fold((0, 0), |n, e| (n.0 + e.hidden, n.1 + e.frames));
         assert!(hidden * 4 > frames, "out in the open: {ends:?}");
+    }
+
+    /// Kept down behind a car, they put their guns over the top of it instead of their heads.
+    #[test]
+    fn pinned_down_they_fire_blind() {
+        let two = [Vec3::new(-4.0, 0.0, 30.0), Vec3::new(4.0, 0.0, 26.0), Vec3::new(0.5, 0.0, 31.0)];
+        let ends: Vec<_> = (40..43).map(|seed| fight_under(street(), Terrain::flat(), Vec3::ZERO, &two, 60.0, seed, false, 1.1, |_| {})).collect();
+        assert!(ends.iter().map(|e| e.blind).sum::<u32>() > 2 && ends.iter().map(|e| e.shots).sum::<usize>() > 6, "{ends:?}");
+    }
+
+    /// In a field with nothing to get behind, soldiers go down on their fronts, shoot from there, and
+    /// get up again to move.
+    #[test]
+    fn soldiers_go_to_ground_in_the_open() {
+        let three = [Vec3::new(-7.0, 0.0, 34.0), Vec3::new(0.0, 0.0, 38.0), Vec3::new(8.0, 0.0, 33.0)];
+        let ends: Vec<_> = (60..63).map(|seed| fight_under(Colliders::default(), Terrain::flat(), Vec3::ZERO, &three, 40.0, seed, false, 0.0, |s| (s.side, s.weapon) = (Side::Garrison, ItemId::Rifle))).collect();
+        assert!(ends.iter().all(|e| e.shots > 20 && e.slid < 40), "{ends:?}");
+        assert!(ends.iter().map(|e| e.flat).sum::<u32>() > 4, "{ends:?}");
     }
 
     /// The same on Market Row as it really is, from a few places.
@@ -2419,6 +2850,19 @@ mod tests {
             let end = fight(Colliders::read_back(walls), Terrain::generate(crate::terrain::SEED), you, &[from], 40.0, 30 + n as u64, true);
             assert!(end.nearest < 8.0 && end.shots > 0, "{n}: {end:?}");
         }
+    }
+
+    /// A long garden wall between them and where they think you are, and a fence in front of you: over
+    /// the one and round the other.
+    #[test]
+    fn they_come_over_walls() {
+        let mut c = Colliders::default();
+        c.add(block(Vec3::new(0.0, 0.45, 14.0), Vec3::new(45.0, 0.45, 0.15), ColKind::Masonry));
+        c.add(block(Vec3::new(1.0, 1.2, 6.0), Vec3::new(9.0, 1.2, 0.1), ColKind::Masonry));
+        let three = [Vec3::new(-4.0, 0.0, 27.0), Vec3::new(1.0, 0.0, 25.0), Vec3::new(5.0, 0.0, 28.0)];
+        // (Not raiders: those come through things. And it's too early in the game for them to shoot.)
+        let end = fight_under(c, Terrain::flat(), Vec3::ZERO, &three, 40.0, 60, true, 0.0, |s| s.raid = false);
+        assert!(end.climbs > 1 && end.nearest < 4.0, "{end:?}");
     }
 
     /// They come for you while your gun's in pieces, unless they're hurt, or told to go easy.

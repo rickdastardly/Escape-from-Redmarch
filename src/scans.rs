@@ -4,7 +4,7 @@
 
 use crate::{
     Interact, Interactable,
-    items::{LootBox, LootTable, roll_loot},
+    items::{LootBox, LootTable, roll_loot_in},
     physics::{ColKind, Collider, Colliders, Shape},
     surface::SurfaceKit,
 };
@@ -23,7 +23,7 @@ use std::{collections::HashMap, f32::consts::PI};
 pub struct Car {
     pub id: &'static str,
     /// What you're told you're searching.
-    label: &'static str,
+    pub label: &'static str,
     /// Width, height and length of the body for bumping into and hiding behind (open doors and
     /// mirrors don't count), and the height of the bonnet: a car is a low box with a cabin on top.
     /// Vans are one box: their bonnet is as high as the roof.
@@ -31,22 +31,22 @@ pub struct Car {
     bonnet: f32,
     /// Still has windows: a second primitive in the mesh.
     glass: bool,
-    loot: (u8, u8, LootTable),
+    pub loot: (u8, u8, LootTable),
 }
 
 const fn car(id: &'static str, label: &'static str, body: Vec3, bonnet: f32, glass: bool, loot: (u8, u8, LootTable)) -> Car {
     Car { id, label, body, bonnet, glass, loot }
 }
 
-const CARS: [Car; 10] = [
-    car("sedan_a", "Car", Vec3::new(1.8, 1.45, 4.5), 0.95, false, (5, 3, LootTable::Civilian)),
-    car("sedan_b", "Car", Vec3::new(1.8, 1.45, 4.5), 0.95, false, (5, 3, LootTable::Civilian)),
-    car("crashed", "Wrecked car", Vec3::new(1.9, 1.5, 4.2), 0.9, false, (4, 3, LootTable::Civilian)),
-    car("bmw", "Car", Vec3::new(1.65, 1.28, 4.3), 0.85, true, (5, 3, LootTable::Civilian)),
-    car("fiat", "Car", Vec3::new(1.62, 1.31, 4.3), 0.88, true, (5, 3, LootTable::Civilian)),
+pub const CARS: [Car; 10] = [
+    car("sedan_a", "Car", Vec3::new(1.8, 1.45, 4.5), 0.95, false, (5, 3, LootTable::Boot)),
+    car("sedan_b", "Car", Vec3::new(1.8, 1.45, 4.5), 0.95, false, (5, 3, LootTable::Boot)),
+    car("crashed", "Wrecked car", Vec3::new(1.9, 1.5, 4.2), 0.9, false, (4, 3, LootTable::Boot)),
+    car("bmw", "Car", Vec3::new(1.65, 1.28, 4.3), 0.85, true, (5, 3, LootTable::Boot)),
+    car("fiat", "Car", Vec3::new(1.62, 1.31, 4.3), 0.88, true, (5, 3, LootTable::Boot)),
     car("pirozhok", "Van", Vec3::new(1.65, 1.7, 4.1), 1.7, false, (6, 4, LootTable::Industrial)),
     car("pickup", "Pickup", Vec3::new(1.95, 1.85, 5.2), 1.15, false, (6, 4, LootTable::Industrial)),
-    car("van", "Delivery van", Vec3::new(2.2, 2.7, 5.1), 2.7, false, (7, 5, LootTable::Civilian)),
+    car("van", "Delivery van", Vec3::new(2.2, 2.7, 5.1), 2.7, false, (7, 5, LootTable::Cargo)),
     car("burned_a", "Burnt-out car", Vec3::new(1.8, 1.3, 4.5), 0.9, false, (4, 2, LootTable::Scav)),
     car("burned_b", "Burnt-out car", Vec3::new(1.8, 1.22, 4.4), 0.85, false, (4, 2, LootTable::Scav)),
 ];
@@ -87,7 +87,14 @@ impl Scans {
         let mut textures: HashMap<&str, Handle<StandardMaterial>> = HashMap::new();
         let mut models = HashMap::new();
         for (id, tex) in CARS.iter().map(|c| (c.id, c.id)).chain(FURNITURE) {
-            let mat = textures.entry(tex).or_insert_with(|| mats.add(kit.scan(&format!("vehicles/{tex}")))).clone();
+            let mat = textures.entry(tex).or_insert_with(|| {
+                let mut m = kit.scan(&format!("vehicles/{tex}"));
+                // Scorched steel is scale and ash, not a mirror for the sky.
+                if tex.starts_with("burned") {
+                    (m.metallic, m.base_color) = (0.22, Color::srgb(0.80, 0.66, 0.56));
+                }
+                mats.add(m)
+            }).clone();
             models.insert(id, (kit.mesh(&format!("vehicles/{id}.glb"), 0), mat));
         }
         let windows = CARS.iter().filter(|c| c.glass).map(|c| (c.id, kit.mesh(&format!("vehicles/{}.glb", c.id), 1))).collect();
@@ -116,7 +123,7 @@ impl Scans {
 
     /// Leave a car at `at` on ground sloping as `ground` (its up), nose towards `yaw` (0 is -Z).
     #[allow(clippy::too_many_arguments)]
-    pub fn car(&self, commands: &mut Commands, colliders: &mut Colliders, id: &str, at: Vec3, yaw: f32, ground: Vec3, rng: &mut StdRng) -> (Entity, LootBox) {
+    pub fn car(&self, commands: &mut Commands, colliders: &mut Colliders, id: &str, at: Vec3, yaw: f32, ground: Vec3, land: usize, rng: &mut StdRng) -> (Entity, LootBox) {
         let c = CARS.iter().find(|c| c.id == id).unwrap_or(&CARS[0]);
         let (mesh, mat) = self.models[c.id].clone();
         let rot = Quat::from_rotation_arc(Vec3::Y, ground.normalize()) * Quat::from_rotation_y(yaw);
@@ -128,6 +135,9 @@ impl Scans {
             Transform::from_translation(at).with_rotation(rot),
             Interactable { kind: Interact::Loot, label: format!("Search {}", c.label.to_lowercase()), radius: 1.3 },
         ));
+        if let Some(h) = crate::salvage::Hulk::of(c.id) {
+            e.insert(h);
+        }
         if let Some(w) = self.windows.get(c.id) {
             e.with_child((Mesh3d(w.clone()), MeshMaterial3d(self.glass.clone()), Transform::default(), NotShadowCaster));
         }
@@ -152,7 +162,7 @@ impl Scans {
         if c.bonnet < c.body.y {
             block(Vec3::new(c.body.x * 0.86, c.body.y - c.bonnet, c.body.z * 0.48), c.bonnet);
         }
-        (entity, LootBox::filled(c.label, w, h, roll_loot(table, rng)))
+        (entity, LootBox::filled(c.label, w, h, roll_loot_in(table, Some(land), rng)))
     }
 
     /// A pole or a skip: `block` is its solid part, standing at `at`.

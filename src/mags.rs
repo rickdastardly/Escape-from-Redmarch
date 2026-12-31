@@ -26,12 +26,9 @@ pub fn holds(id: ItemId) -> Option<u16> {
         Mag762x45 | Mag545x45 => 45,
         VssMag10 => 10,
         VssMag20 | SlrMag20 | StechkinMag => 20,
-        VityazMag | M4Mag | Mp5Mag => 30,
-        SterlingMag => 34,
-        M1911Mag => 7,
-        No4Mag => 10,
+        VityazMag | M4Mag => 30,
         PistolMag | MakarovMag | SaigaMag => 8,
-        _ => return None,
+        _ => return crate::mods::holds(id).or_else(|| crate::armoury::magazine_of(id).map(|g| g.holds)),
     })
 }
 
@@ -44,17 +41,13 @@ pub fn factory(gun: ItemId) -> Option<ItemId> {
         Rpk74 => Mag545x45,
         Saiga12 => SaigaMag,
         Vityaz => VityazMag,
-        M4 | L85 => M4Mag,
-        No4 => No4Mag,
-        Mp5 => Mp5Mag,
-        Sterling => SterlingMag,
-        M1911 => M1911Mag,
+        L85 => M4Mag,
         Stechkin => StechkinMag,
         Vss => VssMag10,
         Slr => SlrMag20,
         Pistol => PistolMag,
         Makarov => MakarovMag,
-        _ => return None,
+        _ => return crate::armoury::find(gun).and_then(|g| g.mag),
     })
 }
 
@@ -177,7 +170,7 @@ pub fn loose(inv: &Inventory, mag: &Item, asked: Option<ItemId>) -> Option<ItemI
 /// slowest.
 pub fn per_round(id: ItemId) -> f32 {
     use ItemId::*;
-    match id {
+    match crate::mods::usual(id) {
         PistolMag | MakarovMag | StechkinMag | VityazMag | Mp5Mag | SterlingMag | M1911Mag | Mp5 | Sterling | M1911 | Pistol | Makarov | Stechkin | Vityaz => 0.42,
         SlrMag20 | SlrMag30 | Slr | SaigaMag | Saiga12 => 0.62,
         VssMag10 | VssMag20 | Vss => 0.58,
@@ -356,7 +349,7 @@ mod tests {
     fn every_gun_but_the_shotgun_has_a_magazine_that_fits() {
         for g in crate::items::GUNS {
             let Some(f) = factory(g) else {
-                assert_eq!(g, Mr133);
+                assert!(crate::weapons::HandKind::from_item(g).loose(), "{g:?}");
                 continue;
             };
             assert!(goes_in(g, f));

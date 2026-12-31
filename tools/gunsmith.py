@@ -179,6 +179,30 @@ def finish(o):
         p.use_smooth = True
 
 
+def letters(text, side, x, y, z, tall, mat="mark"):
+    """Words stamped into the side of something, `tall` metres high with their middle at y, z: `side` is
+    -1 for the left, read from the muzzle back, and 1 for the right."""
+    c = bpy.data.curves.new("letters", "FONT")
+    c.body, c.size, c.align_x, c.align_y, c.resolution_u, c.space_character = text, 1.0, "CENTER", "CENTER", 1, 1.12
+    o = bpy.data.objects.new("letters", c)
+    bpy.context.collection.objects.link(o)
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(o)
+    ys = [v.co.y for v in me.vertices]
+    k, mid = tall / (max(ys) - min(ys)), (max(ys) + min(ys)) / 2
+    for v in me.vertices:
+        v.co = _b((side * (abs(x) + 0.00013), y + (v.co.y - mid) * k, z - side * v.co.x * k))
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bpy.data.meshes.remove(me)
+    o = _obj(bm, "letters", mat)
+    # Outwards, whatever it was before.
+    for p in o.data.polygons:
+        if p.normal.x * side < 0:
+            p.flip()
+    return o
+
+
 def part(name, *objs):
     """These are one part, under this name."""
     for o in objs:
@@ -212,6 +236,7 @@ LOOKS = {
     "walnut": ((0.052, 0.020, 0.0085), (0.12, 0.054, 0.024), 0.0, 0.44, 0.52, 0.2),
     "beech": ((0.185, 0.085, 0.032), (0.29, 0.155, 0.07), 0.0, 0.47, 0.55, 0.2),
     "brass": ((0.55, 0.36, 0.13), (0.66, 0.46, 0.20), 1.0, 0.28, 0.24, 0.1),
+    "mark": ((0.20, 0.20, 0.195), (0.20, 0.20, 0.195), 0.35, 0.55, 0.5, 0.1),
     "white": ((0.70, 0.70, 0.66), (0.5, 0.5, 0.5), 0.0, 0.5, 0.5, 0.0),
     "rubber": ((0.016, 0.016, 0.017), (0.035, 0.035, 0.036), 0.0, 0.82, 0.7, 0.8),
     "hole": ((0.002, 0.002, 0.002), (0.002, 0.002, 0.002), 0.0, 0.95, 0.95, 0.0),
@@ -359,9 +384,9 @@ def _finish_material():
     return m, dict(base=base, orm=orm.outputs[0]), emit, bsdf, out, target
 
 
-def bake(size=2048, samples=6):
-    """Unwrap everything on to one sheet and paint it. Leaves each part with a plain textured finish."""
-    objs = [o for o in bpy.data.objects if o.type == "MESH"]
+def bake(size=2048, samples=6, objs=None):
+    """Unwrap everything (or just `objs`) on to one sheet and paint it. Leaves each part with a plain textured finish."""
+    objs = objs or [o for o in bpy.data.objects if o.type == "MESH"]
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)

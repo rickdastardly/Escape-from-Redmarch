@@ -22,8 +22,8 @@ use crate::{
     physics::{ColKind, Collider, Colliders, Shape},
     player::{Player, STAND_EYE},
     region::REGION,
-    settings::{Action, Binds, key_name},
-    spring::Spring,
+    settings::{Action, Binds},
+    spring::{Spring, Swung},
     story::{Objective, Status, Story},
     surface::SurfaceKit,
     terrain::Terrain,
@@ -332,8 +332,10 @@ pub struct Truck {
     /// You've driven it, so you know where it is.
     pub known: bool,
     /// The driver's door: how far open, and whether it's meant to be.
-    door: f32,
+    door: Spring<f32>,
     door_wants: f32,
+    /// Whether it's on its way.
+    door_moves: bool,
     /// Standing still, with something to bump into.
     parked: bool,
     /// Put somewhere else, so it's to be parked afresh.
@@ -562,7 +564,7 @@ fn spawn(mut commands: Commands, mut kit: SurfaceKit, mut mats: ResMut<Assets<St
         commands
             .spawn((
                 Name::new("Pickup"),
-                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: 0.0, door_wants: 0.0, parked: false, shifted: false, theirs: false, lead: None },
+                Truck { n, go, fuel, hp: 72.0, engine: false, crank: 0.0, lights: false, braking: false, known: false, door: default(), door_wants: 0.0, door_moves: false, parked: false, shifted: false, theirs: false, lead: None },
                 Mesh3d(body.clone()),
                 MeshMaterial3d(paint.clone()),
                 place,
@@ -752,23 +754,38 @@ fn get_in(
     mut trucks: Query<(&mut Truck, &Transform), Without<Player>>,
     mut driving: ResMut<Driving>,
     mut inv: ResMut<Inventory>,
+    (mut medic, mut finished): (ResMut<crate::health::Medic>, MessageReader<crate::health::Finished>),
     (mut players, mut hands, mut build): (Query<(&mut Player, &Transform)>, ResMut<crate::weapons::Hands>, ResMut<crate::building::BuildState>),
     (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
 ) {
+    for f in finished.read() {
+        let Ok((mut t, at)) = trucks.get_mut(f.on) else { continue };
+        match f.id {
+            ItemId::FuelCan if inv.count(ItemId::FuelCan) > 0 => {
+                inv.take(ItemId::FuelCan, 1);
+                t.fuel = (t.fuel + CAN).min(t.make().tank);
+                notify.write(Notify(format!("You empty a jerrycan into the tank ({:.0} litres)", t.fuel)));
+            }
+            ItemId::Spanner if inv.count(ItemId::MetalParts) >= PARTS => {
+                inv.take(ItemId::MetalParts, PARTS);
+                t.hp = if players.iter().any(|p| p.0.knack.top.mechanic) { 100.0 } else { (t.hp + 45.0).min(100.0) };
+                sfx.write(Sfx { kind: SfxKind::Latch, at: Some(at.translation) });
+                notify.write(Notify(format!("You patch the engine up ({:.0}%)", t.hp)));
+            }
+            _ => {}
+        }
+    }
     for Use(what, kind) in uses.read().copied() {
         let Ok(e) = parents.get(what).map(|c| c.parent()) else { continue };
-        let Ok((mut t, at)) = trucks.get_mut(e) else { continue };
+        let Ok((mut t, _)) = trucks.get_mut(e) else { continue };
         t.theirs = false;
         match kind {
             Interact::Refuel => {
                 let tank = t.make().tank;
                 if t.fuel > tank - CAN * 0.4 {
                     notify.write(Notify("The tank's full".into()));
-                } else if inv.count(ItemId::FuelCan) > 0 {
-                    inv.take(ItemId::FuelCan, 1);
-                    t.fuel = (t.fuel + CAN).min(tank);
-                    sfx.write(Sfx { kind: SfxKind::Pour, at: Some(at.translation) });
-                    notify.write(Notify(format!("You empty a jerrycan into the tank ({:.0} litres)", t.fuel)));
+                } else if let Some(uid) = inv.first_of(ItemId::FuelCan) {
+                    medic.work = Some((ItemId::FuelCan, uid, e));
                 } else {
                     notify.write(Notify("You need a jerrycan. They turn up in garages and at filling stations.".into()));
                 }
@@ -776,11 +793,8 @@ fn get_in(
             Interact::Mend => {
                 if t.hp > 92.0 {
                     notify.write(Notify("It's as good as it's going to get".into()));
-                } else if inv.count(ItemId::MetalParts) >= PARTS {
-                    inv.take(ItemId::MetalParts, PARTS);
-                    t.hp = if players.iter().any(|p| p.0.knack.top.mechanic) { 100.0 } else { (t.hp + 45.0).min(100.0) };
-                    sfx.write(Sfx { kind: SfxKind::Build, at: Some(at.translation) });
-                    notify.write(Notify(format!("You patch the engine up ({:.0}%)", t.hp)));
+                } else if let Some(uid) = inv.first_of(ItemId::MetalParts).filter(|_| inv.count(ItemId::MetalParts) >= PARTS) {
+                    medic.work = Some((ItemId::Spanner, uid, e));
                 } else {
                     notify.write(Notify(format!("You need {PARTS} metal parts to patch it up")));
                 }
@@ -859,10 +873,14 @@ pub fn roll(
         }
         let mine = aboard && !driving.ride;
         let lead = t.lead.filter(|_| !mine);
-        t.door += (t.door_wants - t.door) * (dt * 7.0).min(1.0);
+        let to = t.door_wants;
+        let swung = t.door.swing(to, 1.25, dt);
+        t.door_moves = swung != Swung::Still;
+        if swung == Swung::Shut {
+            sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!aboard).then_some(tr.translation) });
+        }
         if t.door_wants > 0.0 && (!aboard || driving.since > 0.65) && driving.since > 0.45 {
             t.door_wants = 0.0;
-            sfx.write(Sfx { kind: SfxKind::DoorShut, at: (!aboard).then_some(tr.translation) });
         }
         let driven = chauffeur.as_ref().filter(|c| t.n == c.n);
         if !mine && driven.is_none() {
@@ -1007,9 +1025,9 @@ pub fn roll(
                     notify.write(Notify("Slow down first".into()));
                 } else {
                     let out = way_out(&t.go, &terrain, &colliders);
-                    let low = eye.y - (out.y + STAND_EYE);
                     (pt.translation, pt.rotation) = (out, Quat::from_rotation_y(p.yaw));
-                    (p.vel, p.grounded, p.step) = (Vec3::ZERO, true, low.clamp(-0.5, 0.5));
+                    (p.vel, p.grounded, p.step) = (Vec3::ZERO, true, 0.0);
+                    p.climb_out = Some((eye - (out + Vec3::Y * STAND_EYE), 0.0));
                     t.door_wants = 1.0;
                     t.engine &= driving.ride;
                     sfx.write(Sfx { kind: SfxKind::DoorOpen, at: None });
@@ -1152,7 +1170,7 @@ fn turn_parts(
     mut parts: ParamSet<(Query<(&Wheel, &mut Transform)>, Query<&mut Transform, With<SteeringWheel>>, Query<&mut Transform, With<DriversDoor>>)>,
 ) {
     for (e, t, kids) in &trucks {
-        if t.parked && t.door < 0.002 {
+        if t.parked && !t.door_moves {
             continue;
         }
         let m = &t.go;
@@ -1172,7 +1190,7 @@ fn turn_parts(
             } else if let Ok(mut tr) = parts.p1().get_mut(*kid) {
                 tr.rotation = steering(m.steer * GEARING);
             } else if let Ok(mut tr) = parts.p2().get_mut(*kid) {
-                tr.rotation = Quat::from_rotation_y(-1.05 * t.door);
+                tr.rotation = Quat::from_rotation_y(-1.05 * t.door.x);
             }
         }
     }
@@ -1409,7 +1427,7 @@ fn show_dash(
             Dial::Note if t.hp <= 0.0 => ("The engine's done for".into(), RED),
             Dial::Note if t.fuel <= 0.0 => ("Out of fuel".into(), RED),
             Dial::Note if t.crank > 0.0 => ("Starting".into(), DIM),
-            Dial::Note => (format!("{} out   {} lights   {} handbrake", key_name(binds.key(Action::Interact)), key_name(binds.key(Action::Light)), key_name(binds.key(Action::Jump))), DIM),
+            Dial::Note => (format!("{} out   {} lights   {} handbrake", binds.name(Action::Interact), binds.name(Action::Light), binds.name(Action::Jump)), DIM),
             _ => continue,
         };
         if text.0 != want {
@@ -1458,7 +1476,7 @@ impl Garage<'_, '_> {
             let saved = all.iter().find(|s| s.n == t.n);
             let (at, yaw) = saved.map_or((at, yaw), |s| (s.at, s.yaw));
             (t.fuel, t.hp, t.known) = saved.map_or((LEFT[t.n].2, 72.0, false), |s| (s.fuel, s.hp, s.known));
-            (t.engine, t.crank, t.lights, t.parked, t.door, t.door_wants) = (false, 0.0, false, false, 0.0, 0.0);
+            (t.engine, t.crank, t.lights, t.parked, t.door, t.door_wants) = (false, 0.0, false, false, default(), 0.0);
             t.go = Motion { at, yaw, gear: 1, y: terrain.height(at.x, at.y), ..default() };
             let floor = under(&t.go, terrain, None);
             t.go.sit(floor, Vec2::ZERO, 1.0 / 60.0);

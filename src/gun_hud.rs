@@ -8,9 +8,9 @@ use crate::{
     UiMode, fonts,
     gun_anim::{Doing, doing},
     hud::shadow,
-    items::{Inventory, Item, ItemId},
+    items::{Inventory, Item},
     player::Player,
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     weapons::{HandKind, Hands},
 };
 use bevy::prelude::*;
@@ -91,6 +91,7 @@ fn setup(mut commands: Commands) {
     commands
         .spawn((
             Panel,
+            crate::quiet::Comes::Gun,
             Node {
                 position_type: PositionType::Absolute,
                 right: px(18),
@@ -144,27 +145,27 @@ fn setup(mut commands: Commands) {
 
 /// Guns whose bolt or slide stays back on an empty magazine: you can see they're done.
 fn stays_open(k: HandKind) -> bool {
-    matches!(k, HandKind::Pistol | HandKind::Makarov | HandKind::Stechkin | HandKind::M1911 | HandKind::Slr)
+    k.is_handgun() || k.like() == HandKind::Slr
 }
 
 /// What the line at the bottom says, if anything.
-fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'static str) -> Option<(String, Color)> {
+fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> String) -> Option<(String, Color)> {
     let round = it.round().map_or("round", |r| r.def().short);
-    let shells = h.kind == HandKind::Mr133;
+    let shells = h.kind.loose();
     let busy = match doing(h).0 {
         Doing::Swap { fast: true, .. } => "Quick reload",
         Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat => "Reloading",
         Doing::Out => return Some((format!("Pressing rounds in: {} of {cap}", it.loaded), PALE)),
         Doing::Look if h.known <= 0.0 => "Checking",
         Doing::Chamber if h.seen <= 0.0 => "Checking the chamber",
-        Doing::Rack => "Clearing it",
+        Doing::Rack | Doing::Cycle | Doing::Strip | Doing::Wrench => "Clearing it",
         _ => "",
     };
     if !busy.is_empty() {
         return Some((busy.into(), DIM));
     }
     if h.jam {
-        return Some((format!("{} to clear it", key(Action::CheckMag)), RED));
+        return Some((format!("{}   {} to clear it", h.fault.name(), key(Action::CheckMag)), RED));
     }
     if h.seen > 0.0 {
         return Some(if it.loaded > 0 { (format!("{round} in the chamber"), BRASS) } else { ("Chamber empty".into(), RED) });
@@ -177,13 +178,16 @@ fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'
         let words = if f >= 1.0 { "Magazine full" } else if f > 0.75 { "Nearly full" } else if f > 0.55 { "Over half left" } else if f > 0.4 { "About half left" } else if f > 0.15 { "Less than half left" } else { "Almost empty" };
         return Some((words.into(), BRASS));
     }
+    if h.barrels.of(it.uid) > 0.72 {
+        return Some(("Barrel very hot".into(), AMBER));
+    }
     steady.then(|| ("Gun rested, steady".into(), DIM))
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show(
     (mode, hands, inv, binds): (Res<UiMode>, Res<Hands>, Res<Inventory>, Res<Binds>),
-    build: Res<crate::building::BuildState>,
+    (build, mut quiet): (Res<crate::building::BuildState>, ResMut<crate::quiet::Quiet>),
     players: Query<&Player>,
     mut panel: Query<&mut Visibility, With<Panel>>,
     mut rows: Query<(&Row, &mut Node), (Without<Full>, Without<Along>)>,
@@ -199,7 +203,10 @@ fn show(
     for mut v in &mut panel {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let (true, Some(it)) = (on, held) else { return };
+    let (true, Some(it)) = (on, held) else {
+        quiet.gun_talks = false;
+        return;
+    };
     let you = players.single().ok();
     let cap = crate::guns::capacity(it);
     let count_all = you.is_some_and(|p| p.knack.top.count);
@@ -211,7 +218,10 @@ fn show(
     let (busy, u) = doing(&hands);
     let left = it.loaded as f32 / cap.unwrap_or(1).max(1) as f32;
     let auto = crate::weapons::can_auto(it.id) && hands.auto;
-    let line = cap.and_then(|c| note(&hands, it, c, you.is_some_and(|p| p.rest > 0.3), |a| key_name(binds.key(a))));
+    let line = cap.and_then(|c| note(&hands, it, c, you.is_some_and(|p| p.rest > 0.3), |a| binds.name(a)));
+
+    // (A steady rest and a hot barrel aren't worth bringing it up for.)
+    quiet.gun_talks = hands.jam || hands.known > 0.0 || hands.seen > 0.0 || line.as_ref().is_some_and(|l| l.1 == RED) || !matches!(busy, Doing::Nothing);
 
     let shown = |r: Row| match r {
         Row::Rounds => cap.is_some(),
@@ -219,7 +229,7 @@ fn show(
         Row::Spares => cap.is_some() && (hands.known > 0.0 || count_all) && (loose > 0 || !spares.is_empty()),
         Row::Spare(99) => true,
         Row::Spare(i) => i < spares.len(),
-        Row::Bar => matches!(busy, Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat | Doing::Rack),
+        Row::Bar => matches!(busy, Doing::Swap { .. } | Doing::Shells(_) | Doing::Seat | Doing::Rack | Doing::Cycle | Doing::Strip | Doing::Wrench),
     };
     for (r, mut node) in &mut rows {
         let d = if shown(*r) { Display::Flex } else { Display::None };
@@ -237,7 +247,7 @@ fn show(
         let (want, tint) = match s {
             Say::Name => (if cap.is_some() { it.id.def().short.to_string() } else { it.id.def().name.to_string() }.to_uppercase(), PALE),
             Say::Calibre => (cap.and_then(|_| it.round()).map_or(String::new(), |r| r.def().short.into()), DIM),
-            Say::Mode => (if it.id == ItemId::Mr133 { "PUMP" } else if it.id == ItemId::No4 { "BOLT" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
+            Say::Mode => (if hands.kind.pump() { "PUMP" } else if hands.kind.bolt() { "BOLT" } else if hands.kind.breaks() { "BREAK" } else if auto { "AUTO" } else { "SINGLE" }.into(), PALE),
             Say::Zero => (format!("{:.0} m", hands.zeroed()), DIM),
             Say::Count if hands.jam => ("JAM".into(), RED),
             Say::Count if !look => (String::new(), PALE),
@@ -281,14 +291,14 @@ mod tests {
 
     #[test]
     fn it_says_what_matters_most() {
-        let key = |a: Action| if a == Action::Reload { "R" } else { "T" };
+        let key = |a: Action| if a == Action::Reload { "R".to_string() } else { "T".into() };
         let mut h = Hands { kind: HandKind::Rifle, ..default() };
-        let mut ak = Item::loaded(ItemId::Rifle, 20);
+        let mut ak = Item::loaded(crate::items::ItemId::Rifle, 20);
         assert_eq!(note(&h, &ak, 30, false, key), None);
         h.seen = 1.0;
         assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "7.62 in the chamber");
         h.jam = true;
-        assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "T to clear it");
+        assert_eq!(note(&h, &ak, 30, false, key).unwrap().0, "Dud round   T to clear it");
         (h.jam, h.seen, ak.loaded) = (false, 0.0, 0);
         // Nothing tells you an AK's empty until it clicks.
         assert_eq!(note(&h, &ak, 30, false, key), None);

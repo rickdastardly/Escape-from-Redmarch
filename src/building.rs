@@ -3,6 +3,7 @@
 //! rebuilt in stone and steel. `carpentry.rs` makes the shapes.
 
 use crate::{
+    audio::{Sfx, SfxKind},
     Interact, Interactable, Notify, UiMode,
     items::{Inventory, Item, ItemId, LootBox},
     physics::{ColKind, Collider, Colliders, Shape},
@@ -18,6 +19,7 @@ use bevy::{
     prelude::*,
 };
 use crate::carpentry::{self, Stuff};
+use crate::spring::{Spring, Swung};
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -386,10 +388,20 @@ pub struct Structure {
     pub plan: Plan,
 }
 
+/// How far a door stands open.
+const AJAR: f32 = 1.6;
+
+impl DoorHinge {
+    pub fn new(open: bool, base_yaw: f32) -> Self {
+        Self { open, swing: Spring { x: if open { AJAR } else { 0.0 }, v: 0.0 }, base_yaw }
+    }
+}
+
 #[derive(Component)]
 pub struct DoorHinge {
     pub open: bool,
-    pub angle: f32,
+    /// How far round it is, and how fast it's going.
+    pub swing: Spring<f32>,
     pub base_yaw: f32,
 }
 
@@ -452,6 +464,8 @@ pub struct BuildState {
     pub fail: Option<(String, f32)>,
     /// The piece of your own you're looking at.
     pub over: Option<Over>,
+    /// Goes up by one each time your hammer comes down on something (aid.rs swings it).
+    pub blows: u32,
 }
 
 /// A piece of yours in front of you, for mending and rebuilding.
@@ -498,6 +512,8 @@ pub struct BuildAssets {
     ghost_bad: Handle<StandardMaterial>,
     ghost_short: Handle<StandardMaterial>,
     shapes: HashMap<(Piece, Make), Built>,
+    /// Storage boxes that open: the box, its lid and what shows inside.
+    boxes: HashMap<Make, [Built; 3]>,
     /// Foundations a quarter of a metre deeper each time: they stretch down to the ground.
     foundations: Vec<Built>,
     posts: HashMap<(Make, bool), Built>,
@@ -535,12 +551,14 @@ impl Plugin for BuildingPlugin {
             .init_resource::<Doorsteps>()
             .add_message::<StructureDamage>()
             .add_systems(Startup, (setup_assets, spawn_cabin).chain().in_set(crate::StartupSet::Late))
-            .add_systems(Update, (build_input, plan_placement, pull_down, update_ghost, place, rework).chain().run_if(crate::in_play))
+            .add_systems(Update, (build_input, plan_placement, pull_down, update_ghost, place, rework).chain().run_if(crate::in_play).run_if(crate::raid::offline))
             .add_message::<Better>()
             .add_message::<Hewn>()
             .add_systems(Update, bigger)
             .add_systems(Update, (rain, stakes).run_if(crate::in_play))
-            .add_systems(Update, (hide_ghost_outside_play, doors, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle));
+            .add_systems(Update, (hide_ghost_outside_play, doors, lids, apply_damage, update_base_info, hold_up, corners, doorsteps, lamps, settle))
+            // (After whatever put it there, or it's seen in its place for a frame first.)
+            .add_systems(PostUpdate, touch_down.before(TransformSystems::Propagate));
     }
 }
 
@@ -606,6 +624,7 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
             shapes.insert((piece, *make), store(parts));
         }
     }
+    let boxes = Piece::Storage.makes().iter().map(|m| (*m, carpentry::storage_box(*m).map(|p| store(p)))).collect();
     let foundations = (2..=18).map(|i| store(carpentry::shape(Piece::Foundation, Make::Wood, i as f32 * DEPTH_STEP))).collect();
     let posts = [Make::Wood, Make::Bound, Make::Stone, Make::Steel, Make::Armour].into_iter().flat_map(|m| [((m, false), carpentry::post(m)), ((m, true), carpentry::fence_post(m))]).map(|(k, p)| (k, store(p))).collect();
     let doorsteps = (1..=MOST_STEPS).map(|n| store(carpentry::doorsteps(n))).collect();
@@ -646,6 +665,7 @@ fn setup_assets(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         ghost_bad: ghost(Color::srgba(0.95, 0.3, 0.25, 0.35), &mut mats),
         ghost_short: ghost(Color::srgba(0.95, 0.68, 0.2, 0.33), &mut mats),
         shapes,
+        boxes,
         foundations,
         posts,
         doorsteps,
@@ -723,7 +743,7 @@ pub fn spawn_made(
         // The hinge sits at the left edge of the doorway opening.
         let hinge = pos + rot * Vec3::new(if gate { crate::homestead::GATE_HINGE } else { -0.6 }, 0.0, 0.0);
         let e = commands
-            .spawn((Name::new(piece.name()), Transform::from_translation(hinge).with_rotation(rot), Visibility::default(), structure, DoorHinge { open: false, angle: 0.0, base_yaw: yaw }))
+            .spawn((Name::new(piece.name()), Transform::from_translation(hinge).with_rotation(rot), Visibility::default(), structure, DoorHinge::new(false, yaw)))
             .id();
         commands.entity(e).with_children(|p| {
             let (middle, foot, radius) = if gate { (crate::homestead::GATE.x * 0.5, Vec3::new(-crate::homestead::GATE.x * 0.5, -1.05, 0.0), 1.25) } else { (0.59, Vec3::ZERO, 0.55) };
@@ -746,8 +766,21 @@ pub fn spawn_made(
                 .id()
         });
         let mut ec = commands.spawn((Name::new(piece.name()), Transform::from_translation(pos).with_rotation(rot), Visibility::default(), structure));
+        let opens = a.boxes.get(&make).filter(|_| piece == Piece::Storage);
         ec.with_children(|p| {
-            for (mesh, stuff) in a.shape(piece, make, depth) {
+            if let Some([_, lid, full]) = opens {
+                p.spawn((Lid::default(), Transform::from_translation(carpentry::LID), Visibility::default())).with_children(|l| {
+                    for (mesh, stuff) in lid {
+                        l.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                    }
+                });
+                p.spawn((Full, Transform::default(), Visibility::Hidden)).with_children(|f| {
+                    for (mesh, stuff) in full {
+                        f.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
+                    }
+                });
+            }
+            for (mesh, stuff) in opens.map_or_else(|| a.shape(piece, make, depth), |o| &o[0]) {
                 let mut part = p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(a.stuff[stuff].clone())));
                 if let (Some(light), Stuff::Glow) = (light, stuff) {
                     part.insert((Lamp(light), NotShadowCaster));
@@ -1136,7 +1169,7 @@ fn pull_down(
     (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
     mut all: ParamSet<(Query<(Entity, &Structure)>, Query<(&mut Structure, Option<&mut LootBox>)>)>,
     you: Query<&Transform, With<Player>>,
-    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>),
+    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
 ) {
     let mut down = None;
     if st.active && binds.just_pressed(&keys, crate::settings::Action::Demolish) {
@@ -1177,7 +1210,7 @@ fn pull_down(
         }
         if k == 0 {
             name = s.piece.name();
-            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(s.plan.pos) });
+            sfx.write(Sfx { kind: SfxKind::Build, at: Some(s.plan.pos) });
         }
         spill(&mut commands, &s, loot);
         destroy(&mut commands, &mut colliders, &mut grid, *e, &s);
@@ -1274,7 +1307,7 @@ pub(crate) fn place(
     mut colliders: ResMut<Colliders>,
     mut grid: ResMut<BaseGrid>,
     mut notify: MessageWriter<Notify>,
-    (mut sfx, mut built): (MessageWriter<crate::audio::Sfx>, MessageWriter<crate::story::Built>),
+    (mut sfx, mut built): (MessageWriter<Sfx>, MessageWriter<crate::story::Built>),
     (player, mut rng): (Query<&crate::player::Player>, ResMut<crate::WorldRng>),
 ) {
     if !st.active {
@@ -1294,7 +1327,7 @@ pub(crate) fn place(
     let cost = plan.piece.cost();
     if let Some(short) = missing(&inv, cost) {
         st.fail = Some((format!("Not enough materials: need {short}"), 3.0));
-        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
+        sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
         return;
     }
     st.fail = None;
@@ -1308,8 +1341,49 @@ pub(crate) fn place(
     }
     let at = plan.pos;
     built.write(crate::story::Built(plan.piece));
-    spawn_piece(&mut commands, &a, &world, &mut colliders, &mut grid, plan, true, None);
-    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(at) });
+    let e = spawn_made(&mut commands, &a, &world, &mut colliders, &mut grid, plan, Make::Wood, true, None);
+    commands.entity(e).insert(JustPut::new(0.13));
+    sfx.write(Sfx { kind: SfxKind::Build, at: Some(at) });
+    st.blows += 1;
+}
+
+/// Only just put up: it drops the last hand's breadth into its place and knocks down on to it.
+#[derive(Component)]
+pub struct JustPut {
+    t: f32,
+    /// Seconds it falls for.
+    secs: f32,
+    /// Where it belongs, once that's known.
+    at: Option<f32>,
+}
+
+impl JustPut {
+    pub fn new(secs: f32) -> Self {
+        Self { t: 0.0, secs, at: None }
+    }
+
+    /// How far above its place it is, and whether it's done.
+    fn above(&self) -> (f32, bool) {
+        let (u, high) = (self.t / self.secs, 0.055 + 0.6 * self.secs);
+        if u < 1.0 {
+            return (high * (1.0 - u * u), false);
+        }
+        // One small bounce.
+        let v = (u - 1.0) / 0.7;
+        (if v < 1.0 { high * 0.10 * 4.0 * v * (1.0 - v) } else { 0.0 }, v >= 1.0)
+    }
+}
+
+fn touch_down(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut JustPut, &mut Transform)>) {
+    for (e, mut j, mut t) in &mut q {
+        let at = *j.at.get_or_insert(t.translation.y);
+        let (up, done) = j.above();
+        t.translation.y = at + up;
+        j.t += time.delta_secs();
+        if done {
+            commands.entity(e).remove::<JustPut>();
+        }
+    }
 }
 
 /// Mend or rebuild the piece you're looking at.
@@ -1325,7 +1399,7 @@ fn rework(
     mut grid: ResMut<BaseGrid>,
     mut structures: Query<(&mut Structure, Option<&DoorHinge>, Option<&mut LootBox>)>,
     player: Query<&crate::player::Player>,
-    (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>, MessageWriter<crate::deeds::Deed>),
+    (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<Sfx>, MessageWriter<crate::deeds::Deed>),
 ) {
     if !st.active || !binds.just_pressed(&keys, crate::settings::Action::Upgrade) {
         return;
@@ -1341,7 +1415,7 @@ fn rework(
     };
     if let Some(short) = missing(&inv, &cost) {
         st.fail = Some((format!("Not enough materials: need {short}"), 3.0));
-        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
+        sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
         return;
     }
     let Ok((mut s, hinge, loot)) = structures.get_mut(over.entity) else { return };
@@ -1358,7 +1432,7 @@ fn rework(
         // A door that stood open still does.
         if hinge.is_some_and(|h| h.open) {
             colliders.set_solid(e, false);
-            commands.entity(e).insert(DoorHinge { open: true, angle: 1.6, base_yaw: plan.yaw });
+            commands.entity(e).insert(DoorHinge::new(true, plan.yaw));
         }
         notify.write(Notify(format!("{} rebuilt in {}", piece.name(), piece.made(next))));
     } else {
@@ -1366,7 +1440,8 @@ fn rework(
         notify.write(Notify(format!("{} mended", piece.name())));
         deeds.write(crate::deeds::Deed::Mended);
     }
-    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(plan.pos) });
+    sfx.write(Sfx { kind: SfxKind::Build, at: Some(plan.pos) });
+    st.blows += 1;
 }
 
 /// Asked for from the box itself, while it's open (inventory_ui.rs): the next make up.
@@ -1381,14 +1456,14 @@ fn bigger(
     (mut inv, mut looting): (ResMut<Inventory>, ResMut<crate::Looting>),
     (mut colliders, mut grid): (ResMut<Colliders>, ResMut<BaseGrid>),
     mut boxes: Query<(&Structure, &mut LootBox)>,
-    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<crate::audio::Sfx>),
+    (mut notify, mut sfx): (MessageWriter<Notify>, MessageWriter<Sfx>),
 ) {
     let Some(Better(e)) = asked.read().last().copied() else { return };
     let Ok((s, mut l)) = boxes.get_mut(e) else { return };
     let Some((next, cost)) = s.piece.upgrade(s.make).filter(|_| s.player_built) else { return };
     if let Some(short) = missing(&inv, cost) {
         notify.write(Notify(format!("You need {short}")));
-        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::DryFire, at: None });
+        sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
         return;
     }
     for (id, n) in cost {
@@ -1403,7 +1478,7 @@ fn bigger(
     }
     inv.dirty = true;
     notify.write(Notify(format!("{} rebuilt in {}", piece.name(), piece.made(next))));
-    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Build, at: Some(plan.pos) });
+    sfx.write(Sfx { kind: SfxKind::Build, at: Some(plan.pos) });
 }
 
 /// What you're short of, in words, or `None` if you have it all.
@@ -1597,6 +1672,13 @@ fn settle(terrain: Res<Terrain>, new: Query<(&Structure, &Transform, &Children),
     }
 }
 
+/// How bright a flame behind glass is at a moment: it wavers a little, and now and then it dips.
+fn wick(t: f32, seed: f32) -> f32 {
+    let waver = 0.022 * (t * 7.1 + seed).sin() + 0.016 * (t * 12.7 + seed * 2.3).sin();
+    let dip = ((t * 0.83 + seed).sin() * (t * 1.37 + seed * 1.7).sin()).max(0.0).powi(6);
+    1.0 + waver - 0.10 * dip
+}
+
 /// Lanterns light up or go dark, and look equally bright by day and by night, as fires do.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn lamps(
@@ -1607,7 +1689,7 @@ fn lamps(
     power: Res<crate::power::Power>,
     structures: Query<(&Structure, &Transform), Without<Lamplight>>,
     mut lights: Query<(Entity, &mut PointLight, &mut Lamplight, &Transform)>,
-    player: Query<&Transform, With<Player>>,
+    (player, time): (Query<&Transform, With<Player>>, Res<Time>),
     mut gone: RemovedComponents<Lamp>,
     mut commands: Commands,
 ) {
@@ -1630,8 +1712,12 @@ fn lamps(
     }
     let bright = LANTERN_LUMENS * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0);
     let at = player.single().map(|t| t.translation).unwrap_or_default();
+    let (now, k) = (time.elapsed_secs(), 1.0 - (-time.delta_secs() * 9.0).exp());
     for (_, mut light, lamp, t) in &mut lights {
-        light.intensity = if lamp.lit { bright } else { 0.0 };
+        // A flame takes a moment to catch and to go out, and it's never quite still.
+        let want = if lamp.lit { bright * wick(now, t.translation.x * 7.3 + t.translation.z * 3.1) } else { 0.0 };
+        let was = light.intensity;
+        light.intensity = if (want - was).abs() < 1.0 { want } else { was + (want - was) * k };
         // Shadows keep the light in its room, and only matter from close by.
         let shadows = lamp.walls && t.translation.distance(at) < 30.0;
         if light.shadow_maps_enabled != shadows {
@@ -1672,20 +1758,73 @@ fn doors(
     time: Res<Time>,
     mut msgs: MessageReader<DoorToggle>,
     panels: Query<&DoorPanel>,
-    mut hinges: Query<(Entity, &mut DoorHinge, &mut Transform)>,
+    mut hinges: Query<(Entity, &mut DoorHinge, &mut Transform, &Structure)>,
     mut colliders: ResMut<Colliders>,
+    mut sfx: MessageWriter<Sfx>,
 ) {
     for m in msgs.read() {
         let root = panels.get(m.0).map(|p| p.0).unwrap_or(m.0);
-        if let Ok((e, mut h, _)) = hinges.get_mut(root) {
+        if let Ok((e, mut h, t, _)) = hinges.get_mut(root) {
             h.open = !h.open;
+            if h.open {
+                sfx.write(Sfx { kind: SfxKind::Latch, at: Some(t.translation + Vec3::Y) });
+            }
             colliders.set_solid(e, !h.open);
         }
     }
-    for (_, mut h, mut t) in &mut hinges {
-        let target = if h.open { 1.6 } else { 0.0 };
-        h.angle += (target - h.angle) * (time.delta_secs() * 6.0).min(1.0);
-        t.rotation = Quat::from_rotation_y(h.base_yaw + h.angle);
+    for (_, mut h, mut t, s) in &mut hinges {
+        // A gate's heavier than a door, and steel's heavier than wood.
+        let hz = if s.piece == Piece::Gate { 0.62 } else { 0.95 } * if s.make == Make::Steel { 0.85 } else { 1.0 };
+        let mut swing = h.swing;
+        let did = swing.swing(if h.open { AJAR } else { 0.0 }, hz, time.delta_secs());
+        if did == Swung::Still {
+            continue;
+        }
+        h.swing = swing;
+        t.rotation = Quat::from_rotation_y(h.base_yaw + swing.x);
+        if did == Swung::Shut {
+            sfx.write(Sfx { kind: SfxKind::Shut, at: Some(t.translation + Vec3::Y) });
+        }
+    }
+}
+
+/// The lid of a storage box, and what you see in it.
+#[derive(Component, Default)]
+struct Lid(Spring<f32>);
+
+#[derive(Component)]
+struct Full;
+
+/// Boxes stand open for as long as you're in them.
+fn lids(
+    time: Res<Time>,
+    looting: Res<crate::Looting>,
+    boxes: Query<&LootBox>,
+    mut lids: Query<(&mut Lid, &mut Transform, &GlobalTransform, &ChildOf)>,
+    mut full: Query<(&mut Visibility, &ChildOf), With<Full>>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let mut any = false;
+    for (mut l, mut t, at, up) in &mut lids {
+        let open = looting.0 == Some(up.parent());
+        let mut swing = l.0;
+        // (It's lifted, and it's dropped.)
+        let did = swing.swing(if open { 1.75 } else { 0.0 }, if open { 0.85 } else { 1.0 }, time.delta_secs());
+        if did == Swung::Still {
+            continue;
+        }
+        any = true;
+        l.0 = swing;
+        t.rotation = Quat::from_rotation_x(-swing.x);
+        if did == Swung::Shut {
+            sfx.write(Sfx { kind: SfxKind::Shut, at: Some(at.translation()) });
+        }
+    }
+    if any {
+        for (mut v, up) in &mut full {
+            let some = looting.0 == Some(up.parent()) || lids.iter().any(|l| l.3.parent() == up.parent() && l.0.0.x > 0.0);
+            v.set_if_neq(if some && boxes.get(up.parent()).is_ok_and(|b| !b.grid.items.is_empty()) { Visibility::Inherited } else { Visibility::Hidden });
+        }
     }
 }
 
@@ -1862,6 +2001,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_piece_comes_down_on_its_place_and_stays() {
+        for secs in [0.13, 0.22] {
+            let up = |t: f32| JustPut { t, ..JustPut::new(secs) }.above();
+            assert!(up(0.0).0 > 0.1 && up(secs).0 < 1e-4 && up(secs * 1.35).0 > 0.005);
+            assert_eq!(up(secs * 1.8), (0.0, true));
+            assert!((0..200).all(|k| up(k as f32 * 0.002).0 >= 0.0));
+        }
+    }
+
+
+    #[test]
     fn everything_can_be_rebuilt_better_and_better() {
         let steps = |p: Piece| std::iter::successors(Some(Make::Wood), |m| p.upgrade(*m).map(|u| u.0)).collect::<Vec<_>>();
         assert_eq!(steps(Piece::Wall), [Make::Wood, Make::Bound, Make::Stone, Make::Steel, Make::Armour]);
@@ -1897,11 +2047,11 @@ mod tests {
             .init_resource::<BaseGrid>()
             .init_resource::<BuildState>()
             .init_resource::<ButtonInput<KeyCode>>()
-            .insert_resource(crate::settings::Binds(Vec::new()))
+            .insert_resource(crate::settings::Binds::default())
             .insert_resource(Inventory::starter_for_run())
             .add_message::<Hewn>()
             .add_message::<Notify>()
-            .add_message::<crate::audio::Sfx>()
+            .add_message::<Sfx>()
             .add_systems(Update, pull_down);
         app.world_mut().spawn((Player::default(), Transform::default()));
         let mut put = |piece: Piece, make, slot, loot: Option<LootBox>| {

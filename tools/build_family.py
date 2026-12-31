@@ -15,6 +15,9 @@ import sys
 import bpy
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from make_wood import wood as drawn
+
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT, ONLY = argv[0], argv[1], set(argv[2:])
 
@@ -83,27 +86,9 @@ def turned(at, pitch, yaw, by=(1, 1, 1), to=(0, 0, 0)):
 
 
 def wood(name, dark, light, plies):
-    """Birch ply glued up and stained, the plies running the length of it."""
-    w, h = 1024, 512
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    tau = 2 * np.pi
-    bend = 7 * np.sin(tau * x / w + 1.0) + 4 * np.sin(tau * 2 * x / w + y / 70) + 2 * np.sin(tau * 5 * x / w)
-    v = (y + bend) / h * plies
-    ply, f = np.floor(v).astype(int) % plies, v % 1
-    rng = np.random.default_rng(5)
-    tone = rng.uniform(0.15, 0.85, plies)[ply]
-    # The grain in each ply: long soft streaks, every ply its own.
-    grain = np.zeros((h, w), np.float32)
-    for k in range(1, 9):
-        a, b = rng.uniform(0, tau, plies), rng.uniform(0, tau, plies)
-        grain += np.sin(tau * (k * x / w) + a[ply] + f * (3 + 2 * k)) * np.sin(b[ply] + f * tau * (0.5 + k * 0.6)) / k
-    t = np.clip(tone * 0.7 + 0.15 + grain * 0.09, 0, 1)[..., None]
-    rgb = np.array(dark) * (1 - t) + np.array(light) * t
-    glue = np.exp(-(np.minimum(f, 1 - f) / 0.07) ** 2)[..., None]
-    rgb = rgb * (1 - 0.45 * glue)
-    # Handled more in some places than others.
-    worn = 0.5 + 0.5 * np.sin(tau * x / w * 2 + 0.7) * np.sin(tau * y / h + 0.3)
-    rgb = rgb * (0.86 + 0.2 * worn[..., None])
+    """A material made of make_wood.py's wood."""
+    rgb, rough = drawn(dark, light, plies)
+    h, w = rough.shape
 
     def image(n, px, srgb):
         im = bpy.data.images.new(n, w, h, alpha=False)
@@ -113,13 +98,13 @@ def wood(name, dark, light, plies):
         im.file_format = "JPEG"
         return im
 
-    rough = np.dstack([np.ones((h, w)), 0.36 + 0.12 * (1 - worn) + 0.10 * glue[..., 0], np.zeros((h, w))])
+    rough = np.dstack([np.ones((h, w)), rough, np.zeros((h, w))])
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
     b = nt.nodes["Principled BSDF"]
     base, orm = nt.nodes.new("ShaderNodeTexImage"), nt.nodes.new("ShaderNodeTexImage")
-    base.image, orm.image = image(name + "_base", np.clip(rgb, 0, 1), True), image(name + "_orm", rough, False)
+    base.image, orm.image = image(name + "_base", rgb, True), image(name + "_orm", rough, False)
     split = nt.nodes.new("ShaderNodeSeparateColor")
     nt.links.new(base.outputs[0], b.inputs["Base Color"])
     nt.links.new(orm.outputs[0], split.inputs[0])
@@ -156,7 +141,7 @@ def rpk74():
     for n in ("Barrel1", "IronsightFront"):
         shape(p[n], lambda x, y, z: (x, y, z - 0.165))
     shape(p["Magazine"], curve_mag(1.38, 1.1))
-    birch = wood("ply_red", (0.20, 0.065, 0.028), (0.40, 0.165, 0.07), 18)
+    birch = wood("ply_red", (0.19, 0.088, 0.045), (0.47, 0.27, 0.145), 84)
     for n in ("Stock", "Forend", "Forend1"):
         panel(p[n], birch)
     # A deeper butt, as the machine gun has.
@@ -186,7 +171,7 @@ def saiga12():
     shape(p["IronsightFront"], lambda x, y, z: (x * 1.12, 0.035 + (y - 0.035) * 1.0, z - 0.004))
     # Eight shells, one on top of another: wide, and hardly curved at all.
     shape(p["Magazine"], lambda x, y, z: (x * np.where(y < 0.004, 1.62, 1.0), np.where(y < 0, y * 0.84, y), -0.157 + (z + 0.157 - np.clip(-y, 0, None) ** 2 * -1.9) * np.where(y < 0.004, 1.08, 1)))
-    birch = wood("ply_brown", (0.10, 0.045, 0.022), (0.30, 0.15, 0.07), 11)
+    birch = wood("ply_brown", (0.13, 0.072, 0.042), (0.33, 0.20, 0.115), 84)
     for n in ("Stock", "Forend", "Forend1"):
         panel(p[n], birch)
 
@@ -214,7 +199,7 @@ def stechkin():
     for n in ("BackThing1", "Ring1", "Ring2", "Mag1", "Handle1", "Magrelease1", "Body1"):
         if n in p:
             shape(p[n], lambda x, y, z: (x, deep(y), lean(y, z)))
-    walnut = wood("bakelite", (0.09, 0.028, 0.014), (0.22, 0.075, 0.035), 5)
+    walnut = wood("bakelite", (0.10, 0.045, 0.024), (0.27, 0.135, 0.072), 0)
     panel(p["Handle1"], walnut)
 
 

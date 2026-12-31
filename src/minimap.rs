@@ -164,6 +164,10 @@ struct Whereabouts(bool);
 struct Pin(usize);
 #[derive(Component)]
 struct Tag(usize);
+/// One side of the map a raid's on, drawn across a big pane.
+#[derive(Component)]
+struct Side(usize);
+const SIDES: usize = 16;
 
 /// Marks a mini map can show at once, and names or distances with them.
 const PINS: usize = 48;
@@ -270,7 +274,7 @@ impl Plugin for MinimapPlugin {
             .init_resource::<Flags>()
             .init_resource::<Contacts>()
             .add_systems(Startup, (load, setup).chain().in_set(crate::StartupSet::Late))
-            .add_systems(Update, (draw_sheets, contacts, gather, follow, (paint, pins, quarters, whereabouts)).chain())
+            .add_systems(Update, (draw_sheets, contacts, gather, follow, (paint, pins, sides, quarters, whereabouts)).chain())
             .add_systems(Update, (hit_markers, show_in_play));
     }
 }
@@ -360,7 +364,11 @@ pub fn spawn_pane(p: &mut ChildSpawnerCommands, pane: Pane, sheets: &Sheets, mat
     let size = pane.size;
     let material = materials.add(MapMaterial { view: MapView::default(), sheet: sheets.map.clone(), plan: sheets.plan.clone(), close: sheets.close.clone() });
     let clip = if pane.big { Overflow::clip() } else { Overflow::visible() };
+    let sides = if pane.big { SIDES } else { 0 };
     p.spawn((MaterialNode(material), Node { width: px(size.x), height: px(size.y), flex_shrink: 0.0, overflow: clip, ..default() }, pane, extra)).with_children(|m| {
+        for i in 0..sides {
+            m.spawn((Side(i), Node { position_type: PositionType::Absolute, height: px(2), ..default() }, BackgroundColor(RED.with_alpha(0.75)), UiTransform::IDENTITY, Visibility::Hidden, Pickable::IGNORE));
+        }
         for i in 0..PINS {
             m.spawn((Pin(i), ImageNode { image: sheets.icons.clone(), rect: Some(Rect::new(0.0, 0.0, 64.0, 64.0)), ..default() }, Node { position_type: PositionType::Absolute, ..default() }, UiTransform::IDENTITY, Visibility::Hidden, Pickable::IGNORE));
         }
@@ -425,10 +433,17 @@ fn contacts(
     scavs: Query<(Entity, &Transform, &Scav), Without<Player>>,
     players: Query<(&Transform, &Player)>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
-    settings: Res<Settings>,
+    (settings, kept): (Res<Settings>, Res<crate::save::Kept>),
     power: Option<Res<crate::power::Power>>,
     (colliders, terrain, ties): (Res<Colliders>, Res<Terrain>, Res<crate::factions::Ties>),
 ) {
+    if kept.online {
+        // On a raid it's your own eyes and ears.
+        gunshots.clear();
+        known.shots.clear();
+        known.known.clear();
+        return;
+    }
     let calm = |s: &Scav| s.riled <= 0.0 && !ties.hostile(s.side);
     let spotter = crate::folk::with_you(&ties, crate::folk::Knack::Lookout);
     let (Ok((me, player)), Ok(cam)) = (players.single(), camera.single()) else {
@@ -457,7 +472,7 @@ fn contacts(
             if let Some((e, t, s)) = scavs.iter().filter(|(_, t, s)| !s.dead && t.translation.distance(g.pos) < 3.0).min_by(|a, b| a.1.translation.distance(g.pos).total_cmp(&b.1.translation.distance(g.pos)))
                 && off == 0.0
             {
-                let boss = s.role == Role::Sexton;
+                let boss = s.role == Role::Sexton || s.chief.is_some();
                 let c = known.known.entry(e).or_insert(Contact { at: t.translation, yaw: s.yaw, age: 0.0, boss, calm: calm(s), seen: false });
                 (c.at, c.age) = (t.translation, 0.0);
             }
@@ -488,7 +503,7 @@ fn contacts(
         let told = radio && s.raid || spotter && d < 70.0 || s.side == crate::factions::Side::Yours && d < SHOW_RANGE * 3.0 || radar && d < SHOW_RANGE * 1.8 || settings.map_scavs == 2 && d < SHOW_RANGE;
         let seen = || in_view(eye, ahead, at + Vec3::Y * 1.45, &colliders, &terrain);
         if told || settings.map_scavs > 0 && (d < 9.0 || d < SHOW_RANGE * (1.0 + player.ads * (player.zoom - 1.0).max(0.0)) && seen()) {
-            known.known.insert(e, Contact { at, yaw: s.yaw, age: 0.0, boss: s.role == Role::Sexton, calm: calm(s), seen: true });
+            known.known.insert(e, Contact { at, yaw: s.yaw, age: 0.0, boss: s.role == Role::Sexton || s.chief.is_some(), calm: calm(s), seen: true });
         }
     }
 }
@@ -501,6 +516,7 @@ fn gather(
     flags: Res<Flags>,
     base: Res<BaseInfo>,
     (ties, drops, errands, trucks, driving): (Res<crate::factions::Ties>, Res<crate::airdrop::Drops>, Res<crate::errands::Errands>, Query<&crate::drive::Truck>, Res<crate::drive::Driving>),
+    raids: Res<crate::raid::Raids>,
     (friends, fell): (Res<crate::coop::Friends>, Query<&Transform, With<crate::drops::Yours>>),
     (story, inv, clock): (Res<Story>, Res<crate::items::Inventory>, Res<crate::sky::DayClock>),
     mut wait: Local<u32>,
@@ -509,6 +525,13 @@ fn gather(
     let marks = &mut *marks;
     marks.all.clear();
     let still = |icon, at: Vec2, tint, size, keep, name| Mark { icon, at: at.extend(0.0).xzy(), tint, size, yaw: None, keep, name };
+    if raids.inside || raids.choosing.is_some() {
+        // (Nothing of your own world's in there, and nobody's marked: only the ways out.)
+        marks.spots.clear();
+        marks.all.extend(crate::raid::ways::marks(&raids).into_iter().map(|(at, name, tint)| still(Icon::Flag, at, tint, 19.0, true, name)));
+        marks.all.extend(flags.0.iter().map(|f| still(Icon::Flag, *f, BLUE, 16.0, true, "")));
+        return;
+    }
     // Where the followed task wants you. (Tasks don't change from one frame to the next.)
     *wait = wait.wrapping_add(1);
     if story.is_changed() || wait.is_multiple_of(20) {
@@ -799,6 +822,26 @@ fn pins(
     }
 }
 
+/// The edge of the raid you're on, or thinking of going on.
+fn sides(raids: Res<crate::raid::Raids>, panes: Query<(&Pane, &Children)>, mut lines: Query<(&Side, &mut Node, &mut UiTransform, &mut Visibility)>) {
+    let edge = raids.edge().unwrap_or_default();
+    for (pane, kids) in panes.iter().filter(|p| p.0.big) {
+        let mut all = lines.iter_many_mut(kids);
+        while let Some(one) = all.fetch_next() {
+            let Ok((side, mut node, mut tf, mut vis)) = one else { continue };
+            if side.0 >= edge.len() {
+                vis.set_if_neq(Visibility::Hidden);
+                continue;
+            }
+            vis.set_if_neq(Visibility::Inherited);
+            let (a, b) = (pane.place(edge[side.0]), pane.place(edge[(side.0 + 1) % edge.len()]));
+            let (mid, long) = ((a + b) * 0.5 + pane.size * 0.5, a.distance(b));
+            (node.left, node.top, node.width) = (px(mid.x - long * 0.5), px(mid.y - 1.0), px(long));
+            tf.rotation = Rot2::radians((b - a).to_angle());
+        }
+    }
+}
+
 /// N, E, S and W go round the rim as you turn.
 fn quarters(panes: Query<&Pane, With<Mini>>, mut letters: Query<(&Quarter, &mut Node, &mut Visibility)>) {
     let Ok(pane) = panes.single() else { return };
@@ -909,6 +952,13 @@ mod tests {
 
     fn pane(turn: f32) -> Pane {
         Pane { size: Vec2::splat(200.0), at: Vec2::new(10.0, -20.0), mpp: 0.5, turn, round: true, big: false }
+    }
+
+    /// The shader has to know how much ground the sheet of everything covers, and it can't look it up.
+    #[test]
+    fn the_shader_knows_how_wide_the_country_is() {
+        let says = include_str!("shaders/map.wesl").lines().find_map(|l| l.strip_prefix("const LAND: f32 = ")?.strip_suffix(';')?.parse::<f32>().ok());
+        assert_eq!(says, Some(crate::terrain::HALF * 2.0));
     }
 
     /// Whichever way it's turned, what's ahead of you is at the top, and a click finds the ground under it.

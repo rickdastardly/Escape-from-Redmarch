@@ -96,6 +96,10 @@ impl Wear {
     pub const KERB: Finish = (Wear { grime: Vec4::new(0.5, 0.45, 0.38, 0.6), size: Vec4::new(9.0, 3.1, 0.2, 0.0), ground: Vec4::new(0.0, 0.0, 0.1, 0.0) }, Vec3::new(0.2, 0.8, 0.5));
     /// Paving flags: damp, but their joints must stay lined up.
     pub const FLAGS: Finish = (Wear { grime: Vec4::new(0.5, 0.45, 0.38, 0.65), size: Vec4::new(15.0, 4.7, 0.24, 0.0), ground: Vec4::new(0.0, 0.13, 0.1, 0.8) }, Vec3::new(0.2, 0.8, 0.6));
+    /// Painted metal and timber: frames, gutters, shop fronts. (What the paint does is in the shader.)
+    pub const TRIM: Finish = (Wear { grime: Vec4::new(0.48, 0.42, 0.34, 0.85), size: Vec4::new(5.1, 1.9, 0.16, 0.4), ground: Vec4::new(0.0, 0.0, 0.12, 0.0) }, Vec3::new(0.0, 0.6, 0.0));
+    /// Walls and ceilings of rooms nobody has looked after.
+    pub const INDOORS: Finish = (Wear { grime: Vec4::new(0.62, 0.55, 0.44, 0.55), size: Vec4::new(6.3, 2.2, 0.12, 0.0), ground: Vec4::new(0.0, 0.0, 0.05, 0.0) }, Vec3::new(0.0, 0.8, 0.0));
     /// Wet tarmac after rain.
     pub const ROAD: Finish = (Wear { grime: Vec4::new(0.7, 0.64, 0.55, 0.5), size: Vec4::new(26.0, 8.7, 0.25, 0.0), ground: Vec4::new(1.0, 0.3, 0.1, 1.0) }, Vec3::new(0.6, 0.6, 0.85));
 }
@@ -159,7 +163,6 @@ pub const BOARDS_GREY: Set4k = Set4k { tint: [1.35, 1.33, 1.3], ..set("wood_plan
 const SHUFFLE: [f32; 4] = [0.37, 0.21, 0.68, 0.55];
 /// Painted render in all states: sound (tint it), stained, and off the brick in places.
 pub const RENDER_SOUND: Set4k = Set4k { shifts: SHUFFLE, ..set("painted_plaster_wall", 2.0, 0.004) };
-pub const RENDER_BRICK: Set4k = Set4k { shifts: SHUFFLE, ..set("damaged_plaster", 1.85, 0.008) };
 pub const RENDER_OCHRE: Set4k = Set4k { shifts: SHUFFLE, ..set("rough_plaster_broken", 1.5, 0.008) };
 pub const RENDER_MOULD: Set4k = Set4k { shifts: SHUFFLE, ..set("concrete_wall_003", 3.0, 0.004) };
 pub const RENDER_BARE: Set4k = Set4k { shifts: SHUFFLE, ..set("plastered_wall_03", 4.0, 0.004) };
@@ -302,6 +305,30 @@ impl SurfaceKit<'_> {
         true
     }
 
+    /// Old render that has come off a lot more of the wall than usual (`more` of about 0.05).
+    pub fn broken(&mut self, plain: &Handle<StandardMaterial>, more: f32) {
+        if let Some(mut m) = self.surfaces.worn.get(&plain.id()).and_then(|w| self.materials.get_mut(&w.material)) {
+            m.extension.road.x = more;
+        }
+    }
+
+    /// Paint that chips, over rust if it's `metal` and grey wood if not.
+    pub fn painted(&mut self, plain: &Handle<StandardMaterial>, metal: bool, mats: &mut Assets<StandardMaterial>) {
+        self.aged(plain, 1.0, Wear::TRIM, if metal { 4.0 } else { 5.0 }, mats);
+    }
+
+    /// Damp, mould, and paper or paint coming off the walls of a room.
+    pub fn indoors(&mut self, plain: &Handle<StandardMaterial>, metres: f32, papered: bool, mats: &mut Assets<StandardMaterial>) {
+        self.aged(plain, metres, Wear::INDOORS, if papered { 6.0 } else { 7.0 }, mats);
+    }
+
+    fn aged(&mut self, plain: &Handle<StandardMaterial>, metres: f32, finish: Finish, how: f32, mats: &mut Assets<StandardMaterial>) {
+        self.wear(plain, metres, finish, mats);
+        if let Some(mut m) = self.surfaces.worn.get(&plain.id()).and_then(|w| self.materials.get_mut(&w.material)) {
+            m.extension.road.w = how;
+        }
+    }
+
     /// Let moss grow on a worn material, and its relief only show from near by.
     pub fn roofing(&mut self, plain: &Handle<StandardMaterial>, metres: f32, mats: &mut Assets<StandardMaterial>) {
         self.wear(plain, metres, Wear::ROOF, mats);
@@ -381,9 +408,22 @@ fn trim_mips(mut events: MessageReader<AssetEvent<Image>>, surfaces: Res<Surface
             if skip > 0 {
                 drop_mips(img, skip);
             }
+            // For looking at the game where there's no graphics card and not much memory.
+            #[cfg(debug_assertions)]
+            if std::env::var("HOLDOUT_SMALL").is_ok() {
+                while img.texture_descriptor.size.width.min(img.texture_descriptor.size.height) > 512 {
+                    let w = img.texture_descriptor.size.width;
+                    drop_mips(img, 1);
+                    if w == img.texture_descriptor.size.width {
+                        break;
+                    }
+                }
+            }
         }
     }
 }
+
+const SMALLEST: u32 = if cfg!(debug_assertions) { 1024 } else { 2048 };
 
 /// Remove the `skip` largest mips of a block-compressed 2D image or array.
 fn drop_mips(img: &mut Image, skip: u32) {
@@ -392,7 +432,7 @@ fn drop_mips(img: &mut Image, skip: u32) {
     let flat = img.texture_view_descriptor.as_ref().is_none_or(|v| !matches!(v.dimension, Some(TextureViewDimension::Cube)));
     let Some(block) = d.format.block_copy_size(None) else { return };
     // Small maps (relief, grunge) aren't worth trimming.
-    if !flat || d.size.width.min(d.size.height) < 2048 || d.mip_level_count <= skip {
+    if !flat || d.size.width.min(d.size.height) < SMALLEST || d.mip_level_count <= skip {
         return;
     }
     let Some(data) = img.data.as_mut() else { return };

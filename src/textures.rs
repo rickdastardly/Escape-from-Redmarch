@@ -110,6 +110,10 @@ pub fn picture(file: &str, srgb: bool, alpha: Option<&str>, images: &mut Assets<
 }
 
 fn load(file: &str, srgb: bool, alpha: Option<&str>) -> Result<Image, String> {
+    // (The raid server never sees it.)
+    if crate::monkey::serving() {
+        return Ok(image_with_mips(1, vec![[128; 4]], srgb));
+    }
     let at = |file: &str, kind: &str| crate::surface::assets_dir().join(format!("{file}.{kind}"));
     if let Ok(bytes) = std::fs::read(at(file, "ktx2")) {
         return Image::from_buffer(&bytes, ImageType::Extension("ktx2"), CompressedImageFormats::BC, srgb, sampler_repeat(), RenderAssetUsages::RENDER_WORLD).map_err(|e| e.to_string());

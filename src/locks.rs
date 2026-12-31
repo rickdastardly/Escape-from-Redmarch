@@ -7,6 +7,7 @@ use crate::{
     audio::{Sfx, SfxKind},
     items::{Category, Inventory, ItemId, LootBox},
 };
+use crate::spring::{Spring, Swung};
 use bevy::prelude::*;
 use rand::Rng;
 
@@ -57,6 +58,14 @@ impl Lock {
     }
 }
 
+/// What you've got on you that opens it without a noise: its key, or bolt cutters for a padlock.
+pub fn opener(inv: &Inventory, lock: Lock) -> Option<ItemId> {
+    Some(lock.key()).filter(|k| inv.count(*k) > 0).or_else(|| (lock == Lock::Crate && inv.count(ItemId::BoltCutters) > 0).then_some(ItemId::BoltCutters))
+}
+
+/// How often a pair of bolt cutters is blunt for good after a padlock.
+pub const BLUNTS: f64 = 0.15;
+
 /// On a container that has to be unlocked or broken into before it can be searched.
 #[derive(Component)]
 pub struct Locked {
@@ -78,6 +87,7 @@ impl Locked {
         match self.lock {
             Lock::Room(id) if crate::goods::is_marked(id) => format!("A red stag, and a steel door behind it. It takes the {key}, and nothing else."),
             Lock::Safe => format!("Locked. It takes the {key}, or a pickaxe and a lot of noise."),
+            Lock::Crate => format!("Locked. It takes the {key} or bolt cutters, or break it open with a hatchet or pickaxe."),
             _ => format!("Locked. It takes the {key}, or break it open with a hatchet or pickaxe."),
         }
     }
@@ -123,14 +133,14 @@ pub struct RoomDoor {
     /// Half its width, from the hinge to its middle.
     pub half: f32,
     pub open: bool,
-    /// How far round it is.
-    pub angle: f32,
+    /// How far round it is, and how fast it's going.
+    pub swing: Spring<f32>,
 }
 
 impl RoomDoor {
     /// Where the door is, swung as far as it is.
     fn place(&self) -> Transform {
-        let turn = Quat::from_rotation_y(self.yaw - self.angle * self.into);
+        let turn = Quat::from_rotation_y(self.yaw - self.swing.x * self.into);
         Transform::from_translation(self.hinge + turn * Vec3::X * self.half).with_rotation(turn)
     }
 }
@@ -152,12 +162,19 @@ fn room_doors(
             sfx.write(Sfx { kind: SfxKind::Rummage, at: Some(at.translation) });
         }
         let to = if d.open { 1.72 } else { 0.0 };
-        if (d.angle - to).abs() > 0.002 {
-            let was = d.angle;
-            d.angle += (to - was) * (time.delta_secs() * 4.5).min(1.0);
+        let mut swing = d.swing;
+        let did = swing.swing(to, 0.8, time.delta_secs());
+        if did != Swung::Still {
+            if d.open && d.swing == default() {
+                sfx.write(Sfx { kind: SfxKind::Latch, at: Some(at.translation) });
+            }
+            d.swing = swing;
             *at = d.place();
+            if did == Swung::Shut {
+                sfx.write(Sfx { kind: SfxKind::Shut, at: Some(at.translation) });
+            }
             // It's in nobody's way while it's moving, or when it's open.
-            let shut = !d.open && d.angle < 0.1;
+            let shut = !d.open && swing.x < 0.1;
             colliders.set_solid(e, shut);
         }
         let label = if l.unlocked {
@@ -207,8 +224,8 @@ fn work_locks(
             continue;
         }
         let name = b.name.to_lowercase();
-        let label = if inv.count(l.lock.key()) > 0 {
-            format!("Unlock the {name}")
+        let label = if let Some(with) = opener(&inv, l.lock) {
+            if with == ItemId::BoltCutters { format!("Cut the padlock off the {name}") } else { format!("Unlock the {name}") }
         } else if l.holds < 1.0 {
             format!("{}: locked, giving way", b.name)
         } else {
@@ -252,6 +269,20 @@ mod tests {
             }
         }
         assert!(Lock::Safe.blows(ItemId::Hatchet).is_none());
+    }
+
+    #[test]
+    fn bolt_cutters_are_for_padlocks() {
+        let mut inv = Inventory::starter();
+        inv.pockets = crate::items::Grid::new(6, 4);
+        assert_eq!(opener(&inv, Lock::Crate), None);
+        assert!(inv.add(Item::new(ItemId::BoltCutters, 1)).is_none());
+        assert_eq!(opener(&inv, Lock::Crate), Some(ItemId::BoltCutters));
+        for l in [Lock::Safe, Lock::Cabinet, Lock::Room(ItemId::OfficeKey)] {
+            assert_eq!(opener(&inv, l), None);
+        }
+        assert!(inv.add(Item::new(ItemId::CrateKey, 1)).is_none());
+        assert_eq!(opener(&inv, Lock::Crate), Some(ItemId::CrateKey), "the key first: it doesn't go blunt");
     }
 
     #[test]

@@ -21,19 +21,22 @@
     ),
     // 2. Three scavs in the main street of Pinewick firing at the camera, which edges along low.
     (
-        name: "scavs_firing",
-        time: 0.44, clear: Some(0.6),
-        warm: 48, frames: 120,
+        name: "scavs_firing", time: 0.47, clear: Some(0.6), warm: 60, frames: 130,
         from: Some(((800.0, 700.0), 0.32)),
-        view: Rail([
-            (at: (16.0, 14.8, 1.4), look: (20.6, 19.8, 1.25), lens: Some(38.0)),
-            (at: (15.5, 14.9, 1.35), look: (20.6, 19.7, 1.25), lens: Some(38.0)),
-        ]),
-        camp: (20.0, 20.0),
-        foes: [(at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)), (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)), (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u))],
-        // They fire past the camera at the player, who stands well off to its right: looked at
+        // From the pavement beside them. They fire past the camera's right at the player: looked at
         // from where they're aiming, a rifle is only a dot in front of the hands.
-        decoy: Some((6.0, 22.0)),
+        view: Rail([
+            (at: (8.6, 15.6, 1.55), look: (14.0, 19.8, 0.95), lens: Some(48.0)),
+            (at: (9.6, 15.5, 1.45), look: (14.0, 19.8, 0.95), lens: Some(48.0)),
+        ]),
+        camp: (12.0, 20.0),
+        bags: [((3.7, 18.7), 1.57), ((11.0, 18.0), 1.57), ((12.6, 20.6), 1.57), ((17.0, 18.9), 1.57)],
+        foes: [
+            (at: (0.0, -2.0), free: true, leash: Some(2.0), raid: true, target: true, gun: Some(Rifle)),
+            (at: (2.0, 0.6), free: true, leash: Some(2.0), raid: true, gun: Some(Aks74u)),
+            (at: (6.4, -1.1), free: true, leash: Some(5.5), raid: true, gun: Some(Ak74m)),
+        ],
+        decoy: Some((-6.0, 21.0)),
     ),
     // 3. Down the VSS scope at a scav standing by the north camp's fire: one shot.
     (
@@ -169,7 +172,7 @@
     // 12b. A fort going up in the clearing, piece by piece, as the camera comes round it.
     (
         name: "build_fort",
-        time: 0.46,
+        time: 0.31, clear: Some(0.5),
         warm: 12, frames: 72,
         view: Rail([
             (at: (22.6, 10.6, 2.0), look: (13.6, 3.4, 1.9)),
@@ -179,17 +182,20 @@
     ),
     // 13. A frag lobbed into three scavs on Market Row. They see it and run.
     (
-        name: "frag_street",
-        time: 0.43, clear: Some(0.6),
-        warm: 40, frames: 108,
+        name: "frag_street", time: 0.43, clear: Some(0.6), warm: 40, frames: 108,
         view: Rail([
-            (at: (-6.0, 99.4, 1.35), look: (4.2, 95.7, 1.1), lens: Some(34.0)),
-            (at: (-5.2, 99.3, 1.4), look: (4.2, 95.7, 1.3), lens: Some(34.0)),
+            (at: (-4.2, 99.6, 1.45), look: (5.4, 96.4, 1.1), lens: Some(33.0)),
+            (at: (-3.6, 99.5, 1.5), look: (5.4, 96.4, 1.3), lens: Some(33.0)),
         ]),
         camp: (4.0, 96.0),
-        foes: [(at: (-1.5, -1.4), fight: true, raid: true, gun: Some(Rifle)), (at: (1.8, 1.5), fight: true, raid: true, gun: Some(Ak74m)), (at: (4.2, -1.8), fight: true, raid: true, gun: Some(Aks74u))],
+        bags: [((3.0, 97.4), 1.57), ((3.4, 95.0), 1.57)],
+        foes: [
+            (at: (0.0, 1.4), free: true, leash: Some(2.0), raid: true, gun: Some(Rifle)),
+            (at: (0.4, -1.0), free: true, leash: Some(2.0), raid: true, gun: Some(Ak74m)),
+            (at: (5.3, -2.0), free: true, leash: Some(4.0), raid: true, gun: Some(Aks74u)),
+        ],
         decoy: Some((-15.0, 95.2)),
-        lobs: [(k: 46, what: FragGrenade, from: (-14.0, 97.2, 1.9), to: (3.6, 95.8, 0.1), fuse: 2.7)],
+        lobs: [(k: 46, what: FragGrenade, from: (-14.0, 97.2, 1.9), to: (4.4, 96.2, 0.1), fuse: 2.7)],
     ),
     // 14. Smoke across the road, with scavs firing blind on the far side of it.
     (
@@ -207,14 +213,18 @@
     ),
     // 15. A built-up AK-74M (red dot, suppressor, light) in Pinewick.
     (
-        name: "fp_red_dot",
-        time: 0.47, clear: Some(0.6),
-        warm: 40, frames: 96,
+        name: "fp_red_dot", time: 0.47, clear: Some(0.6), warm: 36, frames: 120,
         from: Some(((800.0, 700.0), 0.32)),
-        view: Fp(at: (-34.0, 20.6), look: (0.0, 20.0, 1.3), gun: Some(Ak74m), ads: true),
-        camp: (-21.0, 20.0),
-        foes: [(at: (-1.5, 0.6), fight: true, raid: true, target: true, hp: 260.0, gun: Some(Rifle)), (at: (4.0, -1.6), fight: true, raid: true, hp: 200.0, gun: Some(Aks74u))],
-        fire: [(14, 36), (54, 80)],
+        view: Fp(at: (2.0, 19.0), look: (12.0, 19.6, 1.2), gun: Some(Ak74m), ads: true),
+        camp: (12.0, 20.0),
+        bags: [((3.7, 18.7), 1.57), ((11.0, 18.0), 1.57), ((12.6, 20.6), 1.57), ((17.0, 18.9), 1.57)],
+        foes: [
+            (at: (0.0, -2.0), free: true, leash: Some(2.0), raid: true, target: true, gun: Some(Rifle)),
+            (at: (2.0, 0.6), free: true, leash: Some(2.0), raid: true, gun: Some(Aks74u)),
+            (at: (6.4, -1.1), free: true, leash: Some(5.5), raid: true, gun: Some(Ak74m)),
+        ],
+        fire: [(4, 14), (22, 32), (42, 50), (58, 70), (80, 92), (102, 114)],
+        hold: [(LeanRight, 36, 56), (Crouch, 72, 73)],
         parts: [SideRail, RedDot, Suppressor545, WeaponLight],
     ),
     // 16. The last rounds of a magazine into the bank across the road, then a fresh one and the
@@ -233,7 +243,7 @@
     (
         name: "hook_rounds",
         time: 0.33, clear: Some(0.6),
-        warm: 30, frames: 100,
+        warm: 30, frames: 110,
         from: Some(((800.0, 700.0), 0.32)),
         view: Fp(at: (-34.0, 20.6), look: (-25.7, 20.3, 0.9), gun: Some(Ak74m)),
         camp: (-30.0, 20.0),
@@ -241,13 +251,17 @@
     ),
     // Where the magazine from the hook goes: two shots, a dry gun, and a man still coming.
     (
-        name: "hook_payoff",
-        time: 0.43, clear: Some(0.6),
-        warm: 40, frames: 100,
-        view: Fp(at: (-16.0, 98.6), look: (3.0, 96.0, 1.2), gun: Some(Ak74m)),
+        name: "hook_payoff", time: 0.43, clear: Some(0.6), warm: 40, frames: 100,
+        view: Fp(at: (-8.0, 97.2), look: (3.0, 96.0, 1.2), gun: Some(Ak74m)),
         camp: (4.0, 96.0),
-        foes: [(at: (-7.0, 0.2), fight: true, raid: true, hp: 400.0, gun: Some(Rifle))],
-        fire: [(3, 8)],
+        bags: [((3.0, 97.4), 1.57), ((3.4, 95.0), 1.57)],
+        foes: [
+            (at: (0.0, 1.4), free: true, leash: Some(2.0), raid: true, target: true, hp: 160.0, gun: Some(Rifle)),
+            (at: (-3.0, -2.2), free: true, leash: Some(2.6), raid: true, hp: 90.0, gun: Some(Ak74m)),
+            (at: (0.4, -1.0), free: true, leash: Some(3.0), raid: true, hp: 160.0, gun: Some(Aks74u)),
+        ],
+        fire: [(2, 9), (78, 100)],
+        hold: [(Right, 14, 30)],
         reload: Some(16),
     ),
     // The end: from behind whoever's holding the wall, with the raid coming on past the fire. The
@@ -263,11 +277,11 @@
         ]),
         camp: (18.0, 17.0),
         foes: [
-            (at: (-2.5, -3.6), fight: true, raid: true, hp: 1000.0, gun: Some(Ak74m)),
-            (at: (7.0, 0.0), fight: true, raid: true),
+            (at: (-2.5, -3.6), fight: true, leash: Some(0.4), raid: true, hp: 1000.0, gun: Some(Ak74m)),
+            (at: (7.0, 0.0), fight: true, raid: true, hp: 900.0, hit: (12, 19, 26, 0)),
             (at: (9.5, 3.0), fight: true, raid: true),
             (at: (11.0, -2.5), fight: true, raid: true),
-            (at: (6.0, 5.0), fight: true, raid: true),
+            (at: (6.0, 5.0), fight: true, raid: true, hp: 900.0, hit: (40, 47, 54, 0)),
             (at: (13.0, 2.0), fight: true, raid: true),
         ],
         decoy: Some((18.4, 14.3)),
@@ -298,7 +312,7 @@
     (
         name: "fp_felling",
         time: 0.42, clear: Some(0.5),
-        warm: 24, frames: 170,
+        warm: 24, frames: 200,
         view: Fp(at: (124.0, 104.0), look: (124.0, 112.0, 1.5), gun: Some(Hatchet)),
         camp: (124.0, 104.0),
         node: Some(Tree),
@@ -319,38 +333,37 @@
     // Four of the cities from the air, each a different shape.
     // Pinewick after dark: the same street by firelight, with raiders coming down it.
     (
-        name: "night_street", time: 0.752, clear: Some(0.6), warm: 60, frames: 100,
+        name: "night_street", time: 0.752, clear: Some(0.6), warm: 60, frames: 110,
         from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (13.6, 15.2, 1.75), look: (21.0, 20.9, 1.2), lens: Some(44.0)),
-            (at: (14.4, 15.3, 1.65), look: (21.2, 20.7, 1.2), lens: Some(44.0)),
+            (at: (8.2, 15.4, 1.6), look: (14.0, 19.8, 0.95), lens: Some(46.0)),
+            (at: (9.0, 15.3, 1.5), look: (14.0, 19.8, 0.95), lens: Some(46.0)),
         ]),
-        camp: (20.0, 20.0),
+        camp: (12.0, 20.0),
+        bags: [((3.7, 18.7), 1.57), ((11.0, 18.0), 1.57), ((12.6, 20.6), 1.57), ((17.0, 18.9), 1.57)],
         // Firing down the street, so that you see the guns side on.
-        decoy: Some((-14.0, 20.0)),
+        decoy: Some((-6.0, 21.0)),
         foes: [
-            (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
-            (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
-            (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u)),
+            (at: (0.0, -2.0), free: true, leash: Some(2.0), raid: true, target: true, gun: Some(Ak74m)),
+            (at: (2.0, 0.6), free: true, leash: Some(2.0), raid: true, gun: Some(Rifle)),
+            (at: (6.4, -1.1), free: true, leash: Some(5.5), raid: true, gun: Some(Aks74u)),
         ],
-        campfire: Some((17.6, 20.6)),
+        campfire: Some((14.6, 18.6)),
     ),
     (
-        name: "night_line", time: 0.752, clear: Some(0.6), warm: 48, frames: 80,
+        name: "night_line", time: 0.748, clear: Some(0.6), warm: 36, frames: 90,
         from: Some(((800.0, 700.0), 0.32)),
-        view: Rail([
-            (at: (18.8, 14.9, 1.5), look: (20.4, 20.4, 1.25), lens: Some(40.0)),
-            (at: (18.2, 14.9, 1.45), look: (20.2, 20.4, 1.25), lens: Some(40.0)),
-        ]),
-        camp: (20.0, 20.0),
-        // Firing down the street, so that you see the guns side on.
-        decoy: Some((-14.0, 20.0)),
+        // The last thing you see: over your own sandbags, with all of them shooting back.
+        view: Fp(at: (2.0, 19.0), look: (12.0, 19.6, 1.2), gun: Some(Ak74m)),
+        camp: (12.0, 20.0),
+        bags: [((3.7, 18.7), 1.57), ((11.0, 18.0), 1.57), ((12.6, 20.6), 1.57), ((17.0, 18.9), 1.57)],
         foes: [
-            (at: (-0.5, -2.2), fight: true, raid: true, gun: Some(Ak74m)),
-            (at: (4.0, -0.8), fight: true, raid: true, gun: Some(Rifle)),
-            (at: (1.6, 0.8), fight: true, raid: true, gun: Some(Aks74u)),
+            (at: (0.0, -2.0), free: true, leash: Some(2.0), raid: true, target: true, gun: Some(Ak74m), hp: 400.0),
+            (at: (2.0, 0.6), free: true, leash: Some(2.0), raid: true, gun: Some(Rifle), hp: 400.0),
+            (at: (6.4, -1.1), free: true, leash: Some(5.5), raid: true, gun: Some(Aks74u), hp: 400.0),
         ],
-        campfire: Some((22.4, 21.6)),
+        fire: [(2, 16), (24, 40), (48, 90)],
+        campfire: Some((14.6, 18.6)),
     ),
     // Stills for the website: the cities that the trailer leaves out.
     (
@@ -460,20 +473,21 @@
     ),
     // Two sides having it out in Pinewick, with nobody else to blame.
     (
-        name: "faction_fight", time: 0.47, clear: Some(0.8), warm: 60, frames: 110,
+        name: "faction_fight", time: 0.47, clear: Some(0.8), warm: 50, frames: 110,
         from: Some(((800.0, 700.0), 0.32)),
         view: Rail([
-            (at: (10.0, 15.4, 2.0), look: (22.0, 21.4, 1.2), lens: Some(50.0)),
-            (at: (12.0, 15.8, 1.8), look: (22.0, 21.0, 1.2), lens: Some(50.0)),
+            (at: (9.7, 22.7, 1.5), look: (13.6, 18.6, 1.05), lens: Some(46.0)),
+            (at: (10.4, 22.7, 1.45), look: (14.0, 18.6, 1.05), lens: Some(46.0)),
         ]),
-        camp: (20.0, 20.0),
+        camp: (12.0, 20.0),
+        // Across the street from the Tide's three, who are holding it against the Garrison's two.
+        bags: [((-3.0, 18.7), 1.57), ((-2.6, 21.0), 1.57), ((11.2, 19.0), 1.57), ((14.4, 17.7), 1.57), ((17.0, 19.6), 1.57)],
         foes: [
-            (at: (-9.0, -1.8), free: true, raid: true, side: Some(Garrison), gun: Some(Ak74m)),
-            (at: (-10.0, 1.2), free: true, raid: true, side: Some(Garrison), gun: Some(Aks74u)),
-            (at: (-7.5, 3.0), free: true, raid: true, side: Some(Garrison), gun: Some(Ak74m)),
-            (at: (10.0, -1.5), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
-            (at: (11.5, 1.5), free: true, raid: true, side: Some(Tide), gun: Some(Mr133)),
-            (at: (8.5, 3.2), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
+            (at: (0.6, -0.8), free: true, leash: Some(1.8), raid: true, hp: 420.0, side: Some(Tide), gun: Some(Rifle)),
+            (at: (3.5, -2.2), free: true, leash: Some(2.4), raid: true, hp: 420.0, side: Some(Tide), gun: Some(Mr133)),
+            (at: (6.4, 0.0), free: true, leash: Some(4.0), raid: true, hp: 420.0, side: Some(Tide), gun: Some(Ak74m)),
+            (at: (-16.2, -1.3), free: true, leash: Some(2.0), raid: true, hp: 900.0, side: Some(Garrison), gun: Some(Ak74m)),
+            (at: (-15.8, 1.0), free: true, leash: Some(2.0), raid: true, hp: 900.0, side: Some(Garrison), gun: Some(Aks74u)),
         ],
     ),
     // Down a city street in the sun, rifle low.
@@ -500,5 +514,308 @@
         ]),
         camp: (112.0, 92.0),
         foes: [(at: (-1.4, -1.6)), (at: (1.8, 0.4)), (at: (-2.4, 1.2))],
+    ),
+    // Build 33 ---------------------------------------------------------------------------------
+    // The dark: nothing to see in a burnt-out street, then the goggles come down, and there they are.
+    (
+        name: "goggles_down", time: 0.0, clear: Some(0.5), warm: 40, frames: 150,
+        from: Some(((-6850.0, 6750.0), 0.18)),
+        view: Fp(at: (-134.0, -61.4), look: (-100.0, -55.0, 1.35), gun: Some(Ak74m)),
+        camp: (-122.0, -59.0),
+        goggles: Some(44),
+        parts: [SideRail, RedDot, Suppressor545],
+        foes: [
+            (at: (-5.5, 0.9), act: Some((Guard, 1.57)), gun: Some(Ak74m)),
+            (at: (-1.0, -1.9), act: Some((Guard, 1.45)), gun: Some(Rifle)),
+            (at: (2.0, 2.4), act: Some((Guard, 1.66)), gun: Some(Mr133)),
+            (at: (7.0, 0.2), act: Some((Guard, 1.57)), gun: Some(Aks74u)),
+        ],
+    ),
+    // The same street, a moment later.
+    (
+        name: "goggles_fight", time: 0.0, clear: Some(0.5), warm: 40, frames: 116,
+        from: Some(((-6850.0, 6750.0), 0.18)),
+        view: Fp(at: (-134.0, -61.4), look: (-100.0, -55.0, 1.35), gun: Some(Ak74m), ads: true),
+        camp: (-122.0, -59.0),
+        goggles: Some(0),
+        parts: [SideRail, RedDot, Suppressor545],
+        bags: [((-124.4, -58.7), 1.37), ((-120.4, -60.9), 1.37), ((-117.4, -56.6), 1.37)],
+        foes: [
+            (at: (-1.0, 0.6), free: true, leash: Some(2.5), raid: true, target: true, hp: 150.0, gun: Some(Ak74m)),
+            (at: (3.0, -1.6), free: true, leash: Some(2.5), raid: true, hp: 120.0, gun: Some(Rifle)),
+            (at: (6.0, 2.4), free: true, leash: Some(2.5), raid: true, hp: 120.0, gun: Some(Aks74u)),
+        ],
+        fire: [(8, 26), (40, 60), (74, 96)],
+    ),
+    // The Stoker and his two, coming down Cinderbrook's high street with a fire at their backs.
+    (
+        name: "stoker_walks", time: 0.752, clear: Some(0.6), warm: 30, frames: 110,
+        from: Some(((-6950.0, 100.0), 0.0)),
+        view: Rail([
+            (at: (-8.0, -40.4, 0.75), look: (6.0, -40.0, 1.5), lens: Some(34.0)),
+            (at: (-8.6, -40.4, 0.70), look: (6.0, -40.0, 1.7), lens: Some(34.0)),
+        ]),
+        camp: (8.0, -40.0),
+        foes: [
+            (at: (0.0, 0.0), chief: Some(0), goal: Some((-12.8, 0.0)), gun: Some(Rpk74)),
+            (at: (2.4, -1.9), goal: Some((-11.0, -1.9)), gun: Some(Mr133)),
+            (at: (3.0, 1.9), goal: Some((-11.0, 1.9)), gun: Some(Mr133)),
+        ],
+        campfire: Some((13.0, -39.0)),
+    ),
+    // And at work.
+    (
+        name: "stoker_fires", time: 0.752, clear: Some(0.6), warm: 48, frames: 100,
+        from: Some(((-6950.0, 100.0), 0.0)),
+        view: Rail([
+            (at: (5.2, -44.9, 1.45), look: (8.4, -39.6, 1.25), lens: Some(38.0)),
+            (at: (6.0, -44.8, 1.40), look: (8.6, -39.6, 1.25), lens: Some(38.0)),
+        ]),
+        camp: (8.0, -40.0),
+        bags: [((6.3, -40.1), 1.57), ((10.0, -38.3), 1.57)],
+        foes: [
+            (at: (-0.4, 0.0), chief: Some(0), free: true, leash: Some(2.0), raid: true, hp: 900.0, gun: Some(Rpk74)),
+            (at: (3.4, 1.4), free: true, leash: Some(2.0), raid: true, hp: 900.0, gun: Some(Ak74m)),
+        ],
+        decoy: Some((-14.0, -38.6)),
+        campfire: Some((13.0, -39.0)),
+    ),
+    // A wire across a lane in Saint Orrin, and somebody in a hurry.
+    (
+        name: "tripwire", time: 0.44, clear: Some(0.6), warm: 72, frames: 190,
+        from: Some(((0.0, -6950.0), 0.2)),
+        view: Rail([
+            (at: (94.6, 1.5, 0.34), look: (98.6, 0.1, 0.52), lens: Some(40.0)),
+            (at: (94.9, 1.4, 0.34), look: (98.6, 0.1, 0.56), lens: Some(40.0)),
+        ]),
+        camp: (98.0, 0.0),
+        wires: [((98.0, 0.0), 1.5708)],
+        foes: [
+            (at: (24.0, 0.1), goal: Some((-10.0, 0.1)), gun: Some(Ak74m)),
+            (at: (26.5, -1.2), goal: Some((-10.0, -1.1)), gun: Some(Rifle)),
+        ],
+        decoy: Some((70.0, 0.0)),
+    ),
+    // Field glasses up, down the length of the great avenue in Queenswell.
+    (
+        name: "glasses_up", time: 0.40, clear: Some(0.3), warm: 30, frames: 120,
+        from: Some(((-6900.0, -6600.0), 0.12)),
+        view: Fp(at: (-100.0, 0.6), look: (-64.0, -2.3, 1.25), gun: Some(M4)),
+        camp: (-64.0, -2.4),
+        glasses: Some((30, 112)),
+        foes: [
+            (at: (0.0, 0.0), chief: Some(9), act: Some((Guard, 1.57)), gun: Some(Aks74u)),
+            (at: (1.8, -1.0), act: Some((Guard, 1.2)), gun: Some(Vityaz)),
+            (at: (2.4, 1.2), act: Some((Guard, 1.9)), gun: Some(Vityaz)),
+        ],
+    ),
+    // A burnt-out car comes to bits under a pickaxe.
+    (
+        name: "salvage_car", time: 0.42, clear: Some(0.5), warm: 24, frames: 130,
+        view: Fp(at: (-28.2, 96.2), look: (-28.64, 94.77, 0.5), gun: Some(Pickaxe)),
+        camp: (-28.0, 96.0),
+        fire: [(1, 130)],
+    ),
+    // Your people putting your place up, first thing in the morning.
+    (
+        name: "crew_builds", time: 0.31, clear: Some(0.5), warm: 60, frames: 100, base: true,
+        view: Rail([
+            (at: (20.4, 16.4, 1.5), look: (13.6, 12.6, 1.0), lens: Some(42.0)),
+            (at: (19.0, 17.0, 1.45), look: (13.2, 12.6, 1.0), lens: Some(42.0)),
+        ]),
+        camp: (14.0, 13.6),
+        foes: [
+            (at: (1.4, 0.0), side: Some(Yours), act: Some((Build, 0.0))),
+            (at: (-1.6, 0.1), side: Some(Yours), act: Some((Build, 0.1))),
+            (at: (3.4, 1.8), side: Some(Yours), act: Some((Guard, -2.0)), gun: Some(Ak74m)),
+        ],
+    ),
+    // The keep on its rock over Fort Aldous, as the light goes.
+    (
+        name: "aldous_rock", time: 0.735, clear: Some(0.4), warm: 24, frames: 90,
+        from: Some(((6850.0, -6700.0), -0.15)),
+        view: Rail([
+            (at: (-172.0, 84.0, 30.0), look: (0.0, -10.0, 30.0), lens: Some(40.0)),
+            (at: (-156.0, 96.0, 26.0), look: (0.0, -10.0, 31.0), lens: Some(40.0)),
+        ]),
+        camp: (0.0, 0.0),
+    ),
+    // Up to the palace in Queenswell, from the foot of its monument.
+    (
+        name: "palace_dawn", time: 0.29, clear: Some(0.5), warm: 24, frames: 90,
+        from: Some(((-6900.0, -6600.0), 0.12)),
+        view: Rail([
+            (at: (3.0, 26.0, 1.2), look: (0.0, -60.0, 9.0), lens: Some(46.0)),
+            (at: (2.4, 18.0, 1.3), look: (0.0, -60.0, 10.0), lens: Some(46.0)),
+        ]),
+        camp: (0.0, -20.0),
+    ),
+    // The cathedral in Saint Orrin, over the roofs, as the sun goes.
+    (
+        name: "orrin_dusk", time: 0.735, clear: Some(0.4), warm: 24, frames: 90,
+        view: Rail([
+            (at: (-78.0, -7012.0, 30.0), look: (4.0, -6900.0, 12.0), lens: Some(46.0)),
+            (at: (-62.0, -7006.0, 25.0), look: (6.0, -6900.0, 13.0), lens: Some(46.0)),
+        ]),
+        camp: (0.0, -6900.0),
+    ),
+    // Down a Saint Orrin lane, on the holo sight.
+    (
+        name: "orrin_fight", time: 0.44, clear: Some(0.6), warm: 40, frames: 96,
+        from: Some(((0.0, -6950.0), 0.2)),
+        view: Rail([
+            (at: (94.9, -3.3, 0.95), look: (99.2, 0.5, 1.25), lens: Some(30.0)),
+            (at: (95.5, -3.0, 0.90), look: (99.2, 0.5, 1.22), lens: Some(30.0)),
+        ]),
+        camp: (98.0, 0.0),
+        foes: [
+            (at: (0.2, 0.9), fight: true, leash: Some(0.6), raid: true, hp: 900.0, gun: Some(Ak74m), hit: (22, 44, 50, 57)),
+            (at: (3.0, -0.9), fight: true, leash: Some(0.8), raid: true, hp: 900.0, gun: Some(Rifle)),
+        ],
+        decoy: Some((82.0, 1.2)),
+    ),
+    // Up close with a Saiga, in Cinderbrook.
+    (
+        name: "saiga_close", time: 0.45, clear: Some(0.6), warm: 40, frames: 80,
+        from: Some(((-6950.0, 100.0), 0.0)),
+        view: Fp(at: (60.0, -40.0), look: (68.0, -40.0, 1.3), gun: Some(Saiga12)),
+        camp: (67.0, -40.0),
+        foes: [
+            (at: (0.0, 0.3), fight: true, leash: Some(0.8), raid: true, target: true, hp: 260.0, gun: Some(Mr133)),
+            (at: (3.0, -1.8), fight: true, leash: Some(0.8), raid: true, hp: 160.0, gun: Some(Rifle)),
+        ],
+        fire: [(8, 9), (22, 23), (40, 41), (54, 55), (68, 69)],
+    ),
+    // A frag into three of them on the high street in Cinderbrook.
+    (
+        name: "frag_cinder", time: 0.43, clear: Some(0.6), warm: 40, frames: 100,
+        from: Some(((-6950.0, 100.0), 0.0)),
+        view: Rail([
+            (at: (90.0, -36.6, 1.35), look: (100.2, -40.3, 1.1), lens: Some(34.0)),
+            (at: (90.8, -36.7, 1.40), look: (100.2, -40.3, 1.3), lens: Some(34.0)),
+        ]),
+        camp: (100.0, -40.0),
+        foes: [(at: (-1.5, -1.4), fight: true, leash: Some(1.0), raid: true, gun: Some(Rifle)), (at: (1.8, 1.5), fight: true, leash: Some(1.0), raid: true, gun: Some(Ak74m)), (at: (4.2, -1.8), fight: true, leash: Some(1.0), raid: true, gun: Some(Aks74u))],
+        decoy: Some((81.0, -40.8)),
+        lobs: [(k: 46, what: FragGrenade, from: (82.0, -38.8, 1.9), to: (99.6, -40.2, 0.1), fuse: 2.7)],
+    ),
+    // Two sides at it under the ministries.
+    (
+        name: "avenue_war", time: 0.735, clear: Some(0.6), warm: 60, frames: 120,
+        from: Some(((-6900.0, -6600.0), 0.12)),
+        view: Rail([
+            (at: (-160.0, -4.4, 1.9), look: (-148.0, 1.0, 1.2), lens: Some(48.0)),
+            (at: (-158.0, -4.2, 1.7), look: (-148.0, 0.8, 1.2), lens: Some(48.0)),
+        ]),
+        camp: (-150.0, 0.0),
+        foes: [
+            (at: (-8.0, -1.8), free: true, raid: true, side: Some(Garrison), gun: Some(Ak74m)),
+            (at: (-9.0, 1.2), free: true, raid: true, side: Some(Garrison), gun: Some(Aks74u)),
+            (at: (-6.5, 3.0), free: true, raid: true, side: Some(Garrison), gun: Some(Ak74m)),
+            (at: (10.0, -1.5), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
+            (at: (11.5, 1.5), free: true, raid: true, side: Some(Tide), gun: Some(Mr133)),
+            (at: (8.5, 3.2), free: true, raid: true, side: Some(Tide), gun: Some(Rifle)),
+        ],
+    ),
+    // A truck with its lamps on, going by at dusk.
+    (
+        name: "dusk_pass", time: 0.745, clear: Some(0.5), warm: 62, frames: 80,
+        view: Rail([
+            (at: (-6879.0, -6076.0, 0.7), look: (-6870.0, -6035.0, 1.3), lens: Some(38.0)),
+            (at: (-6879.4, -6077.0, 0.75), look: (-6872.0, -6045.0, 1.3), lens: Some(38.0)),
+        ]),
+        camp: (-6876.0, -6060.0),
+        drive: Some((from: (-6864.0, -5989.0), to: (-6900.0, -6420.0), speed: 17.0, which: 24)),
+    ),
+    // Your banner, against the last of the light.
+    (
+        name: "banner_dusk", time: 0.738, clear: Some(0.5), warm: 110, frames: 90, own: true,
+        view: Rail([
+            (at: (-6224.0, -541.5, 1.1), look: (-6230.0, -552.0, 3.6)),
+            (at: (-6222.0, -543.5, 1.7), look: (-6230.0, -552.0, 5.2)),
+        ]),
+        camp: (-6230.0, -552.0),
+    ),
+    // Colonel Reave and his men holding a street under the fort.
+    (
+        name: "reave_fight", time: 0.735, clear: Some(0.6), warm: 48, frames: 100,
+        from: Some(((6850.0, -6700.0), -0.15)),
+        view: Rail([
+            (at: (168.8, 50.0, 1.40), look: (163.8, 55.4, 1.30), lens: Some(40.0)),
+            (at: (168.4, 50.6, 1.35), look: (163.8, 55.4, 1.35), lens: Some(40.0)),
+        ]),
+        camp: (164.0, 55.0),
+        bags: [((164.8, 53.5), 0.25), ((160.9, 56.8), 0.25)],
+        foes: [
+            (at: (0.0, 0.0), chief: Some(7), free: true, leash: Some(1.8), raid: true, hp: 900.0, gun: Some(Slr)),
+            (at: (0.8, 3.3), free: true, leash: Some(1.8), raid: true, hp: 900.0, gun: Some(Ak74m)),
+            (at: (-3.1, 3.4), free: true, leash: Some(1.8), raid: true, hp: 900.0, gun: Some(Ak74m)),
+        ],
+        decoy: Some((168.9, 35.6)),
+    ),
+    // The Apothecary, by the light of a fire.
+    (
+        name: "apothecary_fight", time: 0.752, clear: Some(0.6), warm: 48, frames: 100,
+        from: Some(((-6900.0, -6600.0), 0.12)),
+        view: Rail([
+            (at: (-74.4, -6.6, 1.45), look: (-71.4, -1.2, 1.2), lens: Some(40.0)),
+            (at: (-73.6, -6.6, 1.40), look: (-71.2, -1.2, 1.2), lens: Some(40.0)),
+        ]),
+        camp: (-72.0, -1.6),
+        bags: [((-73.8, -1.7), 1.57), ((-70.3, 0.3), 1.57)],
+        foes: [
+            (at: (-0.4, 0.0), chief: Some(9), free: true, leash: Some(2.0), raid: true, hp: 900.0, gun: Some(Aks74u)),
+            (at: (3.2, 1.6), free: true, leash: Some(2.0), raid: true, hp: 900.0, gun: Some(Vityaz)),
+            (at: (4.0, -1.6), free: true, leash: Some(2.0), raid: true, hp: 900.0, gun: Some(Vityaz)),
+        ],
+        decoy: Some((-94.0, -0.2)),
+        campfire: Some((-67.0, -0.8)),
+    ),
+    // You and the Stoker, and nobody else left standing.
+    (
+        name: "stoker_duel", time: 0.746, clear: Some(0.6), warm: 40, frames: 96,
+        from: Some(((-6950.0, 100.0), 0.0)),
+        view: Fp(at: (2.8, -40.8), look: (8.0, -40.0, 1.4), gun: Some(Slr)),
+        camp: (8.2, -40.0),
+        parts: [RailCover, RedDot],
+        foes: [(at: (0.0, 0.0), chief: Some(0), fight: true, leash: Some(0.7), raid: true, target: true, hp: 420.0, gun: Some(Rpk74))],
+        fire: [(8, 9), (18, 19), (30, 31), (42, 43), (52, 53), (62, 63), (72, 73), (82, 83)],
+        campfire: Some((8.6, -37.6)),
+    ),
+    // And the end of him, from the kerb, with the fire behind.
+    (
+        name: "stoker_falls", time: 0.746, clear: Some(0.6), warm: 40, frames: 80,
+        from: Some(((-6950.0, 100.0), 0.0)),
+        view: Rail([
+            (at: (6.6, -44.4, 0.62), look: (8.7, -40.0, 1.02), lens: Some(30.0)),
+            (at: (7.0, -44.0, 0.52), look: (9.0, -40.0, 0.92), lens: Some(30.0)),
+        ]),
+        camp: (8.2, -40.0),
+        foes: [(at: (0.0, 0.0), chief: Some(0), fight: true, leash: Some(0.5), raid: true, hp: 900.0, gun: Some(Rpk74), hit: (12, 20, 27, 33))],
+        decoy: Some((-6.0, -40.6)),
+        campfire: Some((10.6, -37.4)),
+    ),
+    // Skills climbing in the journal. Filmed at 1600x900: it's the interface.
+    (
+        name: "skills_page", time: 0.42, clear: Some(0.6), warm: 24, frames: 100, ui: true, skills: true,
+        view: Fp(at: (-6.0, 10.0), look: (-6.0, 4.5, 1.6)),
+        camp: (-6.0, 6.0),
+    ),
+    // And what makes them climb.
+    (
+        name: "gym_bag", time: 0.31, clear: Some(0.5), warm: 24, frames: 110, base: true,
+        view: Fp(at: (14.0, 18.0), look: (14.0, 12.0, 1.4)),
+        camp: (14.0, 17.0),
+        gym: Some(PunchBag),
+        fire: [(14, 14), (37, 37), (59, 59), (81, 81), (102, 102)],
+    ),
+    // A market with its lamps lit.
+    (
+        name: "market_dusk", time: 0.738, clear: Some(0.5), warm: 24, frames: 90,
+        view: Rail([
+            (at: (-441.3, -294.4, 1.75), look: (-437.4, -281.0, 1.95), lens: Some(56.0)),
+            (at: (-440.4, -291.4, 1.70), look: (-437.0, -280.0, 1.90), lens: Some(56.0)),
+        ]),
+        camp: (-436.0, -283.0),
     ),
 ]

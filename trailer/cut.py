@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(HERE)
-T = json.load(open(os.path.join(HERE, 'timeline.json'), encoding='utf-8'))
+T = json.load(open(os.path.join(HERE, os.environ.get('TIMELINE', 'timeline.json')), encoding='utf-8'))
 QUICK = '--quick' in sys.argv
 W, H = (960, 540) if QUICK else (1920, 1080)
 S = W / 1920
@@ -97,7 +97,7 @@ class Shot:
             if self.files:
                 im = Image.open(self.files[i]).convert('RGB')
             else:
-                raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{(i + 0.25) / SRC:.4f}', '-i', self.film, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
+                raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{max(0, i - 0.25) / SRC:.4f}', '-i', self.film, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
                 im = Image.frombytes('RGB', (self.w, self.h), raw)
             g = T.get('grade', {})
             # "haze": the darkest a hazy view gets, taken back down to black.
@@ -155,6 +155,9 @@ def picture(c, t):
     im = shot.frame(int(f))
     if c.get('speed', 1.0) < 0.99 and f % 1 > 0.05:
         im = Image.blend(im, shot.frame(int(f) + 1), f % 1)   # slow motion: between two frames
+    if 'dark' in c:   # "dark": [how bright, from this frame, back to normal by that one], for eyes that can't see yet
+        low, a, b = c['dark']
+        im = ImageEnhance.Brightness(im).enhance(low + (1 - low) * min(1, max(0, (f - a) / (b - a))))
     z0, z1 = c.get('zoom', [1.0, 1.0])
     z = z0 + (z1 - z0) * ease((t - c['at']) / max(0.01, c['end'] - c['at']))
     w, h = im.size
@@ -240,6 +243,17 @@ def sound(p):
     return _heard[p]
 
 
+def said(v):
+    """A voice's sound: all of it, or the `part` between two times, with the ends softened."""
+    s = sound(v['file'])
+    if 'part' in v:
+        s = s[int(v['part'][0] * SR): int(v['part'][1] * SR)].copy()
+        n = int(0.02 * SR)
+        s[:n] *= np.linspace(0, 1, n)[:, None]
+        s[-n:] *= np.linspace(1, 0, n)[:, None]
+    return s
+
+
 def pick(pattern, n):
     """One of the files a pattern matches, a different one each time."""
     all_ = sorted(glob.glob(path(pattern)))
@@ -267,7 +281,7 @@ def mix():
     duck = np.ones(len(out), np.float32)
 
     def lay(p, t, gain, till=None, fade=0.0):
-        s, i = sound(p), int(t * SR)
+        s, i = sound(p) if isinstance(p, str) else p, int(t * SR)
         s = s[: max(0, len(out) - i)]
         if till is not None:
             s = s[: max(0, int((till - t) * SR))]
@@ -282,9 +296,13 @@ def mix():
         if j > i:
             duck[i:j] = np.minimum(duck[i:j], 1 - how * np.linspace(1, 0, j - i) ** 0.5)
 
-    voices = [(when(v['at']), v['file'], v.get('gain', 1.0)) for v in T['voices']]
+    voices = [(when(v['at']), said(v), v.get('gain', 1.0)) for v in T['voices']]
     for t, p, _ in voices:
-        dip(t, len(sound(p)) / SR + 0.3, T['music']['under_voice'])
+        # Down just before they speak, held there, and up again once they've finished.
+        i, j = max(0, int((t - 0.12) * SR)), min(len(out), int((t + len(p) / SR + 0.45) * SR))
+        k = np.arange(j - i) / SR
+        curve = np.clip(np.minimum(k / 0.12, (j - i) / SR / 0.45 - k / 0.45), 0, 1)
+        duck[i:j] = np.minimum(duck[i:j], 1 - T['music']['under_voice'] * curve * curve * (3 - 2 * curve))
     shots = cues()
     for t, _, _, d in shots:
         dip(t, 0.25, d)
@@ -339,7 +357,7 @@ def check():
         if not os.path.exists(path(v['file'])):
             bad.append(f"{when(v['at']):6.2f}  {v['file']}: no such recording")
             continue
-        long, room = len(sound(v['file'])) / SR, when(v['until']) - when(v['at'])
+        long, room = len(said(v)) / SR, when(v['until']) - when(v['at'])
         (bad if long > room + 0.05 else note).append(f"{when(v['at']):6.2f}  {os.path.basename(v['file'])}: {long:.2f} s of {room:.2f}")
     for p in [T['music']['file']] + [s['file'] for s in T['sounds']]:
         if not os.path.exists(path(p)):

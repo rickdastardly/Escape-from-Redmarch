@@ -14,13 +14,18 @@ use crate::{
     terrain::Terrain,
     weapons::HandKind,
 };
-use bevy::{gltf::{Gltf, GltfAssetLabel, GltfMesh}, prelude::*};
+use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, mesh::VertexAttributeValues, gltf::{Gltf, GltfAssetLabel, GltfMesh}, prelude::*};
 use serde::{Deserialize, Serialize};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::{collections::HashMap, f32::consts::{FRAC_PI_2, PI, TAU}};
 
 /// Things lying about.
 #[derive(Component)]
 pub struct Dropped;
+
+/// Something left out in a building: on a desk or a workbench (`mason::Builder::loose`). It's
+/// remembered with the building's cupboards, not with what you've dropped.
+#[derive(Component)]
+pub struct Loose;
 
 /// A bag with what you had on you when you were killed.
 #[derive(Component)]
@@ -33,6 +38,12 @@ struct Lain;
 /// A backpack put down with everything still in it: the pack itself.
 #[derive(Component)]
 pub struct Pack(Item);
+
+impl Pack {
+    pub fn item(&self) -> &Item {
+        &self.0
+    }
+}
 
 /// What can be seen of it, for telling when that changes.
 #[derive(Component)]
@@ -53,9 +64,14 @@ enum Look {
 /// The bags as they stand on the ground (tools/build_dropped.py), and first aid and food.
 pub const BAGS: &str = "items/ground.glb";
 const AID: &str = "items/aid.glb";
+/// The rest of the food, field glasses and tripwires (tools/build_snacks.py).
+const SNACKS: &str = "items/snacks.glb";
+/// What people left in cupboards and garages, called what its picture's called
+/// (tools/build_snacks.py), standing as it would be put down.
+pub const FINDS: &str = "items/finds.glb";
 
 #[derive(Resource)]
-struct Lying([Handle<Gltf>; 2]);
+struct Lying([Handle<Gltf>; 4]);
 
 /// How a small thing lies: what it's called in the file, whether it's on its side (about x, or about
 /// z) or stands, and how high its middle is then.
@@ -69,26 +85,59 @@ fn small(id: ItemId) -> Option<(&'static str, Vec3, f32)> {
         Splint => ("Splint", about_z, 0.039),
         Painkillers => ("Pills", up, 0.033),
         SalineDrip => ("Saline", about_x, 0.029),
-        Adrenaline => ("Pen", about_z, 0.015),
+        Adrenaline | CourserPen | OxPen | ClotPen | HawkPen | MendPen => ("Pen", about_z, 0.015),
         Water => ("Water", up, 0.095),
         PineTea => ("Tea", up, 0.095),
         CannedStew => ("Can", up, 0.054),
         Crackers => ("Crackers", about_x, 0.023),
-        _ => return None,
+        Chocolate => ("Chocolate", about_x, 0.006),
+        Jerky => ("Jerky", about_x, 0.010),
+        Peaches => ("Peaches", up, 0.054),
+        MilkTin => ("Milk", up, 0.041),
+        Honey => ("Honey", up, 0.052),
+        Lemonade => ("Lemonade", up, 0.059),
+        Potatoes => ("Potato", about_z, 0.032),
+        Cabbage => ("Cabbage", up, 0.050),
+        Beetroot => ("Beet", about_x, 0.057),
+        FieldGlasses => ("Glasses", about_x, 0.032),
+        TripMine => ("Mine", about_x, 0.073),
+        Spanner => ("Spanner", about_x, 0.012),
+        Hammer => ("Hammer", about_x, 0.017),
+        Sardines => ("sardines", up, 0.013),
+        TomatoSoup => ("souptin", up, 0.054),
+        OatBar => ("oatbar", about_x, 0.008),
+        AppleJuice => ("juicecarton", up, 0.083),
+        BrownAle => ("beer", up, 0.115),
+        Gherkins => ("gherkins", up, 0.063),
+        RationPack => ("rationpack", about_x, 0.022),
+        EnergyDrink => ("energydrink", up, 0.063),
+        _ => return crate::icons::file(id).filter(|_| in_finds(id)).map(|f| (f, up, 0.0)),
     })
+}
+
+/// Everything from the first of them on is in there, but for what goes on or in a gun (kit.rs).
+fn in_finds(id: ItemId) -> bool {
+    id as usize >= ItemId::Bolts as usize && crate::kit::trusted(id).is_none()
+}
+
+/// Whether it lies there as itself.
+#[cfg(test)]
+pub fn has_shape(id: ItemId) -> bool {
+    small(id).is_some()
 }
 
 pub struct DropsPlugin;
 
 impl Plugin for DropsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID)])));
-        app.add_systems(Update, (put_down, pick_up, settle, surface, show, name, clear_empty).chain());
+        app.add_systems(Startup, |mut commands: Commands, server: Res<AssetServer>| commands.insert_resource(Lying([server.load(BAGS), server.load(AID), server.load(SNACKS), server.load(FINDS)])));
+        app.add_systems(Update, (put_down, pick_up, settle, come_down, surface, left_out, show, name, clear_empty).chain());
+        app.add_systems(Update, by_hand.after(crate::player::focus).before(crate::player::interact));
     }
 }
 
 /// Everything that's to go in one, in as few rows as it takes. (Nothing's ever left out.)
-fn hold_all(items: Vec<Item>) -> Grid {
+pub fn hold_all(items: Vec<Item>) -> Grid {
     let cells: usize = items.iter().map(|i| i.size()).map(|(w, h)| w as usize * h as usize).sum();
     let mut rows = (cells as f32 * 1.35 / 8.0).ceil().clamp(4.0, 60.0) as u8;
     loop {
@@ -104,7 +153,12 @@ fn bag(name: &str, at: Vec3, grid: Grid) -> impl Bundle {
     (Name::new(name.to_string()), Dropped, Transform::from_translation(at), Visibility::default(), LootBox { name: name.into(), grid, hidden: Vec::new(), search_t: 0.0 }, Interactable { kind: Interact::Loot, label: name.into(), radius: 0.6 })
 }
 
-const LOOSE: &str = "Dropped items";
+/// Something lying there that the raids' server knows about (raid.rs).
+pub fn lying(name: &str, at: Vec3, grid: Grid) -> impl Bundle {
+    (bag(name, at, grid), Lain)
+}
+
+pub const LOOSE: &str = "Dropped items";
 const GEAR: &str = "Your gear";
 const PACK: &str = "Your pack";
 
@@ -115,7 +169,7 @@ pub fn drop_at(commands: &mut Commands, at: Vec3, items: Vec<Item>) {
 }
 
 /// Everything out of your pockets, off your back and out of your hands.
-fn empty_out(inv: &mut Inventory) -> Vec<Item> {
+pub fn empty_out(inv: &mut Inventory) -> Vec<Item> {
     let mut all: Vec<Item> = inv.slots.iter_mut().filter_map(Option::take).collect();
     for (worn, grid) in [inv.rig.take(), inv.backpack.take()].into_iter().flatten() {
         all.push(worn);
@@ -143,25 +197,34 @@ pub fn brought(at: Vec3, grid: Grid) -> impl Bundle {
     (bag(GEAR, at, grid), Yours)
 }
 
-/// The key that slips your pack off your shoulders.
+/// How soon the second press has to come, in seconds.
+const AGAIN: f32 = 0.45;
+
+/// The key that slips your pack off your shoulders, pressed twice.
 fn put_down(
     (keys, binds, mode): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<UiMode>),
     driving: Res<crate::drive::Driving>,
     mut inv: ResMut<Inventory>,
     player: Query<&Transform, With<Player>>,
-    (mut sfx, mut notify): (MessageWriter<Sfx>, MessageWriter<Notify>),
+    mut notify: MessageWriter<Notify>,
     mut commands: Commands,
+    (time, mut last): (Res<Time<Real>>, Local<f32>),
 ) {
     if *mode != UiMode::Play || driving.truck.is_some() || !binds.just_pressed(&keys, Action::DropPack) {
         return;
     }
+    // (Twice, so that it's never by mistake.)
+    let now = time.elapsed_secs();
+    if now - std::mem::replace(&mut *last, now) > AGAIN {
+        return;
+    }
+    *last = f32::MIN;
     let Ok(at) = player.single() else { return };
     let Some((pack, grid)) = inv.backpack.take() else {
         notify.write(Notify("You've no pack on".into()));
         return;
     };
     inv.dirty = true;
-    sfx.write(Sfx { kind: SfxKind::Thud, at: None });
     notify.write(Notify(format!("You drop your {}", pack.id.def().name.to_lowercase())));
     commands.spawn((bag(PACK, at.translation, grid), Pack(pack)));
 }
@@ -169,7 +232,7 @@ fn put_down(
 /// F on a pack that's lying there puts it on; F on a single thing takes it.
 fn pick_up(
     mut uses: MessageReader<crate::drive::Use>,
-    mut bags: Query<(&mut LootBox, Option<&Pack>, &Transform), With<Dropped>>,
+    mut bags: Query<(&mut LootBox, Option<&Pack>, &Transform), Or<(With<Dropped>, With<Loose>)>>,
     mut inv: ResMut<Inventory>,
     (mut looting, mut mode): (ResMut<crate::Looting>, ResMut<UiMode>),
     (mut sfx, mut notify): (MessageWriter<Sfx>, MessageWriter<Notify>),
@@ -210,9 +273,13 @@ fn pick_up(
     }
 }
 
+/// A road is drawn this much higher than the ground it's on, metres: enough to bury a compass.
+const ROAD: f32 = 0.02;
+
 /// New ones land a step in front of you, not under your boots, and lie on whatever's there.
-fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(&mut Transform, Has<Yours>, Has<Lain>), (Added<Dropped>, Without<Shown>)>) {
-    for (mut t, yours, lain) in &mut new {
+fn settle(mut commands: Commands, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Transform, &Player), Without<Dropped>>, others: Query<&Transform, (With<Dropped>, With<Shown>)>, mut new: Query<(Entity, &mut Transform, Has<Yours>, Has<Lain>, Has<Pack>), (Added<Dropped>, Without<Shown>)>) {
+    for (e, mut t, yours, lain, pack) in &mut new {
+        let mut hand = None;
         let mut p = t.translation;
         if let Ok((me, pl)) = player.single()
             && !yours
@@ -221,6 +288,9 @@ fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Tran
         {
             let ahead = Quat::from_rotation_y(pl.yaw) * Vec3::NEG_Z;
             let chest = me.translation + Vec3::Y * 0.7;
+            // (A pack slides off your shoulder instead, out to the side.)
+            let off = if pack { ahead.cross(Vec3::Y) * 0.36 - Vec3::Y * 0.15 } else { Vec3::ZERO };
+            hand = Some(me.translation + Vec3::Y * (pl.eye() - 0.55).max(0.25) + ahead * 0.22 + off);
             let room = colliders.raycast(chest, ahead, 1.2).map_or(1.2, |h| h.dist);
             p = me.translation + ahead * (room - 0.35).clamp(0.0, 0.8);
             // Beside what's there already, not in it.
@@ -236,15 +306,68 @@ fn settle(terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<(&Tran
         }
         let ground = terrain.height(p.x, p.z);
         let floor = colliders.floor_under(p + Vec3::Y * 0.5, 0.15, 0.6).filter(|f| *f > ground);
-        let kept = (lain && p.y > ground).then_some(p.y);
-        p.y = floor.or(kept).unwrap_or(ground);
+        let kept = (lain && p.y > ground + ROAD + 0.005).then_some(p.y);
+        p.y = floor.or(kept).unwrap_or(ground + ROAD);
         let lie = if floor.or(kept).is_some() { Quat::IDENTITY } else { Quat::from_rotation_arc(Vec3::Y, terrain.normal(p.x, p.z)) };
-        *t = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+        let to = Transform::from_translation(p).with_rotation(lie * Quat::from_rotation_y((p.x * 12.9 + p.z * 78.2).sin() * 3.0));
+        *t = to;
+        if let Some(from) = hand.filter(|h| h.y > p.y + 0.1) {
+            let f = Falling { from, to, t: 0.0 };
+            *t = f.now().0;
+            commands.entity(e).insert(f);
+        }
+    }
+}
+
+/// Let go of, and on its way down to where it'll lie.
+#[derive(Component, Clone, Copy)]
+struct Falling {
+    from: Vec3,
+    to: Transform,
+    t: f32,
+}
+
+impl Falling {
+    /// Seconds to the ground.
+    fn secs(&self) -> f32 {
+        (2.0 * (self.from.y - self.to.translation.y).max(0.0) / 9.81).sqrt()
+    }
+
+    /// Where it is, and whether it has come to rest. It turns over a little on the way, hits, and hops once.
+    fn now(&self) -> (Transform, bool) {
+        let down = self.secs().max(0.05);
+        let u = self.t / down;
+        let hop = 0.13;
+        let to = self.to.translation;
+        if u < 1.0 {
+            let at = self.from.lerp(to, u).with_y(self.from.y + (to.y - self.from.y) * u * u);
+            let turn = Quat::from_rotation_x(-0.75 * (1.0 - u)) * Quat::from_rotation_y(0.9 * (1.0 - u));
+            return (Transform { translation: at, rotation: turn * self.to.rotation, ..self.to }, false);
+        }
+        let v = ((self.t - down) / hop).min(1.0);
+        let up = 0.028 * 4.0 * v * (1.0 - v);
+        let rock = Quat::from_rotation_z(0.07 * (v * PI).sin() * (1.0 - v));
+        (Transform { translation: to + Vec3::Y * up, rotation: rock * self.to.rotation, ..self.to }, v >= 1.0)
+    }
+}
+
+fn come_down(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Falling, &mut Transform, Has<Pack>)>, mut sfx: MessageWriter<Sfx>) {
+    for (e, mut f, mut t, pack) in &mut q {
+        let was = f.t < f.secs();
+        f.t += time.delta_secs();
+        let (at, done) = f.now();
+        *t = at;
+        if pack && was && f.t >= f.secs() {
+            sfx.write(Sfx { kind: SfxKind::Thud, at: Some(at.translation) });
+        }
+        if done {
+            commands.entity(e).remove::<Falling>();
+        }
     }
 }
 
 /// Nothing stays lost under a floor or in the ground: once there's a floor over it, it's on top.
-fn surface(time: Res<Time>, mut wait: Local<f32>, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<&Transform, (With<Player>, Without<Dropped>)>, mut bags: Query<&mut Transform, With<Dropped>>) {
+fn surface(time: Res<Time>, mut wait: Local<f32>, terrain: Res<Terrain>, colliders: Res<Colliders>, player: Query<&Transform, (With<Player>, Without<Dropped>)>, mut bags: Query<&mut Transform, (With<Dropped>, Without<Falling>)>) {
     *wait -= time.delta_secs();
     let Ok(me) = player.single() else { return };
     if *wait > 0.0 {
@@ -292,18 +415,89 @@ fn named(file: &str, name: &str, g: &Gltf, meshes: &Assets<GltfMesh>, server: &A
     m.primitives.iter().filter_map(|p| Some((p.mesh.clone(), server.load(format!("{file}#{}/std", p.material.as_ref()?.path()?.label()?))))).collect()
 }
 
+/// Keeps what's left out in step with what's there: a friend may have had it, or it's been a while
+/// and there's something new.
+fn left_out(time: Res<Time>, mut wait: Local<f32>, mut all: Query<(Entity, Ref<LootBox>, Option<&Shown>, &mut Visibility), With<Loose>>, mut commands: Commands) {
+    *wait -= time.delta_secs();
+    let all_of_them = *wait <= 0.0;
+    if all_of_them {
+        *wait = 0.6;
+    }
+    for (e, b, shown, mut vis) in &mut all {
+        if !all_of_them && !b.is_changed() {
+            continue;
+        }
+        let want = if b.grid.items.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
+        vis.set_if_neq(want);
+        if want != Visibility::Hidden && shown.is_some_and(|s| s.0 != look(&b, None)) {
+            commands.entity(e).remove::<Shown>();
+        }
+    }
+}
+
+/// A thing on a desk is nearer to hand than the desk is: looked at, it's the thing you take, and
+/// not the drawers underneath that you go through.
+fn by_hand(mode: Res<UiMode>, mut focus: ResMut<crate::player::Focus>, colliders: Res<Colliders>, driving: Option<Res<crate::drive::Driving>>, cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, things: Query<(Entity, &GlobalTransform, &Interactable, &Visibility), With<Loose>>) {
+    let (UiMode::Play, true, Ok(cam)) = (*mode, crate::drive::on_foot(driving), cam.single()) else { return };
+    let (from, ahead) = (cam.translation(), cam.forward().as_vec3());
+    let near = things
+        .iter()
+        .filter(|t| t.3 != Visibility::Hidden)
+        .filter_map(|(e, at, it, _)| {
+            let c = at.translation() + Vec3::Y * 0.05;
+            let t = (c - from).dot(ahead);
+            let off = (c - from - ahead * t).length();
+            (t > 0.0 && c.distance(from) < 2.4 && off < 0.13).then_some((off, e, it, c))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, e, it, c)) = near
+        && colliders.within_reach(from, c, 0.2, e)
+    {
+        focus.target = Some((e, it.kind, it.label.clone()));
+        focus.at = Some(c);
+    }
+}
+
+/// A pack with nobody in it: its straps, which go round a chest in the file, hang against its back.
+/// (In the chest's space: centimetres, up along +X, out in front along +Y.)
+fn straps_down(pack: &Mesh) -> Mesh {
+    /// Where the bag stops and the straps start, how flat they fall, and how far their loops sag.
+    const BACK: f32 = -11.0;
+    const FLAT: f32 = 0.17;
+    const SAG: f32 = 9.0;
+    let mut m = pack.clone();
+    let Some(VertexAttributeValues::Float32x3(at)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return m };
+    let low = at.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+    let strap: Vec<bool> = at.iter().map(|p| p[1] > BACK).collect();
+    for p in at.iter_mut().filter(|p| p[1] > BACK) {
+        let out = p[1] - BACK;
+        p[0] = (p[0] - SAG * (out / 30.0).min(1.0)).max(low);
+        p[1] = BACK + out * FLAT;
+    }
+    if let Some(VertexAttributeValues::Float32x3(n)) = m.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
+        for (n, _) in n.iter_mut().zip(strap).filter(|s| s.1) {
+            *n = Vec3::new(n[0], n[1] / FLAT, n[2]).normalize_or(Vec3::Y).to_array();
+        }
+    }
+    m
+}
+
 /// The thing itself, or a duffel bag.
 fn show(
     mut commands: Commands,
     (lying, scavs, props, server): (Res<Lying>, Option<Res<crate::ai::ScavAssets>>, Option<Res<crate::street::Masonry>>, Res<AssetServer>),
-    (gltfs, meshes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>),
-    bags: Query<(Entity, &LootBox, Option<&Pack>, Option<&Shown>), (With<Dropped>, Or<(Changed<LootBox>, Without<Shown>)>)>,
+    (gltfs, meshes, mut shapes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>, ResMut<Assets<Mesh>>),
+    mut limp: Local<HashMap<AssetId<Mesh>, Handle<Mesh>>>,
+    bags: Query<(Entity, &LootBox, Option<&Pack>, Option<&Shown>, Has<Loose>), (Or<(With<Dropped>, With<Loose>)>, Or<(Changed<LootBox>, Without<Shown>)>)>,
 ) {
     if bags.is_empty() {
         return;
     }
-    let (Some(ground), Some(aid)) = (gltfs.get(&lying.0[0]), gltfs.get(&lying.0[1])) else { return };
-    for (e, b, pack, shown) in &bags {
+    let (Some(ground), Some(aid), Some(snacks), Some(finds)) = (gltfs.get(&lying.0[0]), gltfs.get(&lying.0[1]), gltfs.get(&lying.0[2]), gltfs.get(&lying.0[3])) else { return };
+    for (e, b, pack, shown, loose) in &bags {
+        if loose && b.grid.items.is_empty() {
+            continue;
+        }
         let want = look(b, pack);
         if shown.is_some_and(|s| s.0 == want) || (shown.is_some() && b.grid.items.is_empty()) {
             continue;
@@ -353,13 +547,24 @@ fn show(
                         },
                     };
                     let slump = if rotation == flat { 0.55 } else { 1.0 };
-                    (crate::ai::worn_parts(*id, g, &meshes, &server), Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
+                    let mut parts = crate::ai::worn_parts(*id, g, &meshes, &server);
+                    if id.def().cat == Category::Backpack {
+                        for (mesh, _) in &mut parts {
+                            if !limp.contains_key(&mesh.id()) {
+                                let Some(m) = shapes.get(&*mesh).map(straps_down) else { continue };
+                                limp.insert(mesh.id(), shapes.add(m));
+                            }
+                            *mesh = limp[&mesh.id()].clone();
+                        }
+                    }
+                    (parts, Transform { translation: Vec3::Y * y * slump, rotation, scale: Vec3::new(0.01, 0.01 * slump, 0.01) })
                 }
             }
             Look::Aid(name) => {
                 let Some((_, about, lift)) = b.grid.items.first().and_then(|p| small(p.item.id)) else { continue };
                 let turn = if about == Vec3::ZERO { Quat::IDENTITY } else { Quat::from_axis_angle(about, FRAC_PI_2) };
-                (named(AID, name, aid, &meshes, &server), Transform::from_xyz(0.0, lift, 0.0).with_rotation(turn))
+                let (file, g) = [(SNACKS, snacks), (FINDS, finds)].into_iter().find(|f| f.1.named_nodes.contains_key(*name)).unwrap_or((AID, aid));
+                (named(file, name, g, &meshes, &server), Transform::from_xyz(0.0, lift, 0.0).with_rotation(turn))
             }
             Look::Prop(name) => {
                 let Some(p) = props.as_ref().and_then(|p| p.0.props.get(name)) else { continue };
@@ -372,25 +577,32 @@ fn show(
         let (parts, lies) = if parts.is_empty() { duffel() } else { (parts, lies) };
         commands.entity(e).despawn_children().insert(Shown(want)).with_children(|c| {
             for (mesh, mat) in parts {
-                c.spawn((Mesh3d(mesh), MeshMaterial3d(mat), lies));
+                let mut p = c.spawn((Mesh3d(mesh), MeshMaterial3d(mat), lies));
+                if loose {
+                    // (There's one in every other room, and they're small.)
+                    p.insert((VisibilityRange { start_margin: 0.0..0.0, end_margin: 28.0..28.0, use_aabb: false }, NotShadowCaster));
+                }
             }
         });
     }
 }
 
 /// What it says when you look at it.
-fn name(mut bags: Query<(&LootBox, Option<&Pack>, Has<Yours>, &mut Interactable), (With<Dropped>, Changed<LootBox>)>) {
+fn name(mut bags: Query<(&LootBox, Option<&Pack>, Has<Yours>, &mut Interactable), (Or<(With<Dropped>, With<Loose>)>, Or<(Changed<LootBox>, Without<Shown>)>)>) {
     for (b, pack, yours, mut it) in &mut bags {
         (it.kind, it.label) = match (pack, &b.grid.items[..]) {
             (Some(p), _) => (Interact::Wear, format!("Put your {} back on", p.0.id.def().name.to_lowercase())),
             (_, [one]) if !yours => (Interact::Take, format!("Pick up {}", one.item.id.counted(one.item.count as u32))),
             (_, all) if yours => (Interact::Loot, format!("Get your gear back ({})", all.len())),
+            // (What's in it isn't known until it's opened, on a raid.)
+            (_, _) if b.name != LOOSE => (Interact::Loot, format!("Search {}", b.name.replacen("The ", "the ", 1).replacen("Body", "body", 1).replacen("Scav", "scav", 1))),
+            (_, []) => (Interact::Loot, "Search dropped items".into()),
             (_, all) => (Interact::Loot, format!("Pick up dropped items ({})", all.len())),
         };
     }
 }
 
-fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query<(), (With<Dropped>, Changed<LootBox>)>, all: Query<(Entity, &LootBox), (With<Dropped>, Without<Pack>)>) {
+fn clear_empty(mut commands: Commands, looting: Res<crate::Looting>, bags: Query<(), (With<Dropped>, Changed<LootBox>)>, all: Query<(Entity, &LootBox), (With<Dropped>, Without<Pack>, Without<crate::raid::RaidBag>)>) {
     // (Not from under your hands.)
     if bags.is_empty() && !looting.is_changed() {
         return;
@@ -473,6 +685,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_you_drop_falls_and_comes_to_rest() {
+        let to = Transform::from_xyz(3.0, 0.4, -2.0).with_rotation(Quat::from_rotation_y(1.1));
+        let at = |t: f32| Falling { from: Vec3::new(2.6, 1.5, -1.5), to, t }.now();
+        assert!(at(0.0).0.translation.distance(Vec3::new(2.6, 1.5, -1.5)) < 1e-4);
+        let (end, done) = at(1.0);
+        assert!(done && end.translation.distance(to.translation) < 1e-4 && end.rotation.angle_between(to.rotation) < 1e-2);
+        for k in 0..240 {
+            let (a, b) = (at(k as f32 / 240.0).0, at((k + 1) as f32 / 240.0).0);
+            assert!(a.translation.y > 0.399 && a.translation.distance(b.translation) < 0.03 && a.rotation.angle_between(b.rotation) < 0.05);
+        }
+    }
+
+    #[test]
     fn you_keep_the_pouch_and_nothing_else() {
         let mut inv = crate::level::kit(24);
         assert!(inv.pouch.insert(Item::new(ItemId::Medkit, 1)).is_none());
@@ -518,7 +743,7 @@ mod tests {
             let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
             String::from_utf8_lossy(&b[20..20 + n]).into_owned()
         };
-        let (bags, aid, worn) = (names(BAGS), names(AID), format!("{} {}", names("characters/worn.glb"), names("characters/gear.glb")));
+        let (bags, aid, worn) = (names(BAGS), names(AID) + &names(SNACKS) + &names(FINDS), format!("{} {}", names("characters/worn.glb"), names("characters/gear.glb")));
         let has = |text: &str, name: &str| assert!(text.contains(&format!("\"name\":\"{name}\"")), "no {name}");
         for name in ["Duffel", "RaidPack", "FieldRucksack"] {
             has(&bags, name);

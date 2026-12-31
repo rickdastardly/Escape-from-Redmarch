@@ -8,7 +8,7 @@ use crate::{
     fonts,
     health::Medic,
     items::{Category, Inventory, ItemId, Slot},
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
 };
 use bevy::prelude::*;
 
@@ -50,6 +50,7 @@ fn grenade(id: ItemId) -> bool {
 /// Whether something can go on a number.
 pub fn fits(id: ItemId) -> bool {
     match id.def().cat {
+        _ if id == ItemId::TripMine => true,
         Category::Medical => true,
         Category::Food => crate::inventory_ui::effects(id).is_some(),
         _ => grenade(id) || tool(id).is_some(),
@@ -74,7 +75,7 @@ fn press(
     mut notify: MessageWriter<Notify>,
 ) {
     let Some(k) = KEYS.iter().position(|a| binds.just_pressed(&keys, *a)) else { return };
-    let key = key_name(binds.key(KEYS[k]));
+    let key = binds.name(KEYS[k]);
     match *mode {
         UiMode::Inventory => {
             let Some(id) = ui.pointed(&inv) else { return };
@@ -108,7 +109,7 @@ fn press(
                 notify.write(Notify(format!("No {name} left")));
                 return;
             };
-            if id.def().cat == Category::Food {
+            if id.def().cat == Category::Food || (id == ItemId::TripMine && medic.job.is_none()) {
                 medic.request = Some((uid, None));
             } else if medic.job.take_if(|j| j.id == id).is_some() {
                 notify.write(Notify("Stopped".into()));
@@ -142,7 +143,7 @@ pub fn row(c: &mut ChildSpawnerCommands, quick: &Quick, inv: &Inventory, binds: 
                 if let Some(pic) = quick.0[k].and_then(crate::icons::icon) {
                     t.spawn((ImageNode { image: pic, color: Color::srgba(1.0, 1.0, 1.0, if have > 0 { 0.95 } else { 0.28 }), ..default() }, Node { max_width: px(36), max_height: px(36), ..default() }, Pickable::IGNORE));
                 }
-                t.spawn((Text::new(key_name(binds.key(KEYS[k]))), fonts::bold(10.0), TextColor(Color::srgb(0.80, 0.66, 0.36)), crate::hud::shadow(), Node { position_type: PositionType::Absolute, left: px(4), top: px(1), ..default() }, Pickable::IGNORE));
+                t.spawn((Text::new(binds.name(KEYS[k])), fonts::bold(10.0), TextColor(Color::srgb(0.80, 0.66, 0.36)), crate::hud::shadow(), Node { position_type: PositionType::Absolute, left: px(4), top: px(1), ..default() }, Pickable::IGNORE));
                 if have > 0 {
                     t.spawn((Text::new(have.to_string()), fonts::bold(11.0), TextColor(Color::srgb(0.93, 0.92, 0.88)), crate::hud::shadow(), Node { position_type: PositionType::Absolute, right: px(4), bottom: px(1), ..default() }, Pickable::IGNORE));
                 }
@@ -190,7 +191,7 @@ const PALE: Color = Color::srgb(0.93, 0.92, 0.88);
 
 fn setup(mut commands: Commands) {
     commands
-        .spawn((Strip, Node { position_type: PositionType::Absolute, bottom: px(18), width: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::FlexEnd, column_gap: px(4), ..default() }, Pickable::IGNORE, Visibility::Hidden))
+        .spawn((Strip, crate::quiet::Comes::Slots, Node { position_type: PositionType::Absolute, bottom: px(18), width: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::FlexEnd, column_gap: px(4), ..default() }, Pickable::IGNORE, Visibility::Hidden))
         .with_children(|p| {
             for k in 0..PLACES {
                 // Long guns need the width; a gap sets the ones you fill apart.
@@ -273,7 +274,7 @@ fn show(
             (Some(c), _) if c.0 >= GUNS.len() && has(c.0) > 0 && thing(c.0).and_then(tool).is_none() => (has(c.0).to_string(), PALE),
             (_, Some(k)) => {
                 let a = GUNS.get(k.0).map_or_else(|| KEYS[k.0 - GUNS.len()], |g| g.0);
-                (key_name(binds.key(a)).to_string(), if lit(k.0) { BRASS } else { PALE.with_alpha(0.55) })
+                (binds.name(a), if lit(k.0) { BRASS } else { PALE.with_alpha(0.55) })
             }
             _ => (String::new(), PALE),
         };

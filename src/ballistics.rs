@@ -5,6 +5,7 @@
 //! `round` is the table of what each cartridge does. Guns only add their barrel (muzzle speed).
 
 use crate::{
+    ground::Ground,
     WorldRng,
     audio::{Sfx, SfxKind},
     health::Part,
@@ -56,13 +57,29 @@ pub fn round(id: ItemId) -> Round {
         ItemId::Ammo12g => Round { pellets: 8, ..r(400.0, 0.006, 21.0, 6.0, 4.0) },
         ItemId::Ammo12gSlug => Round { kick: 1.1, ..r(430.0, 0.0032, 105.0, 20.0, 24.0) },
         ItemId::Ammo9x18 => r(315.0, 0.0016, 27.0, 10.0, 8.0),
+        // Lighter and harder, or softer and nastier.
+        ItemId::Ammo556Ap => Round { kick: 1.04, ..r(940.0, 0.0010, 36.0, 48.0, 36.0) },
+        ItemId::Ammo556Hp => r(880.0, 0.0011, 56.0, 18.0, 15.0),
+        ItemId::Ammo762x51Ap => Round { kick: 1.06, ..r(850.0, 0.0008, 62.0, 60.0, 62.0) },
+        // The old full-length ones.
+        ItemId::Ammo54R => r(830.0, 0.0008, 72.0, 45.0, 46.0),
+        ItemId::Ammo54RAp => Round { kick: 1.05, ..r(845.0, 0.00075, 66.0, 62.0, 62.0) },
+        ItemId::Ammo792 => r(760.0, 0.00075, 74.0, 46.0, 45.0),
+        ItemId::Ammo3006 => r(850.0, 0.0008, 73.0, 45.0, 46.0),
+        ItemId::Ammo46 => r(680.0, 0.0014, 29.0, 38.0, 20.0),
+        ItemId::Ammo762x25 => r(470.0, 0.0017, 32.0, 23.0, 15.0),
+        ItemId::Ammo44 => Round { kick: 1.05, ..r(410.0, 0.0016, 68.0, 24.0, 18.0) },
+        ItemId::Ammo45Ap => r(290.0, 0.0013, 36.0, 28.0, 16.0),
+        ItemId::Ammo9Ap => Round { kick: 1.05, ..r(400.0, 0.0015, 26.0, 29.0, 17.0) },
+        ItemId::Ammo9Hp => r(340.0, 0.0017, 45.0, 7.0, 7.0),
+        ItemId::Ammo12gFlechette => Round { pellets: 8, ..r(420.0, 0.0042, 16.0, 26.0, 9.0) },
         // 9x19 and anything unlisted.
         _ => r(355.0, 0.0015, 31.0, 17.0, 11.0),
     }
 }
 
 /// One step of flight: gravity and air.
-fn step(pos: &mut Vec3, vel: &mut Vec3, drag: f32, dt: f32) {
+pub fn step(pos: &mut Vec3, vel: &mut Vec3, drag: f32, dt: f32) {
     let v = vel.length();
     *vel += (Vec3::NEG_Y * GRAVITY - *vel * v * drag) * dt;
     *pos += *vel * dt;
@@ -140,8 +157,10 @@ pub struct Streak {
 }
 
 /// What a solid thing is made of, as far as a bullet's concerned.
-pub fn substance(kind: Option<ColKind>) -> Surface {
+/// Steel's told by what it was painted with (ground.rs): cars, drums, gates, plated walls.
+pub fn substance(kind: Option<ColKind>, made: Option<Ground>) -> Surface {
     match kind {
+        _ if made == Some(Ground::Metal) => Surface::Metal,
         Some(ColKind::Tree | ColKind::Structure | ColKind::Prop) => Surface::Wood,
         _ => Surface::Stone,
     }
@@ -221,9 +240,9 @@ fn fly(
                     if s.dead || Some(se) == b.owner || from == Some(s.side) || b.by_player && s.side == crate::factions::Side::Yours {
                         continue;
                     }
-                    if let Some((t, head)) = ray_body(a, dir, tr.translation, tr.translation + s.skull, 0.3) {
+                    if let Some((t, head)) = ray_body(a, dir, tr.translation + s.tail, tr.translation + s.skull, if s.tail == Vec3::ZERO { 0.3 } else { 0.2 }) {
                         if t <= len && t < wall_d && victim.is_none_or(|v| t < v.0) {
-                            victim = Some((t, Some(se), part_hit(a + dir * t, dir, tr, s.skull.y + 0.12, head)));
+                            victim = Some((t, Some(se), if s.tail == Vec3::ZERO { part_hit(a + dir * t, dir, tr, s.skull.y + 0.12, head) } else { part_lying(a + dir * t - tr.translation, tr.rotation, s.tail, s.skull, head) }));
                         }
                     }
                 }
@@ -292,7 +311,7 @@ fn fly(
             }
             // Walls and the ground.
             let hit = match (wall, ground) {
-                (Some(w), g) if g.as_ref().is_none_or(|g| w.dist <= g.0) => Some((w.dist, w.normal, substance(w.kind), w.thick, w.kind)),
+                (Some(w), g) if g.as_ref().is_none_or(|g| w.dist <= g.0) => Some((w.dist, w.normal, substance(w.kind, w.entity.and_then(|e| colliders.made_of(e))), w.thick, w.kind)),
                 (_, Some((d, n))) => Some((d, n, Surface::Dirt, f32::MAX, None)),
                 _ => None,
             };
@@ -305,8 +324,8 @@ fn fly(
             spawn_impact(&mut commands, &fx, at, n, what, rng);
             marks.write(Struck { at, dir, normal: n, surface: what, kind });
             sfx.write(Sfx { kind: SfxKind::Hit(what), at: Some(at) });
-            // Through: thin wood costs speed, thick wood stops it.
-            if matches!(what, Surface::Wood) {
+            // Through: thin wood costs speed, thick wood stops it. (Sheet steel counts as wood.)
+            if substance(kind, None) == Surface::Wood {
                 let reach = b.round.wood * 0.01 * b.punch();
                 if thick < reach {
                     let keep = (1.0 - thick / reach).sqrt() * 0.95;
@@ -321,7 +340,7 @@ fn fly(
             }
             // A shallow strike on stone or hard ground skips off.
             let graze = -dir.dot(n);
-            let skips = matches!(what, Surface::Stone) && graze < 0.28 || matches!(what, Surface::Dirt) && graze < 0.12;
+            let skips = matches!(what, Surface::Stone | Surface::Metal) && graze < 0.28 || matches!(what, Surface::Dirt) && graze < 0.12;
             if skips && b.round.pellets == 1 && rng.random::<f32>() < 0.55 {
                 b.vel = (dir + n * 2.0 * graze + n * rng.random_range(0.0..0.12)).normalize() * v.length() * 0.45;
                 b.pos = at + n * 0.03;
@@ -353,8 +372,17 @@ fn thickness(tip: Vec3, dir: Vec3, len: f32, eye: Vec3) -> f32 {
     ((0.002 + near.distance(eye) * 0.0018) / 0.018).clamp(0.12, 12.0)
 }
 
+/// The part of a body lying down, from `tail` to `skull`, that a bullet struck.
+pub fn part_lying(at: Vec3, facing: Quat, tail: Vec3, skull: Vec3, head: bool) -> Part {
+    if head {
+        return Part::Head;
+    }
+    let body = skull - tail;
+    Part::at(((at - tail).dot(body) / body.length_squared()).clamp(0.0, 0.86), (facing.inverse() * (at - tail.lerp(skull, 0.5))).x)
+}
+
 /// The part of a standing body a bullet struck, from where it met the capsule round it.
-fn part_hit(at: Vec3, dir: Vec3, body: &Transform, tall: f32, head: bool) -> Part {
+pub fn part_hit(at: Vec3, dir: Vec3, body: &Transform, tall: f32, head: bool) -> Part {
     if head {
         return Part::Head;
     }

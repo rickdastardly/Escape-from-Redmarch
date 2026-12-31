@@ -115,7 +115,7 @@ impl Skill {
     /// The mastery of a gun.
     pub fn of(gun: HandKind) -> Option<Skill> {
         // (Guns made of another's parts go by what you know of that one.)
-        let gun = match gun {
+        let gun = match gun.like() {
             HandKind::Rpk74 => HandKind::Ak74m,
             HandKind::Vityaz | HandKind::Mp5 | HandKind::Sterling => HandKind::Aks74u,
             HandKind::M4 | HandKind::L85 => HandKind::Ak74m,
@@ -712,7 +712,7 @@ fn learn(
 fn apply(skills: Res<Skills>, mut ties: ResMut<Ties>, hands: Res<Hands>, mut players: Query<&mut Player>, mut inv: ResMut<Inventory>, mut body: ResMut<Body>, mut last: Local<Option<Knack>>) {
     // The inventory is only touched when something changed, so it doesn't redraw every frame.
     let worn = || inv.slots.iter().flatten().map(|i| i.weight()).sum::<f32>() + inv.rig.as_ref().map_or(0.0, |(r, _)| r.id.weight()) + inv.backpack.as_ref().map_or(0.0, |(b, _)| b.id.weight());
-    let back = STRENGTH * skills.rank(Strength) as f32 + if skills.topped(Strength) { worn() } else { 0.0 };
+    let back = STRENGTH * skills.rank(Strength) as f32 + if skills.topped(Strength) { worn() } else { 0.0 } + body.lifts();
     if (inv.back - back).abs() > 0.01 {
         inv.back = back;
     }

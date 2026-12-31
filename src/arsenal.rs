@@ -7,6 +7,7 @@
 
 use crate::weapons::HandKind;
 use bevy::prelude::*;
+use std::sync::LazyLock;
 
 pub struct GunModel {
     pub kind: HandKind,
@@ -20,7 +21,7 @@ pub struct GunModel {
     pub lift: f32,
 }
 
-pub const MODELS: &[GunModel] = &[
+const MODELS: &[GunModel] = &[
     // FJH, "AK-74M Assault Rifle" (CC-BY-4.0).
     GunModel { kind: HandKind::Ak74m, path: "guns/ak74m.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.6525), lift: 1.9 },
     // SpatialNeglect, "AKS-74U" (CC-BY-4.0): the sight line runs through the OKP-7's reticle.
@@ -39,13 +40,8 @@ pub const MODELS: &[GunModel] = &[
     GunModel { kind: HandKind::Saiga12, path: "guns/saiga12.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.633), lift: 1.8 },
     GunModel { kind: HandKind::Vityaz, path: "guns/vityaz.glb", sight: 0.081, muzzle: Vec3::new(0.0, 0.035, -0.497), lift: 1.9 },
     GunModel { kind: HandKind::Stechkin, path: "guns/stechkin.glb", sight: 0.0315, muzzle: Vec3::new(0.0, 0.0165, -0.1535), lift: 1.3 },
-    // Made here from their measurements, by tools/build_west.py.
-    GunModel { kind: HandKind::M4, path: "guns/m4.glb", sight: 0.103, muzzle: Vec3::new(0.0, 0.037, -0.5745), lift: 1.5 },
+    // Made here from its measurements, by tools/build_west.py.
     GunModel { kind: HandKind::L85, path: "guns/l85.glb", sight: 0.110, muzzle: Vec3::new(0.0, 0.042, -0.440), lift: 1.5 },
-    GunModel { kind: HandKind::No4, path: "guns/no4.glb", sight: 0.080, muzzle: Vec3::new(0.0, 0.044, -0.712), lift: 1.5 },
-    GunModel { kind: HandKind::Mp5, path: "guns/mp5.glb", sight: 0.078, muzzle: Vec3::new(0.0, 0.030, -0.356), lift: 1.5 },
-    GunModel { kind: HandKind::Sterling, path: "guns/sterling.glb", sight: 0.0715, muzzle: Vec3::new(0.0, 0.031, -0.3365), lift: 1.5 },
-    GunModel { kind: HandKind::M1911, path: "guns/m1911.glb", sight: 0.0415, muzzle: Vec3::new(0.0, 0.024, -0.1745), lift: 1.4 },
 ];
 
 /// Where the AKM kit's grip sits in the rifle view model (kit space, pushed back by
@@ -57,8 +53,14 @@ pub const PISTOL_GRIP: Vec3 = Vec3::new(0.0, -0.0325, -0.132);
 const RIFLE_EYE_TO_GRIP: f32 = 0.339;
 const PISTOL_EYE_TO_GRIP: f32 = 0.412;
 
+/// Those, and the ones in armoury.rs.
+pub fn models() -> &'static [GunModel] {
+    static ALL: LazyLock<Vec<GunModel>> = LazyLock::new(|| MODELS.iter().map(|m| GunModel { ..*m }).chain(crate::armoury::models()).collect());
+    &ALL
+}
+
 pub fn model(kind: HandKind) -> Option<&'static GunModel> {
-    MODELS.iter().find(|m| m.kind == kind)
+    models().iter().find(|m| m.kind == kind)
 }
 
 impl GunModel {
@@ -77,8 +79,9 @@ impl GunModel {
         let grip = self.grip();
         let reach = match self.kind {
             k if k.is_handgun() => PISTOL_EYE_TO_GRIP,
+            k if let Some(g) = crate::armoury::of(k) => g.eye,
             // Its sight is a ring at the back of the receiver, to look through, not over.
-            HandKind::Slr | HandKind::M4 | HandKind::L85 | HandKind::No4 | HandKind::Mp5 | HandKind::Sterling => 0.225,
+            HandKind::Slr | HandKind::L85 => 0.225,
             _ => RIFLE_EYE_TO_GRIP,
         };
         Transform::from_xyz(0.0, -(grip.y + self.sight), -reach - grip.z)
@@ -91,7 +94,7 @@ mod tests {
 
     #[test]
     fn aiming_puts_the_sight_line_on_the_eye() {
-        for m in MODELS {
+        for m in models() {
             let ads = m.ads_pose();
             let sight = ads.translation + m.grip() + Vec3::Y * m.sight;
             assert!(sight.y.abs() < 1e-5, "{:?}", m.kind);

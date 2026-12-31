@@ -328,8 +328,12 @@ struct Pin(usize);
 #[derive(Component)]
 struct Lead;
 
-const ROW: f32 = 54.0;
-const ROW_GAP: f32 = 6.0;
+/// How high each row is and the gap under it: a rifle has more places than would fit at full size.
+fn rows(n: usize) -> (f32, f32) {
+    // (The whole screen is 900 high.)
+    let each = ((900.0 - TOP - 30.0) / n.max(1) as f32).min(60.0);
+    (each * 0.9, each * 0.1)
+}
 const TOP: f32 = 150.0;
 const LEFT: f32 = 44.0;
 const WIDE: f32 = 300.0;
@@ -367,7 +371,8 @@ fn pins(
         v.set_if_neq(Visibility::Hidden);
         return;
     };
-    let from = Vec2::new(LEFT + WIDE, TOP + sel as f32 * (ROW + ROW_GAP) + ROW * 0.5);
+    let (row, gap) = rows(list.len());
+    let from = Vec2::new(LEFT + WIDE, TOP + sel as f32 * (row + gap) + row * 0.5);
     let d = to - from;
     let long = (d.length() - PIN * 0.5).max(0.0);
     let mid = from + d.normalize_or_zero() * long * 0.5;
@@ -534,14 +539,15 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                 c.spawn((BuildNote, Text::new(BUILDS), font(13.0), TextColor(MUTED), Pickable::IGNORE));
             });
             // Slots, down the left.
-            p.spawn(abs(Node { left: px(LEFT), top: px(TOP), width: px(WIDE), flex_direction: FlexDirection::Column, row_gap: px(ROW_GAP), ..default() })).with_children(|c| {
+            let (row, gap) = rows(list.len());
+            p.spawn(abs(Node { left: px(LEFT), top: px(TOP), width: px(WIDE), flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() })).with_children(|c| {
                 for (i, s) in list.iter().enumerate() {
                     let on = in_slot(it, i);
                     let locked = s.needs.filter(|n| !it.mods.contains(n));
                     let chosen = i == sel;
                     c.spawn((
                         SlotButton(i),
-                        Node { height: px(ROW), align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(5), px(4)), border: UiRect { left: px(3), ..UiRect::all(px(1)) }, ..default() },
+                        Node { height: px(row), align_items: AlignItems::Center, column_gap: px(12), padding: UiRect::axes(px(5), px(2)), border: UiRect { left: px(3), ..UiRect::all(px(1)) }, ..default() },
                         BackgroundColor(if chosen { Color::srgba(0.17, 0.155, 0.11, 0.95) } else { PANEL }),
                         BorderColor::all(if chosen { ACCENT } else { EDGE }),
                     ))
@@ -551,15 +557,16 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                         }
                     })
                     .with_children(|r| {
-                        icon_box(r, on, 46.0, false);
-                        r.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(1), ..default() }, Pickable::IGNORE)).with_children(|t| {
-                            t.spawn((Text::new(s.label.to_uppercase()), font(11.0), TextColor(MUTED), Pickable::IGNORE));
+                        // What it left the factory with has no picture of its own: a faint one of what could go there.
+                        icon_box(r, on.or_else(|| s.takes.first().copied()), row - 8.0, on.is_none());
+                        r.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(0), ..default() }, Pickable::IGNORE)).with_children(|t| {
+                            t.spawn((Text::new(s.label.to_uppercase()), font(if row < 48.0 { 10.0 } else { 11.0 }), TextColor(MUTED), Pickable::IGNORE));
                             let (name, col) = match (on, locked) {
                                 (Some(p), _) => (p.def().name.to_string(), TEXT),
                                 (None, Some(n)) => (format!("needs a {}", n.def().name.to_lowercase()), MUTED.with_alpha(0.7)),
                                 (None, None) => (s.factory.to_string(), TEXT.with_alpha(0.65)),
                             };
-                            t.spawn((Text::new(name), font(15.0), TextColor(col), Pickable::IGNORE));
+                            t.spawn((Text::new(name), font(if row < 48.0 { 13.5 } else { 15.0 }), TextColor(col), Pickable::IGNORE));
                         });
                     });
                 }
@@ -586,9 +593,9 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
             // Parts for the chosen slot, along the bottom.
             let Some(s) = list.get(sel) else { return };
             let on = in_slot(it, sel);
-            p.spawn((abs(Node { bottom: px(34), left: px(0), width: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(10), ..default() }), Pickable::IGNORE)).with_children(|c| {
+            p.spawn((abs(Node { bottom: px(34), left: px(LEFT + WIDE + 16.0), right: px(LEFT), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(10), ..default() }), Pickable::IGNORE)).with_children(|c| {
                 c.spawn((Text::new(s.label.to_uppercase()), crate::fonts::title(20.0), TextColor(ACCENT), Pickable::IGNORE));
-                c.spawn((Node { column_gap: px(8), ..default() }, Pickable::IGNORE)).with_children(|r| {
+                c.spawn((Node { column_gap: px(8), row_gap: px(8), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..default() }, Pickable::IGNORE)).with_children(|r| {
                     for part in std::iter::once(None).chain(s.takes.iter().map(|p| Some(*p))) {
                         // (The magazine it was made with is a thing you have or haven't, like the rest.)
                         let mag = is_magazine(s);
@@ -629,7 +636,7 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                         });
                     }
                 });
-                c.spawn((Text::new(format!("Drag to turn the gun   |   wheel to look closer   |   click a part to fit it   |   {} or Esc closes", crate::settings::key_name(binds.key(Action::ModRifle)))), font(12.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
+                c.spawn((Text::new(format!("Drag to turn the gun   |   wheel to look closer   |   click a part to fit it   |   {} or Esc closes", binds.name(Action::ModRifle))), font(12.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
             });
         })
         .id();
