@@ -345,6 +345,12 @@ fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: R
             keys.release(k);
         }
         if let Some(k) = want {
+            // (Some magazines to choose from.)
+            if let (KeyCode::KeyR, Some(m)) = (k, inv.hand_item().and_then(crate::mags::fitted)) {
+                for n in [30, 30, 17, 6] {
+                    let _ = inv.add(Item::loaded(m, n.min(crate::mags::holds(m).unwrap_or(1))));
+                }
+            }
             if k == KeyCode::KeyN {
                 inv.slots[crate::items::Slot::Eyes.idx()] = Some(Item::new(crate::items::ItemId::NightGoggles, 1));
             }

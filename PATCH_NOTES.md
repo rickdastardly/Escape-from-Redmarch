@@ -28,6 +28,18 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Your own keys are safe.** Anything you'd changed stays where you put it.
 - **Two keys at once.** Any action can go on Alt, Shift or Ctrl with another key, in Settings, Controls.
 
+**Handling**
+
+- **Hold R and choose the magazine.** The ones you carry come up on the right. The wheel picks, letting go loads it. A tap still takes the fullest to hand, and a second tap still drops the old one.
+- **Lean bit by bit.** Alt+A and Alt+D ease you round a corner as far as you like and you stay there. Q, E or a run brings you back.
+- **Sights with two powers.** With your eye to the 3.4x, 6x or 8x scope, hold Alt and turn the wheel for low or high.
+- **Scopes point where they say.** On most screens the round picture was the wrong size and off to one side, so the red chevron wasn't where your bullets went. It is now.
+- **Check the fire mode** with Alt+B. Ctrl+T goes between light, laser and both, on a gun that has the two.
+
+**Health**
+
+- **The health screen's been redrawn.** A bone grey figure that only colours where you're hurt. Small dark boxes round it with a bar, the number in it, and signs for bleeding and breaks. Health, blood, hydration and energy run along the bottom.
+
 **It's quiet out there**
 
 - **The wind that never stopped has stopped.** Two loops ran behind everything, one all the time and one all night. Both are gone. On a calm day you hear your own boots, a crow now and then, and whoever's coming. When it really blows, you hear it gust.

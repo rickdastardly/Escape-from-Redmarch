@@ -331,6 +331,12 @@ pub struct Hands {
     pub throwing: bool,
     /// The weapon light or laser is switched on.
     pub light: bool,
+    /// Which of them, on a gun with both: both, the light, the laser.
+    pub beam: u8,
+    /// The reload key held to choose a magazine (mag_pick.rs).
+    pub pick: Option<crate::mag_pick::Pick>,
+    /// A sight with two powers is on its low one.
+    pub low: bool,
     /// How much the sight on the gun held magnifies.
     pub zoom: f32,
     /// An upright grip is fitted: how far the hand round it is from where that was posed.
@@ -369,6 +375,16 @@ impl Hands {
         self.check = None;
         self.chamber = None;
         self.seat = None;
+        self.pick = None;
+    }
+
+    /// Whether the light's lit, on a gun with or without a laser too.
+    pub fn lamp(&self, laser: bool) -> bool {
+        self.light && !(laser && self.beam == 2)
+    }
+    /// And the laser, with or without a light.
+    pub fn dot(&self, lamp: bool) -> bool {
+        self.light && !(lamp && self.beam == 1)
     }
 
     /// Looking through a magnifying sight: the picture fills the screen (optics.rs).
@@ -390,7 +406,7 @@ fn default_zero(kind: HandKind) -> usize {
 
 impl Default for Hands {
     fn default() -> Self {
-        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, fault: default(), barrels: default(), blind: Vec2::ZERO, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, zoom: 1.0, fist: None, small: default() }
+        Self { kind: HandKind::Empty, auto: true, ads: 0.0, cooldown: 0.0, reload: None, swing: None, vary: 0.0, kick: 0.0, rig: default(), raise: 0.0, away: None, bite: false, flash: 0.0, force_ads: false, sights_on: false, new_mag: None, thumb: None, dry: false, reload_total: 1.0, shells: 1.0, point: Vec2::ZERO, string: 0, run: 0.0, wall: 0.0, aiming: false, jam: false, fault: default(), barrels: default(), blind: Vec2::ZERO, clear: None, check: None, chamber: None, seat: None, fast: false, inspect: None, turned: (0.0, 0.0), known: 0.0, seen: 0.0, zero: 0, next_round: None, next_mag: None, busy: 0.0, throwing: false, light: false, beam: 0, pick: None, low: false, zoom: 1.0, fist: None, small: default() }
     }
 }
 
@@ -802,9 +818,11 @@ fn sync_hands(mut hands: ResMut<Hands>, inv: Res<Inventory>, mut vms: Query<(&Vi
         hands.jam = false;
         hands.next_round = None;
         hands.zero = default_zero(kind);
+        (hands.low, hands.pick) = (false, None);
     }
     hands.fist = inv.hand_item().and_then(crate::guns::fist);
-    hands.zoom = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
+    let glass = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
+    hands.zoom = crate::optics::low_power(glass).filter(|_| hands.low).unwrap_or(glass);
     let seen = !hands.scoped();
     // One thing in your hands at a time: the new one comes up once the old one's gone.
     let shown = hands.away.map_or(kind, |(k, _)| k);
@@ -1018,7 +1036,7 @@ fn barrel(muzzle: Vec3, to: Vec3, sight: Quat, up: f32) -> Quat {
 pub(crate) fn aim_and_fire(
     mut commands: Commands,
     time: Res<Time>,
-    (mouse, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
+    (mouse, keys, scroll): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>, Res<bevy::input::mouse::AccumulatedMouseScroll>),
     mut hands: ResMut<Hands>,
     (mut inv, body, vitals): (ResMut<Inventory>, Res<Body>, Res<Vitals>),
     mut players: Query<&mut Player>,
@@ -1043,7 +1061,20 @@ pub(crate) fn aim_and_fire(
         None => hands.raise = (hands.raise + dt / draw_secs(kind, stats.as_ref())).min(1.0),
     }
     let free = crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing && hands.busy < 0.3 && hands.blind.length() < 0.1;
-    if mouse.just_pressed(MouseButton::Right) {
+    // A sight with two powers goes between them on the right button with the breath key held, or on the
+    // wheel once your eye's to it.
+    let glass = inv.hand_item().map_or(1.0, |i| crate::guns::fit(i).zoom);
+    let turning = crate::optics::low_power(glass).is_some() && binds.pressed(&keys, Action::Breath) && hands.ads > 0.5;
+    let click = turning && settings.toggle_aim && mouse.just_pressed(MouseButton::Right);
+    if click || turning && scroll.delta.y != 0.0 {
+        let low = if click { !hands.low } else { scroll.delta.y < 0.0 };
+        if low != hands.low {
+            hands.low = low;
+            sfx.write(Sfx { kind: SfxKind::Click, at: None });
+        }
+    }
+    player.wheel_taken = turning || hands.pick.is_some();
+    if mouse.just_pressed(MouseButton::Right) && !click {
         hands.sights_on = !hands.sights_on;
     }
     if !settings.toggle_aim || !kind.is_gun() || player.sprinting || hands.reload.is_some() {
@@ -1085,6 +1116,10 @@ pub(crate) fn aim_and_fire(
     if binds.just_pressed(&keys, Action::FireMode) && stats.auto {
         hands.auto = !hands.auto; // (The thumb that does it, and the click, are in asides.rs.)
         notify.write(Notify(if hands.auto { "Fire mode: auto".into() } else { "Fire mode: single".into() }));
+    }
+    if binds.just_pressed(&keys, Action::CheckMode) {
+        sfx.write(Sfx { kind: SfxKind::Click, at: None });
+        notify.write(Notify(format!("Fire mode: {}", if kind.pump() { "pump" } else if kind.bolt() { "bolt" } else if kind.breaks() { "break" } else if stats.auto && hands.auto { "auto" } else { "single" })));
     }
     for (a, d) in [(Action::ZeroUp, 1i32), (Action::ZeroDown, -1)] {
         if binds.just_pressed(&keys, a) && stats.zeros.len() > 1 {
@@ -1206,6 +1241,7 @@ pub(crate) fn aim_and_fire(
     }
     // (Nor while you're looking over your shoulder with the gun hanging low.)
     if hands.busy > 0.3 || player.glance.abs().max_element() > 0.4 {
+        hands.pick = None;
         return;
     }
     // Looking it over, until you want it for something else.
@@ -1219,8 +1255,20 @@ pub(crate) fn aim_and_fire(
         hands.inspect = Some(0.0);
     }
     let work = binds.just_pressed(&keys, Action::CheckMag);
+    // The reload key loads the best to hand when it's let go. Held, it's a list and the wheel goes down it.
+    use crate::mag_pick::{self, Says};
+    let mut tapped = binds.just_pressed(&keys, Action::Reload);
+    if !tube && !hands.jam && (tapped || hands.pick.is_some()) {
+        let list: Vec<u32> = mag_pick::list(&inv, &held).iter().map(|m| m.0.uid).collect();
+        match mag_pick::step(&mut hands.pick, tapped, binds.pressed(&keys, Action::Reload), scroll.delta.y, dt, list.len()) {
+            Says::Nothing => tapped = false,
+            Says::Choosing => return,
+            Says::Best => tapped = true,
+            Says::This(i) => (tapped, hands.next_mag) = (false, Some(list[i])),
+        }
+    }
     let asked = hands.next_mag.take().filter(|m| inv.find(*m).is_some_and(|i| mags::goes_in(held.id, i.id)));
-    let want_reload = binds.just_pressed(&keys, Action::Reload) || asked.is_some() || hands.next_round.is_some_and(|r| held.round() != Some(r) || held.loaded < cap);
+    let want_reload = tapped || asked.is_some() || hands.next_round.is_some_and(|r| held.round() != Some(r) || held.loaded < cap);
     if hands.jam && (work || want_reload) {
         hands.reload_total = hands.fault.secs() * body.clumsy() * player.knack.clear;
         hands.clear = Some(hands.reload_total);

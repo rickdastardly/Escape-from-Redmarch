@@ -68,10 +68,12 @@ It fetches the rest of the game and puts it in your menu.
 | C, X | Crouch (hold and roll the wheel to choose how low), lie down |
 | Mouse wheel, Caps Lock | How fast and how quietly you walk; silent or loud at a tap |
 | Q, E | Lean |
+| Alt+A, Alt+D | Lean bit by bit, and stay there |
 | Left / right / middle mouse | Fire or swing / aim down sights / look around (hold) |
-| Alt, aiming | Hold your breath |
+| Alt, aiming | Hold your breath (with the wheel, a sight's low or high power) |
 | Alt+W | Fire blind, over what you're behind (lean for the side) |
-| R, B | Reload, fire mode |
+| R, B | Reload (hold and roll the wheel to choose the magazine), fire mode |
+| Alt+B, Ctrl+T | Check the fire mode; light, laser or both |
 | Alt+T, Shift+T | Check the magazine or clear a jam, check the chamber |
 | T, L | Weapon light or laser, look over your gun |
 | 1 / 2 / 3 | Sidearm, gun on your sling, gun on your back |
