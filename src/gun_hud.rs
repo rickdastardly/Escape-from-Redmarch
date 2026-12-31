@@ -10,7 +10,7 @@ use crate::{
     hud::shadow,
     items::{Inventory, Item},
     player::Player,
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     weapons::{HandKind, Hands},
 };
 use bevy::prelude::*;
@@ -149,7 +149,7 @@ fn stays_open(k: HandKind) -> bool {
 }
 
 /// What the line at the bottom says, if anything.
-fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> &'static str) -> Option<(String, Color)> {
+fn note(h: &Hands, it: &Item, cap: u16, steady: bool, key: impl Fn(Action) -> String) -> Option<(String, Color)> {
     let round = it.round().map_or("round", |r| r.def().short);
     let shells = h.kind.loose();
     let busy = match doing(h).0 {
@@ -218,7 +218,7 @@ fn show(
     let (busy, u) = doing(&hands);
     let left = it.loaded as f32 / cap.unwrap_or(1).max(1) as f32;
     let auto = crate::weapons::can_auto(it.id) && hands.auto;
-    let line = cap.and_then(|c| note(&hands, it, c, you.is_some_and(|p| p.rest > 0.3), |a| key_name(binds.key(a))));
+    let line = cap.and_then(|c| note(&hands, it, c, you.is_some_and(|p| p.rest > 0.3), |a| binds.name(a)));
 
     // (A steady rest and a hot barrel aren't worth bringing it up for.)
     quiet.gun_talks = hands.jam || hands.known > 0.0 || hands.seen > 0.0 || line.as_ref().is_some_and(|l| l.1 == RED) || !matches!(busy, Doing::Nothing);
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn it_says_what_matters_most() {
-        let key = |a: Action| if a == Action::Reload { "R" } else { "T" };
+        let key = |a: Action| if a == Action::Reload { "R".to_string() } else { "T".into() };
         let mut h = Hands { kind: HandKind::Rifle, ..default() };
         let mut ak = Item::loaded(crate::items::ItemId::Rifle, 20);
         assert_eq!(note(&h, &ak, 30, false, key), None);

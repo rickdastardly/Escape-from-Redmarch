@@ -11,7 +11,7 @@ use crate::{
     UiMode, fonts,
     hud::font,
     player::Player,
-    settings::{Action, Binds, DisplayMode, KEYS, PRESETS, RESOLUTIONS, Settings, key_name},
+    settings::{Action, Binds, DisplayMode, KEYS, PRESETS, RESOLUTIONS, Settings},
 };
 use bevy::{prelude::*, text::LetterSpacing};
 
@@ -277,14 +277,14 @@ pub(crate) const TIPS: [&str; 56] = [
     "Eating and drinking take both your hands for a moment. Do it somewhere quiet.",
     "Aim over a sill, a wall or sandbags and the gun rests on it. It barely moves when you fire.",
     "Lean with Q and E. A scav can only shoot what's sticking out.",
-    "Hold Alt to look over your shoulder without turning round, or turning your gun.",
+    "Hold the middle mouse button to look over your shoulder without turning round, or turning your gun.",
     "Heavy bleeding kills in a minute or two. Keep a tourniquet where you can reach it.",
     "A broken leg won't carry you far. Splint it, or take painkillers and run.",
     "Bullets drop. At 200 metres, aim a little high, or set the sights with Page Up.",
-    "A worn gun jams. T clears it; a workbench makes it good again.",
+    "A worn gun jams. Alt and T clears it; a workbench makes it good again.",
     "Thin wood stops nobody's bullets, yours or theirs. Brick does.",
     "A suppressor hides your flash and halves how far you're heard.",
-    "Hold Shift while aiming to hold your breath. Your arms tire, so don't wait too long.",
+    "Hold Alt while aiming to hold your breath. Your arms tire, so don't wait too long.",
     "The mouse wheel sets your walking pace. Slow is quiet.",
     "Weapon lights help you see. They help scavs see you, too.",
     "Shots carry. Every scav nearby will come looking.",
@@ -298,7 +298,7 @@ pub(crate) const TIPS: [&str; 56] = [
     "Chop trees with the hatchet and break rocks with the pickaxe. Every base starts there.",
     "Scavs have to reload too. Count their shots.",
     "F5 saves your game and F9 loads it.",
-    "Pick fibre plants with E. Crafting needs more of it than you think.",
+    "Pick fibre plants with F. Crafting needs more of it than you think.",
     "Redmarch has twelve territories. The Respite lies beyond the last.",
     "Friendly survivors won't shoot first. Scavs will.",
     "Search every container. Some hide things in the second look.",
@@ -377,14 +377,18 @@ fn rebind_key(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, mut binds
         return;
     }
     if keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace) {
-        binds.set(a, crate::settings::NONE);
+        binds.set(a, crate::settings::NONE, crate::settings::Also::Nothing);
         settings.save(&binds);
         menu.rebinding = None;
         menu.dirty = true;
         return;
     }
-    if let Some(k) = keys.get_just_pressed().find(|k| KEYS.iter().any(|(c, _)| c == *k)) {
-        binds.set(a, *k);
+    use crate::settings::Also;
+    // (Alt, Shift and Ctrl wait to see if there's a key coming with them, and are the key themselves if they're let go.)
+    let alone = keys.get_just_released().find(|k| Also::is(**k)).map(|k| (*k, Also::Nothing));
+    let key = keys.get_just_pressed().find(|k| !Also::is(**k)).map(|k| (*k, Also::now(&keys)));
+    if let Some((k, w)) = key.or(alone).filter(|(k, _)| KEYS.iter().any(|(c, _)| c == k)) {
+        binds.set(a, k, w);
         settings.save(&binds);
         menu.rebinding = None;
         menu.dirty = true;
@@ -1112,7 +1116,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, &scrolls, &art, (&sheets, &mut materials)));
         }
         Screen::Paused => {
-            let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (key_name(binds.key(*a)).to_string(), a.label())).collect();
+            let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (binds.name(*a), a.label())).collect();
             commands
                 .spawn((
                     MenuRoot,
@@ -1236,7 +1240,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
                             for a in Action::ALL {
                                 g.spawn((Node { width: px(288), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, padding: UiRect::left(px(10)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|r| {
                                     r.spawn((Text::new(a.label()), font(14.0), TextColor(INK)));
-                                    let k = if rebinding == Some(a) { "press a key".to_string() } else { key_name(binds.key(a)).to_string() };
+                                    let k = if rebinding == Some(a) { "press a key".to_string() } else { binds.name(a) };
                                     button(r, &k, Btn::Rebind(a), 112.0, 14.0);
                                 });
                             }

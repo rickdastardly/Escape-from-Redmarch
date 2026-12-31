@@ -292,7 +292,7 @@ fn crosshair_and_prompt(
     for mut v in &mut dot {
         *v = if show_dot { Visibility::Inherited } else { Visibility::Hidden };
     }
-    let key = crate::settings::key_name(binds.key(crate::settings::Action::Interact));
+    let key = binds.name(crate::settings::Action::Interact);
     let words = if *mode != UiMode::Play {
         None
     } else if let Some((_, _, label)) = &focus.target {
@@ -313,7 +313,7 @@ fn crosshair_and_prompt(
     }
     if let Some(words) = words {
         for (p, mut t) in &mut prompt {
-            let new = if p.0 { key } else { words };
+            let new = if p.0 { key.as_str() } else { words };
             if t.0 != new {
                 t.0 = new.to_string();
             }
@@ -453,7 +453,7 @@ fn build_panel(
     }
     let piece = PIECES[st.sel];
     let short: Vec<_> = piece.cost().iter().filter(|(id, n)| inv.count(*id) < *n as u32).collect();
-    let key = |a: crate::settings::Action| crate::settings::key_name(binds.key(a));
+    let key = |a: crate::settings::Action| binds.name(a);
     use crate::settings::Action as A;
     let have = |cost: &[(crate::items::ItemId, u16)]| cost.iter().map(|(id, n)| format!("{} {} / {}", id.def().name.to_uppercase(), inv.count(*id), n)).collect::<Vec<_>>().join("     ");
     let (msg, col) = if let Some((f, _)) = &st.fail {
@@ -571,26 +571,26 @@ fn death_screen(
 /// The controls, in the groups you'd look for them in.
 fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'static str)>); 4] {
     use crate::settings::Action as A;
-    let k = |a: A| crate::settings::key_name(binds.key(a)).to_string();
-    let two = |a: A, b: A| format!("{} / {}", crate::settings::key_name(binds.key(a)), crate::settings::key_name(binds.key(b)));
+    let k = |a: A| binds.name(a);
+    let two = |a: A, b: A| format!("{} / {}", binds.name(a), binds.name(b));
     let s = |t: &str| t.to_string();
     [
         ("MOVING", vec![
             (format!("{}{}{}{}", k(A::Forward), k(A::Left), k(A::Back), k(A::Right)), "Walk"),
             (k(A::Sprint), "Sprint"),
             (s("Wheel"), "How fast you walk"),
-            (k(A::Quiet).into(), "Silent or loud walk"),
+            (k(A::Quiet), "Silent or loud walk"),
             (k(A::Crouch), "Crouch"),
             (format!("{} + wheel", k(A::Crouch)), "How low (hold)"),
             (k(A::Prone), "Lie down"),
             (two(A::LeanLeft, A::LeanRight), "Lean"),
             (k(A::Jump), "Jump or climb"),
-            (k(A::FreeLook), "Look around (hold)"),
+            (s("Middle mouse"), "Look around (hold)"),
         ]),
         ("FIGHTING", vec![
             (s("Left mouse"), "Fire or swing"),
             (s("Right mouse"), "Aim"),
-            (k(A::Sprint), "Hold your breath, aiming"),
+            (k(A::Breath), "Hold your breath, aiming"),
             (k(A::Reload), "Change magazine"),
             (k(A::CheckMag), "Check magazine, clear a jam"),
             (k(A::BlindFire), "Fire blind (hold)"),
@@ -611,7 +611,7 @@ fn controls(binds: &crate::settings::Binds) -> [(&'static str, Vec<(String, &'st
             (s("Hold 4 to 8"), "Choose what to treat with it"),
             (two(A::Hatchet, A::Pickaxe), "Hatchet, pickaxe"),
             (k(A::Holster), "Empty hands"),
-            (k(A::DropPack), "Drop your backpack"),
+            (k(A::DropPack), "Drop your backpack (twice)"),
             (k(A::ModRifle), "Work on the gun in hand"),
         ]),
         ("THE WORLD", vec![
@@ -671,10 +671,10 @@ fn help(
     match want {
         1 => {
             commands.spawn((Help, Node { position_type: PositionType::Absolute, left: px(22), top: px(44), column_gap: px(9), align_items: AlignItems::Center, ..default() })).with_children(|p| {
-                keycap(p, crate::settings::key_name(binds.key(crate::settings::Action::Help)), 0.0);
+                keycap(p, &binds.name(crate::settings::Action::Help), 0.0);
                 p.spawn((Text::new("shows the controls"), font(14.0), TextColor(ink), shadow()));
                 if quiet {
-                    keycap(p, crate::settings::key_name(binds.key(crate::settings::Action::Glance)), 0.0);
+                    keycap(p, &binds.name(crate::settings::Action::Glance), 0.0);
                     p.spawn((Text::new("shows how you are, your slots and the task"), font(14.0), TextColor(ink), shadow()));
                 }
             });

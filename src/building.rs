@@ -2047,7 +2047,7 @@ mod tests {
             .init_resource::<BaseGrid>()
             .init_resource::<BuildState>()
             .init_resource::<ButtonInput<KeyCode>>()
-            .insert_resource(crate::settings::Binds(Vec::new()))
+            .insert_resource(crate::settings::Binds::default())
             .insert_resource(Inventory::starter_for_run())
             .add_message::<Hewn>()
             .add_message::<Notify>()

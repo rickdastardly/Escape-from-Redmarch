@@ -10,7 +10,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 - **Nothing on screen but the world.** Your body and its bars, the slots, the gun's name, the task and the clock slide in when they matter and out again after. Get hurt, thirsty or out of breath and you'll see it. Change guns and you'll see that. Otherwise there's nothing.
 - **No mini map.** You find your way by the street and the map on M. It's still there for anyone who wants it: Settings, Game, Mini map.
-- **Press ` for the lot**, for a few seconds. It can go on any key.
+- **Press O for the lot**, for a few seconds, and the time.
 - Rather have it all up? Settings, Game: "Health, slots and task on screen" to "Always".
 - **The wheel sets how fast you walk**, on its own, from a creep to a march. With the crouch key held it still sets how low you are.
 - **What you can do is one plain row** beside where you're looking, and messages come up low on the right.
@@ -21,6 +21,12 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Guns are black, not blue.** A blacked or anodised finish is dull now and doesn't mirror the sky. Where it's rubbed through, you see bright metal.
 - **Shade is grey.** Shadows on a clear day used to go navy. The sky's paler and the whole picture is a little more tired.
 - **Burnt cars look burnt.** Scale and ash, where they used to shine.
+
+**Keys**
+
+- **New default keys.** X lies down. 1 is the pistol, 2 the gun on your sling, 3 the one on your back. V draws the hatchet. T is the lamp or laser, Alt+T checks the magazine and clears a jam, Shift+T checks the chamber, L looks the gun over. N is the night goggles, O the time and how you are. Z twice drops your pack. Alt holds your breath, the middle mouse button looks around, and Alt+W fires blind.
+- **Your own keys are safe.** Anything you'd changed stays where you put it.
+- **Two keys at once.** Any action can go on Alt, Shift or Ctrl with another key, in Settings, Controls.
 
 **It's quiet out there**
 
@@ -73,7 +79,7 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 **Guns**
 
-- **Fire without showing your head.** Hold X to put the gun up over whatever you're behind and shoot blind. Hold a lean key as well to put it round that side. It kicks like a mule and goes nowhere near where you'd like, but they do keep their heads down.
+- **Fire without showing your head.** Hold Alt and W to put the gun up over whatever you're behind and shoot blind. Hold a lean key as well to put it round that side. It kicks like a mule and goes nowhere near where you'd like, but they do keep their heads down.
 - **Barrels get hot.** A few magazines without a rest and your shots start to spread, the muzzle smokes and the gun wears faster. The display by your ammo tells you. Leave it to cool, and it lasts longer without a suppressor on.
 - **Four ways to jam.** A dud, a case caught in the bolt, two rounds trying to go in at once, or a bolt stuck fast. Each has its own way of being put right, with its own hands, and some take a lot longer than others. A worn gun or a hot one does it more. T clears it, as before.
 

@@ -82,13 +82,20 @@ pub enum Action {
     WaysOut,
     /// Everything the screen leaves out, for a few seconds (quiet.rs).
     Glance,
+    /// Hold your breath, aiming.
+    Breath,
 }
 
 /// What an action is bound to when it isn't bound to anything (no keyboard has this key).
 pub const NONE: KeyCode = KeyCode::Abort;
 
 impl Action {
-    pub const ALL: [Action; 53] = [
+    /// Only means anything where the others on its key don't, so they can share one: building, and in a raid.
+    fn shares(self) -> bool {
+        matches!(self, Action::BuildRotate | Action::Demolish | Action::Upgrade | Action::WaysOut)
+    }
+
+    pub const ALL: [Action; 54] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -101,6 +108,7 @@ impl Action {
         Action::LeanLeft,
         Action::LeanRight,
         Action::FreeLook,
+        Action::Breath,
         Action::Grenade,
         Action::Smoke,
         Action::Interact,
@@ -176,7 +184,8 @@ impl Action {
             Action::Help => "Controls help",
             Action::LeanLeft => "Lean left",
             Action::LeanRight => "Lean right",
-            Action::FreeLook => "Look around (hold)",
+            Action::Breath => "Hold your breath (aiming)",
+            Action::FreeLook => "Look around (or middle mouse)",
             Action::Grenade => "Frag grenade (hold)",
             Action::Smoke => "Smoke grenade (hold)",
             Action::Prone => "Go prone",
@@ -185,7 +194,7 @@ impl Action {
             Action::CheckMag => "Check magazine / clear jam",
             Action::CheckChamber => "Check chamber",
             Action::Inspect => "Look over your gun",
-            Action::DropPack => "Drop your backpack",
+            Action::DropPack => "Drop your backpack (twice)",
             Action::Quick1 => "Slot 4",
             Action::Quick2 => "Slot 5",
             Action::Quick3 => "Slot 6",
@@ -216,15 +225,15 @@ impl Action {
             Action::Inventory => Tab,
             Action::Reload => KeyR,
             Action::FireMode => KeyB,
-            Action::Rifle => Digit1,
-            Action::Secondary => Digit2,
-            Action::Pistol => Digit3,
-            Action::Hatchet => Digit9,
+            Action::Rifle => Digit2,
+            Action::Secondary => Digit3,
+            Action::Pistol => Digit1,
+            Action::Hatchet => KeyV,
             Action::Pickaxe => Digit0,
             Action::Holster => KeyH,
             Action::ModRifle => KeyK,
             Action::Map => KeyM,
-            Action::MapZoom => KeyZ,
+            Action::MapZoom => Comma,
             Action::Tasks => KeyJ,
             Action::BuildMode => KeyG,
             Action::BuildRotate => KeyR,
@@ -235,15 +244,17 @@ impl Action {
             Action::Help => F1,
             Action::LeanLeft => KeyQ,
             Action::LeanRight => KeyE,
-            Action::FreeLook => AltLeft,
+            // (The middle mouse button always does it.)
+            Action::FreeLook => NONE,
+            Action::Breath => AltLeft,
             // Grenades and medicine go on a number, or on a key you pick.
             Action::Grenade | Action::Smoke | Action::Treat => NONE,
-            Action::Prone => KeyV,
+            Action::Prone => KeyX,
             Action::Quiet => CapsLock,
-            Action::CheckMag => KeyT,
-            Action::CheckChamber => KeyY,
-            Action::Inspect => KeyI,
-            Action::DropPack => KeyN,
+            // (With Alt and with Shift: see `default_with`.)
+            Action::CheckMag | Action::CheckChamber => KeyT,
+            Action::Inspect => KeyL,
+            Action::DropPack => KeyZ,
             Action::Quick1 => Digit4,
             Action::Quick2 => Digit5,
             Action::Quick3 => Digit6,
@@ -251,16 +262,78 @@ impl Action {
             Action::Quick5 => Digit8,
             Action::ZeroUp => PageUp,
             Action::ZeroDown => PageDown,
-            Action::Light => KeyL,
-            Action::Goggles => KeyO,
+            Action::Light => KeyT,
+            Action::Goggles => KeyN,
             Action::Glasses => KeyP,
-            // (X takes a piece down in build mode, where you can't fire.)
-            Action::BlindFire => KeyX,
-            // (Upgrade has it too, and only in build mode: there's no building on a raid.)
-            Action::WaysOut => KeyU,
-            Action::Glance => Backquote,
+            // (With Alt.)
+            Action::BlindFire => KeyW,
+            // (The time, and in a raid how long's left and the ways out.)
+            Action::WaysOut | Action::Glance => KeyO,
         }
     }
+
+    /// What's held down with it.
+    fn default_with(self) -> Also {
+        match self {
+            Action::CheckMag | Action::BlindFire => Also::Alt,
+            Action::CheckChamber => Also::Shift,
+            _ => Also::Nothing,
+        }
+    }
+}
+
+/// The key held down with another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Also {
+    #[default]
+    Nothing,
+    Alt,
+    Shift,
+    Ctrl,
+}
+
+impl Also {
+    const SOME: [(Also, &'static str, [KeyCode; 2]); 3] =
+        [(Also::Alt, "Alt+", [KeyCode::AltLeft, KeyCode::AltRight]), (Also::Shift, "Shift+", [KeyCode::ShiftLeft, KeyCode::ShiftRight]), (Also::Ctrl, "Ctrl+", [KeyCode::ControlLeft, KeyCode::ControlRight])];
+
+    fn held(self, keys: &ButtonInput<KeyCode>) -> bool {
+        Also::SOME.iter().any(|(w, _, k)| *w == self && keys.any_pressed(*k))
+    }
+    /// Whichever is down now.
+    pub fn now(keys: &ButtonInput<KeyCode>) -> Also {
+        Also::SOME.iter().find(|w| w.0.held(keys)).map_or(Also::Nothing, |w| w.0)
+    }
+    /// Whether it's one of them itself.
+    pub fn is(k: KeyCode) -> bool {
+        Also::SOME.iter().any(|w| w.2.contains(&k))
+    }
+    fn name(self) -> &'static str {
+        Also::SOME.iter().find(|w| w.0 == self).map_or("", |w| w.1)
+    }
+}
+
+/// The keys these had until 30 December (settings files with `keys: 1`).
+fn moved_again(a: Action, key: &str) -> bool {
+    let was = match a {
+        Action::Rifle => "1",
+        Action::Secondary => "2",
+        Action::Pistol => "3",
+        Action::Hatchet => "9",
+        Action::MapZoom => "Z",
+        Action::FreeLook => "Left Alt",
+        Action::Prone => "V",
+        Action::CheckMag => "T",
+        Action::CheckChamber => "Y",
+        Action::Inspect => "I",
+        Action::DropPack => "N",
+        Action::Light => "L",
+        Action::Goggles => "O",
+        Action::BlindFire => "X",
+        Action::WaysOut => "U",
+        Action::Glance => "`",
+        _ => return false,
+    };
+    was == key
 }
 
 /// The keys these had before 23 December (settings files without `keys`): whoever still has them
@@ -286,7 +359,7 @@ fn moved(a: Action, key: &str) -> bool {
     };
     was == key
 }
-const KEYS_NOW: u8 = 1;
+const KEYS_NOW: u8 = 2;
 
 macro_rules! keys {
     ($($k:ident => $n:literal),* $(,)?) => {
@@ -318,6 +391,16 @@ pub fn key_name(k: KeyCode) -> &'static str {
         return "-";
     }
     KEYS.iter().find(|(c, _)| *c == k).map(|(_, n)| *n).unwrap_or("?")
+}
+
+/// The name of a key and what's held with it, and back.
+fn full_name(k: KeyCode, w: Also) -> String {
+    format!("{}{}", if k == NONE { "" } else { w.name() }, key_name(k))
+}
+
+fn from_full_name(n: &str) -> Option<(KeyCode, Also)> {
+    let (n, w) = Also::SOME.iter().find_map(|(w, s, _)| Some((n.strip_prefix(s)?, *w))).unwrap_or((n, Also::Nothing));
+    Some((key_from_name(n)?, w))
 }
 
 fn key_from_name(n: &str) -> Option<KeyCode> {
@@ -463,44 +546,83 @@ impl Settings {
     }
 }
 
-/// Current key for each action.
-#[derive(Resource, Clone)]
-pub struct Binds(pub Vec<(Action, KeyCode)>);
+/// Current key for each action, and what's held down with it.
+#[derive(Resource, Clone, Default)]
+pub struct Binds(Vec<(Action, KeyCode, Also)>);
 
 impl Binds {
+    fn full(&self, a: Action) -> (KeyCode, Also) {
+        self.0.iter().find(|x| x.0 == a).map_or((a.default_key(), a.default_with()), |x| (x.1, x.2))
+    }
     pub fn key(&self, a: Action) -> KeyCode {
-        self.0.iter().find(|(x, _)| *x == a).map(|(_, k)| *k).unwrap_or(a.default_key())
+        self.full(a).0
+    }
+    /// What to call it on screen: `T`, or `Alt+T`.
+    pub fn name(&self, a: Action) -> String {
+        let (k, w) = self.full(a);
+        full_name(k, w)
+    }
+    /// Whether what's held with it is, or for a key by itself, that it isn't being pressed as part of another.
+    /// (A key already down goes on meaning what it did when Alt joins it.)
+    fn right(&self, keys: &ButtonInput<KeyCode>, a: Action) -> bool {
+        let (k, w) = self.full(a);
+        if k == NONE {
+            return false;
+        }
+        match w {
+            Also::Nothing => !self.0.iter().any(|x| x.1 == k && x.2 != Also::Nothing && x.2.held(keys)),
+            _ => w.held(keys),
+        }
     }
     pub fn pressed(&self, keys: &ButtonInput<KeyCode>, a: Action) -> bool {
-        self.has(a) && keys.pressed(self.key(a))
+        let (k, w) = self.full(a);
+        k != NONE && keys.pressed(k) && (w == Also::Nothing || w.held(keys))
     }
     pub fn just_pressed(&self, keys: &ButtonInput<KeyCode>, a: Action) -> bool {
-        self.has(a) && keys.just_pressed(self.key(a))
+        keys.just_pressed(self.key(a)) && self.right(keys, a)
     }
     /// Whether it's on any key at all.
     pub fn has(&self, a: Action) -> bool {
         self.key(a) != NONE
     }
-    /// Put the saved keys over the defaults. From an `old` file, only those that had been changed.
-    fn take(&mut self, saved: &[(Action, String)], old: bool) {
-        for (a, n) in saved.iter().filter(|(a, n)| !(old && moved(*a, n))) {
-            if let (Some(k), Some(b)) = (key_from_name(n), self.0.iter_mut().find(|b| b.0 == *a)) {
-                b.1 = k;
+    /// Put the saved keys over the defaults, but for those that were only ever the defaults of the time
+    /// (`keys` in the file says which). A key somebody chose is theirs: whatever has since come to it by default
+    /// stays where it was, or goes without.
+    fn take(&mut self, saved: &[(Action, String)], since: u8) {
+        let mut chosen = Vec::new();
+        for (a, n) in saved.iter().filter(|(a, n)| !(since < 1 && moved(*a, n) || since < 2 && moved_again(*a, n))) {
+            if let (Some((k, w)), Some(b)) = (from_full_name(n), self.0.iter_mut().find(|b| b.0 == *a)) {
+                if (k, w) != (b.1, b.2) {
+                    chosen.push(*a);
+                }
+                (b.1, b.2) = (k, w);
             }
+        }
+        if since >= KEYS_NOW {
+            return;
+        }
+        for i in 0..self.0.len() {
+            let (a, k, w) = self.0[i];
+            let theirs = |me: &Self, k, w| k != NONE && me.0.iter().any(|x| x.0 != a && chosen.contains(&x.0) && (x.1, x.2) == (k, w));
+            if chosen.contains(&a) || !theirs(self, k, w) || a.shares() {
+                continue;
+            }
+            let old = saved.iter().find(|x| x.0 == a).and_then(|x| from_full_name(&x.1)).filter(|(k, w)| !self.0.iter().any(|x| x.0 != a && (x.1, x.2) == (*k, *w)));
+            (self.0[i].1, self.0[i].2) = old.unwrap_or((NONE, Also::Nothing));
         }
     }
     pub fn defaults() -> Self {
-        Binds(Action::ALL.iter().map(|a| (*a, a.default_key())).collect())
+        Binds(Action::ALL.iter().map(|a| (*a, a.default_key(), a.default_with())).collect())
     }
-    /// Bind `a` to `k`; whatever had `k` before swaps to `a`'s old key.
-    pub fn set(&mut self, a: Action, k: KeyCode) {
-        let old = self.key(a);
-        for (x, key) in self.0.iter_mut() {
-            if *key == k && *x != a && k != NONE {
-                *key = old;
+    /// Bind `a` to `k` with `w` held; whatever had that before swaps to `a`'s old one.
+    pub fn set(&mut self, a: Action, k: KeyCode, w: Also) {
+        let old = self.full(a);
+        for x in self.0.iter_mut() {
+            if (x.1, x.2) == (k, w) && x.0 != a && k != NONE {
+                (x.1, x.2) = old;
             }
-            if *x == a {
-                *key = k;
+            if x.0 == a {
+                (x.1, x.2) = (k, w);
             }
         }
     }
@@ -527,14 +649,14 @@ impl Settings {
         let s: Settings = std::fs::read_to_string(SETTINGS_FILE).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default();
         let s = s.quicken();
         let mut binds = Binds::defaults();
-        binds.take(&s.binds, s.keys < KEYS_NOW);
+        binds.take(&s.binds, s.keys);
         (s, binds)
     }
 
     pub fn save(&self, binds: &Binds) {
         let mut s = self.clone();
         (s.keys, s.pace) = (KEYS_NOW, PACE_NOW);
-        s.binds = binds.0.iter().map(|(a, k)| (*a, key_name(*k).to_string())).collect();
+        s.binds = binds.0.iter().map(|(a, k, w)| (*a, full_name(*k, *w))).collect();
         let _ = std::fs::create_dir_all("saves");
         if let Ok(t) = ron::ser::to_string_pretty(&s, ron::ser::PrettyConfig::default()) {
             if let Err(e) = std::fs::write(SETTINGS_FILE, t) {
@@ -628,16 +750,15 @@ mod tests {
     }
 
     /// Two actions on one key only where they can't both be meant: turning a piece and reloading,
-    /// taking one down and lying down.
+    /// taking one down and lying down, the time and the ways out.
     #[test]
     fn no_two_things_on_one_key() {
         let b = Binds::defaults();
-        for (i, (a, k)) in b.0.iter().enumerate() {
-            for (c, l) in &b.0[i + 1..] {
-                let apart = [*a, *c].iter().any(|x| matches!(x, Action::BuildRotate | Action::Demolish | Action::Upgrade));
-                assert!(k != l || *k == NONE || apart, "{a:?} and {c:?} are both on {}", key_name(*k));
+        for (i, (a, k, w)) in b.0.iter().enumerate() {
+            for (c, l, x) in &b.0[i + 1..] {
+                assert!((k, w) != (l, x) || *k == NONE || a.shares() || c.shares(), "{a:?} and {c:?} are both on {}", full_name(*k, *w));
             }
-            assert!(*k == NONE || key_from_name(key_name(*k)) == Some(*k), "{a:?} wouldn't be saved");
+            assert!(*k == NONE || from_full_name(&full_name(*k, *w)) == Some((*k, *w)), "{a:?} wouldn't be saved");
         }
         assert_eq!(b.0.len(), Action::ALL.len());
         for a in [Action::Grenade, Action::Smoke, Action::Treat] {
@@ -649,14 +770,48 @@ mod tests {
     #[test]
     fn old_files_get_the_new_keys() {
         let mut b = Binds::defaults();
-        let saved = [(Action::Interact, "E"), (Action::Pistol, "2"), (Action::Treat, "F"), (Action::Jump, "Enter"), (Action::Grenade, "O")].map(|(a, k)| (a, k.to_string()));
-        b.take(&saved, true);
+        let saved = [(Action::Interact, "E"), (Action::Pistol, "2"), (Action::Treat, "F"), (Action::Jump, "Enter"), (Action::Grenade, "O"), (Action::Light, "L")].map(|(a, k)| (a, k.to_string()));
+        b.take(&saved, 0);
         assert_eq!(b.key(Action::Interact), KeyCode::KeyF);
-        assert_eq!(b.key(Action::Pistol), KeyCode::Digit3);
+        assert_eq!(b.key(Action::Pistol), KeyCode::Digit1);
         assert_eq!(b.key(Action::Treat), NONE);
+        assert_eq!(b.key(Action::Light), KeyCode::KeyT);
         assert_eq!((b.key(Action::Jump), b.key(Action::Grenade)), (KeyCode::Enter, KeyCode::KeyO));
         // Saved by this version, E is E because somebody wanted it.
-        b.take(&saved, false);
+        b.take(&saved, KEYS_NOW);
         assert_eq!(b.key(Action::Interact), KeyCode::KeyE);
+    }
+
+    /// Somebody who'd put a grenade on X keeps it there, and goes on lying down with V.
+    #[test]
+    fn a_key_you_chose_stays_yours() {
+        let mut b = Binds::defaults();
+        let saved = [(Action::Grenade, "X"), (Action::Prone, "V"), (Action::Hatchet, "9"), (Action::BlindFire, "-")].map(|(a, k)| (a, k.to_string()));
+        b.take(&saved, 1);
+        assert_eq!(b.key(Action::Grenade), KeyCode::KeyX);
+        assert_eq!(b.key(Action::Hatchet), KeyCode::KeyV);
+        assert_eq!(b.key(Action::Prone), NONE, "the hatchet has V now");
+        assert!(!b.has(Action::BlindFire));
+    }
+
+    #[test]
+    fn alt_t_is_not_t() {
+        let (b, mut keys) = (Binds::defaults(), ButtonInput::<KeyCode>::default());
+        let on = |keys: &ButtonInput<KeyCode>| [Action::Light, Action::CheckMag, Action::CheckChamber].map(|a| b.just_pressed(keys, a));
+        keys.press(KeyCode::KeyT);
+        assert_eq!(on(&keys), [true, false, false]);
+        for (k, want) in [(KeyCode::AltLeft, [false, true, false]), (KeyCode::ShiftLeft, [false, false, true])] {
+            keys.reset_all();
+            keys.press(k);
+            keys.clear();
+            keys.press(KeyCode::KeyT);
+            assert_eq!(on(&keys), want);
+        }
+        assert_eq!((b.name(Action::CheckMag), b.name(Action::Light), b.name(Action::FreeLook)), ("Alt+T".into(), "T".into(), "-".into()));
+        // Walking's still walking with Shift down.
+        keys.reset_all();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::ShiftLeft);
+        assert!(b.pressed(&keys, Action::Forward) && !b.pressed(&keys, Action::BlindFire));
     }
 }

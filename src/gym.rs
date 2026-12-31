@@ -13,7 +13,7 @@ use crate::{
     health::{Bleed, Body, Part},
     homestead::{BENCH_BAR, PULL_UP, PUNCH},
     player::{Player, PlayerCamera, Vitals},
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     sky::DayClock,
     skills::Skill,
     weapons::ViewRoot,
@@ -589,7 +589,7 @@ fn rings(w: Res<Workout>, binds: Res<Binds>, mut panel: Query<&mut Visibility, W
                         _ => "Pull-ups: strength and vitality",
                     }
                     .into(),
-                    _ => format!("Click or {} when the rings meet     Esc  stop", key_name(binds.key(Action::Interact))),
+                    _ => format!("Click or {} when the rings meet     Esc  stop", binds.name(Action::Interact)),
                 };
                 if let Some(mut t) = text
                     && t.0 != want

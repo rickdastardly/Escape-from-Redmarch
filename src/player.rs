@@ -340,12 +340,13 @@ fn cursor_lock(mode: Res<UiMode>, showcase: Option<Res<crate::showcase::Showcase
     }
 }
 
-pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::night::Sight>, binds: Res<crate::settings::Binds>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
+pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::night::Sight>, binds: Res<crate::settings::Binds>, (keys, mouse): (Res<ButtonInput<KeyCode>>, Option<Res<ButtonInput<MouseButton>>>), motion: Res<AccumulatedMouseMotion>, time: Res<Time>, mut q: Query<&mut Player>) {
     let Ok(mut p) = q.single_mut() else { return };
     let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8) * sight.steadier() * (1.0 - 0.4 * p.dazed);
     let dt = time.delta_secs();
     let turn = Vec2::new(-motion.delta.x, -motion.delta.y) * sens;
-    if p.hold_glance || binds.pressed(&keys, crate::settings::Action::FreeLook) && p.ads < 0.1 {
+    let glance = mouse.is_some_and(|m| m.pressed(MouseButton::Middle)) || binds.pressed(&keys, crate::settings::Action::FreeLook);
+    if p.hold_glance || glance && p.ads < 0.1 {
         // Only your head turns: as far as a neck goes, and never past straight up or down.
         p.glance.x = (p.glance.x + turn.x).clamp(-1.35, 1.35);
         p.glance.y = (p.glance.y + turn.y).clamp((-FRAC_PI_2 + 0.05 - p.pitch).max(-0.9), (FRAC_PI_2 - 0.05 - p.pitch).min(0.9));
@@ -528,7 +529,9 @@ fn movement(
     }
     let held = |a: Action| binds.pressed(&keys, a);
     let mut wish = Vec3::ZERO;
-    if held(Action::Forward) { wish.z -= 1.0; }
+    // (Out over what you're behind with Alt+W, you're not walking into it.)
+    let over = p.blind != Vec2::ZERO && held(Action::BlindFire) && binds.key(Action::BlindFire) == binds.key(Action::Forward);
+    if held(Action::Forward) && !over { wish.z -= 1.0; }
     if held(Action::Back) { wish.z += 1.0; }
     if held(Action::Left) { wish.x -= 1.0; }
     if held(Action::Right) { wish.x += 1.0; }

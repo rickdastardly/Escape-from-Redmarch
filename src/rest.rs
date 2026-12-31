@@ -8,7 +8,7 @@ use crate::{
     health::{self, Bleed, Body},
     player::{Focus, Player, PlayerCamera, SpawnPoint, Vitals},
     save::SaveRequest,
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     sky::DayClock,
     weapons::ViewRoot,
 };
@@ -346,7 +346,7 @@ fn lids(mode: Res<UiMode>, clock: Res<DayClock>, binds: Res<Binds>, sleep: Res<S
         let (want, col) = match l.0 {
             0 => (format!("{h:02}:{:02}", m / 10 * 10), Color::srgb(0.86, 0.84, 0.78)),
             1 => (format!("Day {}", clock.day), Color::srgb(0.62, 0.60, 0.55)),
-            _ => (format!("{} to get up", key_name(binds.key(Action::Interact))), Color::srgb(0.45, 0.44, 0.41)),
+            _ => (format!("{} to get up", binds.name(Action::Interact)), Color::srgb(0.45, 0.44, 0.41)),
         };
         c.0 = col.with_alpha(a);
         if t.0 != want {

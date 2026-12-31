@@ -1205,7 +1205,7 @@ fn offer_ui(mut commands: Commands, story: Res<Story>, binds: Res<crate::setting
                         p.spawn((Text::new(format!("Reward:  {}", r.join(",  "))), font(15.0), TextColor(GOLD), Node { margin: UiRect::top(px(6)), ..default() }));
                     }
                     p.spawn(Node { column_gap: px(12), margin: UiRect::top(px(14)), ..default() }).with_children(|b| {
-                        for (label, which) in [(format!("ACCEPT  ({})", crate::settings::key_name(binds.key(crate::settings::Action::Interact))), OfferBtn::Accept), ("TRADE  (T)".into(), OfferBtn::Trade), ("NOT NOW  (ESC)".into(), OfferBtn::Later)] {
+                        for (label, which) in [(format!("ACCEPT  ({})", binds.name(crate::settings::Action::Interact)), OfferBtn::Accept), ("TRADE  (T)".into(), OfferBtn::Trade), ("NOT NOW  (ESC)".into(), OfferBtn::Later)] {
                             b.spawn((
                                 Interaction::default(),
                                 bevy::ui::FocusPolicy::Block,

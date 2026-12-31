@@ -65,17 +65,22 @@ It fetches the rest of the game and puts it in your menu.
 | Key | Action |
 |---|---|
 | WASD, Shift, Space | Move, sprint, jump or climb |
-| C, V | Crouch (hold and roll the wheel to choose how low), lie down |
+| C, X | Crouch (hold and roll the wheel to choose how low), lie down |
 | Mouse wheel, Caps Lock | How fast and how quietly you walk; silent or loud at a tap |
 | Q, E | Lean |
-| Left / right mouse | Fire or swing / aim down sights |
-| R, B, T, Y | Reload, fire mode, check the magazine, check the chamber |
-| 1 / 2 / 3 | Primary, secondary, sidearm |
+| Left / right / middle mouse | Fire or swing / aim down sights / look around (hold) |
+| Alt, aiming | Hold your breath |
+| Alt+W | Fire blind, over what you're behind (lean for the side) |
+| R, B | Reload, fire mode |
+| Alt+T, Shift+T | Check the magazine or clear a jam, check the chamber |
+| T, L | Weapon light or laser, look over your gun |
+| 1 / 2 / 3 | Sidearm, gun on your sling, gun on your back |
 | 4 to 8 | Whatever you put there: point at it in the inventory and press the number. Hold a medicine's number and roll the wheel to choose the wound |
-| 9 / 0, H | Hatchet, pickaxe, holster |
+| V, 0, H | Hatchet, pickaxe, holster |
 | F | Use, search, talk, get in and out of a pickup |
-| N | Drop your backpack |
-| O, P | Night goggles up or down, field glasses (hold) |
+| Z, twice | Drop your backpack |
+| N, P | Night goggles up or down, field glasses (hold) |
+| O | The time, how you are, your slots and your task |
 | Tab | Inventory and crafting |
 | G | Build mode (wheel picks a piece, R rotates, LMB places, X takes a piece down and gives everything back, U mends or upgrades) |
 | J, M, K | Task log, map, weapon modding bench |

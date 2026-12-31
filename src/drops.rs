@@ -197,7 +197,10 @@ pub fn brought(at: Vec3, grid: Grid) -> impl Bundle {
     (bag(GEAR, at, grid), Yours)
 }
 
-/// The key that slips your pack off your shoulders.
+/// How soon the second press has to come, in seconds.
+const AGAIN: f32 = 0.45;
+
+/// The key that slips your pack off your shoulders, pressed twice.
 fn put_down(
     (keys, binds, mode): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<UiMode>),
     driving: Res<crate::drive::Driving>,
@@ -205,10 +208,17 @@ fn put_down(
     player: Query<&Transform, With<Player>>,
     mut notify: MessageWriter<Notify>,
     mut commands: Commands,
+    (time, mut last): (Res<Time<Real>>, Local<f32>),
 ) {
     if *mode != UiMode::Play || driving.truck.is_some() || !binds.just_pressed(&keys, Action::DropPack) {
         return;
     }
+    // (Twice, so that it's never by mistake.)
+    let now = time.elapsed_secs();
+    if now - std::mem::replace(&mut *last, now) > AGAIN {
+        return;
+    }
+    *last = f32::MIN;
     let Ok(at) = player.single() else { return };
     let Some((pack, grid)) = inv.backpack.take() else {
         notify.write(Notify("You've no pack on".into()));
