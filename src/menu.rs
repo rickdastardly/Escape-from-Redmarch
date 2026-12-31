@@ -458,7 +458,7 @@ fn buttons(
                 }
             }
             Btn::Hide(p) => {
-                crate::raid::hideout_page::pressed(p, line.as_deref(), &mut raids, &mut scrolls);
+                crate::raid::hideout_page::pressed(p, line.as_deref(), &mut raids, &inv, &mut scrolls);
                 menu.dirty = true;
             }
             Btn::Between(t) => {
@@ -877,13 +877,19 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
         return crate::raid::after_page::page(root, raids, inv, on, scrolls.0[5]);
     }
     if up && raids.stand.up {
-        return crate::raid::flea_page::page(root, raids, inv, scrolls.0[5]);
+        return crate::raid::flea_page::page(root, raids, inv, scrolls);
     }
     if let (true, Some(pick)) = (up, raids.choosing) {
         return crate::raid::choose_page(root, raids, pick, sheets, materials);
     }
     if let (true, Some(who)) = (up, raids.at) {
-        return crate::raid::market::page(root, raids, inv, who, scrolls, art);
+        return crate::raid::stall_page::page(root, raids, inv, who, scrolls, art);
+    }
+    if let (true, Some(on)) = (up, &raids.board) {
+        return crate::raid::guild_page::page(root, raids, inv, on, scrolls.0[5], art);
+    }
+    if let (true, Some(on)) = (up, raids.doing_up) {
+        return crate::raid::decor_page::page(root, raids, inv, on, scrolls.0[5]);
     }
     if let (true, Some(on)) = (up, raids.looking) {
         return crate::raid::hideout_page::page(root, raids, inv, on, scrolls.0[5]);
@@ -908,6 +914,7 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
             big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "GO ON A RAID" }, Btn::Raid(crate::raid::Pick::Open));
             big_button(p, "STASH AND GEAR", Btn::Stash);
             big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout_page::Press::Open));
+            big_button(p, raids.guild_button(), Btn::Hide(crate::raid::hideout_page::Press::Guild(crate::raid::guild_page::Tap::Open)));
             big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout_page::Press::Trade));
             big_button(p, "MARKET", Btn::Hide(crate::raid::hideout_page::Press::Flea(crate::raid::flea_page::Tap::Open)));
             use crate::raid::after_page::{Page, Tap};

@@ -11,6 +11,7 @@
 use crate::{
     Notify, UiMode,
     deeds::Deed,
+    desk::{self, Cost, Desk, Done, Tap, View, Ware},
     fonts,
     hud::font,
     inventory_ui::{Scroller, Scrolls},
@@ -181,34 +182,34 @@ pub fn collects(who: usize) -> &'static [ItemId] {
     use market::Line;
     if let Some(h) = holder(who) {
         return match h.line {
-            Line::Guns => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, Bolts, WeldingRods, SpringSet, FuelAdditive],
-            Line::Food => &[Sugar, Salt, TeaTin, CoffeeTin, Honey, Teapot, MessTin, BrownAle, JamJar, FarmCheese, Kettle],
-            Line::Medicine => &[Antibiotics, Syringes, SurgicalSpirit, SalineBottle, Peroxide, RubberGloves, Stethoscope, BloodPlasma, Vitamins, Ophthalmoscope],
-            Line::Scrap => &[ElectricMotor, Relay, Capacitors, Fuses, Hose, CopperWire, PowerSupply, SteelPipe, BallBearings, CircuitBoard, HeatingElement, Chain],
-            Line::Curios => &[ChinaCat, SilverSpoons, Brooch, VinylRecord, ChessSet, TinGlobe, OilPainting, EnamelEgg, WoodenHorse, SilverTeapot, Decanter, BronzeLion],
+            Line::Guns => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, Bolts, WeldingRods, SpringSet, FuelAdditive, GunBits, LooseOil],
+            Line::Food => &[Sugar, Salt, TeaTin, CoffeeTin, Honey, Teapot, MessTin, BrownAle, JamJar, FarmCheese, Kettle, CookeryBook, BakingSoda],
+            Line::Medicine => &[Antibiotics, Syringes, SurgicalSpirit, SalineBottle, Peroxide, RubberGloves, Stethoscope, BloodPlasma, Vitamins, Ophthalmoscope, Scalpels, RubberTube],
+            Line::Scrap => &[ElectricMotor, Relay, Capacitors, Fuses, Hose, CopperWire, PowerSupply, SteelPipe, BallBearings, CircuitBoard, HeatingElement, Chain, HexNuts, PhaseConverter, WorkingScreen],
+            Line::Curios => &[ChinaCat, SilverSpoons, Brooch, VinylRecord, ChessSet, TinGlobe, OilPainting, EnamelEgg, WoodenHorse, SilverTeapot, Decanter, BronzeLion, GiltCockerel, Baubles],
         };
     }
     match PEOPLE[who].id {
-        "mara" => &[Antibiotics, Syringes, SalineBottle, SurgicalSpirit, Thermometer, TeaTin, Towel, BloodPlasma, WaterTablets],
-        "corwin" => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, RatchetSet, ThermalCore, SpringSet, BallBearings, ImageTube],
-        "varley" => &[SealedOrders, Microfilm, SurveyMap, SatPhone, SignalCable, RationPack, BootPolish, GreyFolder, BodyCamera, AramidCloth],
-        "magda" => &[Cement, WeldingRods, PipeWrench, Planks, Sugar, Soap, LampOil, AngleGrinder, CoalSack, Chain],
+        "mara" => &[Antibiotics, Syringes, SalineBottle, SurgicalSpirit, Thermometer, TeaTin, Towel, BloodPlasma, WaterTablets, Scalpels],
+        "corwin" => &[GunOil, CleaningKit, Gunpowder, Whetstone, FileSet, RatchetSet, ThermalCore, SpringSet, BallBearings, ImageTube, GunBits, CameraLens],
+        "varley" => &[SealedOrders, Microfilm, SurveyMap, SatPhone, SignalCable, RationPack, BootPolish, GreyFolder, BodyCamera, AramidCloth, ArmouredCable, PowerFilter],
+        "magda" => &[Cement, WeldingRods, PipeWrench, Planks, Sugar, Soap, LampOil, AngleGrinder, CoalSack, Chain, Sledgehammer, ToolRoll, ArmouredHose],
         "tallow" => &[SilverSpoons, Brooch, OldWhisky, OilPainting, FlashDrive, PlayingCards, GoldChain, SignetRing, CigaretteCase],
         "hester" => &[Rope, Canvas, BrassCompass, FishingReel, LampOil, RailwayLamp, Sardines, BottledShip, Chain],
-        "quill" => &[Processor, MemorySticks, FlashDrive, HardDrive, CoolingFan, RadioValves, CircuitBoard, LithiumCell, LockedDrive],
+        "quill" => &[Processor, MemorySticks, FlashDrive, HardDrive, CoolingFan, RadioValves, CircuitBoard, LithiumCell, LockedDrive, LogicChip, SignalAmp, DiscDrive],
         "lammas" => &[PrayerBook, Censer, Candlestick, PaintedSaint, LampOil, Microscope, Candles, Violin, CarvedOwl],
-        "imre" => &[Whetstone, Twine, Hacksaw, Planks, Matches, Razor, Sandpaper, TinSnips],
+        "imre" => &[Whetstone, Twine, Hacksaw, Planks, Matches, Razor, Sandpaper, TinSnips, Awl, NylonCloth, Fleece],
         "sedge" => &[LampOil, Hose, SeedPacket, Fertiliser, FishingReel, Teapot, Salt, InsectSpray, WaterTablets],
-        "crispin" => &[SolderingIron, Capacitors, Relay, OldCamera, AlarmClock, TapeMeasure, CircuitBoard, HeatingElement, StrongMagnet],
-        "strand" => &[SealedOrders, RationPack, GunOil, SignalCable, SatPhone, BootPolish, GreyFolder, RadarTile, SpringSet],
-        "dessa" => &[Gunpowder, FilterCartridge, ThermalCore, CleaningKit, EnergyDrink, Thermite, AramidCloth],
+        "crispin" => &[SolderingIron, Capacitors, Relay, OldCamera, AlarmClock, TapeMeasure, CircuitBoard, HeatingElement, StrongMagnet, EcoLamp, WorkshopManual],
+        "strand" => &[SealedOrders, RationPack, GunOil, SignalCable, SatPhone, BootPolish, GreyFolder, RadarTile, SpringSet, PictureSender, DataCassette, PlateKit],
+        "dessa" => &[Gunpowder, FilterCartridge, ThermalCore, CleaningKit, EnergyDrink, Thermite, AramidCloth, QuarryCharge],
         "isolde" => &[Antibiotics, Reagent, Microscope, TestTubes, XrayPlates, Defibrillator, BloodPlasma, VeinFinder, UvLamp, Ventilator],
         "barnaby" => &[OldCoins, BrassCompass, TinGlobe, SurveyMap, EnamelEgg, ChessSet, PhotoAlbum, FirstEdition, ChinaVase, CarriageClock],
-        "katya" => &[SolarPanel, ElectricMotor, PowerSupply, PowerCell, Relay, Fuses, LithiumCell, PressureGauge],
-        "wynn" => &[RadioValves, VinylRecord, SignalCable, SatPhone, OldCamera, HandheldGame, TapeRecorder, OperaGlasses, FlightRecorder],
+        "katya" => &[SolarPanel, ElectricMotor, PowerSupply, PowerCell, Relay, Fuses, LithiumCell, PressureGauge, PhaseConverter, PowerFilter],
+        "wynn" => &[RadioValves, VinylRecord, SignalCable, SatPhone, OldCamera, HandheldGame, TapeRecorder, OperaGlasses, FlightRecorder, CameraLens, DoorCamera],
         "tam" => &[Sugar, OatBar, Gherkins, SeedPacket, Fertiliser, BrownAle, FarmCheese, JamJar, RyeLoaf],
         "rowan" => &[Whetstone, Hacksaw, Planks, GunOil, Honey, Glue, Sandpaper, CarvedOwl],
-        "posy" => &[Paperback, WritingPaper, HandheldGame, ChinaCat, Chocolate, Sugar, WoodenHorse, SewingKit, Candles],
+        "posy" => &[Paperback, WritingPaper, HandheldGame, ChinaCat, Chocolate, Sugar, WoodenHorse, SewingKit, Candles, Baubles],
         "dez" => &[EnergyDrink, PlayingCards, FlashDrive, Cigarettes, OldWhisky, Scent, Moonshine, GoldWatch, Noodles],
         _ => &[],
     }
@@ -354,8 +355,8 @@ pub struct Deal {
     dirty: bool,
     root: Option<Entity>,
     page: Page,
-    /// Only this sort of thing.
-    only: Option<Category>,
+    /// What's being put together on the trading screen.
+    desk: Desk,
     /// Swaps made today: who with, and which.
     swapped: Vec<(usize, usize)>,
 }
@@ -364,7 +365,6 @@ pub struct Deal {
 enum Page {
     #[default]
     Goods,
-    Swaps,
     Jobs,
     /// The notice board: only at a market (board.rs).
     Board,
@@ -379,22 +379,16 @@ enum Pin {
     Collect,
 }
 
-#[derive(Component)]
-struct Only(Option<Category>);
-
-#[derive(Component)]
-struct Take(usize);
-
 impl Deal {
     pub fn with(&mut self, who: usize) {
         self.who = who;
         self.dirty = true;
-        (self.page, self.only) = (Page::Goods, None);
+        (self.page, self.desk) = default();
     }
 
     /// For looking at (devview.rs).
     pub fn turn_to(&mut self, page: usize) {
-        let page = [Page::Goods, Page::Swaps, Page::Jobs, Page::Board][page % 4];
+        let page = [Page::Goods, Page::Goods, Page::Jobs, Page::Board][page % 4];
         self.dirty |= self.page != page;
         self.page = page;
     }
@@ -470,47 +464,128 @@ fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<crate::settings::Binds>, mut
     }
 }
 
-#[derive(Component)]
-struct Buy(usize);
-
-#[derive(Component)]
-struct Sell(u32);
-
-/// Sell everything in the truck that's in their line.
-#[derive(Component)]
-struct SellLoad;
-
-fn on_buy(ev: On<PointerClick>, q: Query<&Buy>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, keys: Res<ButtonInput<KeyCode>>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
-    let Ok(b) = q.get(ev.event_target()) else { return };
-    let who = deal.who;
+/// Anything pressed on the trading screen (desk.rs), and whatever comes of it.
+#[allow(clippy::too_many_arguments)]
+fn on_desk(
+    ev: On<PointerClick>,
+    q: Query<&Tap>,
+    knack: Query<&crate::player::Player>,
+    (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>),
+    mut boxes: Boxes,
+    (mut deal, mut inv, mut scrolls): (ResMut<Deal>, ResMut<Inventory>, ResMut<Scrolls>),
+    (mut notify, mut deeds, mut sfx): (MessageWriter<Notify>, MessageWriter<Deed>, MessageWriter<crate::audio::Sfx>),
+) {
+    let Ok(t) = q.get(ev.event_target()) else { return };
+    let (who, day) = (deal.who, clock.day);
     let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
-    let times = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 5 } else { 1 };
-    deal.dirty = true;
-    for n in 0..times {
-        let trust = rank(who, been(who, &story, &ties, level.level()));
-        let Some(o) = deal.stock[who].get_mut(b.0).filter(|o| o.left > 0 && rank_for(o.id) <= trust) else { return };
-        let cost = price(who, o, k, clock.day);
-        if inv.count(ItemId::Cash) < cost {
-            if n == 0 {
-                notify.write(Notify(format!("That's {cost} notes. You have {}.", inv.count(ItemId::Cash))));
-            }
-            return;
-        }
-        let item = if o.id.magazine().is_some() { Item::loaded(o.id, 0) } else { Item::new(o.id, o.lot) };
-        // Try it for size on a copy, so a full pack never costs you anything.
-        let mut after = inv.clone();
-        after.take(ItemId::Cash, cost);
-        if after.add(item).is_some() {
-            notify.write(Notify("No room for that".into()));
-            return;
-        }
-        *inv = after;
-        inv.dirty = true;
-        o.left -= 1;
-        deeds.write(Deed::Traded(cost));
-        notify.write_batch(dealt(who, &story, &mut ties, level.level(), cost).map(Notify));
-        sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPick, at: None });
+    let trust = rank(who, been(who, &story, &ties, level.level()));
+    let mut desk = std::mem::take(&mut deal.desk);
+    let done = {
+        let held: Vec<&Grid> = deal.truck.iter().filter_map(|e| boxes.get(*e).ok()).map(|b| &b.grid).collect();
+        both(&deal, &inv, &held, (k, day, trust), |v| desk.tap(*t, v))
+    };
+    (deal.desk, deal.dirty) = (desk, true);
+    if matches!(t, Tap::Only(_)) {
+        scrolls.0[1] = 0.0;
     }
+    let mut sound = |kind| sfx.write(crate::audio::Sfx { kind, at: None });
+    let worth = match done {
+        None => {
+            sound(crate::audio::SfxKind::ItemPlace);
+            return;
+        }
+        Some(Done::Buy(n, many)) => {
+            // Tried for size on a copy, so a full pack never costs you anything.
+            let mut after = inv.clone();
+            let mut all = 0;
+            for _ in 0..many {
+                let (item, worth) = match deal.stock[who].get(n) {
+                    Some(o) => {
+                        let cost = price(who, o, k, day);
+                        after.take(ItemId::Cash, cost);
+                        (made(o.id, o.lot), cost)
+                    }
+                    None => {
+                        let swaps = swaps(who, day);
+                        let Some(s) = swaps.get(n - deal.stock[who].len()) else { return };
+                        for (id, n) in &s.want {
+                            after.take(*id, *n as u32);
+                        }
+                        (made(s.get, s.lot), s.get.value() * s.lot as u32)
+                    }
+                };
+                if after.add(item).is_some() {
+                    notify.write(Notify("No room for that".into()));
+                    return;
+                }
+                all += worth;
+            }
+            *inv = after;
+            let first = deal.stock[who].len();
+            match deal.stock[who].get_mut(n) {
+                Some(o) => o.left -= many,
+                None => deal.swapped.push((who, n - first)),
+            }
+            deeds.write(Deed::Traded(all));
+            sound(crate::audio::SfxKind::ItemPick);
+            all
+        }
+        Some(Done::Sell(all)) => {
+            // Off your back, or out of the truck, and the money into whichever has room.
+            let mut after = inv.clone();
+            let mut held: Vec<(Entity, Grid)> = deal.truck.iter().filter_map(|e| Some((*e, boxes.get(*e).ok()?.grid.clone()))).collect();
+            let mut paid = 0;
+            for uid in &all {
+                let bags = [GridRef::Pockets, GridRef::Rig, GridRef::Backpack];
+                let from = held.iter().map(|h| &h.1).chain(bags.iter().filter_map(|r| after.grid(*r))).flat_map(|g| &g.items).find(|p| p.item.uid == *uid);
+                paid += from.map_or(0, |p| offer_for(who, &p.item, k, day));
+                held.iter_mut().for_each(|h| h.1.items.retain(|p| p.item.uid != *uid));
+                for r in bags {
+                    if let Some(g) = after.grid_mut(r) {
+                        g.items.retain(|p| p.item.uid != *uid);
+                    }
+                }
+            }
+            if pay(&mut after, held.first_mut().map(|h| &mut h.1), paid) > 0 {
+                notify.write(Notify("No room for the money".into()));
+                return;
+            }
+            *inv = after;
+            for (e, g) in held {
+                if let Ok(mut b) = boxes.get_mut(e) {
+                    b.grid = g;
+                }
+            }
+            deeds.write(Deed::Sold(paid));
+            sound(crate::audio::SfxKind::ItemPlace);
+            paid
+        }
+    };
+    inv.dirty = true;
+    notify.write_batch(dealt(who, &story, &mut ties, level.level(), worth).map(Notify));
+}
+
+/// (Guns come empty.)
+fn made(id: ItemId, n: u16) -> Item {
+    if id.magazine().is_some() { Item::loaded(id, 0) } else { Item::new(id, n) }
+}
+
+/// Both sides of it as they are now, for as long as it takes to look at them: what they have and
+/// what they'd swap, and what's in your bags and your truck.
+fn both<R>(deal: &Deal, inv: &Inventory, held: &[&Grid], (k, day, trust): (f32, u32, usize), f: impl FnOnce(&View) -> R) -> R {
+    let who = deal.who;
+    let shut = |id: ItemId, free: usize| {
+        let r = rank_for(id);
+        (r > trust + free).then(|| if holder(who).is_some() { (format!("LV {}", RANKS[r - 2].0), format!("from level {}", RANKS[r - 2].0)) } else { (NUMERALS[r - 1].to_string(), format!("at loyalty {}", NUMERALS[r - 1])) })
+    };
+    let sold = deal.stock[who].iter().map(|o| Ware { item: made(o.id, o.lot), cost: Cost::Notes(price(who, o, k, day)), left: o.left, shut: shut(o.id, 0) });
+    // (They'll swap for things a little better than they'd sell you.)
+    let swapped = swaps(who, day).into_iter().enumerate().map(|(n, s)| Ware { left: !deal.swapped.contains(&(who, n)) as u16, item: made(s.get, s.lot), cost: Cost::Things(s.want), shut: shut(s.get, 1) });
+    let wares: Vec<Ware> = sold.chain(swapped).collect();
+    let bags = [(GridRef::Backpack, "Your pack"), (GridRef::Rig, "Your rig"), (GridRef::Pockets, "Your pockets")];
+    let mine: Vec<(String, &Grid)> = held.iter().map(|g| ("In your truck".to_string(), *g)).chain(bags.into_iter().filter_map(|(r, n)| Some((n.to_string(), inv.grid(r)?)))).collect();
+    let load: Vec<u32> = held.first().map_or(Vec::new(), |g| g.items.iter().filter(|p| goes(who, &p.item, k, day)).map(|p| p.item.uid).collect());
+    f(&View { name: name_of(who), wares: &wares, mine: &mine, have: &|id| inv.count(id), worth: &|i| if i.id == ItemId::Cash { 0 } else { offer_for(who, i, k, day) }, said: "Restocked every morning", load: &load })
 }
 
 /// Banknotes in as many bundles as it takes: into your bags, and what won't go there into the truck.
@@ -536,112 +611,6 @@ fn pay(inv: &mut Inventory, bed: Option<&mut Grid>, mut owed: u32) -> u32 {
 }
 
 type Boxes<'w, 's> = Query<'w, 's, &'static mut LootBox, Or<(With<crate::drive::Bed>, With<crate::drive::Stow>)>>;
-
-fn on_sell(ev: On<PointerClick>, q: Query<&Sell>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut boxes: Boxes, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
-    let Ok(s) = q.get(ev.event_target()) else { return };
-    let k = standing(&story, &ties, deal.who) + knack.single().map_or(0.0, |p| p.knack.prices);
-    // Off your back, or out of the truck.
-    let from = deal.truck.iter().copied().find(|e| boxes.get(*e).is_ok_and(|b| b.grid.items.iter().any(|p| p.item.uid == s.0)));
-    let it = match from {
-        Some(e) => boxes.get(e).ok().and_then(|b| b.grid.items.iter().find(|p| p.item.uid == s.0).map(|p| p.item.clone())),
-        None => inv.find(s.0).cloned(),
-    };
-    let Some(it) = it else { return };
-    let paid = offer_for(deal.who, &it, k, clock.day);
-    if paid == 0 {
-        return;
-    }
-    let mut after = inv.clone();
-    let mut bed = deal.truck.first().and_then(|e| boxes.get(*e).ok()).map(|b| b.grid.clone());
-    let mut src = from.and_then(|e| boxes.get(e).ok()).map(|b| b.grid.clone());
-    // (The one it comes out of and the one the change goes in can be the same.)
-    let same = from.is_some() && from == deal.truck.first().copied();
-    if let Some(g) = if same { bed.as_mut() } else { src.as_mut() } {
-        g.items.retain(|p| p.item.uid != s.0);
-    } else {
-        for r in [GridRef::Pockets, GridRef::Rig, GridRef::Backpack] {
-            if let Some(g) = after.grid_mut(r) {
-                g.items.retain(|p| p.item.uid != s.0);
-            }
-        }
-    }
-    if pay(&mut after, bed.as_mut(), paid) > 0 {
-        notify.write(Notify("No room for the money".into()));
-        return;
-    }
-    *inv = after;
-    inv.dirty = true;
-    if let (false, Some(e), Some(g)) = (same, from, src) {
-        if let Ok(mut b) = boxes.get_mut(e) {
-            b.grid = g;
-        }
-    }
-    if let (Some(e), Some(g)) = (deal.truck.first(), bed) {
-        if let Ok(mut b) = boxes.get_mut(*e) {
-            b.grid = g;
-        }
-    }
-    deal.dirty = true;
-    notify.write_batch(dealt(deal.who, &story, &mut ties, level.level(), paid).map(Notify));
-    deeds.write(Deed::Sold(paid));
-    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
-}
-
-/// Everything in the back that they deal in, in one go.
-fn on_sell_load(_: On<PointerClick>, knack: Query<&crate::player::Player>, mut deeds: MessageWriter<Deed>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut boxes: Boxes, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
-    let who = deal.who;
-    let k = standing(&story, &ties, who) + knack.single().map_or(0.0, |p| p.knack.prices);
-    let Some(mut g) = deal.truck.first().and_then(|e| boxes.get(*e).ok()).map(|b| b.grid.clone()) else { return };
-    let (paid, sold) = load_worth(who, &g, k, clock.day);
-    if sold == 0 {
-        return;
-    }
-    g.items.retain(|p| !goes(who, &p.item, k, clock.day));
-    let mut after = inv.clone();
-    if pay(&mut after, Some(&mut g), paid) > 0 {
-        notify.write(Notify("No room for the money".into()));
-        return;
-    }
-    *inv = after;
-    inv.dirty = true;
-    if let Ok(mut b) = boxes.get_mut(deal.truck[0]) {
-        b.grid = g;
-    }
-    deal.dirty = true;
-    notify.write(Notify(format!("Sold {sold} things out of the truck for {paid} notes")));
-    notify.write_batch(dealt(who, &story, &mut ties, level.level(), paid).map(Notify));
-    deeds.write(Deed::Sold(paid));
-    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPlace, at: None });
-}
-
-fn on_swap(ev: On<PointerClick>, q: Query<&Take>, (story, level, mut ties, clock): (Res<Story>, Res<crate::level::Level>, ResMut<Ties>, Res<DayClock>), mut deeds: MessageWriter<Deed>, mut deal: ResMut<Deal>, mut inv: ResMut<Inventory>, mut notify: MessageWriter<Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
-    let Ok(t) = q.get(ev.event_target()) else { return };
-    let who = deal.who;
-    let all = swaps(who, clock.day);
-    let Some(s) = all.get(t.0).filter(|s| !deal.swapped.contains(&(who, t.0)) && rank_for(s.get) <= rank(who, been(who, &story, &ties, level.level())) + 1) else { return };
-    if let Some((id, n)) = s.want.iter().find(|(id, n)| inv.count(*id) < *n as u32) {
-        notify.write(Notify(format!("You need {n} x {} for that. You have {}.", id.def().name.to_lowercase(), inv.count(*id))));
-        return;
-    }
-    let mut after = inv.clone();
-    for (id, n) in &s.want {
-        after.take(*id, *n as u32);
-    }
-    let item = if s.get.magazine().is_some() { Item::loaded(s.get, 0) } else { Item::new(s.get, s.lot) };
-    if after.add(item).is_some() {
-        notify.write(Notify("No room for that".into()));
-        return;
-    }
-    *inv = after;
-    inv.dirty = true;
-    deal.swapped.push((who, t.0));
-    deal.dirty = true;
-    let worth = s.get.value() * s.lot as u32;
-    notify.write(Notify(format!("Swapped for: {}", s.get.def().name)));
-    notify.write_batch(dealt(who, &story, &mut ties, level.level(), worth).map(Notify));
-    deeds.write(Deed::Traded(worth));
-    sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::ItemPick, at: None });
-}
 
 type Mine<'w, 's> = Query<'w, 's, (Entity, &'static LootBox, &'static Transform), (With<crate::drops::Yours>, Without<crate::player::Player>)>;
 
@@ -811,81 +780,64 @@ fn rebuild(
     let money = inv.count(ItemId::Cash);
     let root = commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), column_gap: px(18), padding: UiRect::axes(px(46), px(30)), ..default() },
+            Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, row_gap: px(12), padding: UiRect::axes(px(28), px(18)), ..default() },
             BackgroundColor(Color::srgba(0.008, 0.010, 0.009, 0.90)),
             GlobalZIndex(10),
             crate::menu::KeepShown,
         ))
         .with_children(|p| {
             // Who, and how you stand with them.
-            p.spawn((Node { width: px(290), flex_shrink: 0.0, flex_direction: FlexDirection::Column, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), overflow: Overflow::clip(), ..default() }, BackgroundColor(Color::srgba(0.045, 0.048, 0.045, 0.96)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.06)))).with_children(|c| {
-                c.spawn(Node { width: percent(100), height: px(360), flex_shrink: 0.0, ..default() }).with_children(|f| {
-                    f.spawn((ImageNode::new(server.load(portrait(who))), Node { width: percent(100), height: percent(100), ..default() }));
-                    // The name over the foot of it.
-                    f.spawn((
-                        Node { position_type: PositionType::Absolute, bottom: px(0), width: percent(100), height: px(150), flex_direction: FlexDirection::Column, justify_content: JustifyContent::End, padding: UiRect::axes(px(16), px(10)), ..default() },
-                        BackgroundGradient::from(LinearGradient::to_top(vec![ColorStop::new(Color::srgba(0.02, 0.022, 0.02, 0.97), percent(12)), ColorStop::new(Color::srgba(0.02, 0.022, 0.02, 0.0), percent(100))])),
-                    ))
-                    .with_children(|n| {
-                        n.spawn((Text::new(name.to_uppercase()), fonts::title(if name.len() > 14 { 28.0 } else { 38.0 }), LetterSpacing::Px(2.0), TextColor(INK)));
-                        n.spawn((Text::new(line_of(who)), font(12.0), TextColor(DIM)));
+            p.spawn(Node { height: px(112), flex_shrink: 0.0, column_gap: px(18), ..default() }).with_children(|r| {
+                r.spawn((ImageNode::new(server.load(portrait(who))), Node { width: px(112), height: px(112), flex_shrink: 0.0, ..default() }));
+                r.spawn(Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::SpaceBetween, flex_grow: 1.0, ..default() }).with_children(|c| {
+                    c.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|n| {
+                        n.spawn((Text::new(name.to_uppercase()), fonts::title(38.0), LetterSpacing::Px(3.0), TextColor(INK)));
+                        let about = holder(who).map_or(line_of(who), |h| {
+                            let w = market::wanted(h.market, day);
+                            format!("{}. Wants {} (+{:.0}%) and {} (+{:.0}%) today. Too much of: {}, a third off.", line_of(who), market::called(w[0].0), w[0].1 * 100.0, market::called(w[1].0), w[1].1 * 100.0, market::called(market::plenty(h.market, day)))
+                        });
+                        n.spawn((Text::new(about), font(13.5), TextColor(DIM)));
                     });
-                });
-                c.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(16)), row_gap: px(9), ..default() }).with_children(|c| {
-                    let head = |c: &mut ChildSpawnerCommands, t: String| {
-                        c.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(2.0), TextColor(GOLD)));
-                    };
-                    head(c, if holder(who).is_some() { "WHAT THEY'VE HEARD OF YOU".into() } else { "LOYALTY".into() });
-                    c.spawn(Node { column_gap: px(7), ..default() }).with_children(|r| {
-                        for (i, n) in NUMERALS.iter().enumerate() {
-                            let on = i < trust;
-                            r.spawn((Node { flex_grow: 1.0, height: px(30), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(if on { GOLD.with_alpha(0.88) } else { Color::srgba(1.0, 1.0, 1.0, 0.02) }), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.16) }))).with_children(|b| {
-                                b.spawn((Text::new(*n), fonts::title(17.0), TextColor(if on { Color::srgb(0.06, 0.05, 0.03) } else { DIM })));
-                            });
-                        }
-                    });
-                    match RANKS.get(trust - 1) {
-                        Some(r) => {
-                            let rows = [("Your level", so_far.0, r.0), ("Tasks for them", so_far.1, r.1), ("Notes traded", so_far.2, r.2)];
-                            for (what, have, need) in rows.into_iter().take(if holder(who).is_some() { 1 } else { 3 }) {
-                                let met = have >= need;
-                                c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|c| {
-                                    c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
-                                        r.spawn((Text::new(what), font(12.5), TextColor(INK.with_alpha(0.8))));
-                                        r.spawn((Text::new(format!("{have} / {need}")), font(12.5), TextColor(if met { GREEN } else { INK })));
-                                    });
-                                    c.spawn((Node { width: percent(100), height: px(3), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.07)))).with_children(|b| {
-                                        b.spawn((Node { width: percent((have as f32 / need as f32).min(1.0) * 100.0), height: percent(100), ..default() }, BackgroundColor(if met { GREEN } else { GOLD })));
-                                    });
-                                });
+                    c.spawn(Node { column_gap: px(16), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                        r.spawn(Node { column_gap: px(4), ..default() }).with_children(|r| {
+                            for (i, n) in NUMERALS.iter().enumerate() {
+                                let on = i < trust;
+                                r.spawn((Node { width: px(34), height: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(px(1)), ..default() }, BackgroundColor(if on { GOLD.with_alpha(0.88) } else { Color::srgba(1.0, 1.0, 1.0, 0.02) }), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.18) })))
+                                    .with_child((Text::new(*n), fonts::with(&fonts::TITLE_MEDIUM, 14.0), TextColor(if on { Color::srgb(0.06, 0.05, 0.03) } else { DIM })));
+                            }
+                        });
+                        match RANKS.get(trust - 1) {
+                            Some(need) => {
+                                let rows = [("Your level", so_far.0, need.0), ("Tasks for them", so_far.1, need.1), ("Notes traded", so_far.2, need.2)];
+                                for (what, have, need) in rows.into_iter().take(if holder(who).is_some() { 1 } else { 3 }) {
+                                    r.spawn((Text::new(format!("{what} {have} of {need}")), font(13.5), TextColor(if have >= need { GREEN } else { INK })));
+                                }
+                            }
+                            None => {
+                                r.spawn((Text::new("As far in as anyone gets"), font(13.5), TextColor(DIM)));
                             }
                         }
-                        None => {
-                            c.spawn((Text::new("As far in as anyone gets. Everything they have is yours to buy."), font(12.5), TextColor(DIM)));
+                        if k > 0.0 {
+                            r.spawn((Text::new(format!("{:.1}% off", k * 100.0)), font(13.5), TextColor(GREEN)));
                         }
-                    }
-                    if k > 0.0 {
-                        c.spawn((Text::new(format!("{:.1}% off, for what you've done and how you haggle", k * 100.0)), font(12.0), TextColor(GREEN)));
-                    }
-                    if let Some(h) = holder(who) {
-                        let w = market::wanted(h.market, day);
-                        head(c, "THIS MARKET TODAY".into());
-                        for (t, col) in [(format!("Wants {}: +{:.0}%", market::called(w[0].0), w[0].1 * 100.0), GREEN), (format!("Wants {}: +{:.0}%", market::called(w[1].0), w[1].1 * 100.0), GREEN), (format!("Too much of: {}, a third off", market::called(market::plenty(h.market, day))), INK)] {
-                            c.spawn((Text::new(t), font(12.5), TextColor(col)));
-                        }
-                    }
-                    let mins = ((1.0 - clock.t) * 24.0 * 60.0) as u32;
-                    c.spawn((Text::new(format!("New stock in {} h {:02} min", mins / 60, mins % 60)), font(12.0), TextColor(DIM), Node { margin: UiRect::top(px(4)), ..default() }));
+                    });
                 });
-            });
-            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), flex_direction: FlexDirection::Column, row_gap: px(12), ..default() }).with_children(|p| {
-                p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|h| {
-                    h.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
-                        for (page, t) in [(Page::Goods, "BUY AND SELL"), (Page::Swaps, "SWAP"), (Page::Jobs, "SERVICES"), (Page::Board, "NOTICE BOARD")].into_iter().take(if holder(who).is_some() { 4 } else { 3 }) {
+                r.spawn(Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::End, ..default() }).with_children(|c| {
+                    c.spawn(Node { column_gap: px(12), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                        if let Some(img) = crate::icons::icon(ItemId::Cash) {
+                            r.spawn((ImageNode::new(img), Node { width: px(36), height: px(36), ..default() }));
+                        }
+                        r.spawn((Text::new(money.to_string()), fonts::title(32.0), TextColor(INK)));
+                        r.spawn((Text::new("notes"), font(14.0), TextColor(DIM)));
+                    });
+                    c.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                        let mins = ((1.0 - clock.t) * 24.0 * 60.0) as u32;
+                        r.spawn((Text::new(format!("New stock in {} h {:02} min", mins / 60, mins % 60)), font(13.0), TextColor(DIM), Node { margin: UiRect::right(px(16)), ..default() }));
+                        for (page, t) in [(Page::Goods, "TRADE"), (Page::Jobs, "SERVICES"), (Page::Board, "NOTICE BOARD")].into_iter().take(if holder(who).is_some() { 3 } else { 2 }) {
                             let on = page == deal.page;
-                            r.spawn((page, Node { padding: UiRect::axes(px(22), px(9)), border: UiRect::bottom(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if on { 0.07 } else { 0.015 })), BorderColor::all(if on { GOLD } else { Color::NONE })))
+                            r.spawn((page, Node { padding: UiRect::axes(px(26), px(6)), border: UiRect::bottom(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if on { 0.08 } else { 0.02 })), BorderColor::all(if on { GOLD } else { Color::NONE })))
                                 .with_children(|b| {
-                                    b.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(2.0), TextColor(if on { INK } else { DIM }), Pickable::IGNORE));
+                                    b.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 19.0), LetterSpacing::Px(2.0), TextColor(if on { INK } else { DIM }), Pickable::IGNORE));
                                 })
                                 .observe(|ev: On<PointerClick>, q: Query<&Page>, mut deal: ResMut<Deal>, mut scrolls: ResMut<Scrolls>, mut sfx: MessageWriter<crate::audio::Sfx>| {
                                     if let Ok(p) = q.get(ev.event_target()) {
@@ -896,151 +848,15 @@ fn rebuild(
                                 });
                         }
                     });
-                    h.spawn(Node { column_gap: px(12), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                        if let Some(img) = crate::icons::icon(ItemId::Cash) {
-                            r.spawn((ImageNode::new(img), Node { width: px(40), height: px(40), ..default() }));
-                        }
-                        r.spawn((Text::new(money.to_string()), fonts::title(36.0), TextColor(INK)));
-                        r.spawn((Text::new("notes"), font(14.0), TextColor(DIM)));
-                    });
                 });
-                p.spawn(Node { flex_grow: 1.0, min_height: px(0), column_gap: px(16), ..default() }).with_children(|b| match deal.page {
+            });
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), flex_direction: FlexDirection::Column, row_gap: px(10), ..default() }).with_children(|p| {
+                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), column_gap: px(16), ..default() }).with_children(|b| match deal.page {
                     Page::Goods => {
-                        let only = deal.only;
-                        panel(b, "THEIRS", "Restocked every morning", 1, scrolls.0[1], |l| {
-                            let mut cats: Vec<Category> = Vec::new();
-                            for o in deal.stock[who].iter().filter(|o| o.left > 0) {
-                                if !cats.contains(&o.id.def().cat) {
-                                    cats.push(o.id.def().cat);
-                                }
-                            }
-                            l.spawn(Node { width: percent(100), column_gap: px(5), row_gap: px(5), flex_wrap: FlexWrap::Wrap, margin: UiRect::bottom(px(3)), ..default() }).with_children(|r| {
-                                for c in std::iter::once(None).chain(cats.into_iter().map(Some)) {
-                                    let on = c == only;
-                                    r.spawn((Only(c), Node { padding: UiRect::axes(px(9), px(4)), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if on { 0.09 } else { 0.0 })), BorderColor::all(if on { GOLD } else { DIM.with_alpha(0.18) })))
-                                        .with_children(|b| {
-                                            b.spawn((Text::new(c.map_or("ALL".to_string(), |c| market::called(c).to_uppercase())), fonts::with(&fonts::TITLE_MEDIUM, 13.0), LetterSpacing::Px(1.0), TextColor(if on { INK } else { DIM }), Pickable::IGNORE));
-                                        })
-                                        .observe(|ev: On<PointerClick>, q: Query<&Only>, mut deal: ResMut<Deal>| {
-                                            if let Ok(o) = q.get(ev.event_target()) {
-                                                (deal.only, deal.dirty) = (o.0, true);
-                                            }
-                                        });
-                                }
-                            });
-                            let there: Vec<(usize, &Offer)> = deal.stock[who].iter().enumerate().filter(|(_, o)| o.left > 0 && only.is_none_or(|c| o.id.def().cat == c)).collect();
-                            if there.is_empty() {
-                                l.spawn((Text::new("Sold out. Come back tomorrow."), font(13.0), TextColor(DIM)));
-                            }
-                            for (i, o) in there.iter().filter(|(_, o)| rank_for(o.id) <= trust) {
-                                let cost = price(who, o, k, day);
-                                let name = if o.lot > 1 { format!("{}  x{}", o.id.def().name, o.lot) } else { o.id.def().name.to_string() };
-                                card(l, o.id, name, format!("{} left", o.left), cost, money >= cost, Buy(*i)).observe(on_buy);
-                            }
-                            // What they'd rather not show you yet comes last.
-                            for r in trust + 1..=4 {
-                                let later: Vec<ItemId> = there.iter().map(|(_, o)| o.id).filter(|id| rank_for(*id) == r).collect();
-                                if later.is_empty() {
-                                    continue;
-                                }
-                                l.spawn((Text::new(if holder(who).is_some() { format!("FROM LEVEL {}", RANKS[r - 2].0) } else { format!("AT LOYALTY {}", NUMERALS[r - 1]) }), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.7)), Node { width: percent(100), margin: UiRect::top(px(10)), ..default() }));
-                                for id in later {
-                                    l.spawn((Node { width: px(150), height: px(54), column_gap: px(8), align_items: AlignItems::Center, padding: UiRect::all(px(5)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.012)))).with_children(|b| {
-                                        picture(b, id, 52.0, 38.0, 0.4);
-                                        b.spawn((Text::new(id.def().name), font(11.0), TextColor(DIM.with_alpha(0.45))));
-                                    });
-                                }
-                            }
-                        });
-                        panel(b, "YOURS", "What's in your bags, and in your truck if it's parked close by. Click to sell.", 2, scrolls.0[2], |l| {
-                            let held: Vec<&Grid> = deal.truck.iter().filter_map(|e| boxes.get(*e).ok()).map(|b| &b.grid).collect();
-                            let hauled: Vec<&Item> = held.iter().flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| i.id != ItemId::Cash).collect();
-                            let mut mine: Vec<&Item> = [GridRef::Backpack, GridRef::Rig, GridRef::Pockets].into_iter().filter_map(|r| inv.grid(r)).flat_map(|g| g.items.iter()).map(|p| &p.item).filter(|i| i.id != ItemId::Cash).collect();
-                            mine.sort_by_key(|i| std::cmp::Reverse(offer_for(who, i, k, day)));
-                            if mine.is_empty() && hauled.is_empty() {
-                                l.spawn((Text::new("Nothing to sell."), font(13.0), TextColor(DIM)));
-                            }
-                            let mut hauled = hauled;
-                            hauled.sort_by_key(|i| std::cmp::Reverse(offer_for(who, i, k, day)));
-                            let first = hauled.first().map(|i| i.uid);
-                            let (worth, many) = held.first().map_or((0, 0), |g| load_worth(who, g, k, day));
-                            for it in hauled.into_iter().chain(mine.iter().copied()) {
-                                if Some(it.uid) == first {
-                                    l.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, margin: UiRect::bottom(px(2)), ..default() }).with_children(|h| {
-                                        h.spawn((Text::new("IN YOUR TRUCK"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8))));
-                                        if many > 0 {
-                                            h.spawn((SellLoad, Node { padding: UiRect::axes(px(14), px(7)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(GOLD.with_alpha(0.9))))
-                                                .with_children(|b| {
-                                                    b.spawn((Text::new(format!("SELL THE LOAD  {worth} NOTES")), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(1.5), TextColor(Color::srgb(0.06, 0.05, 0.03)), Pickable::IGNORE));
-                                                })
-                                                .observe(on_sell_load);
-                                        }
-                                    });
-                                }
-                                if first.is_some() && mine.first().is_some_and(|m| m.uid == it.uid) {
-                                    l.spawn((Text::new("IN YOUR BAGS"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(0.8)), Node { width: percent(100), margin: UiRect::top(px(10)), ..default() }));
-                                }
-                                let name = if it.count > 1 { format!("{}  x{}", it.id.def().name, it.count) } else { it.id.def().name.to_string() };
-                                let wears = it.id.magazine().is_some() || it.id.is_armour();
-                                let mut note = if wears { format!("condition {:.0}%", it.condition * 100.0) } else { String::new() };
-                                if let Some(cap) = crate::mags::holds(it.id) {
-                                    note = if it.loaded == 0 { "empty".into() } else { format!("{} of {cap} rounds", it.loaded) };
-                                }
-                                if !it.mods.is_empty() {
-                                    note += &format!("  +{} parts", it.mods.len());
-                                }
-                                if !deals_in(who, it.id.def().cat) {
-                                    note = format!("{}not {} line", if note.is_empty() { String::new() } else { note + "  |  " }, format!("{}'s", name_of(who).split(' ').next().unwrap_or_default()));
-                                }
-                                let up = if deals_in(who, it.id.def().cat) { extra(who, day, it.id.def().cat) } else { 0.0 };
-                                if up > 0.0 {
-                                    note = format!("{}wanted today, +{:.0}%", if note.is_empty() { String::new() } else { note + "  |  " }, up * 100.0);
-                                }
-                                let paid = offer_for(who, it, k, day);
-                                card(l, it.id, name, note, paid, paid > 0, Sell(it.uid)).observe(on_sell);
-                            }
-                        });
-                    }
-                    Page::Swaps => {
-                        let all = swaps(who, day);
-                        let fond: Vec<String> = collects(who).iter().take(5).map(|i| i.def().name.to_lowercase()).collect();
-                        let after = format!("A different lot every morning. Always after: {}.", fond.join(", "));
-                        panel(b, "SWAP", &after, 1, scrolls.0[1], |l| {
-                            for (i, s) in all.iter().enumerate() {
-                                let gone = deal.swapped.contains(&(who, i));
-                                let shut = rank_for(s.get) > trust + 1;
-                                let ready = !gone && !shut && s.want.iter().all(|(id, n)| inv.count(*id) >= *n as u32);
-                                let fade = if gone || shut { 0.35 } else { 1.0 };
-                                l.spawn((Node { width: percent(100), min_height: px(112), align_items: AlignItems::Center, padding: UiRect::axes(px(16), px(10)), column_gap: px(14), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.014)), BorderColor::all(if ready { GREEN.with_alpha(0.5) } else { Color::srgba(1.0, 1.0, 1.0, 0.04) }))).with_children(|r| {
-                                    for (n, (id, many)) in s.want.iter().enumerate() {
-                                        if n > 0 {
-                                            r.spawn((Text::new("+"), fonts::title(24.0), TextColor(DIM)));
-                                        }
-                                        let have = inv.count(*id);
-                                        r.spawn(Node { width: px(134), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(4), ..default() }).with_children(|c| {
-                                            tile(c, *id, 92.0, 56.0, fade);
-                                            c.spawn((Text::new(format!("{many} x {}", id.def().name)), font(12.0), TextColor(INK.with_alpha(fade)), TextLayout::justify(Justify::Center)));
-                                            c.spawn((Text::new(format!("you have {have}")), font(11.0), TextColor(if have >= *many as u32 { GREEN } else { RED }.with_alpha(fade))));
-                                        });
-                                    }
-                                    r.spawn(Node { flex_grow: 1.0, ..default() });
-                                    r.spawn((Text::new("FOR"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(2.0), TextColor(GOLD.with_alpha(fade))));
-                                    tile(r, s.get, 150.0, 74.0, fade);
-                                    r.spawn(Node { width: px(190), flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|c| {
-                                        c.spawn((Text::new(if s.lot > 1 { format!("{}  x{}", s.get.def().name, s.lot) } else { s.get.def().name.into() }), font(15.0), TextColor(INK.with_alpha(fade))));
-                                        c.spawn((Text::new(format!("worth about {} notes", s.get.value() * s.lot as u32)), font(11.5), TextColor(DIM)));
-                                    });
-                                    let t = if gone { "DONE TODAY".to_string() } else if shut && holder(who).is_some() { format!("FROM LEVEL {}", RANKS[rank_for(s.get) - 3].0) } else if shut { format!("LOYALTY {}", NUMERALS[rank_for(s.get) - 2]) } else { "SWAP".into() };
-                                    let mut b = r.spawn(button(ready));
-                                    b.with_children(|b| {
-                                        b.spawn((Text::new(t), fonts::with(&fonts::TITLE_MEDIUM, 16.0), LetterSpacing::Px(1.5), TextColor(if ready { Color::srgb(0.06, 0.05, 0.03) } else { DIM }), Pickable::IGNORE));
-                                    });
-                                    if !gone && !shut {
-                                        b.insert(Take(i)).observe(on_swap);
-                                    }
-                                });
-                            }
-                        });
+                        let held: Vec<&Grid> = deal.truck.iter().filter_map(|e| boxes.get(*e).ok()).map(|b| &b.grid).collect();
+                        both(&deal, &inv, &held, (k, day, trust), |v| desk::draw(b, v, &deal.desk, &scrolls, [1, 2], &|e: &mut EntityCommands, t: Tap| {
+                            e.insert(t).observe(on_desk).observe(lit).observe(unlit);
+                        }));
                     }
                     Page::Board => {
                         panel(b, "PINNED UP TODAY", "From all over. One of each, first come.", 1, scrolls.0[1], |l| {
@@ -1150,15 +966,24 @@ fn rebuild(
                         });
                     }
                 });
-                let how = match deal.page {
-                    Page::Goods => "Click to buy or sell  |  Shift-click buys five  |  ",
-                    _ => "",
-                };
-                p.spawn((Text::new(format!("{how}{} or Esc to leave", binds.name(crate::settings::Action::Interact))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
+                p.spawn((Text::new(format!("{} or Esc to leave", binds.name(crate::settings::Action::Interact))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
             });
         })
         .id();
     deal.root = Some(root);
+}
+
+/// The mouse on something there is to press, and off it again.
+fn lit(ev: On<PointerOver>, mut q: Query<(&mut BorderColor, &mut BackgroundColor)>) {
+    if let Ok((mut b, mut g)) = q.get_mut(ev.event_target()) {
+        (*b, g.0) = (BorderColor::all(GOLD), Color::srgba(1.0, 1.0, 1.0, 0.08));
+    }
+}
+
+fn unlit(ev: On<PointerOut>, mut q: Query<(&mut BorderColor, &mut BackgroundColor)>) {
+    if let Ok((mut b, mut g)) = q.get_mut(ev.event_target()) {
+        (*b, g.0) = (BorderColor::all(Color::NONE), Color::NONE);
+    }
 }
 
 /// Everybody's picture (tools/render_portraits.py).

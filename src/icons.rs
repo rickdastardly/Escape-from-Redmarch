@@ -82,6 +82,15 @@ icons! {
     Vitamins => "vitamins", Ophthalmoscope => "ophthalmoscope", Ventilator => "ventilator", GreyFolder => "greyfolder", Blueprints => "blueprints", IdPass => "idpass",
     SpringSet => "springset", AramidCloth => "aramidcloth", ParachuteSilk => "parachutesilk", Noodles => "noodles", RyeLoaf => "ryeloaf", FarmCheese => "farmcheese",
     SausageRing => "sausagering", PeaTin => "peatin", JamJar => "jamjar", Moonshine => "moonshine", Cordial => "cordial",
+    // src/makings.rs, tools/goods_makings.py
+    EcoLamp => "ecolamp", PowerFilter => "powerfilter", ArmouredCable => "armouredcable", WorkingScreen => "workingscreen", DoorCamera => "doorcamera", PictureSender => "picturesender",
+    DiscDrive => "discdrive", SignalAmp => "signalamp", LogicChip => "logicchip", PhaseConverter => "phaseconverter", DataCassette => "datacassette", RubberTube => "rubbertube",
+    ArmouredHose => "armouredhose", HexNuts => "hexnuts", Fleece => "fleece", NylonCloth => "nyloncloth", ColdWeld => "coldweld", BakingSoda => "bakingsoda",
+    QuarryCharge => "quarrycharge", DrainCleaner => "draincleaner", Descaler => "descaler", WindowCleaner => "windowcleaner", LooseOil => "looseoil", ToolRoll => "toolroll",
+    Multitool => "multitool", Awl => "awl", WireCutters => "wirecutters", Sledgehammer => "sledgehammer", GunBits => "gunbits", PlateKit => "platekit",
+    Scalpels => "scalpels", WorkshopManual => "workshopmanual", CookeryBook => "cookerybook", CameraLens => "cameralens", GiltCockerel => "giltcockerel", Baubles => "baubles",
+    JunkBox => "junkbox", CoolBox => "coolbox", MagCase => "magcase", GrenadeCase => "grenadecase", MoneyTin => "moneytin", DocCase => "doccase",
+    TagCase => "tagcase",
     // tools/goods_icons.py
     OldCoins => "oldcoins", Locket => "locket", RingBox => "ringbox", PocketWatch => "pocketwatch", Medal => "medal",
     SilverCup => "silvercup", Candlestick => "candlestick", BrassStag => "brassstag", PaintedSaint => "paintedsaint", StampAlbum => "stampalbum",

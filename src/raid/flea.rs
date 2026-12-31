@@ -5,14 +5,21 @@
 //! There are always some of the city's own people at it as well, so there's something on it however
 //! few are playing. The server keeps it: this has what it goes by. The page is flea_page.rs.
 
-use super::hideout::HOUR;
+use super::{
+    hideout::HOUR,
+    market::{Dealings, STALLS, day},
+};
 use crate::{
     finds::FINDS,
+    makings::MAKINGS,
     goods::GOODS,
     items::{Category, Item, ItemId},
+    story::PEOPLE,
+    trade::{Offer, price},
 };
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::IndexedRandom};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// The level it opens at.
 pub const FROM: u32 = 10;
@@ -24,6 +31,8 @@ pub const PAGE: usize = 12;
 pub const MARKET: u8 = 255;
 /// Numbers from here up are the city's own people's.
 pub const THEIRS: u32 = 1 << 31;
+/// And the traders' have this.
+pub const STALL: u32 = 1 << 30;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Lot {
@@ -33,6 +42,24 @@ pub struct Lot {
     /// For all of it.
     pub price: u32,
     pub until: u64,
+    /// How well thought of they are, in hundredths, for what they've sold.
+    #[serde(default)]
+    pub stars: u16,
+    /// If it's a trader's: whose stall, and the loyalty it takes.
+    #[serde(default)]
+    pub stall: Option<(u8, u8)>,
+}
+
+impl Lot {
+    /// What so many out of it come to.
+    pub fn part(&self, many: u16) -> u32 {
+        let of = self.item.count.max(1) as u64;
+        (self.price as u64 * many.min(of as u16) as u64).div_ceil(of) as u32
+    }
+
+    pub fn each(&self) -> u32 {
+        self.part(1)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +68,17 @@ pub enum Sort {
     Cheap,
     Dear,
     Ending,
+    Name,
+    Seller,
+}
+
+/// Whose to look at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Whose {
+    #[default]
+    Everybodys,
+    Peoples,
+    Traders,
 }
 
 /// What somebody's looking for.
@@ -50,6 +88,17 @@ pub struct Search {
     pub cat: Option<Shelf>,
     pub by: Sort,
     pub page: u16,
+    /// Only this.
+    #[serde(default)]
+    pub id: Option<ItemId>,
+    #[serde(default)]
+    pub whose: Whose,
+    /// Nothing that's badly worn.
+    #[serde(default)]
+    pub sound: bool,
+    /// Only what's on your list.
+    #[serde(default)]
+    pub wished: bool,
 }
 
 /// The parts it's in.
@@ -107,7 +156,10 @@ pub enum Flea {
     Look(Search),
     /// The thing in the stash with this number, for so much.
     Put(u32, u32),
-    Buy(u32),
+    /// So many out of what's there.
+    Buy(u32, u16),
+    /// On your list of what you're after, or off it.
+    Wish(ItemId),
     /// Your own, back again. You don't get back what it cost to put it up.
     Pull(u32),
 }
@@ -119,6 +171,17 @@ pub struct Shown {
     /// How many there are in all.
     pub of: u32,
     pub mine: Vec<Lot>,
+    /// How many there are of each thing, whatever part of it you're looking at.
+    #[serde(default)]
+    pub tally: Vec<(ItemId, u16)>,
+    /// What one's been going for, of what you're looking at.
+    #[serde(default)]
+    pub usual: Option<(ItemId, u32)>,
+    #[serde(default)]
+    pub wish: Vec<ItemId>,
+    /// How well thought of you are.
+    #[serde(default)]
+    pub stars: u16,
 }
 
 /// What a thing's worth as it is.
@@ -192,7 +255,7 @@ const NAMES: [&str; 28] = [
 /// What the city's own people have up on a day: the same whoever's looking.
 pub fn theirs(day: u32) -> Vec<Lot> {
     let rng = &mut StdRng::seed_from_u64(0xf1ea ^ (day as u64) << 20);
-    let every: Vec<ItemId> = GOODS.iter().chain(FINDS).map(|g| g.id).chain(super::market::STALLS.iter().flat_map(|s| s.has.iter().map(|h| h.0))).filter(|i| *i != ItemId::Cash).collect();
+    let every: Vec<ItemId> = GOODS.iter().chain(FINDS).chain(MAKINGS).map(|g| g.id).chain(STALLS.iter().flat_map(|s| s.has.iter().map(|h| h.0))).filter(|i| *i != ItemId::Cash).collect();
     let from = day as u64 * 86_400;
     (0..140)
         .filter_map(|n| {
@@ -207,23 +270,63 @@ pub fn theirs(day: u32) -> Vec<Lot> {
             let price = ((id.value() * count as u32) as f32 * k).ceil().max(2.0) as u32;
             // (Its number's its place in the list, so that it's the same thing every time.)
             let item = Item { uid: THEIRS + n, ..Item::new(id, count) };
-            Some(Lot { n: THEIRS + n, who: (*NAMES.choose(rng)?).into(), item, price, until: from + 86_400 + rng.random_range(0..3600) })
+            let who = rng.random_range(0..NAMES.len());
+            Some(Lot { n: THEIRS + n, who: NAMES[who].into(), item, price, until: from + 86_400 + rng.random_range(0..3600), stars: 20 + (who as u16 * 37) % 160, stall: None })
         })
         .collect()
 }
 
-/// The page of all that which somebody asked for, and how many there were.
-pub fn find(all: impl Iterator<Item = Lot>, s: &Search) -> (Vec<Lot>, u32) {
+/// What the traders have of their own, for somebody they stand so with: the same things for the same
+/// notes as at the stall, and it's bought there too. What they don't trust you with yet is shown
+/// as well.
+pub fn stalls(deals: &Dealings, intel: u8, now: u64) -> Vec<Lot> {
+    let today = day(now);
+    STALLS
+        .iter()
+        .flat_map(|s| {
+            let k = deals.off(s.who, intel);
+            s.has.iter().enumerate().filter_map(move |(n, (id, rank, lot, most))| {
+                let o = Offer { id: *id, left: *most, lot: *lot };
+                let left = deals.left(s.who, &o, today);
+                let n = STALL | (s.who as u32) << 8 | n as u32;
+                let price = price(s.who as usize, &o, k, today);
+                (left > 0).then(|| Lot { n, who: PEOPLE[s.who as usize].name.into(), item: Item { uid: n, ..Item::new(*id, *lot) }, price, until: (today as u64 + 1) * 86_400, stars: 500, stall: Some((s.who, *rank)) })
+            })
+        })
+        .collect()
+}
+
+/// The page of all that which somebody asked for, how many there were, and how many there are of
+/// each thing in all the parts of it.
+pub fn find(all: impl Iterator<Item = Lot>, s: &Search, wish: &[ItemId]) -> (Vec<Lot>, u32, Vec<(ItemId, u16)>) {
     let name = s.name.trim().to_lowercase();
-    let mut got: Vec<Lot> = all.filter(|l| s.cat.is_none_or(|c| Shelf::of(l.item.id) == c)).filter(|l| name.is_empty() || l.item.id.def().name.to_lowercase().contains(&name)).collect();
+    let whose = |l: &Lot| match s.whose {
+        Whose::Everybodys => true,
+        Whose::Peoples => l.stall.is_none(),
+        Whose::Traders => l.stall.is_some(),
+    };
+    let sound = |i: &Item| !s.sound || i.condition >= 0.8;
+    let every: Vec<Lot> = all.filter(|l| whose(l) && sound(&l.item)).filter(|l| !s.wished || wish.contains(&l.item.id)).filter(|l| name.is_empty() || l.item.id.def().name.to_lowercase().contains(&name)).collect();
+    let mut tally: HashMap<ItemId, u16> = HashMap::new();
+    every.iter().for_each(|l| *tally.entry(l.item.id).or_default() += 1);
+    let mut tally: Vec<(ItemId, u16)> = tally.into_iter().collect();
+    tally.sort_by_key(|t| t.0.def().name);
+    let mut got: Vec<Lot> = every.into_iter().filter(|l| s.cat.is_none_or(|c| Shelf::of(l.item.id) == c) && s.id.is_none_or(|i| i == l.item.id)).collect();
     let each = |l: &Lot| l.price as u64 * 1000 / l.item.count.max(1) as u64;
     match s.by {
         Sort::Cheap => got.sort_by_key(|l| (each(l), l.n)),
         Sort::Dear => got.sort_by_key(|l| (std::cmp::Reverse(each(l)), l.n)),
         Sort::Ending => got.sort_by_key(|l| (l.until, l.n)),
+        Sort::Name => got.sort_by_key(|l| (l.item.id.def().name, each(l), l.n)),
+        Sort::Seller => got.sort_by_key(|l| (std::cmp::Reverse(l.stars), l.who.clone(), l.n)),
     }
     let of = got.len() as u32;
-    (got.into_iter().skip(s.page as usize * PAGE).take(PAGE).collect(), of)
+    (got.into_iter().skip(s.page as usize * PAGE).take(PAGE).collect(), of, tally)
+}
+
+/// How much better thought of you are for selling something for so much.
+pub fn earned(price: u32) -> u16 {
+    (price / 1500).clamp(1, 10) as u16
 }
 
 #[cfg(test)]
@@ -260,11 +363,23 @@ mod tests {
         let (a, b) = (theirs(20_000), theirs(20_000));
         assert!(a.len() > 100);
         assert!(a.iter().zip(&b).all(|(a, b)| (a.n, a.item.id, a.price, a.item.count) == (b.n, b.item.id, b.price, b.item.count)));
-        let (got, of) = find(a.iter().cloned(), &Search { cat: Some(Shelf::Valuables), ..Default::default() });
+        let (got, of, tally) = find(a.iter().cloned(), &Search { cat: Some(Shelf::Valuables), ..Default::default() }, &[]);
+        assert_eq!(tally.iter().map(|t| t.1 as usize).sum::<usize>(), a.len());
         assert!(got.len() == PAGE.min(of as usize) && got.iter().all(|l| Shelf::of(l.item.id) == Shelf::Valuables));
         let one = &a[7];
-        let (got, _) = find(a.iter().cloned(), &Search { name: one.item.id.def().name[..4].to_uppercase(), ..Default::default() });
+        let (got, ..) = find(a.iter().cloned(), &Search { name: one.item.id.def().name[..4].to_uppercase(), ..Default::default() }, &[]);
         assert!(got.iter().any(|l| l.item.id == one.item.id));
+        let (got, of, _) = find(a.iter().cloned(), &Search { wished: true, ..Default::default() }, &[one.item.id]);
+        assert!(of > 0 && got.iter().all(|l| l.item.id == one.item.id));
+        // So many out of a pile never come to less than their share of it.
+        assert!(a.iter().all(|l| l.part(l.item.count) == l.price && l.each() * l.item.count as u32 >= l.price));
+        // The traders' are what's on their stalls, and there aren't two the same.
+        let (d, now) = (Dealings::default(), 20_000 * 86_400);
+        let theirs = stalls(&d, 0, now);
+        assert_eq!(theirs.len(), STALLS.iter().map(|s| s.has.len()).sum::<usize>());
+        assert_eq!(theirs.iter().map(|l| l.n).collect::<std::collections::HashSet<_>>().len(), theirs.len());
+        let (got, ..) = find(a.iter().chain(&theirs).cloned(), &Search { whose: Whose::Traders, ..Default::default() }, &[]);
+        assert!(got.len() == PAGE && got.iter().all(|l| l.stall.is_some()));
         // Never for less than a trader would give you for it.
         assert!(a.iter().all(|l| l.price >= worth(&l.item)));
     }

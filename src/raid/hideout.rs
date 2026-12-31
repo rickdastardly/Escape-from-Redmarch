@@ -8,7 +8,7 @@
 
 #![allow(deprecated)]
 
-use super::{Raids, market::Dealings};
+use super::{Raids, decor::Got, market::Dealings};
 use crate::items::{Grid, Inventory, ItemId, ItemId::*};
 use serde::{Deserialize, Serialize};
 
@@ -165,102 +165,102 @@ impl Spot {
             Stash => const { &[
                 step(0, &[(Wood, 40), (Nails, 2)], &[], &[], "28 rows"),
                 step(4 * HOUR, &[(Cash, 1500), (Wood, 80), (Nails, 4), (Screws, 4)], &[], &[(MAGDA, 2)], "38 rows"),
-                step(12 * HOUR, &[(Cash, 5000), (Planks, 4), (MetalParts, 20), (Screws, 6), (HandDrill, 1)], &[(Heating, 2), (Vents, 2)], &[(MAGDA, 3)], "48 rows"),
-                step(24 * HOUR, &[(Cash, 15000), (MetalParts, 60), (Bolts, 8), (StrongBox, 1)], &[(Workbench, 3), (Security, 3)], &[(MAGDA, 4), (VOLE, 3)], "68 rows"),
+                step(12 * HOUR, &[(Cash, 5000), (Planks, 4), (MetalParts, 20), (Screws, 6), (HandDrill, 1), (ToolRoll, 1)], &[(Heating, 2), (Vents, 2)], &[(MAGDA, 3)], "48 rows"),
+                step(24 * HOUR, &[(Cash, 15000), (MetalParts, 60), (Bolts, 8), (HexNuts, 8), (StrongBox, 1)], &[(Workbench, 3), (Security, 3)], &[(MAGDA, 4), (VOLE, 3)], "68 rows"),
             ] },
             Generator => const { &[
                 step(0, &[(MetalParts, 10), (SparkPlugs, 1), (CopperWire, 1)], &[], &[], "Room for 2 jerrycans"),
-                step(4 * HOUR, &[(Cash, 1200), (MetalParts, 25), (SparkPlugs, 2), (MotorOil, 1), (CarBattery, 1)], &[(Vents, 2), (Security, 1)], &[(MAGDA, 2)], "Room for 4 jerrycans"),
-                step(16 * HOUR, &[(Cash, 4000), (ElectricMotor, 1), (CopperWire, 5), (Capacitors, 2), (PowerCell, 1)], &[(Vents, 3), (Security, 2)], &[(VOLE, 3)], "Room for 6 jerrycans"),
+                step(4 * HOUR, &[(Cash, 1200), (MetalParts, 25), (SparkPlugs, 2), (MotorOil, 1), (HexNuts, 2), (CarBattery, 1)], &[(Vents, 2), (Security, 1)], &[(MAGDA, 2)], "Room for 4 jerrycans"),
+                step(16 * HOUR, &[(Cash, 4000), (ElectricMotor, 1), (ArmouredCable, 2), (PowerFilter, 1), (PowerCell, 1)], &[(Vents, 3), (Security, 2)], &[(VOLE, 3)], "Room for 6 jerrycans"),
             ] },
             Vents => const { &[
                 step(0, &[(Hose, 1), (DuctTape, 1)], &[], &[], "Air enough for a stove and a generator"),
-                step(2 * HOUR, &[(CoolingFan, 1), (Hose, 2), (Screws, 3)], &[(Generator, 1)], &[], "A fan, so there can be fumes"),
-                step(8 * HOUR, &[(Cash, 2000), (CoolingFan, 3), (ElectricMotor, 1), (Relay, 1)], &[(Generator, 2)], &[(VOLE, 2)], "Air for the whole place"),
+                step(2 * HOUR, &[(CoolingFan, 1), (Hose, 1), (RubberTube, 1), (Screws, 3)], &[(Generator, 1)], &[], "A fan, so there can be fumes"),
+                step(8 * HOUR, &[(Cash, 2000), (CoolingFan, 3), (ArmouredHose, 2), (ElectricMotor, 1), (Relay, 1)], &[(Generator, 2)], &[(VOLE, 2)], "Air for the whole place"),
             ] },
             Security => const { &[
                 step(0, &[(Planks, 1), (Bolts, 1), (Padlock, 1)], &[], &[], "A door that shuts"),
-                step(3 * HOUR, &[(Cash, 1200), (SteelPipe, 2), (Chain, 1), (WeldingRods, 1)], &[(Lighting, 1)], &[(STRAND, 1)], "A steel one"),
-                step(12 * HOUR, &[(Cash, 4000), (BodyCamera, 1), (SignalCable, 2), (Padlock, 3), (Relay, 1)], &[(Lighting, 2), (Generator, 2)], &[(STRAND, 3)], "Eyes on the outside of it"),
+                step(3 * HOUR, &[(Cash, 1200), (SteelPipe, 2), (Chain, 1), (WeldingRods, 1), (ColdWeld, 1)], &[(Lighting, 1)], &[(STRAND, 1)], "A steel one"),
+                step(12 * HOUR, &[(Cash, 4000), (DoorCamera, 2), (ArmouredCable, 1), (WorkingScreen, 1), (Padlock, 3)], &[(Lighting, 2), (Generator, 2)], &[(STRAND, 3)], "Eyes on the outside of it"),
             ] },
             Lighting => const { &[
                 step(0, &[(Candles, 2), (Matches, 1)], &[], &[], "Candles"),
-                step(HOUR, &[(LightBulbs, 4), (CopperWire, 1), (InsulatingTape, 1)], &[(Generator, 1)], &[], "Bulbs"),
-                step(6 * HOUR, &[(Cash, 1500), (LightBulbs, 8), (CopperWire, 2), (Capacitors, 1), (PlugAdaptor, 2)], &[(Generator, 2)], &[(VOLE, 2)], "Proper light, everywhere"),
+                step(HOUR, &[(EcoLamp, 4), (CopperWire, 1), (InsulatingTape, 1)], &[(Generator, 1)], &[], "Bulbs"),
+                step(6 * HOUR, &[(Cash, 1500), (EcoLamp, 8), (PhaseConverter, 1), (CopperWire, 2), (PlugAdaptor, 2)], &[(Generator, 2)], &[(VOLE, 2)], "Proper light, everywhere"),
             ] },
             Heating => const { &[
                 step(0, &[(Stone, 30), (SteelPipe, 1), (Firelighters, 1)], &[(Vents, 1)], &[], "A stove. Your energy comes back at home"),
-                step(3 * HOUR, &[(Cash, 1000), (HeatingElement, 1), (SteelPipe, 2), (WoolBlanket, 1)], &[(Vents, 2), (Generator, 1)], &[(MAGDA, 2)], "Your energy comes back faster"),
-                step(10 * HOUR, &[(Cash, 3000), (HeatingElement, 3), (PressureGauge, 1), (PipeWrench, 1), (SteelPipe, 4)], &[(Vents, 3), (Generator, 2)], &[(MAGDA, 3)], "Warm right through, and you heal faster too"),
+                step(3 * HOUR, &[(Cash, 1000), (HeatingElement, 1), (SteelPipe, 2), (Fleece, 1)], &[(Vents, 2), (Generator, 1)], &[(MAGDA, 2)], "Your energy comes back faster"),
+                step(10 * HOUR, &[(Cash, 3000), (HeatingElement, 3), (PressureGauge, 1), (PipeWrench, 1), (ArmouredHose, 2), (SteelPipe, 4)], &[(Vents, 3), (Generator, 2)], &[(MAGDA, 3)], "Warm right through, and you heal faster too"),
             ] },
             Water => const { &[
                 step(0, &[(Wood, 30), (Canvas, 1), (EmptyBottle, 2)], &[], &[], "A bottle every 2 hours, up to 3"),
-                step(3 * HOUR, &[(Cash, 800), (MetalParts, 15), (Hose, 2), (DuctTape, 1)], &[(Heating, 1)], &[(MAGDA, 2)], "A bottle every hour, up to 6"),
-                step(12 * HOUR, &[(Cash, 3000), (MetalParts, 30), (WaterFilter, 2), (PressureGauge, 1), (Spanner, 1)], &[(Heating, 2), (Generator, 2)], &[(MAGDA, 3)], "Two bottles an hour with a filter in, up to 12"),
+                step(3 * HOUR, &[(Cash, 800), (MetalParts, 15), (Hose, 1), (RubberTube, 1), (DuctTape, 1)], &[(Heating, 1)], &[(MAGDA, 2)], "A bottle every hour, up to 6"),
+                step(12 * HOUR, &[(Cash, 3000), (MetalParts, 30), (WaterFilter, 2), (ArmouredHose, 1), (PressureGauge, 1), (Descaler, 2)], &[(Heating, 2), (Generator, 2)], &[(MAGDA, 3)], "Two bottles an hour with a filter in, up to 12"),
             ] },
             Wash => const { &[
                 step(0, &[(Wood, 30), (Rope, 1), (Soap, 1)], &[(Water, 1)], &[], "Cloth, slings and satchels"),
-                step(3 * HOUR, &[(Cash, 800), (MetalParts, 10), (Soap, 2), (Hose, 1), (Towel, 1)], &[(Water, 1), (Vents, 1)], &[], "Chest rigs and rucksacks"),
-                step(10 * HOUR, &[(Cash, 2500), (ElectricMotor, 1), (WashingPowder, 2), (Bleach, 1), (Canvas, 2)], &[(Water, 2), (Generator, 2)], &[(STRAND, 2)], "Armour and raid packs"),
+                step(3 * HOUR, &[(Cash, 800), (MetalParts, 10), (Awl, 1), (BakingSoda, 2), (Hose, 1), (Towel, 1)], &[(Water, 1), (Vents, 1)], &[], "Chest rigs and rucksacks"),
+                step(10 * HOUR, &[(Cash, 2500), (ElectricMotor, 1), (WashingPowder, 2), (DrainCleaner, 1), (NylonCloth, 2)], &[(Water, 2), (Generator, 2)], &[(STRAND, 2)], "Armour and raid packs"),
             ] },
             Laboratory => const { &[
                 step(0, &[(Wood, 30), (Cloth, 10), (Soap, 1), (Bandage, 2)], &[(Water, 1)], &[], "Bandages and painkillers. You heal at home"),
-                step(4 * HOUR, &[(Cash, 1500), (SurgicalSpirit, 1), (Thermometer, 1), (LightBulbs, 2), (Syringes, 2)], &[(Generator, 1), (Lighting, 2), (Water, 2)], &[(MARA, 2)], "Medkits and surgical kits. You heal faster"),
-                step(16 * HOUR, &[(Cash, 5000), (Microscope, 1), (Defibrillator, 1), (TestTubes, 2), (WaterFilter, 1)], &[(Generator, 2), (Vents, 3), (Water, 2)], &[(MARA, 3)], "Injectors. You heal much faster"),
+                step(4 * HOUR, &[(Cash, 1500), (SurgicalSpirit, 1), (Scalpels, 1), (EcoLamp, 2), (Syringes, 2)], &[(Generator, 1), (Lighting, 2), (Water, 2)], &[(MARA, 2)], "Medkits and surgical kits. You heal faster"),
+                step(16 * HOUR, &[(Cash, 5000), (Microscope, 1), (Defibrillator, 1), (TestTubes, 2), (RubberTube, 2), (WaterFilter, 1)], &[(Generator, 2), (Vents, 3), (Water, 2)], &[(MARA, 3)], "Injectors. You heal much faster"),
             ] },
             Kitchen => const { &[
                 step(0, &[(Stone, 30), (FryingPan, 1), (Matches, 1)], &[(Vents, 1)], &[], "Hot stew and pine tea. You're fed at home"),
                 step(3 * HOUR, &[(Cash, 1000), (Kettle, 1), (HeatingElement, 1), (SeedPacket, 1), (Fertiliser, 1)], &[(Water, 1), (Generator, 1)], &[], "Vegetables, bread and tins. You're better fed"),
-                step(12 * HOUR, &[(Cash, 3000), (GasCylinder, 1), (CoolingFan, 1), (ElectricMotor, 1), (Fertiliser, 2)], &[(Water, 2), (Generator, 2), (Heating, 2)], &[(MAGDA, 3)], "Jerky and ration packs. You're very well fed"),
+                step(12 * HOUR, &[(Cash, 3000), (GasCylinder, 1), (CoolingFan, 1), (CookeryBook, 1), (Descaler, 1), (Fertiliser, 2)], &[(Water, 2), (Generator, 2), (Heating, 2)], &[(MAGDA, 3)], "Jerky and ration packs. You're very well fed"),
             ] },
             Rest => const { &[
                 step(0, &[(WoolBlanket, 1), (Wood, 20), (Paperback, 1)], &[], &[], "A mattress. What you've learned sticks a little better"),
-                step(3 * HOUR, &[(Cash, 1000), (ChessSet, 1), (WoolBlanket, 1), (CoffeeTin, 2)], &[(Heating, 1), (Generator, 1)], &[(MARA, 2)], "A chair and a kettle"),
-                step(12 * HOUR, &[(Cash, 3500), (HandheldGame, 1), (VinylRecord, 2), (OldWhisky, 1), (PowerCord, 1)], &[(Heating, 2), (Generator, 2)], &[(CORWIN, 3)], "Music, and nowhere you have to be"),
+                step(3 * HOUR, &[(Cash, 1000), (ChessSet, 1), (Fleece, 2), (CoffeeTin, 2)], &[(Heating, 1), (Generator, 1)], &[(MARA, 2)], "A chair and a kettle"),
+                step(12 * HOUR, &[(Cash, 3500), (HandheldGame, 1), (VinylRecord, 2), (OldWhisky, 1), (WorkingScreen, 1), (PowerCord, 1)], &[(Heating, 2), (Generator, 2)], &[(CORWIN, 3)], "Music, and nowhere you have to be"),
             ] },
             Workbench => const { &[
                 step(0, &[(Wood, 50), (Stone, 20), (IronOre, 10)], &[], &[], "Pistol and shotgun rounds, tools, metal parts"),
-                step(4 * HOUR, &[(Cash, 1500), (RatchetSet, 1), (Hammer, 1), (Pliers, 1), (Screws, 4)], &[(Generator, 1), (Lighting, 2)], &[(VOLE, 2)], "Rifle rounds, magazines, gun parts, a soft vest"),
-                step(16 * HOUR, &[(Cash, 5000), (AngleGrinder, 1), (HandDrill, 1), (Multimeter, 1), (SolderingIron, 1)], &[(Generator, 2), (Vents, 2)], &[(VOLE, 3), (VARLEY, 2)], "Armour-piercing rounds, sights, a suppressor, plates"),
+                step(4 * HOUR, &[(Cash, 1500), (RatchetSet, 1), (ToolRoll, 1), (LooseOil, 1), (Screws, 4)], &[(Generator, 1), (Lighting, 2)], &[(VOLE, 2)], "Rifle rounds, magazines, gun parts, a soft vest"),
+                step(16 * HOUR, &[(Cash, 5000), (AngleGrinder, 1), (HandDrill, 1), (Multimeter, 1), (SolderingIron, 1), (WorkshopManual, 1), (Multitool, 2)], &[(Generator, 2), (Vents, 2)], &[(VOLE, 3), (VARLEY, 2)], "Armour-piercing rounds, sights, a suppressor, plates"),
             ] },
             Intel => const { &[
                 step(0, &[(Wood, 40), (HandRadio, 1), (Batteries, 2), (SurveyMap, 1)], &[(Lighting, 1), (Security, 1)], &[], "Better prices, and you hear which drivers and lookouts have come"),
-                step(8 * HOUR, &[(Cash, 3000), (IntelFolder, 2), (HandPhone, 2), (SignalCable, 1)], &[(Generator, 1), (Security, 2)], &[(TALLOW, 2)], "In as a scav sooner. Insured things come back sooner. Tasks pay 5% more"),
-                step(24 * HOUR, &[(Cash, 10000), (IntelFolder, 4), (LaptopComputer, 1), (HardDrive, 2), (CodeBook, 1)], &[(Generator, 3), (Security, 3)], &[(TALLOW, 3)], "In as a scav sooner still. Tasks pay 15% more. Selling on the market costs less"),
+                step(8 * HOUR, &[(Cash, 3000), (IntelFolder, 2), (HandPhone, 2), (WorkingScreen, 1), (DiscDrive, 1), (SignalCable, 1)], &[(Generator, 1), (Security, 2)], &[(TALLOW, 2)], "In as a scav sooner. Insured things come back sooner. Tasks pay 5% more"),
+                step(24 * HOUR, &[(Cash, 10000), (IntelFolder, 4), (LaptopComputer, 1), (PictureSender, 1), (SignalAmp, 1), (DataCassette, 2)], &[(Generator, 3), (Security, 3)], &[(TALLOW, 3)], "In as a scav sooner still. Tasks pay 15% more. Selling on the market costs less"),
             ] },
             Range => const { &[
                 step(HOUR, &[(Planks, 2), (Stone, 60), (PaintTin, 1)], &[(Lighting, 1)], &[], "Bottles and boards at 15 metres"),
                 step(4 * HOUR, &[(Cash, 1000), (Rope, 2), (BallBearings, 2), (LightBulbs, 4)], &[(Lighting, 2), (Generator, 1)], &[(CORWIN, 2)], "Paper targets that say where you hit"),
-                step(10 * HOUR, &[(Cash, 3000), (ElectricMotor, 2), (Relay, 2), (PowerSupply, 1)], &[(Lighting, 3), (Generator, 2)], &[(CORWIN, 3)], "Targets that move"),
+                step(10 * HOUR, &[(Cash, 3000), (ElectricMotor, 2), (Relay, 2), (CameraLens, 1), (PowerSupply, 1)], &[(Lighting, 3), (Generator, 2)], &[(CORWIN, 3)], "Targets that move"),
             ] },
             Rack => const { &[
                 step(0, &[(Wood, 40), (Screws, 2)], &[], &[], "4 more rows"),
-                step(3 * HOUR, &[(Cash, 1000), (Planks, 2), (Bolts, 2), (GunOil, 1)], &[(Workbench, 2)], &[(TALLOW, 2)], "8 more rows"),
+                step(3 * HOUR, &[(Cash, 1000), (Planks, 2), (Bolts, 2), (GunBits, 1), (GunOil, 1)], &[(Workbench, 2)], &[(TALLOW, 2)], "8 more rows"),
                 step(8 * HOUR, &[(Cash, 3500), (SteelPipe, 3), (Bolts, 4), (CleaningKit, 1), (Padlock, 1)], &[(Workbench, 3), (Security, 2)], &[(TALLOW, 3)], "12 more rows"),
             ] },
             Wall => const { &[
                 step(0, &[(Cloth, 4), (Bleach, 1)], &[(Vents, 2), (Water, 1)], &[], "The mould's off, and you can see the crack"),
                 step(HOUR, &[(Cement, 1), (Planks, 1)], &[], &[], "It isn't going to fall on you"),
                 step(HOUR, &[(Crowbar, 1)], &[], &[], "The loose bricks are out"),
-                step(HOUR, &[(Hammer, 1), (Spanner, 1)], &[], &[], "A hole you could put a head through"),
+                step(HOUR, &[(Sledgehammer, 1)], &[], &[], "A hole you could put a head through"),
                 step(HOUR, &[(AngleGrinder, 1)], &[], &[], "The iron's cut. There's a room in there"),
                 step(2 * HOUR, &[(Cash, 500), (Cement, 2), (Planks, 2)], &[], &[], "A doorway"),
             ] },
-            Gym => const { &[step(6 * HOUR, &[(Cash, 1500), (SteelPipe, 2), (Bolts, 2), (Towel, 1)], &[(Wall, 6), (Lighting, 2)], &[], "Train, once every 8 hours, to carry more and run for longer")] },
-            Library => const { &[step(16 * HOUR, &[(Cash, 5000), (Planks, 4), (Paperback, 8), (FirstEdition, 1), (TeaTin, 1)], &[(Rest, 3)], &[(MARA, 3)], "You learn 15% more from every raid")] },
+            Gym => const { &[step(6 * HOUR, &[(Cash, 1500), (SteelPipe, 2), (Bolts, 2), (HexNuts, 2), (Towel, 1)], &[(Wall, 6), (Lighting, 2)], &[], "Train, once every 8 hours, to carry more and run for longer")] },
+            Library => const { &[step(16 * HOUR, &[(Cash, 5000), (Planks, 4), (Paperback, 8), (FirstEdition, 1), (WorkshopManual, 2), (CookeryBook, 1), (TeaTin, 1)], &[(Rest, 3)], &[(MARA, 3)], "You learn 15% more from every raid")] },
             Runner => const { &[step(12 * HOUR, &[(Cash, 5000), (StrongBox, 1), (Rope, 2), (Padlock, 1)], &[(Intel, 2)], &[(TALLOW, 2)], "Send somebody out for you")] },
             Cards => const { &[
                 step(16 * HOUR, &[(Cash, 4000), (PowerSupply, 2), (CoolingFan, 5), (NetworkSwitch, 1), (Processor, 1)], &[(Intel, 2), (Generator, 2)], &[(VOLE, 3)], "Room for 10 cards"),
-                step(24 * HOUR, &[(Cash, 8000), (PowerSupply, 4), (CoolingFan, 10), (Capacitors, 4), (Processor, 1)], &[(Generator, 3)], &[(VOLE, 3)], "Room for 25 cards"),
-                step(36 * HOUR, &[(Cash, 15000), (PowerSupply, 6), (Hose, 4), (ElectricMotor, 2), (MemorySticks, 4)], &[(Solar, 1), (Water, 3)], &[(VOLE, 4)], "Room for 50 cards"),
+                step(24 * HOUR, &[(Cash, 8000), (PowerSupply, 4), (CoolingFan, 10), (PowerFilter, 1), (Processor, 1)], &[(Generator, 3)], &[(VOLE, 3)], "Room for 25 cards"),
+                step(36 * HOUR, &[(Cash, 15000), (PowerSupply, 6), (ArmouredHose, 4), (ElectricMotor, 2), (LogicChip, 1), (MemorySticks, 4)], &[(Solar, 1), (Water, 3)], &[(VOLE, 4)], "Room for 50 cards"),
             ] },
-            Solar => const { &[step(36 * HOUR, &[(Cash, 20000), (SolarPanel, 4), (PowerCord, 4), (Relay, 2), (CarBattery, 2)], &[(Generator, 3), (Workbench, 3)], &[(VOLE, 4)], "Petrol lasts twice as long")] },
+            Solar => const { &[step(36 * HOUR, &[(Cash, 20000), (SolarPanel, 4), (PhaseConverter, 2), (ArmouredCable, 4), (PowerFilter, 2), (CarBattery, 2)], &[(Generator, 3), (Workbench, 3)], &[(VOLE, 4)], "Petrol lasts twice as long")] },
             Air => const { &[step(16 * HOUR, &[(Cash, 6000), (AirFilter, 2), (CoolingFan, 4), (ElectricMotor, 1), (Sealant, 2)], &[(Generator, 3), (Vents, 3)], &[(MARA, 3)], "You get fitter 40% faster, with a filter in")] },
-            Still => const { &[step(8 * HOUR, &[(Cash, 2500), (SteelPipe, 2), (CopperWire, 2), (Decanter, 1), (PressureGauge, 1)], &[(Water, 2), (Kitchen, 2)], &[(CORWIN, 3)], "Moonshine")] },
+            Still => const { &[step(8 * HOUR, &[(Cash, 2500), (SteelPipe, 2), (CopperWire, 2), (RubberTube, 2), (Decanter, 1), (PressureGauge, 1)], &[(Water, 2), (Kitchen, 2)], &[(CORWIN, 3)], "Moonshine")] },
             Trophies => const { &[
                 step(0, &[(Wood, 30), (Nails, 1), (PaintTin, 1)], &[(Lighting, 1)], &[], "Room for 10 tags"),
                 step(3 * HOUR, &[(Cash, 1500), (Planks, 2), (Canvas, 1), (LightBulbs, 2)], &[(Lighting, 2)], &[(VARLEY, 2)], "Room for 30 tags"),
-                step(10 * HOUR, &[(Cash, 5000), (Planks, 4), (SilverCup, 1), (LightBulbs, 6)], &[(Lighting, 3)], &[(VARLEY, 3)], "Room for 60 tags"),
+                step(10 * HOUR, &[(Cash, 5000), (Planks, 4), (GiltCockerel, 1), (SilverCup, 1), (EcoLamp, 6)], &[(Lighting, 3)], &[(VARLEY, 3)], "Room for 60 tags"),
             ] },
             Circle => const { &[step(12 * HOUR, &[(Candles, 6), (PrayerBook, 1), (PaintedSaint, 1), (Stone, 80)], &[(Wall, 6)], &[], "Leave things for the stag")] },
         }
@@ -333,6 +333,18 @@ pub const CRAFTS: &[Craft] = &[
     make(Spot::Workbench, 3, (Suppressor545, 1), &[(SteelPipe, 1), (MetalParts, 12), (WeldingRods, 1)], 4 * HOUR),
     make(Spot::Workbench, 3, (MilitiaCarrier, 1), &[(Cloth, 14), (MetalParts, 10), (AramidCloth, 1)], 6 * HOUR),
     make(Spot::Workbench, 3, (GraphicsCard, 1), &[(CircuitBoard, 4), (Processor, 1), (CoolingFan, 2), (MemorySticks, 1)], 12 * HOUR),
+    make(Spot::Workbench, 1, (HexNuts, 4), &[(MetalParts, 5)], 20 * MIN),
+    make(Spot::Workbench, 1, (Awl, 1), &[(Nails, 1), (Wood, 4)], 20 * MIN),
+    make(Spot::Workbench, 2, (ToolRoll, 1), &[(Spanner, 1), (Pliers, 1), (Screwdriver, 1), (Canvas, 1)], HOUR),
+    make(Spot::Workbench, 2, (GunBits, 1), &[(MetalParts, 8), (SpringSet, 1), (HexNuts, 1)], HOUR),
+    make(Spot::Workbench, 2, (EcoLamp, 4), &[(LightBulbs, 4), (Capacitors, 1), (Relay, 1)], HOUR),
+    make(Spot::Workbench, 2, (QuarryCharge, 1), &[(Gunpowder, 3), (Fertiliser, 1), (InsulatingTape, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (PlateKit, 1), &[(AramidCloth, 1), (ColdWeld, 2), (MetalParts, 20)], 4 * HOUR),
+    make(Spot::Workbench, 3, (DoorCamera, 1), &[(CircuitBoard, 1), (BrokenScreen, 1), (Batteries, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (PowerFilter, 1), &[(Capacitors, 4), (CopperWire, 4), (PhaseConverter, 1)], 6 * HOUR),
+    make(Spot::Workbench, 3, (ArmouredCable, 1), &[(SignalCable, 1), (CopperWire, 6), (Chain, 1)], 5 * HOUR),
+    make(Spot::Workbench, 3, (ArmouredHose, 2), &[(Hose, 2), (MetalParts, 16), (ColdWeld, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (PhaseConverter, 1), &[(PowerSupply, 1), (Relay, 2), (CopperWire, 2)], 3 * HOUR),
     make(Spot::Laboratory, 1, (Bandage, 3), &[(Cloth, 3)], 5 * MIN),
     make(Spot::Laboratory, 1, (Tourniquet, 2), &[(Cloth, 2), (MetalParts, 1)], 10 * MIN),
     make(Spot::Laboratory, 1, (Splint, 1), &[(Wood, 4), (Cloth, 2)], 10 * MIN),
@@ -341,6 +353,9 @@ pub const CRAFTS: &[Craft] = &[
     make(Spot::Laboratory, 2, (Medkit, 2), &[(Bandage, 4), (Painkillers, 1), (SurgicalSpirit, 1)], HOUR),
     make(Spot::Laboratory, 2, (SalineDrip, 2), &[(SalineBottle, 1), (Syringes, 1), (Hose, 1)], HOUR),
     make(Spot::Laboratory, 2, (SurgicalKit, 1), &[(Scissors, 1), (Bandage, 2), (Soap, 1), (SewingKit, 1)], 90 * MIN),
+    make(Spot::Laboratory, 2, (Scalpels, 1), &[(Razor, 2), (Scissors, 1), (SurgicalSpirit, 1)], 2 * HOUR),
+    make(Spot::Laboratory, 2, (Descaler, 2), &[(BakingSoda, 1), (Salt, 1), (EmptyBottle, 2)], 40 * MIN),
+    make(Spot::Laboratory, 2, (DrainCleaner, 1), &[(Bleach, 1), (Salt, 1)], HOUR),
     make(Spot::Laboratory, 3, (Adrenaline, 2), &[(Syringes, 2), (Reagent, 1), (Vitamins, 1)], 2 * HOUR),
     make(Spot::Laboratory, 3, (ClotPen, 2), &[(ClottingGauze, 2), (Adrenaline, 1), (Reagent, 1)], 3 * HOUR),
     make(Spot::Laboratory, 3, (CourserPen, 2), &[(Adrenaline, 1), (EnergyDrink, 2), (TestTubes, 1)], 3 * HOUR),
@@ -363,6 +378,8 @@ pub const CRAFTS: &[Craft] = &[
     make(Spot::Wash, 2, (ChestRig, 1), &[(Cloth, 8), (Fiber, 4)], 45 * MIN),
     make(Spot::Wash, 2, (HikingPack, 1), &[(Cloth, 12), (Rope, 1)], HOUR),
     make(Spot::Wash, 2, (Canvas, 1), &[(Cloth, 10), (Twine, 1)], HOUR),
+    make(Spot::Wash, 2, (Fleece, 1), &[(WoolBlanket, 1), (Twine, 1)], HOUR),
+    make(Spot::Wash, 2, (NylonCloth, 1), &[(ParachuteSilk, 1), (Twine, 1)], HOUR),
     make(Spot::Wash, 2, (WaterFilter, 1), &[(FilterCartridge, 1), (Cloth, 3), (CoalSack, 1)], 2 * HOUR),
     make(Spot::Wash, 2, (AirFilter, 1), &[(FilterCartridge, 1), (Cloth, 4), (MetalParts, 2)], 2 * HOUR),
     make(Spot::Wash, 3, (BeltKit, 1), &[(Cloth, 14), (Canvas, 1), (MetalParts, 4)], 2 * HOUR),
@@ -370,6 +387,9 @@ pub const CRAFTS: &[Craft] = &[
     make(Spot::Wash, 3, (PlateCarrier, 1), &[(Canvas, 1), (AramidCloth, 2), (MetalParts, 30)], 6 * HOUR),
     make(Spot::Intel, 2, (IntelFolder, 1), &[(HardDrive, 1), (WritingPaper, 1), (HandPhone, 1)], 4 * HOUR),
     make(Spot::Intel, 2, (FlashDrive, 2), &[(HardDrive, 1), (Screwdriver, 1)], 3 * HOUR),
+    make(Spot::Intel, 3, (DataCassette, 1), &[(TapeRecorder, 1), (HardDrive, 2), (IntelFolder, 1)], 8 * HOUR),
+    make(Spot::Intel, 3, (PictureSender, 1), &[(BodyCamera, 1), (SignalCable, 1), (LithiumCell, 1)], 8 * HOUR),
+    make(Spot::Intel, 3, (SignalAmp, 1), &[(CircuitBoard, 2), (SignalCable, 1), (GoldChain, 1)], 6 * HOUR),
     make(Spot::Intel, 3, (SealedOrders, 1), &[(IntelFolder, 1), (RubberStamp, 1)], 8 * HOUR),
     make(Spot::Intel, 3, (SatPhone, 1), &[(HandPhone, 2), (SignalCable, 1), (CircuitBoard, 1), (LithiumCell, 1)], 8 * HOUR),
     make(Spot::Still, 1, (Moonshine, 1), &[(Sugar, 2), (Potatoes, 4), (Water, 1)], 3 * HOUR),
@@ -439,6 +459,10 @@ pub struct Hideout {
     pub strength: u32,
     pub wind: u32,
     pub since: u64,
+    /// Where you've put it all, and what you've done to the walls.
+    pub decor: super::decor::Decor,
+    /// What your guild's hall has in it, for the good it does you.
+    pub wings: Vec<(super::guild::Wing, u8)>,
 }
 
 /// What can be asked for there.
@@ -496,6 +520,15 @@ impl Hideout {
     pub fn works(&self, s: Spot) -> u8 {
         let l = self.level(s);
         if self.powered() { l } else { l.min(s.plugged().saturating_sub(1)) }
+    }
+
+    /// What the next of everything still wants, that there isn't enough of here yet.
+    pub fn wants(&self, inv: &Inventory, stash: &Grid) -> Vec<ItemId> {
+        let next = Spot::ALL.into_iter().filter_map(|s| s.steps().get(self.level(s) as usize));
+        let mut all: Vec<ItemId> = next.flat_map(|s| s.needs).filter(|(id, n)| *id != Cash && have(*id, inv, stash) < *n as u32).map(|n| n.0).collect();
+        all.sort_by_key(|i| *i as u32);
+        all.dedup();
+        all
     }
 
     pub fn powered(&self) -> bool {
@@ -611,7 +644,7 @@ impl Hideout {
     /// What it does for you just now.
     pub fn good(&self) -> Good {
         let of = |s: Spot, by: [f32; 4]| by[self.works(s).min(3) as usize];
-        Good {
+        let mut g = Good {
             health: of(Spot::Laboratory, [0.0, 30.0, 85.0, 175.0]) + of(Spot::Heating, [0.0, 0.0, 0.0, 25.0]),
             energy: of(Spot::Kitchen, [0.0, 4.0, 9.0, 18.0]) + of(Spot::Heating, [0.0, 3.0, 6.0, 12.0]),
             water: of(Spot::Kitchen, [0.0, 3.0, 6.0, 12.0]) + of(Spot::Water, [0.0, 4.0, 9.0, 18.0]),
@@ -623,7 +656,9 @@ impl Hideout {
             fee: of(Spot::Intel, [0.0, 0.0, 0.0, 0.3]),
             making: of(Spot::Lighting, [0.0, 0.0, 0.05, 0.1]),
             mending: of(Spot::Workbench, [0.0, 0.0, 0.03, 0.06]) + of(Spot::Wash, [0.0, 0.0, 0.03, 0.06]),
-        }
+        };
+        super::guild::good(&self.wings, &mut g);
+        g
     }
 
     /// Whether that can be done, and if not, why. (As it is by now: `at` first.)
@@ -648,7 +683,11 @@ impl Hideout {
                 if let Some((who, l)) = next.trust.iter().find(|(who, l)| deals.trust(*who) < *l as usize) {
                     return Err(format!("{} has to know you better first (loyalty {l}).", crate::story::PEOPLE[*who as usize].name));
                 }
-                short(next.needs)
+                short(next.needs)?;
+                // (Something of yours could be standing where it's going to go.)
+                let (now, mut then) = (Got::soon(self), Got::soon(self));
+                then.up[super::decor::index(s)] += 1;
+                self.decor.room_to_grow(&now, &then)
             }
             Work::Make(n) => {
                 let Some(c) = CRAFTS.get(n as usize) else { return no("There's no such thing.") };
@@ -677,7 +716,11 @@ impl Hideout {
                 if !room {
                     return no("There's no room for another.");
                 }
-                if have(id, inv, stash) > 0 { Ok(()) } else { Err(format!("You haven't got one ({}).", id.def().name.to_lowercase())) }
+                if have(id, inv, stash) == 0 {
+                    return Err(format!("You haven't got one ({}).", id.def().name.to_lowercase()));
+                }
+                let now = Got::soon(self);
+                if s == Spot::Cards { self.decor.room_to_grow(&now, &Got { cards: now.cards + 1, ..now }) } else { Ok(()) }
             }
             Work::Power(on) => {
                 if self.level(Spot::Generator) == 0 {

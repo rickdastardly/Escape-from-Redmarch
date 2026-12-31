@@ -463,7 +463,36 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
             (hide.cards, hide.tags) = (level * 9, level * 11);
         }
         (raids.page, raids.at, raids.stand) = default();
-        if !had.1.is_empty() && words.get(5).is_some_and(|w| pretend(&mut raids, w)) {
+        (raids.doing_up, raids.carry, raids.xp) = (None, None, 900_000);
+        // `@file` anywhere in it is how it's been done up, and `do:` something on the page for that.
+        if let Some(d) = words.iter().find_map(|w| w.strip_prefix('@')).and_then(|f| std::fs::read_to_string(f).ok()) {
+            match serde_json::from_str(&d) {
+                Ok(d) => raids.hide.decor = d,
+                Err(e) => warn!("that's no way to do a room up: {e}"),
+            }
+        }
+        if let Some(w) = words.iter().find_map(|w| w.strip_prefix("hold:")) {
+            raids.carry = decor::FURNISHINGS.iter().find(|f| format!("{:?}", f.id) == w).map(|f| (f.id, 0));
+        }
+        // `guild:` how far on it is and how many are in it, `hall` to be in there, `board:` a tab of
+        // its page, and `visit` for somebody else's.
+        let find = |s: &str| words.iter().find_map(|w| w.strip_prefix(s));
+        raids.circle.guild = find("guild:").map(|w| {
+            let (l, n) = w.split_once('x').and_then(|(l, n)| Some((l.parse().ok()?, n.parse().ok()?))).unwrap_or((1, 5));
+            some_guild(l, n, now)
+        });
+        raids.place = if words.contains(&"hall") { guild::Where::Hall } else if words.contains(&"visit") { guild::Where::Of("Wick".into()) } else { guild::Where::Home };
+        raids.theirs = Some(("Wick".into(), raids.hide.clone()));
+        raids.board = None;
+        if let Some(w) = find("board:") {
+            use guild_page::{Open, Tab};
+            let wing = guild::Wing::ALL.into_iter().find(|x| format!("{x:?}") == w).map(Tab::Wing);
+            raids.board = Some(Open::at(wing.unwrap_or(match w { "week" => Tab::Week, "colours" => Tab::Colours, "log" => Tab::Log, _ => Tab::People })));
+            (raids.walking, *mode) = (false, UiMode::Menu);
+            menu.go(Screen::Online);
+            menu.touch();
+            had.1 = text;
+        } else if !had.1.is_empty() && words.get(5).is_some_and(|w| pretend(&mut raids, w)) {
             (raids.walking, *mode) = (false, UiMode::Menu);
             menu.go(Screen::Online);
             menu.touch();
@@ -473,6 +502,15 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
         } else {
             if let Some(s) = words.get(5).and_then(|w| hideout::Spot::ALL.into_iter().find(|s| format!("{s:?}") == **w)) {
                 raids.looking = Some(s);
+                *mode = UiMode::Menu;
+                menu.go(Screen::Online);
+            } else if let Some(w) = words.iter().find_map(|w| w.strip_prefix("do:")) {
+                use decor_page::{Open, Tab};
+                let side = decor::Side::ALL.iter().find(|s| format!("{:?}", s.0) == w).map(|s| Tab::Side(s.0));
+                let kind = decor::Kind::ALL.iter().find(|k| format!("{:?}", k.0) == w).map(|k| Tab::Kind(k.0));
+                let show = w.parse().ok().map(Tab::Show);
+                raids.looking = None;
+                raids.doing_up = side.or(kind).or(show).map(|t| Open::at(t, 0));
                 *mode = UiMode::Menu;
                 menu.go(Screen::Online);
             } else {
@@ -489,6 +527,41 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
     }
 }
 
+/// A guild that's so far on, with so many in it. You're the first.
+fn some_guild(level: u8, many: u8, now: u64) -> guild::Guild {
+    use guild::{Here, Member, Rank, Wing};
+    let names = ["Sam", "Wick", "Ada Finch", "Joss", "Little Mo", "Harrow", "Tench", "Cobb", "Vesper", "Pike", "Ros", "Dunmore", "Sefton", "Marl", "Quill", "Brandt"];
+    let who = names.iter().zip(0..many).map(|(n, i)| Member {
+        name: n.to_string(),
+        rank: [Rank::Head, Rank::Officer, Rank::Officer, Rank::Member][i.min(3) as usize],
+        level: 31 - i,
+        door: i,
+        gave: 61_200 / (i as u32 + 1),
+        here: [Here::Hall, Here::Hall, Here::Raid, Here::In, Here::Off][i as usize % 5],
+        ..default()
+    });
+    let mut g = guild::Guild {
+        id: 7,
+        name: "Kestrel Row".into(),
+        tag: "KRW".into(),
+        mark: 2,
+        colour: 1,
+        who: who.collect(),
+        xp: [3_100, 31_000, 160_000, 900_000][level.min(3) as usize],
+        up: Wing::ALL.iter().filter(|_| level > 0).map(|w| (*w, level.min(3))).collect(),
+        decor: guild::bare().clone(),
+        asking: vec!["Lowther".into()],
+        given: vec![(Wing::Stores, vec![(ItemId::Nails, 7), (ItemId::Wood, 200)]), (Wing::Workshop, vec![(ItemId::Cash, 7_500), (ItemId::ToolRoll, 1)])],
+        log: [(90_000, "Joss joined"), (50_000, "Ada Finch handed in 200 wood for the stores"), (4_000, "Wick took a P38 out of the stores"), (400, "The mess is finished")].map(|(t, s)| (now - t, s.to_string())).to_vec(),
+        ..default()
+    };
+    g.settle(now);
+    for (n, by) in [(0, ("Wick", 31)), (0, ("Sam", 12)), (1, ("Joss", 9)), (2, ("Ada Finch", 6))] {
+        g.jobs[n].help(by.0, by.1);
+    }
+    g
+}
+
 /// Put one of the pages between raids up, with something made up to show on it.
 fn pretend(raids: &mut Raids, what: &str) -> bool {
     use after::{Condition, For, Kill, Parcel};
@@ -498,7 +571,7 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
     raids.xp = 60_000;
     raids.tally = [14, 8, 11];
     let mut stash = Grid::new(9, 28);
-    for (id, n) in [(ItemId::Cash, 4200), (ItemId::Rifle, 1), (ItemId::GoldWatch, 1), (ItemId::Medkit, 1), (ItemId::Splint, 1), (ItemId::CannedStew, 2), (ItemId::Aks74u, 1), (ItemId::Nails, 1), (ItemId::Ammo9, 30)] {
+    for (id, n) in [(ItemId::Cash, 4200), (ItemId::Rifle, 1), (ItemId::GoldWatch, 1), (ItemId::Medkit, 1), (ItemId::Splint, 1), (ItemId::CannedStew, 2), (ItemId::Aks74u, 1), (ItemId::Nails, 1), (ItemId::Ammo9, 30), (ItemId::SpringSet, 1), (ItemId::SpringSet, 1), (ItemId::SpringSet, 1), (ItemId::GunBits, 1), (ItemId::GunBits, 1), (ItemId::PlateCarrier, 1), (ItemId::BrassStag, 1), (ItemId::CleaningKit, 1), (ItemId::DogTag, 9), (ItemId::LaptopComputer, 1), (ItemId::Decanter, 1), (ItemId::OldWhisky, 1), (ItemId::CopperWire, 2), (ItemId::JunkBox, 1)] {
         stash.insert(Item::new(id, n));
     }
     raids.found = stash.items.iter().map(|p| p.item.uid).collect();
@@ -508,10 +581,14 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         Parcel { who: 2, at: now - 60, until: now + 200_000, items: vec![Item::new(ItemId::Rifle, 1), Item::new(ItemId::SteelHelmet, 1)] },
         Parcel { who: 0, at: now + 50_000, until: now + 500_000, items: vec![Item::new(ItemId::ChestRig, 1)] },
     ];
+    (raids.deals.level, raids.deals.standing) = (11, vec![(0, 21), (1, 13), (2, 5), (3, 8), (4, 5), (18, 13)]);
+    raids.deals.done = 4;
     raids.jobs = default();
     raids.jobs.settle(now, 11, 7);
-    let mut lots = flea::theirs(20_833);
-    (raids.flea.lots, raids.flea.of) = flea::find(lots.drain(..), &default());
+    let lots = flea::theirs(20_833).into_iter().chain(flea::stalls(&raids.deals, 0, now));
+    raids.flea.wish = vec![ItemId::GraphicsCard, ItemId::Salt, ItemId::CopperWire];
+    (raids.flea.lots, raids.flea.of, raids.flea.tally) = flea::find(lots, &raids.stand.find, &raids.flea.wish);
+    raids.flea.stars = 134;
     for l in &mut raids.flea.lots {
         l.until = now + 40_000;
     }
@@ -544,7 +621,46 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         "insure" => raids.page = Some(Page::Insure(0, rules::As::Yourself)),
         "parcels" => raids.page = Some(Page::Parcels),
         "market" => raids.stand.up = true,
+        // `market-guns`, `market-one`, `market-mine`, `market-buy`
+        w if w.starts_with("market-") => {
+            use flea_page::Tap;
+            raids.stand.up = true;
+            let (scrolls, uid) = (&mut default(), raids.stash.as_ref().map_or(0, |s| s.items[2].item.uid));
+            let (n, id) = (raids.flea.lots[1].n, raids.flea.lots[0].item.id);
+            let taps = match &w[7..] {
+                "guns" => vec![Tap::Shelf(Some(flea::Shelf::Guns))],
+                "one" => vec![Tap::Only(Some(id))],
+                "buy" => vec![Tap::Take(n)],
+                _ => vec![Tap::Selling(true), Tap::Pick(uid)],
+            };
+            for t in taps {
+                flea_page::pressed(t, None, raids, scrolls);
+            }
+            let lots = flea::theirs(20_833).into_iter().chain(flea::stalls(&raids.deals, 0, now));
+            (raids.flea.lots, raids.flea.of, raids.flea.tally) = flea::find(lots, &raids.stand.find, &raids.flea.wish);
+            raids.flea.usual = Some((id, (id.value() as f32 * 1.35).ceil() as u32));
+            raids.flea.mine = raids.flea.lots.iter().filter(|l| l.stall.is_none()).take(2).cloned().collect();
+            raids.flea.lots.iter_mut().for_each(|l| l.until = l.until.max(now + 40_000));
+        }
         "jobs" => (raids.at, raids.wants) = (Some(1), true),
+        "traders" => raids.at = Some(stall_page::ALL),
+        // `trade-1-b3-m2-s0`: with somebody, and then what's pressed: theirs, more of it, yours.
+        w if w.starts_with("trade-") => {
+            let (inv, scrolls) = (Inventory::starter(), &mut default());
+            for w in w.split('-').skip(1) {
+                let (k, n) = w.split_at(w.find(|c: char| c.is_ascii_digit()).unwrap_or(w.len()));
+                let n: u16 = n.parse().unwrap_or(0);
+                let uid = raids.stash.as_ref().and_then(|s| s.items.get(n as usize)).map_or(0, |i| i.item.uid);
+                use crate::desk::Tap;
+                match k {
+                    "" => stall_page::turn_to(n as u8, raids, scrolls),
+                    "b" => stall_page::pressed(Tap::Ware(n), None, raids, &inv, scrolls),
+                    "m" => stall_page::pressed(Tap::More(n as i16), None, raids, &inv, scrolls),
+                    "s" => stall_page::pressed(Tap::Mine(uid), None, raids, &inv, scrolls),
+                    _ => {}
+                }
+            }
+        }
         _ => return false,
     }
     true

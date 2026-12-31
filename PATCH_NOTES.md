@@ -6,16 +6,54 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ### Next build: a hideout to come home to
 
-Online's still locked while there's more to do. This is what's been added to it.
+Online's still locked while there's more to do. This is what's been added to it, and the trading screen's new on your own too.
 
 **The hideout**
 
-- **A bunker you walk round.** It starts as a dark concrete room with one lamp and chalk marks on the floor. Everything you build in it turns up in it, and changes each time you make it better.
+- **A bunker you walk round.** It starts as a dark, damp concrete room with one lamp and chalk marks on the floor.
+- **Upgrades do up the place.** As you build, the damp goes, then the puddles. Bare bulbs turn into strip lights, the walls get painted and the floor gets laid. Every station you put in turns up in the room, and changes each time you make it better.
 - **25 things to build,** up to six levels each: stash, generator, workbench, laboratory, intelligence centre, water, kitchen, washroom, air, security, lighting, heating, somewhere to rest, shooting range, weapon rack, a wall to break through, gym, library, a runner, a counting room, solar panels, air filters, a still, a trophy shelf, and a circle nobody will explain.
 - **They take parts, trust and time.** What you need is found in raids. Some want other things built first, or a trader who knows you. Then you wait, from minutes to a day.
 - **Power.** The generator burns fuel while it's on. The better crafts stop when it's off, and so do the lights.
 - **Shoot in it.** The range runs to 41 metres with paper targets, moving ones at the top level. Rounds don't cost you anything in there.
 - **Sixty-odd things to make,** and a runner to send out who may come back with something better than you paid.
+
+**Make it yours**
+
+- **Move anything.** Press the building key in your hideout and pick up whatever you're looking at, stations included. It goes where you point, the wheel turns it, and it shows red where it won't fit.
+- **64 things to put round it:** seats and beds, tables, cupboards, lights, things for the walls, odds and ends, and stands and racks to show off your own guns and finds.
+- **Do up every room its own way.** 16 kinds of wall, 9 of lower wall, 9 floors, 6 ceilings and 7 colours of light.
+
+**A guild hideout**
+
+- **Start a guild,** with its own name, tag, colours and badge, and up to 16 of you in it.
+- **A hall underground that you all build.** Everybody puts in towards it. It starts as bad as your own did and is done up as you go.
+- **Everybody's hideout has a door onto it.** Your name's over it, with a lamp to say you're in. Walk down the passage and knock on somebody else's.
+- **Eight wings,** three levels each: a longer passage, shared stores, a radio room, a workshop, an infirmary, a counter, an armoury and a mess. They help everybody in the guild, wherever they are.
+- **Three jobs a week** to do between you, and ranks for who may do what.
+
+**Things to find**
+
+- **43 new things,** most of them for building with: hoses, cables, filters, chips, cloth and tools, where you'd expect to find each.
+- **7 new cases** for keeping things in: magazines, grenades, documents, dog tags, money, food, and one that takes nearly any junk.
+- **What you're after is marked** wherever it turns up: gold for what's on your list, blue for what your hideout wants next.
+
+**Traders, online and on your own**
+
+- **A new trading screen.** What they have is on the left, the deal's in the middle and your stash is on the right, all as pictures. Pick several things to sell at once.
+- **Swaps.** Some things go for goods and not money. They're in with the rest, with what's wanted marked on them.
+- **Loyalty.** Online, a trader opens up their better stock when you've reached a level and done enough for them. Every job done counts.
+- **31 jobs from eight traders,** each leading to the next, with guns and gear for doing them. Rowan's are another matter.
+- **Three fresh ones every day** and a long one every week.
+- **They only take what you found in a raid yourself.**
+- **The new guns are in the shops,** with whoever deals in that sort of thing, and their magazines and rounds are too.
+
+**The market**
+
+- **Sell to other players, and buy from them,** from level 10, with the traders' stock listed in among it.
+- **Everything there is down the side,** with how many are up. Press the top of a column to sort by it.
+- **Buy some of a pile,** keep a list of what you're after, and see how each seller's thought of.
+- **Put things up at your own price.** It shows what the thing usually goes for. It costs a little to put something up, and a lot if the price is silly.
 
 **Between raids**
 
@@ -24,16 +62,9 @@ Online's still locked while there's more to do. This is what's been added to it.
 - **How it went, a page at a time.** Who you killed, with what, where it hit and from how far. Who killed you. What you learned, and your level.
 - **In and straight out again hardly counts.**
 
-**Traders**
+**Put right**
 
-- **31 jobs from eight traders,** each leading to the next, with guns and gear for doing them. Rowan's are another matter.
-- **Three fresh ones every day** and a long one every week.
-- **They only take what you found in a raid yourself.**
-- **The new guns are in the shops,** with whoever deals in that sort of thing, and their magazines and rounds are too.
-
-**The market**
-
-- **Sell to other players, and buy from them,** from level 10. Search it, sort it, put things up at your own price. It costs a little to put something up, and a lot if the price is silly.
+- **Online, the game was putting gangs out and taking them away again twice a second.** It's stopped, and the game has less to do.
 
 ---
 

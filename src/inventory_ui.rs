@@ -14,7 +14,7 @@ use crate::{
 use bevy::prelude::*;
 
 /// One cell, in px.
-const CPX: f32 = 50.0;
+pub(crate) const CPX: f32 = 50.0;
 
 #[derive(Resource, Default)]
 pub struct InvUi {
@@ -1171,7 +1171,7 @@ fn wear_bar(t: &mut ChildSpawnerCommands, it: &Item) {
     }
 }
 
-fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option<(GridRef, u8, u8)>) {
+pub(crate) fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option<(GridRef, u8, u8)>) {
     let (w, h) = it.size();
     let base = it.id.tile_color().mix(&Color::srgb(0.045, 0.048, 0.050), 0.38);
     let label = if let Some(c) = crate::guns::capacity(it) {
@@ -1240,6 +1240,7 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
             let (used, all) = g.used();
             t.spawn((Text::new(format!("{used}/{all}")), one_line(), font(10.0), TextColor(ACCENT), shadow, strip, Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), padding: UiRect::horizontal(px(3)), ..default() }, Pickable::IGNORE));
         }
+        crate::desk::marked(t, it.id);
         wear_bar(t, it);
     });
 }

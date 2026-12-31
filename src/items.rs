@@ -248,6 +248,12 @@ pub enum ItemId {
     FryingPan, InsectSpray, VacuumFlask, Firelighters, Thermite, CoalSack, FuelAdditive, Candles, WaterTablets, BloodPlasma,
     Vitamins, Ophthalmoscope, Ventilator, GreyFolder, Blueprints, IdPass, SpringSet, AramidCloth, ParachuteSilk, Noodles,
     RyeLoaf, FarmCheese, SausageRing, PeaTin, JamJar, Moonshine, Cordial,
+    // What a hideout's built with: makings.rs.
+    EcoLamp, PowerFilter, ArmouredCable, WorkingScreen, DoorCamera, PictureSender, DiscDrive, SignalAmp, LogicChip, PhaseConverter,
+    DataCassette, RubberTube, ArmouredHose, HexNuts, Fleece, NylonCloth, ColdWeld, BakingSoda, QuarryCharge, DrainCleaner,
+    Descaler, WindowCleaner, LooseOil, ToolRoll, Multitool, Awl, WireCutters, Sledgehammer, GunBits, PlateKit,
+    Scalpels, WorkshopManual, CookeryBook, CameraLens, GiltCockerel, Baubles, JunkBox, CoolBox, MagCase, GrenadeCase,
+    MoneyTin, DocCase, TagCase,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

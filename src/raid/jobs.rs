@@ -253,6 +253,18 @@ impl On {
         Self { got: vec![0; job.goals.len()], job, n, until, over: false }
     }
 
+    /// What it does for how you stand with them, in hundredths.
+    pub fn thanks(&self) -> u16 {
+        match (self.n, self.job.from) {
+            (Some(_), 0..=2) => 5,
+            (Some(_), 3..=7) => 8,
+            (Some(_), 8..=14) => 12,
+            (Some(_), _) => 20,
+            // (The week's comes with something.)
+            (None, ..) => 1 + 2 * !self.job.gift.is_empty() as u16,
+        }
+    }
+
     pub fn ready(&self) -> bool {
         !self.over && self.job.goals.iter().zip(&self.got).all(|(g, n)| *n >= g.of())
     }
@@ -393,7 +405,8 @@ impl Jobs {
     }
 
     /// Paid: what's owed, if there's somewhere to put it. Whose it was, and what they learn from it.
-    pub fn collect(&mut self, n: u8, stash: &mut Grid) -> Result<(u8, u32), String> {
+    /// Be paid for it: whose it was, what you've learned, and how much more they think of you.
+    pub fn collect(&mut self, n: u8, stash: &mut Grid) -> Result<(u8, u32, u16), String> {
         let o = self.on.get_mut(n as usize).filter(|o| o.ready()).ok_or("That isn't done yet.")?;
         let mut all: Vec<Item> = Vec::new();
         for (id, many) in o.job.gift.iter().copied().chain([(Cash, o.job.notes as u16)]) {
@@ -408,7 +421,7 @@ impl Jobs {
             return Err("There's no room for it in your stash.".into());
         }
         o.over = true;
-        let paid = (o.job.who, o.job.xp);
+        let paid = (o.job.who, o.job.xp, o.thanks());
         if let Some(j) = o.n {
             self.done.push(j);
             self.on.remove(n as usize);
@@ -492,7 +505,7 @@ mod tests {
         j.went(&Went { map: 0, kills: &[], by: Some(0), ran: false, worth: 10 });
         assert!(j.on[n].ready() && j.owed());
         let mut stash = Grid::new(9, 28);
-        assert_eq!(j.collect(n as u8, &mut stash).unwrap(), (CORWIN, 800));
+        assert_eq!(j.collect(n as u8, &mut stash).unwrap(), (CORWIN, 800, 5));
         assert!(stash.items.iter().any(|p| p.item.id == Mr133));
         j.settle(NOW, 2, 7);
         assert!(at(&j, "Spares").is_some() && at(&j, "First day").is_none());

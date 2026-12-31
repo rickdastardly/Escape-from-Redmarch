@@ -2,7 +2,7 @@
 
 #![allow(deprecated)]
 
-use super::{Ask, Raids, ask, hideout::*, market::{Deal, STALLS}};
+use super::{Ask, Raids, ask, hideout::*, market::Deal};
 use crate::{
     fonts,
     items::{Grid, Inventory, ItemId, ItemId::*},
@@ -26,12 +26,18 @@ pub enum Press {
     /// The traders, one of them, and something bought or sold.
     Trade,
     Stall(u8),
-    Deal(Deal),
+    /// What Rowan owes you, and everything on the trading screen (stall_page.rs).
+    Collect,
+    Desk(crate::desk::Tap),
     Between(super::after_page::Tap),
     Flea(super::flea_page::Tap),
     /// Show what the trader wants, or your stash. Something about one of those.
     Wants(bool),
     Job(super::jobs::Do),
+    /// Doing it up (decor_page.rs).
+    DoUp(super::decor_page::Tap),
+    /// The guild (guild_page.rs).
+    Guild(super::guild_page::Tap),
 }
 
 /// A go in the gym. The mark runs along the bar and back, faster each time, and you push while
@@ -89,7 +95,7 @@ fn long(secs: u64) -> String {
     }
 }
 
-pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, scrolls: &mut crate::inventory_ui::Scrolls) {
+pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, inv: &Inventory, scrolls: &mut crate::inventory_ui::Scrolls) {
     raids.said = None;
     match p {
         Press::Open => super::lair::walk_in(raids),
@@ -123,23 +129,26 @@ pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, scrolls: &mut c
                 ask(line, &Ask::Work(Work::Train(n)));
             }
         }
-        Press::Trade => raids.at = Some(raids.at.unwrap_or(STALLS[0].who)),
-        Press::Stall(s) => (raids.at, scrolls.0[6], scrolls.0[7]) = (Some(s), 0.0, 0.0),
+        Press::Trade => (raids.at, raids.said) = (Some(super::stall_page::ALL), None),
+        Press::Stall(s) => super::stall_page::turn_to(s, raids, scrolls),
+        Press::Desk(t) => super::stall_page::pressed(t, line, raids, inv, scrolls),
         Press::Between(t) => super::after_page::pressed(t, line, raids),
-        Press::Flea(t) => super::flea_page::pressed(t, line, raids),
+        Press::Flea(t) => super::flea_page::pressed(t, line, raids, scrolls),
         Press::Wants(on) => raids.wants = on,
+        Press::DoUp(t) => super::decor_page::pressed(t, line, raids, inv, scrolls),
+        Press::Guild(t) => super::guild_page::pressed(t, line, raids, scrolls),
         Press::Job(d) => {
             if let Some(l) = line {
                 super::ask(l, &super::Ask::Job(d));
             }
         }
-        Press::Deal(d) => if let Some(l) = line { ask(l, &Ask::Deal(d)) },
+        Press::Collect => if let Some(l) = line { ask(l, &Ask::Deal(Deal::Collect)) },
     }
 }
 
 /// Clocks and bars, and the page again when something's ready.
 pub fn tick(time: Res<Time<Real>>, mut raids: ResMut<Raids>, mut menu: ResMut<Menu>, mut texts: Query<(&Until, &mut Text)>, mut bars: Query<(&Filling, &mut Node)>, mut mark: Query<&mut Node, (With<Mark>, Without<Filling>)>, mut had: Local<u64>) {
-    if menu.screen != Screen::Online || raids.looking.is_none() && raids.page.is_none() && !raids.stand.up {
+    if menu.screen != Screen::Online || raids.looking.is_none() && raids.page.is_none() && raids.board.is_none() && !raids.stand.up {
         return;
     }
     if let Some(l) = &mut raids.lift {
@@ -184,7 +193,7 @@ pub fn press(p: &mut ChildSpawnerCommands, label: &str, w: Option<Press>) {
 }
 
 /// What something takes: a picture of each, how many you have and how many it wants.
-fn needs(p: &mut ChildSpawnerCommands, all: Needs, inv: &Inventory, stash: &Grid, names: bool) {
+pub(super) fn needs(p: &mut ChildSpawnerCommands, all: Needs, inv: &Inventory, stash: &Grid, names: bool) {
     p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(if names { 20 } else { 12 }), row_gap: px(6), flex_grow: if names { 0.0 } else { 1.0 }, flex_shrink: if names { 0.0 } else { 1.0 }, min_width: px(0), ..default() }).with_children(|r| {
         for (id, n) in all {
             let got = have(*id, inv, stash);
@@ -199,11 +208,11 @@ fn needs(p: &mut ChildSpawnerCommands, all: Needs, inv: &Inventory, stash: &Grid
     });
 }
 
-fn small(s: impl Into<String>, c: Color) -> impl Bundle {
+pub(super) fn small(s: impl Into<String>, c: Color) -> impl Bundle {
     (Text::new(s.into()), fonts::regular(15.0), TextColor(c))
 }
 
-fn rule(p: &mut ChildSpawnerCommands) {
+pub(super) fn rule(p: &mut ChildSpawnerCommands) {
     p.spawn((Node { height: px(1), margin: UiRect::vertical(px(5)), flex_shrink: 0.0, ..default() }, BackgroundColor(LINE)));
 }
 
@@ -222,11 +231,11 @@ fn list(p: &mut ChildSpawnerCommands, down: f32, f: impl FnOnce(&mut ChildSpawne
     p.spawn((crate::inventory_ui::Scroller(5), ScrollPosition(Vec2::new(0.0, down)), Node { flex_direction: FlexDirection::Column, row_gap: px(2), min_height: px(0), flex_shrink: 1.0, overflow: Overflow::scroll_y(), ..default() })).with_children(f);
 }
 
-fn row(p: &mut ChildSpawnerCommands, f: impl FnOnce(&mut ChildSpawnerCommands)) {
+pub(super) fn row(p: &mut ChildSpawnerCommands, f: impl FnOnce(&mut ChildSpawnerCommands)) {
     p.spawn((Node { align_items: AlignItems::Center, column_gap: px(12), min_height: px(42), flex_shrink: 0.0, padding: UiRect::horizontal(px(4)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(f);
 }
 
-fn picture(r: &mut ChildSpawnerCommands, id: ItemId, tint: f32) {
+pub(super) fn picture(r: &mut ChildSpawnerCommands, id: ItemId, tint: f32) {
     if let Some(i) = crate::icons::icon(id) {
         r.spawn((ImageNode { image: i, color: Color::WHITE.with_alpha(tint), ..default() }, Node { width: px(34), height: px(34), flex_shrink: 0.0, ..default() }));
     }

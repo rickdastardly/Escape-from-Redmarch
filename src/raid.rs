@@ -34,6 +34,12 @@ pub mod after;
 pub mod after_page;
 mod choose;
 pub use choose::{Pick, page as choose_page, pressed as chose};
+mod arrange;
+pub mod decor;
+pub mod decor_page;
+pub mod guild;
+pub mod guild_page;
+mod hall;
 pub mod errands;
 pub mod flea;
 pub mod flea_page;
@@ -44,6 +50,8 @@ pub mod jobs;
 pub mod lair;
 pub mod market;
 pub mod rules;
+pub mod stall_page;
+pub mod pieces;
 mod trial;
 pub mod ways;
 pub use trial::plugin as trial;
@@ -62,6 +70,8 @@ pub enum Place {
     Bag(u32),
     /// What you keep out of raids.
     Stash,
+    /// What your guild keeps between you.
+    Stores,
 }
 
 /// What this game asks of the server.
@@ -91,6 +101,11 @@ pub enum Ask {
     Door(Stocked, bool),
     /// Something in the hideout, out of a raid.
     Work(hideout::Work),
+    /// Something moved in it, painted, put up or put on show.
+    Decorate(decor::Change),
+    /// Something about a guild, and where you've gone to out of a raid.
+    Guild(guild::Do),
+    Walk(guild::Where),
     /// Something bought or sold.
     Deal(market::Deal),
     /// About how you are, or what's insured.
@@ -165,6 +180,10 @@ pub enum Tell {
     Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, cond: after::Condition, cover: after::Cover, xp: u32, found: Vec<u32>, jobs: jobs::Jobs, now: u64, scav: u64 },
     /// What's on the market, of what was asked for.
     Flea(flea::Shown),
+    /// How things are with your guild, if you're in one.
+    Guild(Box<guild::Mine>),
+    /// You're through the door: whose place it is, and how it's done up if it's not yours.
+    At { place: guild::Where, theirs: Option<Box<hideout::Hideout>> },
     /// Not just now, and why.
     Wait(String),
     /// You'll go in when you can, and what that's waiting for.
@@ -207,9 +226,15 @@ pub enum Tell {
 #[derive(Component, Clone, Copy)]
 pub struct RaidBag(pub u32);
 
-/// What you keep, while you're looking through it.
-#[derive(Component)]
-struct StashBox;
+/// What you keep (or your guild does, if it says `true`), while you're looking through it.
+#[derive(Component, Clone, Copy, PartialEq)]
+struct StashBox(bool);
+
+impl StashBox {
+    fn place(self) -> Place {
+        if self.0 { Place::Stores } else { Place::Stash }
+    }
+}
 
 #[derive(Component)]
 struct Clock;
@@ -247,6 +272,19 @@ pub struct Raids {
     /// What you've put up at home, the station you're looking at, and how far on the server's clock is.
     hide: hideout::Hideout,
     pub looking: Option<hideout::Spot>,
+    /// Doing it up: where that page is open, and something off it to be put somewhere.
+    pub doing_up: Option<decor_page::Open>,
+    carry: Option<(decor::Own, u8)>,
+    /// Your guild and how things are with it, and its page.
+    circle: guild::Mine,
+    pub board: Option<guild_page::Open>,
+    /// Whose place you're walking round, how it's done up if it's somebody else's, and where the server
+    /// was last told you were.
+    place: guild::Where,
+    theirs: Option<(String, hideout::Hideout)>,
+    /// Somebody's door you've knocked at.
+    knocking: Option<String>,
+    whereabouts: guild::Where,
     /// You're walking round it (lair.rs).
     walking: bool,
     /// What you've picked out for the circle, and a go in the gym.
@@ -256,6 +294,8 @@ pub struct Raids {
     /// What you've bought and sold, and the trader you're with.
     deals: market::Dealings,
     pub at: Option<u8>,
+    /// The deal you're putting together with them.
+    desk: crate::desk::Desk,
     /// How you are, what's insured, what you've learned, and which of those pages is up.
     cond: after::Condition,
     cover: after::Cover,
@@ -299,6 +339,71 @@ pub struct Raids {
 }
 
 impl Raids {
+    /// There's somebody else could be in here with you: your guild's hall, or one of your hideouts.
+    fn company(&self) -> bool {
+        self.walking && self.place != guild::Where::Home
+    }
+
+    pub fn guild_button(&self) -> &'static str {
+        if self.circle.guild.is_none() && !self.circle.asked.is_empty() { "GUILD (YOU'VE BEEN ASKED)" } else { "GUILD" }
+    }
+
+    /// What the place you're in is like.
+    fn look(&self) -> lair::Look {
+        let g = self.circle.guild.as_ref();
+        let flag = g.map(|g| (g.mark, g.colour));
+        match (&self.place, g, &self.theirs) {
+            (guild::Where::Hall, Some(g), _) => hall::look(g, &self.name),
+            (guild::Where::Of(_), _, Some((_, h))) => lair::Look { guest: true, ..lair::Look::of(&h.at(self.now()), flag) },
+            _ => lair::Look::of(&self.hide.at(self.now()), flag),
+        }
+    }
+
+    /// How the place you're in's done up, to change it.
+    fn decor(&self) -> &decor::Decor {
+        match &self.circle.guild {
+            Some(g) if self.place == guild::Where::Hall => &g.decor,
+            _ => &self.hide.decor,
+        }
+    }
+
+    /// Whether it's for you to move things about in here.
+    fn yours_to_move(&self) -> bool {
+        match &self.place {
+            guild::Where::Home => true,
+            guild::Where::Hall => self.circle.guild.as_ref().and_then(|g| g.rank(&self.name)) >= Some(guild::Rank::Officer),
+            guild::Where::Of(_) => false,
+        }
+    }
+
+    /// A door, or something else in the hall. Whether there's a page to go up, or nothing if it's
+    /// the stores.
+    fn through(&mut self, s: lair::Station) -> Option<bool> {
+        use guild_page::{Open, Tab};
+        use lair::Station;
+        self.said = None;
+        let page = match s {
+            Station::Hall if self.circle.guild.is_some() => {
+                self.place = guild::Where::Hall;
+                return Some(false);
+            }
+            Station::Of(n) => {
+                let who = self.circle.guild.as_ref().and_then(|g| g.door(n)).map(|m| m.name.clone());
+                match who {
+                    Some(w) if w == self.name => self.place = guild::Where::Home,
+                    w => self.knocking = w,
+                }
+                return Some(false);
+            }
+            Station::Stores => return None,
+            Station::Wing(w) => Tab::Wing(w),
+            Station::Board(2) => Tab::Week,
+            _ => Tab::People,
+        };
+        self.board = Some(Open::at(page));
+        Some(true)
+    }
+
     /// Which map you're on, or going to.
     pub fn ground(&self) -> &'static ground::Ground {
         &ground::GROUNDS[self.map as usize % ground::GROUNDS.len()]
@@ -371,11 +476,12 @@ impl Plugin for RaidPlugin {
             return;
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
-            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, flea_page::typing).run_if(online))
+            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, flea_page::typing, guild_page::typing, whereabouts, after_things, crate::coop::names.run_if(|r: Res<Raids>| r.company())).run_if(online))
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (doors, dropped, look_over).chain().run_if(online));
         ways::plugin(app);
         lair::plugin(app);
+        arrange::plugin(app);
         crate::coop::raid(app);
     }
 }
@@ -409,6 +515,7 @@ pub fn hang_up(commands: &mut Commands, raids: &mut Raids, kept: &mut Kept, inv:
     }
     *raids = Raids { call: raids.call.take(), ..default() };
     kept.online = false;
+    crate::desk::after(Vec::new());
 }
 
 pub fn enter(line: Option<&Line>, raids: &mut Raids, map: u8, is: rules::As) {
@@ -423,7 +530,15 @@ pub fn enter(line: Option<&Line>, raids: &mut Raids, map: u8, is: rules::As) {
 pub fn look_in_stash(commands: &mut Commands, raids: &Raids, looting: &mut Looting, you: Vec3) -> bool {
     let Some(g) = &raids.stash else { return false };
     let b = LootBox { name: "Your stash".into(), grid: g.clone(), hidden: Vec::new(), search_t: 0.0 };
-    looting.0 = Some(commands.spawn((StashBox, b, Transform::from_translation(you), GlobalTransform::from_translation(you))).id());
+    looting.0 = Some(commands.spawn((StashBox(false), b, Transform::from_translation(you), GlobalTransform::from_translation(you))).id());
+    true
+}
+
+/// The same for what your guild keeps: it's empty until the server says what's in it.
+fn look_in_stores(commands: &mut Commands, raids: &Raids, looting: &mut Looting, you: Vec3) -> bool {
+    let Some(g) = raids.circle.guild.as_ref().filter(|g| g.rows() > 0) else { return false };
+    let b = LootBox { name: "The guild's stores".into(), grid: Grid::new(10, g.rows()), hidden: Vec::new(), search_t: 0.0 };
+    looting.0 = Some(commands.spawn((StashBox(true), b, Transform::from_translation(you), GlobalTransform::from_translation(you))).id());
     true
 }
 
@@ -475,11 +590,11 @@ pub fn top(inv: &Inventory) -> u32 {
 }
 
 /// Where somebody who's opened something has it.
-fn place(e: Entity, q: &Query<(Option<&Stocked>, Option<&RaidBag>, Has<StashBox>)>) -> Option<Place> {
+fn place(e: Entity, q: &Query<(Option<&Stocked>, Option<&RaidBag>, Option<&StashBox>)>) -> Option<Place> {
     match q.get(e).ok()? {
         (Some(s), ..) => Some(Place::Shelf(*s)),
         (_, Some(b), _) => Some(Place::Bag(b.0)),
-        (.., true) => Some(Place::Stash),
+        (.., Some(s)) => Some(s.place()),
         _ => None,
     }
 }
@@ -492,7 +607,7 @@ fn hear(
     (mut menu, mut mode, mut looting, mut ui): (ResMut<Menu>, ResMut<UiMode>, ResMut<Looting>, ResMut<crate::inventory_ui::InvUi>),
     (mut inv, mut flags, mut clock, mut town, mut looted): (ResMut<Inventory>, ResMut<Flags>, ResMut<DayClock>, ResMut<Town>, ResMut<Looted>),
     mut you: Query<(&mut Player, &mut Transform), Without<LootBox>>,
-    mut boxes: Query<(Entity, &mut LootBox, Option<&Stocked>, Option<&RaidBag>, Has<StashBox>)>,
+    mut boxes: Query<(Entity, &mut LootBox, Option<&Stocked>, Option<&RaidBag>, Option<&StashBox>)>,
     mut doors: Query<(&Stocked, &mut RoomDoor, &mut Locked)>,
     mut locks: Query<(&Stocked, &mut Locked), Without<RoomDoor>>,
     (mut notify, mut shots, mut hurt): (MessageWriter<Notify>, MessageWriter<Gunshot>, MessageWriter<Damage>),
@@ -540,11 +655,12 @@ fn hear(
                 raids.told = print(&[], Some(&inv));
                 raids.boxes.clear();
                 raids.boxes.insert(Place::Stash, print(&[&stash], None));
-                for (_, mut b, ..) in boxes.iter_mut().filter(|b| b.4) {
+                for (_, mut b, ..) in boxes.iter_mut().filter(|b| b.4 == Some(&StashBox(false))) {
                     b.grid = stash.clone();
                 }
                 raids.stash = Some(stash);
                 (raids.hide, raids.deals, raids.cond, raids.cover, raids.xp, raids.found, raids.jobs) = (hide, deals, cond, cover, xp, found, jobs);
+                raids.deals.level = after::level(xp).0;
                 raids.set_clock(now);
                 raids.scav_at = scav;
                 raids.waiting = false;
@@ -553,6 +669,19 @@ fn hear(
                     leave(&mut commands, &mut raids, &mut menu, &mut mode, &mut looting, &boxes.iter().map(|b| (b.0, b.3.is_some())).collect::<Vec<_>>());
                 }
                 menu.touch();
+            }
+            Tell::Guild(m) => {
+                raids.circle = *m;
+                menu.touch();
+            }
+            Tell::At { place, theirs } => {
+                raids.knocking = None;
+                if raids.walking && !raids.inside {
+                    if let (guild::Where::Of(who), Some(h)) = (&place, theirs) {
+                        raids.theirs = Some((who.clone(), *h));
+                    }
+                    (raids.whereabouts, raids.place) = (place.clone(), place);
+                }
             }
             Tell::Flea(f) => {
                 raids.flea = f;
@@ -595,7 +724,7 @@ fn hear(
                 raids.boxes.clear();
                 raids.blows.clear();
                 for (e, .., bag, stash) in &boxes {
-                    if bag.is_some() || stash {
+                    if bag.is_some() || stash.is_some() {
                         commands.entity(e).despawn();
                     }
                 }
@@ -623,13 +752,16 @@ fn hear(
                 ask(&line, &Ask::Back(n));
             }
             Tell::Box { place: at, grid, hidden } => {
-                let same = |s: Option<&Stocked>, b: Option<&RaidBag>, stash: bool| match at {
+                let same = |s: Option<&Stocked>, b: Option<&RaidBag>, stash: Option<&StashBox>| match at {
                     Place::Shelf(x) => s == Some(&x),
                     Place::Bag(x) => b.is_some_and(|b| b.0 == x),
-                    Place::Stash => stash,
+                    Place::Stash | Place::Stores => stash.is_some_and(|s| s.place() == at),
                 };
                 let Some((_, mut b, ..)) = boxes.iter_mut().find(|b| same(b.2, b.3, b.4)) else { continue };
-                let grid = if at == Place::Stash { grid } else { grid.again() };
+                let grid = if matches!(at, Place::Stash | Place::Stores) { grid } else { grid.again() };
+                if at == Place::Stores {
+                    reserve_uids_above(grid.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0));
+                }
                 b.hidden = hidden.iter().filter_map(|n| grid.items.get(*n as usize)).map(|p| p.item.uid).collect();
                 raids.boxes.insert(at, print(&[&grid], None));
                 if at == Place::Stash {
@@ -787,7 +919,7 @@ fn mend(mut raids: ResMut<Raids>, (mut body, mut v): (ResMut<Body>, ResMut<Vital
 /// Everybody in the city is run by the server. Nobody turns up that it hasn't told of, and the dead
 /// lie there until you've gone.
 fn alone(mut commands: Commands, raids: Res<Raids>, mut friends: ResMut<crate::coop::Friends>, mut scavs: Query<(Entity, &mut Scav)>) {
-    if !raids.arrived {
+    if !raids.arrived && !raids.company() {
         // (Whoever was about the last time isn't any more.)
         friends.see_off(&mut commands);
     }
@@ -859,6 +991,32 @@ impl Raids {
     fn boxes_told(&self) -> bool {
         self.due > 0.0
     }
+}
+
+/// The server's told where you are when you're not on a raid, so that people who are in the same
+/// place see each other. Somebody else's door opens when it says so.
+fn whereabouts(line: Option<Res<Line>>, mut raids: ResMut<Raids>) {
+    let Some(line) = line.filter(|_| raids.link == Link::Up) else { return };
+    if let Some(who) = raids.knocking.take() {
+        ask(&line, &Ask::Walk(guild::Where::Of(who)));
+    }
+    let now = if raids.walking { raids.place.clone() } else { guild::Where::Home };
+    if now != raids.whereabouts && !raids.inside {
+        ask(&line, &Ask::Walk(now.clone()));
+        raids.whereabouts = now;
+    }
+}
+
+/// What you're after, for marking it wherever it turns up. (Nothing of it's any use on your own.)
+fn after_things(raids: Res<Raids>, inv: Res<Inventory>, time: Res<Time<Real>>, mut due: Local<f32>) {
+    *due -= time.delta_secs();
+    if *due > 0.0 {
+        return;
+    }
+    *due = 1.0;
+    let Some(stash) = raids.stash.as_ref() else { return };
+    let building = raids.hide.wants(&inv, stash).into_iter().map(|i| (i, false));
+    crate::desk::after(raids.flea.wish.iter().map(|i| (*i, true)).chain(building).collect());
 }
 
 /// Doors opened and locks struck.
@@ -945,7 +1103,7 @@ fn look_over(
     put: Option<ResMut<Put>>,
     (inv, looting, mode, ui): (Res<Inventory>, Res<Looting>, Res<UiMode>, Res<crate::inventory_ui::InvUi>),
     mut used: MessageReader<Used>,
-    which: Query<(Option<&Stocked>, Option<&RaidBag>, Has<StashBox>)>,
+    which: Query<(Option<&Stocked>, Option<&RaidBag>, Option<&StashBox>)>,
     boxes: Query<(Entity, &LootBox)>,
 ) {
     let (Some(line), Some(mut put)) = (line, put) else { return };

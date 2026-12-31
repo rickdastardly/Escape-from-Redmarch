@@ -328,7 +328,7 @@ struct Parting {
 
 /// A friend's name, over their head.
 #[derive(Component)]
-struct NameTag(u8);
+pub(crate) struct NameTag(u8);
 
 /// Whether what goes on whoever's where is for this game to see to.
 pub fn yours(friends: Res<Friends>) -> bool {
@@ -1127,7 +1127,7 @@ fn pass_on(line: Res<Line>, mut bodies: Query<&mut Scav>) {
 }
 
 /// Their names over their heads, smaller the further off they are.
-fn names(
+pub(crate) fn names(
     mut commands: Commands,
     friends: Res<Friends>,
     mode: Res<UiMode>,
