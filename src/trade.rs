@@ -747,6 +747,7 @@ fn goes(who: usize, it: &Item, k: f32, day: u32) -> bool {
 }
 
 /// What they'd give for everything in there that's in their line, and how many things that is.
+#[cfg(test)]
 fn load_worth(who: usize, g: &Grid, k: f32, day: u32) -> (u32, usize) {
     g.items.iter().map(|p| &p.item).filter(|i| goes(who, i, k, day)).fold((0, 0), |(n, c), i| (n + offer_for(who, i, k, day), c + 1))
 }

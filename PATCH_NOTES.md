@@ -85,6 +85,7 @@ Online's still locked while there's more to do. This is what's been added to it,
 - **Three fresh ones every day** and a long one every week.
 - **They only take what you found in a raid yourself.**
 - **The new guns are in the shops,** with whoever deals in that sort of thing, and their magazines and rounds are too.
+- **So are the 28 newest and their parts,** online: AK parts with one, shotgun parts with another, sights with a third, and the better ones once they know you. Five guns and most of the armour-piercing rounds aren't sold at all. You'll have to find those.
 
 **The market**
 
@@ -98,10 +99,14 @@ Online's still locked while there's more to do. This is what's been added to it,
 - **A bar along the bottom** of every online page: main menu, hideout, character, traders, market, guild and health. It shows where there's something for you.
 - **Going in, a step at a time.** Who's going, where to, insuring it, and a last look at what you're taking. It tells you if you've no armour, no medicine or hardly any rounds.
 - **What's waiting for you** is on the front page: tasks to be paid for, things that are made, building that's done and parcels that are back.
+- **The front page is the new main menu's twin,** with you standing beside it in what you've got on and the gun you're carrying.
+- **Your tasks, your skills and the gun bench** are all there from the character page, without going into a raid.
 
 **Raids**
 
 - **Three more places to go:** Harrock, Barrowgate and Grindle, each with its own ways in and out. That's all eleven cities.
+- **More than one raid at a time.** If the one that's on is for another city, or it's too late to join, you get one of your own and don't wait for theirs to finish. The map says which cities somebody's in and how long they've left.
+- **If your line drops,** come back within a minute and you're where you were. If a raid ever falls over, everybody in it's sent home with everything they had on them.
 - **It says what time it is there** before you go in. About one raid in four's after dark.
 - **Go in with your guild.** Anybody from it who goes in within a minute of you starts beside you.
 - **Grenades and smoke** work in raids now, for you and for whoever lives there. They're in shops, in the odd box, and you can make them.
@@ -112,8 +117,12 @@ Online's still locked while there's more to do. This is what's been added to it,
 
 - **You come out as hurt as you were in there.** It mends with time, quicker in a better hideout. Or use what's in your stash, or have Mara see to it. She doesn't charge your first few times.
 - **Insurance.** Varley's cheap and Mara's quick. If you don't come back and nobody carries it off, it's returned to you in a day or so.
+- **Repairs.** Right-click anything worn, or press Repairs at a trader who does them. Corwin's cheap and rough, Magda's fair, and Tallow and Captain Strand do it properly once they know you. Or do it yourself at your workbench for materials. Nobody makes it new again.
+- **Overall.** Every raid you've been on, added up: how many you got out of, who you've killed and with what, your farthest shot, your best run and what you've brought home.
+- **34 achievements,** from getting out once to killing the boss of every city. It shows how near you are to each.
 - **How it went, a page at a time.** Who you killed, with what, where it hit and from how far. Who killed you. What you learned, and your level.
 - **In and straight out again hardly counts.**
+- **You get better at what you do,** and keep it. Running, shooting, searching, patching yourself up, throwing and the rest all count in a raid, and so do making things, bargaining and the gym between them. Do one thing over and over and it counts for less until you rest. Your last raid's page shows what you learned.
 
 **Put right**
 

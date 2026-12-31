@@ -616,7 +616,9 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         l.until = now + 40_000;
     }
     raids.stash = Some(stash);
+    let better = vec![("endurance".to_string(), 3.4, None), ("recoil".to_string(), 2.1, Some(2)), ("m_rifle".to_string(), 1.6, None), ("scavenging".to_string(), 2.7, Some(1)), ("strength".to_string(), 1.2, None)];
     let went = |end, by| Result {
+        better: better.clone(),
         end,
         secs: 1544,
         kills: 2,
@@ -631,6 +633,10 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         xp: vec![(For::Kills, 1920), (For::Heads, 160), (For::Looking, 228), (For::Found, 651), (For::Time, 257), (For::Out, 1104)],
         ran: false,
     };
+    raids.record = super::record::pretend(&went(End::Out, None));
+    for f in ["out", "scavs", "scav_out", "worth", "streak"] {
+        raids.record.feats.push((f.into(), now - 90_000 * raids.record.feats.len() as u64));
+    }
     // (One thing up at a time.)
     (raids.page, raids.at, raids.board, raids.choosing, raids.waiting, raids.stand.up) = (None, None, None, None, false, false);
     match what {
@@ -648,6 +654,16 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
             (raids.page, raids.waiting) = (None, what == "finding");
             raids.choosing = Some((2, if what == "scav" { rules::As::Scav } else { rules::As::Yourself }));
             raids.step = match what { "where" => choose::Step::Where, "insure" => choose::Step::Insure, "ready" => choose::Step::Ready, _ => choose::Step::Who };
+        }
+        "overall" | "feats" => raids.page = Some(Page::Record(what == "feats")),
+        "repairs" => {
+            for (i, k) in [0.62, 0.41, 0.88].into_iter().enumerate() {
+                let at = [ItemId::Rifle, ItemId::PlateCarrier, ItemId::Aks74u][i];
+                if let Some(p) = raids.stash.as_mut().and_then(|s| s.items.iter_mut().find(|p| p.item.id == at)) {
+                    p.item.condition = k;
+                }
+            }
+            raids.page = Some(Page::Mend(None));
         }
         "parcels" => raids.page = Some(Page::Parcels),
         "market" => raids.stand.up = true,

@@ -16,7 +16,7 @@ use crate::{
     fonts,
     inventory_ui::Scrolls,
     line::Line,
-    menu::{ACCENT, Btn, DIM, INK},
+    menu::{ACCENT, BAR, Btn, DIM, INK},
     story::PEOPLE,
 };
 use bevy::{prelude::*, text::LetterSpacing};
@@ -40,6 +40,7 @@ impl To {
 /// Which of them's up.
 fn at(raids: &Raids) -> To {
     match () {
+        _ if matches!(raids.page, Some(Page::Mend(_) | Page::Record(_))) => To::Character,
         _ if raids.page.is_some() => To::Health,
         _ if raids.stand.up => To::Market,
         _ if raids.at.is_some() => To::Traders,
@@ -71,9 +72,9 @@ pub fn pressed(to: To, line: Option<&Line>, raids: &mut Raids, scrolls: &mut Scr
 pub fn draw(root: &mut ChildSpawnerCommands, raids: &Raids) {
     let here = at(raids);
     root.spawn((
-        Node { width: percent(100), height: px(40), flex_shrink: 0.0, justify_content: JustifyContent::Center, column_gap: px(2), border: UiRect::top(px(1)), ..default() },
-        BackgroundColor(Color::srgb(0.022, 0.025, 0.022)),
-        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.12)),
+        Node { width: percent(100), height: px(BAR), flex_shrink: 0.0, justify_content: JustifyContent::Center, column_gap: px(2), border: UiRect::top(px(1)), ..default() },
+        BackgroundColor(Color::srgba(0.018, 0.020, 0.021, 0.96)),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.10)),
     ))
     .with_children(|r| {
         for (to, name) in To::ALL {

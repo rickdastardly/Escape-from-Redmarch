@@ -187,13 +187,17 @@ fn worth(d: &Deed) -> (u32, Option<String>) {
 }
 
 /// Add up what's been done.
-fn earn(mode: Res<UiMode>, mut level: ResMut<Level>, mut deeds: MessageReader<Deed>, mut learned: MessageReader<Learned>, mut news: ResMut<News>, skills: Res<Skills>, mut sfx: MessageWriter<Sfx>, mut dead: Local<bool>) {
+fn earn((mode, kept): (Res<UiMode>, Res<crate::save::Kept>), mut level: ResMut<Level>, mut deeds: MessageReader<Deed>, mut learned: MessageReader<Learned>, mut news: ResMut<News>, skills: Res<Skills>, mut sfx: MessageWriter<Sfx>, mut dead: Local<bool>) {
     let is_dead = *mode == UiMode::Dead;
     if is_dead && !std::mem::replace(&mut *dead, is_dead) {
         level.life.deaths += 1;
     }
     *dead = is_dead;
     let mut got = 0;
+    // (Online it's the server that says what anything was worth.)
+    if kept.online {
+        deeds.clear();
+    }
     for d in deeds.read() {
         let l = &mut level.life;
         match *d {
@@ -226,7 +230,7 @@ fn earn(mode: Res<UiMode>, mut level: ResMut<Level>, mut deeds: MessageReader<De
         let what = if skills.topped(*s) { s.top().to_string() } else { s.gives(*r) };
         news.cards.push_back(Card { badge: None, skill: Some(*s), small: format!("RANK {r}"), big: s.name().to_uppercase(), text: what, secs: 3.6 });
     }
-    if got == 0 {
+    if got == 0 || kept.online {
         return;
     }
     let before = level.level();

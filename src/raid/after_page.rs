@@ -14,6 +14,7 @@ use crate::{
     items::{Grid, Inventory, ItemId},
     line::Line,
     menu::{ACCENT, Btn, DIM, INK, big_button},
+    skills::Skill,
     story::PEOPLE,
 };
 use bevy::{prelude::*, text::LetterSpacing};
@@ -25,6 +26,10 @@ pub enum Page {
     Went(u8),
     Health,
     Parcels,
+    /// What wants repairing, and the one of them that's picked (mend.rs).
+    Mend(Option<u32>),
+    /// Everything you've done, or what you've been given for it (record.rs).
+    Record(bool),
 }
 
 /// Something pressed on one.
@@ -106,7 +111,7 @@ fn how_far(k: &Kill) -> String {
     format!("{}, {}, {:.0} m", k.with.def().name, k.part.label().to_lowercase(), k.far)
 }
 
-pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on: Page, down: f32) {
+pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, portrait: Option<&crate::figure::Portrait>, on: Page, down: f32) {
     let now = raids.now();
     let hide = raids.hide.at(now);
     let empty = Grid::new(1, 1);
@@ -115,6 +120,8 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
         (Page::Went(n @ 0..=2), Some(last)) => went(root, raids, last, n, down),
         (Page::Went(_), _) | (Page::Health, _) => health(root, raids, &hide, inv, stash, on, down),
         (Page::Parcels, _) => parcels(root, raids, now, down),
+        (Page::Record(feats), _) => super::record::page(root, raids, &hide, inv, portrait, feats, down),
+        (Page::Mend(one), _) => super::mend::page(root, raids, &hide, inv, stash, one, down),
     }
 }
 
@@ -180,6 +187,31 @@ fn went(root: &mut ChildSpawnerCommands, raids: &Raids, last: &Result, n: u8, do
             if l > was {
                 p.spawn(text(format!("Up from {was}."), 15.0, ACCENT));
             }
+            // What you got better at, the most first.
+            let mut better: Vec<_> = last.better.iter().filter_map(|(key, n, up)| Some((Skill::ALL.into_iter().find(|s| s.key() == key)?, *n, *up))).collect();
+            better.sort_by(|a, b| b.2.is_some().cmp(&a.2.is_some()).then(b.1.total_cmp(&a.1)));
+            if !better.is_empty() {
+                p.spawn((label("Practice", ACCENT), Node { margin: UiRect::top(px(12)), ..default() }));
+            }
+            p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(28), row_gap: px(8), ..default() }).with_children(|p| {
+                for (s, n, up) in better.into_iter().take(10) {
+                    p.spawn(Node { width: px(340), align_items: AlignItems::Center, column_gap: px(10), ..default() }).with_children(|r| {
+                        if let Some(img) = crate::icons::skill(s.key()) {
+                            r.spawn((ImageNode::new(img), Node { width: px(34), height: px(34), flex_shrink: 0.0, ..default() }));
+                        }
+                        r.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: px(4), ..default() }).with_children(|c| {
+                            c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
+                                r.spawn(text(s.name(), 14.0, INK));
+                                r.spawn(match up {
+                                    Some(rank) => text(format!("Up to rank {rank}"), 13.0, ACCENT),
+                                    None => text(format!("+{n:.1}"), 13.0, DIM),
+                                });
+                            });
+                            bar(c, raids.skills.progress(s), if up.is_some() { ACCENT } else { INK.with_alpha(0.7) }, 3.0);
+                        });
+                    });
+                }
+            });
         }, foot),
     }
 }

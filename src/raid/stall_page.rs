@@ -163,6 +163,9 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, who
                         });
                     }
                     r.spawn(Node { width: px(18), ..default() });
+                    if super::mend::MENDERS.iter().any(|m| m.who == who) {
+                        press(r, "REPAIRS", Some(Press::Between(super::after_page::Tap::Open(super::after_page::Page::Mend(None)))));
+                    }
                     press(r, "EVERYBODY", Some(Press::Stall(ALL)));
                     press(r, "BACK", Some(Press::Shut));
                 });
@@ -314,6 +317,32 @@ fn wanted(p: &mut ChildSpawnerCommands, n: u8, o: &On, raids: &Raids, stash: &Gr
         reward(c, o.job.notes, &format!("{} experience   Standing +0.{:02}", o.job.xp, o.thanks()), &o.job.gift);
         if o.ready() {
             press(c, "COLLECT", Some(Press::Job(Do::Collect(n))));
+        }
+    });
+}
+
+/// Everything anybody's asked you to do, for looking at wherever you are.
+pub fn mine(root: &mut ChildSpawnerCommands, raids: &Raids, down: f32) {
+    let text = |s: String, size: f32, c: Color| (Text::new(s), fonts::regular(size), TextColor(c));
+    let rowan = raids.deals.task().filter(|_| !raids.deals.owed()).map(|t| (ROWAN, t.name.to_string(), vec![(t.what.to_string(), raids.deals.got as u32, t.times as u32)]));
+    let rest = raids.jobs.on.iter().filter(|o| !o.over).map(|o| (o.job.who, o.job.name.to_string(), o.job.goals.iter().zip(&o.got).map(|(g, got)| (g.says(), *got, g.of())).collect::<Vec<_>>()));
+    let all: Vec<_> = rest.chain(rowan).collect();
+    root.spawn((crate::inventory_ui::Scroller(5), ScrollPosition(Vec2::new(0.0, down)), Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), flex_wrap: FlexWrap::Wrap, align_content: AlignContent::FlexStart, column_gap: px(14), row_gap: px(12), overflow: Overflow::scroll_y(), ..default() })).with_children(|p| {
+        if all.is_empty() {
+            p.spawn(text("Nobody wants anything done. Call on the traders for more.".into(), 17.0, DIM));
+        }
+        for (who, name, goals) in all {
+            let done = goals.iter().all(|g| g.1 >= g.2);
+            p.spawn((Node { width: px(470), flex_direction: FlexDirection::Column, row_gap: px(6), padding: UiRect::all(px(14)), border: UiRect::left(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)), BorderColor::all(if done { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.2) }))).with_children(|c| {
+                c.spawn((Text::new(name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(1.5), TextColor(INK)));
+                c.spawn(text(if done { format!("Done. {} owes you for it", PEOPLE[who as usize].name) } else { format!("For {}", PEOPLE[who as usize].name) }, 13.0, if done { ACCENT } else { DIM }));
+                for (says, got, of) in goals {
+                    c.spawn(Node { justify_content: JustifyContent::SpaceBetween, column_gap: px(12), ..default() }).with_children(|r| {
+                        r.spawn((text(says, 15.0, if got >= of { DIM } else { INK }), Node { flex_shrink: 1.0, ..default() }));
+                        r.spawn((text(format!("{got} of {of}"), 14.0, if got >= of { ACCENT } else { DIM }), Node { flex_shrink: 0.0, ..default() }));
+                    });
+                }
+            });
         }
     });
 }

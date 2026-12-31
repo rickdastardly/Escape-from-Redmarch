@@ -325,6 +325,11 @@ fn made_up(rng: &mut StdRng, level: u32, k: u32, which: u32) -> Job {
 }
 
 impl Jobs {
+    /// How many of the traders' own they've done. (Not the day's and the week's.)
+    pub fn finished(&self) -> u32 {
+        self.done.len() as u32
+    }
+
     /// Give out whatever's open to them by now and take back what's out of date. `who` is theirs
     /// and nobody else's. Whether anything's different.
     pub fn settle(&mut self, now: u64, level: u32, who: u64) -> bool {

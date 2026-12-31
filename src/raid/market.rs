@@ -57,6 +57,11 @@ pub const STALLS: &[Stall] = &[
         (Saiga12, 3, 1, 1), (SaigaMag, 3, 1, 4), (Mag545x45, 3, 1, 2), (Mag762x45, 3, 1, 2), (Ak104, 3, 1, 1),
         (Rpk74, 4, 1, 1), (Ammo545Ap, 4, 20, 2), (Ammo762Ap, 4, 20, 2), (Ak15, 4, 1, 1),
         (GunOil, 2, 1, 3), (GunBits, 3, 1, 1),
+        // (The newer ones.)
+        (Mag762x10, 1, 1, 6), (Ak74, 2, 1, 1), (Ak105, 2, 1, 1), (Ak103, 3, 1, 1), (Ak101, 3, 1, 1), (Ak101Mag, 3, 1, 5), (Rpk, 3, 1, 1), (Saiga12k, 4, 1, 1), (Ak12, 4, 1, 1),
+        (Mag545x60, 4, 1, 1), (SaigaMag12, 4, 1, 2),
+        (AkWoodGuard, 1, 1, 2), (WireStock, 1, 1, 2), (PlankStock, 1, 1, 2), (WoodGrip, 1, 1, 2), (WedgeComp, 1, 1, 2), (AkRailGuard, 2, 1, 1), (AkSlotGuard, 2, 1, 1), (WideGrip, 2, 1, 1),
+        (TubeStock, 3, 1, 1), (TailGrip, 3, 1, 1), (TankBrake, 2, 1, 1), (ThumbholeStock, 4, 1, 1),
     ], swaps: &[
         swap(Aks74u, 1, 1, 1, &[(CleaningKit, 3), (GunOil, 4)]),
         swap(Ammo762, 60, 2, 3, &[(Gunpowder, 1), (Bolts, 2)]),
@@ -69,6 +74,9 @@ pub const STALLS: &[Stall] = &[
         (Stechkin, 2, 1, 1), (Vityaz, 2, 1, 1), (Mp5, 2, 1, 1), (M9, 2, 1, 2), (Skorpion, 2, 1, 1), (Uzi, 2, 1, 1), (Mp40, 2, 1, 1),
         (L85, 3, 1, 1), (M4, 3, 1, 1), (Ppsh, 3, 1, 1), (Thompson, 3, 1, 1), (Ump, 3, 1, 1), (M16, 3, 1, 1),
         (Slr, 4, 1, 1), (Famas, 4, 1, 1), (Aug, 4, 1, 1), (M14, 4, 1, 1),
+        // (The newer ones.)
+        (Mp5k, 2, 1, 1), (P17, 2, 1, 2), (ThompsonM1, 2, 1, 1), (M45, 3, 1, 1), (Pb, 3, 1, 1), (M16A2, 3, 1, 1), (G36, 3, 1, 1), (Mp5Sd, 3, 1, 1),
+        (M4Cqb, 4, 1, 1), (Vector, 4, 1, 1), (M21, 4, 1, 1), (Hk417, 4, 1, 1), (Scar, 4, 1, 1),
     ], swaps: &[
         swap(Mp5, 1, 2, 1, &[(Wristwatch, 4), (CigaretteCase, 1)]),
         swap(M4, 1, 3, 1, &[(Locket, 4), (SignetRing, 1)]),
@@ -81,6 +89,8 @@ pub const STALLS: &[Stall] = &[
         (WeaponLight, 3, 1, 1), (LaserSight, 3, 1, 1),
         (RedDot, 4, 1, 1), (M1014, 4, 1, 1), (Ammo12gFlechette, 4, 5, 3),
         (CleaningKit, 2, 1, 1),
+        // (The newer ones.)
+        (SawnOff, 1, 1, 2), (DuckChoke, 1, 1, 1), (M590, 2, 1, 1), (M870Short, 2, 1, 1), (BreachBrake, 2, 1, 1), (ShotSuppressor, 4, 1, 1),
     ], swaps: &[
         swap(Ammo12g, 20, 1, 4, &[(Firelighters, 1), (BrownAle, 1)]),
         swap(Saiga12, 1, 2, 1, &[(Decanter, 1), (OldWhisky, 2)]),
@@ -94,6 +104,9 @@ pub const STALLS: &[Stall] = &[
         (Ammo556, 3, 30, 6), (M4Mag, 3, 1, 6), (Ammo762x51, 3, 20, 4), (SlrMag20, 3, 1, 4), (PpshDrum, 3, 1, 2), (ThompsonDrum, 3, 1, 2), (UmpMag, 3, 1, 4), (Ammo556Hp, 3, 30, 4), (FragGrenade, 3, 1, 3),
         (SlrMag30, 4, 1, 2), (FamasMag, 4, 1, 4), (AugMag, 4, 1, 4), (M14Mag, 4, 1, 4), (Ammo9Ap, 4, 20, 2),
         (MagCase, 4, 1, 1),
+        // (The newer ones.)
+        (P17Mag, 2, 1, 6), (ThompsonMag, 2, 1, 5), (Mp5Mag20, 2, 1, 4), (Mag556x20, 3, 1, 4), (G36Mag, 3, 1, 5), (M9Mag20, 3, 1, 2), (M1911Mag11, 3, 1, 2), (UziMag40, 3, 1, 2), (SkorpionMag30, 3, 1, 2),
+        (Hk417Mag, 4, 1, 4), (ScarMag, 4, 1, 4), (VectorMag, 4, 1, 4), (M14Mag10, 4, 1, 3), (Mag556x40, 4, 1, 2), (Mp5Mag50, 4, 1, 1), (MacMag50, 4, 1, 1), (AugMag42, 4, 1, 1), (Mag556x60, 4, 1, 1),
     ], swaps: &[
         swap(AmmoCase, 1, 2, 1, &[(DogTag, 8), (Medal, 1)]),
         swap(Ammo545Ap, 60, 3, 2, &[(Gunpowder, 3), (BallBearings, 2)]),
@@ -109,6 +122,20 @@ pub const STALLS: &[Stall] = &[
         (CompactScope, 3, 1, 1),
         (Suppressor545, 4, 1, 1), (Suppressor762, 4, 1, 1), (PrismSight, 4, 1, 1), (HeavyStock, 4, 1, 1), (HuntingScope, 4, 1, 1), (LongSuppressor, 4, 1, 1), (MatchTrigger, 4, 1, 1),
         (CameraLens, 4, 1, 1),
+        // (The newer ones, and the rest of the older.)
+        (ThreadCap, 1, 1, 2), (RidgeGrip, 1, 1, 2), (PanelGrip, 1, 1, 2), (ShellGuard, 1, 1, 2), (SlimGrip, 1, 1, 2), (RifleStock, 1, 1, 2), (SmallLight, 1, 1, 2), (HookHandle, 1, 1, 2),
+        (FibreSights, 1, 1, 2), (SnapSling, 1, 1, 2), (BirdcageHider, 1, 1, 2), (ProngHider, 1, 1, 2), (StippledGrip, 1, 1, 2), (MouldedGrip, 1, 1, 2), (QuickSling, 1, 1, 2),
+        (RadialBrake, 2, 1, 2), (ToothBrake, 2, 1, 2), (TriHider, 2, 1, 2), (ConeHider, 2, 1, 2), (PistolComp, 2, 1, 2), (FlameBooster, 2, 1, 2), (AngledGrip, 2, 1, 2), (KnobGrip, 2, 1, 2),
+        (SkeletonFore, 2, 1, 2), (FlaredGrip, 2, 1, 2), (SteepGrip, 2, 1, 2), (FluteGrip, 2, 1, 2), (LowBlock, 2, 1, 2), (HeavyBuffer, 2, 1, 2), (TwoStageTrigger, 2, 1, 2), (LatchHandle, 2, 1, 2),
+        (QuickRelease, 2, 1, 2), (RubberPanels, 2, 1, 2), (WoodPanels, 2, 1, 2), (TallSights, 2, 1, 2), (BobbedHammer, 2, 1, 2), (GelPad, 2, 1, 2), (LeatherCheek, 2, 1, 2), (PaddedSling, 2, 1, 2),
+        (VentedBrake, 2, 1, 2), (TallGrip, 2, 1, 2), (CollapsingStock, 2, 1, 2), (ErgoGrip, 2, 1, 2), (StiffSpring, 2, 1, 2), (BigHandle, 2, 1, 2), (Magwell, 2, 1, 2), (NightSights, 2, 1, 2),
+        (LightHammer, 2, 1, 2), (PistolLight, 2, 1, 2),
+        (ChamberBrake, 3, 1, 1), (PistolStub, 3, 1, 1), (HexGuard, 3, 1, 1), (HoleGrip, 3, 1, 1), (LightStock, 3, 1, 1), (MiniDot, 3, 1, 1), (OpenDot, 3, 1, 1), (ScoutScope, 3, 1, 1),
+        (PistolLaser, 3, 1, 1), (LinedBarrel, 3, 1, 1), (VentedTube, 3, 1, 1), (CoatedBolt, 3, 1, 1), (CaptiveSpring, 3, 1, 1), (CompetitionWell, 3, 1, 1), (SlimHandguard, 3, 1, 1), (GasRegulator, 3, 1, 1),
+        (FoldingGrip, 3, 1, 1), (RailStock, 3, 1, 1), (PolishedBolt, 3, 1, 1),
+        (StubSuppressor, 4, 1, 1), (FlowSuppressor, 4, 1, 1), (HexSuppressor, 4, 1, 1), (OffsetSuppressor, 4, 1, 1), (PodGrip, 4, 1, 1), (LightGuard, 4, 1, 1), (TanGuard, 4, 1, 1), (MiniStock, 4, 1, 1),
+        (PrecisionStock, 4, 1, 1), (BoxDot, 4, 1, 1), (HoloMagnifier, 4, 1, 1), (PatrolScope, 4, 1, 1), (FarScope, 4, 1, 1), (BigLight, 4, 1, 1), (GreenLaser, 4, 1, 1), (ComboLight, 4, 1, 1),
+        (PistolCombo, 4, 1, 1), (MatchBarrel, 4, 1, 1), (LightBolt, 4, 1, 1), (HairTrigger, 4, 1, 1), (HeavyBarrel, 4, 1, 1), (WideSuppressor, 4, 1, 1),
     ], swaps: &[
         swap(RedDot, 1, 1, 1, &[(OldCamera, 1)]),
         swap(HoloSight, 1, 2, 1, &[(UvLamp, 1), (Batteries, 1)]),
@@ -147,6 +174,8 @@ pub const STALLS: &[Stall] = &[
         (No4, 2, 1, 1), (No4Mag, 2, 1, 4), (Kar98, 2, 1, 1), (Ammo792, 2, 10, 4),
         (NightGoggles, 3, 1, 1), (LongScope, 3, 1, 1), (Ammo9x39, 3, 20, 4), (VssMag10, 3, 1, 4), (Garand, 3, 1, 1), (Ammo3006, 3, 8, 4),
         (Vss, 4, 1, 1), (VssMag20, 4, 1, 2), (Svd, 4, 1, 1), (SvdMag, 4, 1, 4), (Sv98, 4, 1, 1), (Sv98Mag, 4, 1, 4), (Ammo54RAp, 4, 10, 2),
+        // (The newer ones.)
+        (Obrez, 1, 1, 1), (M9130, 2, 1, 1), (AsVal, 3, 1, 1), (Svds, 4, 1, 1), (Ax, 4, 1, 1), (AxMag, 4, 1, 3), (SvdMag20, 4, 1, 2),
     ], swaps: &[
         swap(KeyCase, 1, 2, 1, &[(Padlock, 6), (OfficeKey, 2), (Chain, 2)]),
         swap(TagCase, 1, 2, 1, &[(DogTag, 11)]),
@@ -166,6 +195,9 @@ pub const NUMERALS: [&str; 4] = ["I", "II", "III", "IV"];
 pub struct Dealings {
     /// Notes changed hands with each of them, ever.
     pub traded: Vec<(u8, u32)>,
+    /// What a head for a bargain's worth (skills.rs), in hundredths.
+    #[serde(default)]
+    pub haggle: u8,
     /// What's been bought on this day, a lot at a time.
     pub day: u32,
     pub bought: Vec<(u8, ItemId, u16)>,
@@ -233,7 +265,7 @@ impl Dealings {
 
     /// What's off the price for being known, and for knowing things (the intel centre).
     pub fn off(&self, who: u8, intel: u8) -> f32 {
-        (self.trust(who) - 1) as f32 * 0.03 + intel as f32 * 0.02
+        (self.trust(who) - 1) as f32 * 0.03 + intel as f32 * 0.02 + self.haggle as f32 * 0.01
     }
 
     /// The task you're on, unless you've done them all.

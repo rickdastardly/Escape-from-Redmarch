@@ -9,17 +9,20 @@ use crate::{
     land::{Land, Planted},
     Interact, Interactable, Looting, Notify, UiMode,
     ai::Scav,
+    audio::{Sfx, SfxKind},
     drops::Dropped,
     fonts,
     health::{Body, Part},
     items::{Grid, Inventory, Item, ItemId, LootBox, Slot, reserve_uids_above},
     line::{Call, Line, Say},
+    level::Level,
     locks::{Locked, RoomDoor},
     mason::Stocked,
     menu::{Menu, Screen},
     minimap::Flags,
     player::{Damage, Outing, Player, Vitals},
     save::Kept,
+    skills::{Learned, Skill, Skills},
     sky::DayClock,
     town::{Looted, Town},
     physics::Colliders,
@@ -29,6 +32,7 @@ use crate::{
 };
 use bevy::{input::InputSystems, platform::collections::HashMap, prelude::*};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub mod after;
 pub mod after_page;
@@ -51,6 +55,8 @@ pub mod hideout_page;
 pub mod jobs;
 pub mod lair;
 pub mod market;
+pub mod mend;
+pub mod record;
 pub mod rules;
 pub mod stall_page;
 pub mod street;
@@ -149,6 +155,9 @@ pub struct Result {
     pub xp: Vec<(after::For, u32)>,
     #[serde(default)]
     pub ran: bool,
+    /// Practice you had at things: at what, how much, and the rank that got you to if it was enough.
+    #[serde(default)]
+    pub better: Vec<(String, f32, Option<u32>)>,
 }
 
 /// One of your ways out: which, where, and how it is as far as you'd know.
@@ -183,7 +192,7 @@ pub struct Now {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tell {
     /// How things stand, out of a raid. `open`: whether there's a raid to be let into.
-    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, cond: after::Condition, cover: after::Cover, xp: u32, found: Vec<u32>, jobs: jobs::Jobs, now: u64, scav: u64 },
+    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, cond: after::Condition, cover: after::Cover, xp: u32, found: Vec<u32>, jobs: jobs::Jobs, skills: BTreeMap<String, f32>, record: record::Record, now: u64, scav: u64 },
     /// What's on the market, of what was asked for.
     Flea(flea::Shown),
     /// How things are with your guild, if you're in one.
@@ -228,6 +237,8 @@ pub enum Tell {
     Leaving(Option<f32>),
     /// What people are saying.
     Word(String),
+    /// You're better at one of the skills than you were, and how much practice you've had at it.
+    Better(String, f32),
     Dead,
     Over(Result),
 }
@@ -332,6 +343,10 @@ pub struct Raids {
     /// What's on just now, and the page for choosing where to go: which map, and as whom.
     pub on: Vec<Now>,
     pub choosing: Option<(u8, rules::As)>,
+    /// What you've got good at.
+    pub skills: Skills,
+    /// Everything you've done, added up.
+    pub record: record::Record,
     pub step: choose::Step,
     /// When you can go in as a scav, by the server's clock.
     pub scav_at: u64,
@@ -447,6 +462,21 @@ impl Raids {
     pub fn there(&self) -> bool {
         self.call.is_some()
     }
+
+    /// Everything you've done for anybody.
+    pub fn tasks_done(&self) -> usize {
+        self.jobs.done.len() + self.deals.done as usize
+    }
+
+    /// Out of a raid with nothing else up.
+    pub fn at_front(&self) -> bool {
+        self.page.is_none() && !self.stand.up && self.choosing.is_none() && self.at.is_none() && self.board.is_none() && self.doing_up.is_none() && self.looking.is_none()
+    }
+
+    /// Whether you're to be seen on what's up, as you'd go in.
+    pub fn stands(&self) -> bool {
+        self.at_front() || self.page == Some(after_page::Page::Record(false)) || self.page.is_none() && self.choosing.is_some_and(|c| self.waiting && c.1 == rules::As::Yourself || self.step == choose::Step::Who)
+    }
 }
 
 /// Something's been used up on yourself (health.rs says so).
@@ -495,6 +525,7 @@ impl Plugin for RaidPlugin {
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
             .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, choose::waited, flea_page::typing, guild_page::typing, whereabouts, after_things, crate::coop::names.run_if(|r: Res<Raids>| r.company())).run_if(online))
+            .add_systems(Update, practised)
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (crated, doors, tossed, dropped, look_over).chain().run_if(online));
         ways::plugin(app);
@@ -522,6 +553,37 @@ pub fn dial(commands: &mut Commands, raids: &mut Raids, kept: &mut Kept, inv: &I
     raids.link = Link::Calling;
     raids.said = None;
     kept.online = true;
+}
+
+/// Online, how good you are at things is what the server says. What you'd got to on your own is put
+/// by until you're back to it.
+pub fn practised(kept: Res<Kept>, raids: Res<Raids>, (mut skills, mut level): (ResMut<Skills>, ResMut<Level>), mut out: MessageWriter<Learned>, mut sfx: MessageWriter<Sfx>, mut was: Local<Option<(Skills, Level)>>, mut last: Local<Option<Skills>>) {
+    if !kept.online {
+        *last = None;
+        if let Some((s, l)) = was.take() {
+            (*skills, *level) = (s, l);
+        }
+        return;
+    }
+    was.get_or_insert_with(|| (skills.clone(), level.clone()));
+    if raids.name.is_empty() {
+        return;
+    }
+    if let Some(last) = last.as_ref().filter(|l| **l != raids.skills) {
+        for s in Skill::ALL.into_iter().filter(|s| raids.skills.rank(*s) > last.rank(*s)) {
+            out.write(Learned(s, raids.skills.rank(s)));
+            sfx.write(Sfx { kind: SfxKind::Skill, at: None });
+        }
+    }
+    if last.as_ref() != Some(&raids.skills) {
+        *last = Some(raids.skills.clone());
+    }
+    // (Whoever you're in as when you're a scav has had no practice at anything.)
+    let now = if raids.inside && raids.is == rules::As::Scav { Skills::default() } else { raids.skills.clone() };
+    skills.set_if_neq(now);
+    if level.xp != raids.xp {
+        *level = Level { xp: raids.xp, ..default() };
+    }
 }
 
 /// Back to playing on your own.
@@ -663,7 +725,7 @@ fn hear(
             }
         };
         match t {
-            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, cond, cover, xp, found, jobs, now, scav } => {
+            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, cond, cover, xp, found, jobs, skills, record, now, scav } => {
                 reserve_uids_above(top(&mine).max(stash.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0)));
                 let held = ui.held.take();
                 drop(held);
@@ -680,8 +742,21 @@ fn hear(
                 raids.stash = Some(stash);
                 (raids.hide, raids.deals, raids.cond, raids.cover, raids.xp, raids.found, raids.jobs) = (hide, deals, cond, cover, xp, found, jobs);
                 raids.deals.level = after::level(xp).0;
+                raids.skills = Skills::from_save(&skills);
+                // (Not when you've only just come online: you've been told about those.)
+                if raids.record != default() {
+                    for (id, _) in record.feats.iter().filter(|f| !raids.record.has(&f.0)) {
+                        notify.write(Notify(format!("Achievement: {}", record::name(id).unwrap_or(id))));
+                    }
+                }
+                raids.record = record;
                 raids.set_clock(now);
                 raids.scav_at = scav;
+                // (So you see yourself as hurt as you are, wherever you look.)
+                if !raids.inside {
+                    let c = raids.cond.at(now, &raids.hide.good());
+                    raids.body = Some((c.body(), c.energy, c.water));
+                }
                 raids.waiting = false;
                 if raids.inside && !raids.dead {
                     // (The line was down when it ended.)
@@ -736,6 +811,11 @@ fn hear(
                 }
             }
             Tell::Stray(s) => raids.stray = s,
+            Tell::Better(what, much) => {
+                if let Some(s) = Skill::ALL.into_iter().find(|s| s.key() == what) {
+                    raids.skills.0[s as usize] = much;
+                }
+            }
             Tell::Begin { map, is, at, yaw, ways, left, time } => {
                 let at = Vec3::from_array(at);
                 if map as usize >= ground::GROUNDS.len() || ways.iter().any(|w| w.n as usize >= ground::GROUNDS[map as usize].outs.len()) {
@@ -1001,9 +1081,11 @@ fn home_again(
     line: Option<Res<Line>>,
     (mut raids, mut menu, mut mode): (ResMut<Raids>, ResMut<Menu>, ResMut<UiMode>),
     stash: Query<Entity, With<StashBox>>,
-    ui: Res<crate::inventory_ui::InvUi>,
+    mut ui: ResMut<crate::inventory_ui::InvUi>,
+    (mut looting, you, mut aside): (ResMut<Looting>, Query<&Transform, With<Player>>, Local<bool>),
 ) {
     if raids.inside {
+        *aside = false;
         if !raids.arrived && menu.screen == Screen::None && *mode != UiMode::Menu {
             raids.arrived = true;
             if let Some(line) = line {
@@ -1012,13 +1094,26 @@ fn home_again(
         }
         return;
     }
+    // (Working on a gun, or reading about yourself: that's from what you have on, and back to it.)
+    if menu.screen == Screen::None && matches!(*mode, UiMode::Bench | UiMode::Journal) {
+        *aside = !raids.walking;
+        return;
+    }
     if menu.screen == Screen::None && *mode != UiMode::Inventory && ui.held.is_none() && raids.boxes_told() {
         for e in &stash {
             commands.entity(e).despawn();
         }
-        raids.open = None;
-        if raids.walking {
+        if std::mem::take(&mut *aside) && look_in_stash(&mut commands, &raids, &mut looting, you.single().map_or(Vec3::ZERO, |t| t.translation)) {
+            *mode = UiMode::Inventory;
             return;
+        }
+        raids.open = None;
+        let off = ui.off.take();
+        if raids.walking && off.is_none() {
+            return;
+        }
+        if off.is_some() {
+            raids.page = off;
         }
         *mode = UiMode::Menu;
         menu.go(Screen::Online);
@@ -1322,7 +1417,7 @@ mod tests {
             let s = serde_json::to_string(a).unwrap();
             assert_eq!(serde_json::to_string(&serde_json::from_str::<Ask>(&s).unwrap()).unwrap(), s);
         }
-        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), cond: default(), cover: default(), xp: 0, found: vec![3], jobs: default(), now: 7, scav: 9 };
+        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), cond: default(), cover: default(), xp: 0, found: vec![3], jobs: default(), now: 7, skills: [("endurance".to_string(), 9.5)].into(), record: default(), scav: 9 };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::to_string(&serde_json::from_str::<Tell>(&s).unwrap()).unwrap(), s);
         // Nobody can say that something is "not a number" of anything.

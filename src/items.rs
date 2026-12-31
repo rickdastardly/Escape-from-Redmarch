@@ -1676,7 +1676,7 @@ impl Inventory {
         rig.as_mut().map(|(_, g)| g).into_iter().chain(Some(pockets)).chain(backpack.as_mut().map(|(_, g)| g)).chain(Some(pouch))
     }
 
-    fn grids(&self) -> impl Iterator<Item = &Grid> {
+    pub fn grids(&self) -> impl Iterator<Item = &Grid> {
         self.rig.as_ref().map(|(_, g)| g).into_iter().chain(Some(&self.pockets)).chain(self.backpack.as_ref().map(|(_, g)| g)).chain(Some(&self.pouch))
     }
 

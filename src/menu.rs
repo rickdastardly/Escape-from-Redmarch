@@ -895,10 +895,10 @@ fn button(p: &mut ChildSpawnerCommands, label: &str, b: Btn, w: f32, size: f32) 
 }
 
 /// How high the bar along the bottom is.
-const BAR: f32 = 46.0;
+pub(crate) const BAR: f32 = 46.0;
 
 /// The dark the front screens stand in: the world's still there behind, only just.
-fn gloom() -> BackgroundGradient {
+pub(crate) fn gloom() -> BackgroundGradient {
     BackgroundGradient::from(RadialGradient {
         position: UiPosition::CENTER,
         shape: RadialGradientShape::FarthestCorner,
@@ -908,10 +908,10 @@ fn gloom() -> BackgroundGradient {
 }
 
 /// What the front screens go dark to.
-const DARK: Color = Color::srgb(0.012, 0.013, 0.014);
+pub(crate) const DARK: Color = Color::srgb(0.012, 0.013, 0.014);
 
 /// You, full height at the left, out of the dark.
-fn stand(root: &mut ChildSpawnerCommands, portrait: Option<&crate::figure::Portrait>) {
+pub(crate) fn stand(root: &mut ChildSpawnerCommands, portrait: Option<&crate::figure::Portrait>) {
     root.spawn((
         Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: px(900), height: percent(100), ..default() },
         Pickable::IGNORE,
@@ -925,7 +925,7 @@ fn stand(root: &mut ChildSpawnerCommands, portrait: Option<&crate::figure::Portr
 struct Turns;
 
 /// One of the choices down the middle of the front screen.
-fn main_button(p: &mut ChildSpawnerCommands, label: &str, b: Btn) {
+pub(crate) fn main_button(p: &mut ChildSpawnerCommands, label: &str, b: Btn) {
     p.spawn((
         Interaction::default(),
         bevy::ui::FocusPolicy::Block,
@@ -1007,103 +1007,103 @@ pub(crate) fn place_name(at: Vec2) -> String {
     crate::minimap::place_name(at).into()
 }
 
-/// Out of a raid: how the last one went, what you've got on, and the way in.
-fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
-    use crate::raid::Link;
-    let up = raids.link == Link::Up && !raids.name.is_empty();
-    if up && !raids.waiting && !matches!(raids.page, Some(crate::raid::after_page::Page::Went(_))) {
+/// Out of a raid: whatever's up, and the bar along the bottom.
+fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, portrait: Option<&crate::figure::Portrait>, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
+    let up = raids.link == crate::raid::Link::Up && !raids.name.is_empty();
+    if !up || raids.at_front() {
+        return online_front(root, raids, inv, portrait, up);
+    }
+    if !raids.waiting && !matches!(raids.page, Some(crate::raid::after_page::Page::Went(_))) {
         root.spawn(Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() }).with_children(|col| {
-            col.spawn(Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() }).with_children(|root| online_page(root, raids, inv, scrolls, art, (sheets, materials), up));
+            col.spawn(Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() }).with_children(|root| online_page(root, raids, inv, scrolls, art, portrait, (sheets, materials)));
             crate::raid::bar::draw(col, raids);
         });
     } else {
-        online_page(root, raids, inv, scrolls, art, (sheets, materials), up);
+        online_page(root, raids, inv, scrolls, art, portrait, (sheets, materials));
     }
 }
 
-fn online_page(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>), up: bool) {
-    use crate::raid::Link;
-    if let (true, Some(on)) = (up, raids.page) {
-        return crate::raid::after_page::page(root, raids, inv, on, scrolls.0[5]);
+fn online_page(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, portrait: Option<&crate::figure::Portrait>, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
+    if let Some(on) = raids.page {
+        crate::raid::after_page::page(root, raids, inv, portrait, on, scrolls.0[5]);
+    } else if raids.stand.up {
+        crate::raid::flea_page::page(root, raids, inv, scrolls);
+    } else if let Some(pick) = raids.choosing {
+        crate::raid::choose_page(root, raids, pick, inv, art, portrait, sheets, materials);
+    } else if let Some(who) = raids.at {
+        crate::raid::stall_page::page(root, raids, inv, who, scrolls, art);
+    } else if let Some(on) = &raids.board {
+        crate::raid::guild_page::page(root, raids, inv, on, scrolls.0[5], art);
+    } else if let Some(on) = raids.doing_up {
+        crate::raid::decor_page::page(root, raids, inv, on, scrolls.0[5]);
+    } else if let Some(on) = raids.looking {
+        crate::raid::hideout_page::page(root, raids, inv, on, scrolls.0[5]);
     }
-    if up && raids.stand.up {
-        return crate::raid::flea_page::page(root, raids, inv, scrolls);
-    }
-    if let (true, Some(pick)) = (up, raids.choosing) {
-        return crate::raid::choose_page(root, raids, pick, inv, art, sheets, materials);
-    }
-    if let (true, Some(who)) = (up, raids.at) {
-        return crate::raid::stall_page::page(root, raids, inv, who, scrolls, art);
-    }
-    if let (true, Some(on)) = (up, &raids.board) {
-        return crate::raid::guild_page::page(root, raids, inv, on, scrolls.0[5], art);
-    }
-    if let (true, Some(on)) = (up, raids.doing_up) {
-        return crate::raid::decor_page::page(root, raids, inv, on, scrolls.0[5]);
-    }
-    if let (true, Some(on)) = (up, raids.looking) {
-        return crate::raid::hideout_page::page(root, raids, inv, on, scrolls.0[5]);
-    }
-    let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c), Node { max_width: px(470), margin: UiRect::new(px(4), px(0), px(0), px(6)), ..default() });
-    root.spawn((
-        Node { width: px(700), height: percent(100), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(px(96)), row_gap: px(4), ..default() },
-        BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.92), 0.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.72), 45.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.0), 100.0)])),
-    ))
-    .with_children(|p| {
-        p.spawn((Text::new("ONLINE"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK)));
-        let how = match &raids.link {
-            Link::Up if up && raids.tally[0] == 0 => format!("{}   Level {}   No raids yet", raids.name, crate::raid::after::level(raids.xp).0),
-            Link::Up if up => format!("{}   Level {}   Raids {}   Got out {}   Kills {}", raids.name, crate::raid::after::level(raids.xp).0, raids.tally[0], raids.tally[1], raids.tally[2]),
-            Link::Down(why) => why.clone(),
-            _ => "Getting through to the server...".into(),
-        };
-        p.spawn(small(how, DIM));
+}
+
+/// The way in: you as you'd go, the choices down the middle, and what's happened at the side.
+fn online_front(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, portrait: Option<&crate::figure::Portrait>, up: bool) {
+    use crate::raid::{Link, after, hideout_page::Press};
+    let (level, ..) = after::level(raids.xp);
+    let mid = |s: String, size: f32, c: Color| (Text::new(s), fonts::regular(size), TextColor(c), TextLayout::justify(Justify::Center), Node { max_width: px(470), ..default() });
+    root.spawn((gloom(), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() })).with_children(|root| {
         if up {
-            p.spawn(small("Eleven cities, each with its own ways out. If you're killed, you lose everything on you but what's in your prison pocket.".into(), INK.with_alpha(0.85)));
-            p.spawn(Node { height: px(14), ..default() });
-            big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "GO ON A RAID" }, Btn::Raid(crate::raid::Pick::Open));
-            big_button(p, "CHARACTER", Btn::Stash);
-            big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout_page::Press::Open));
-            big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout_page::Press::Trade));
+            stand(root, portrait);
+            let gun = [crate::items::Slot::Primary, crate::items::Slot::Secondary, crate::items::Slot::Sidearm].into_iter().find_map(|s| inv.slot(s)).map_or("No gun", |i| i.id.def().name);
+            root.spawn(Node { position_type: PositionType::Absolute, left: px(60), width: px(500), bottom: px(BAR + 18.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(1), ..default() }).with_children(|c| {
+                c.spawn((Text::new(raids.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 26.0), LetterSpacing::Px(3.0), TextColor(INK), crate::hud::shadow()));
+                let how = if raids.tally[0] == 0 { "No raids yet".into() } else { format!("Raids {}   Got out {}   Kills {}", raids.tally[0], raids.tally[1], raids.tally[2]) };
+                c.spawn((mid(format!("Level {level}   {how}"), 14.0, DIM), crate::hud::shadow()));
+                c.spawn((mid(format!("{gun}, {:.1} kg in all", inv.load().kg), 14.0, DIM), crate::hud::shadow()));
+            });
         }
-        if let Some(s) = &raids.said {
-            p.spawn(small(s.clone(), ACCENT));
+        root.spawn(Node { position_type: PositionType::Absolute, width: percent(100), top: px(0), bottom: px(BAR), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(5), ..default() }).with_children(|p| {
+            p.spawn((Text::new("ESCAPE FROM"), fonts::with(&fonts::TITLE_MEDIUM, 27.0), LetterSpacing::Px(15.0), TextColor(INK.with_alpha(0.75))));
+            p.spawn((Text::new("REDMARCH"), fonts::title(104.0), LetterSpacing::Px(8.0), TextColor(INK), Node { margin: UiRect::vertical(px(-14)), ..default() }));
+            p.spawn((Text::new("ONLINE"), fonts::with(&fonts::TITLE_MEDIUM, 22.0), LetterSpacing::Px(12.0), TextColor(ACCENT), Node { margin: UiRect::bottom(px(26)), ..default() }));
+            if up {
+                main_button(p, "GO ON A RAID", Btn::Raid(crate::raid::Pick::Open));
+                main_button(p, "CHARACTER", Btn::Stash);
+                main_button(p, "HIDEOUT", Btn::Hide(Press::Open));
+                main_button(p, "TRADERS", Btn::Hide(Press::Trade));
+            } else {
+                let how = if let Link::Down(why) = &raids.link { why.clone() } else { "Getting through to the server...".into() };
+                p.spawn(mid(how, 16.0, INK.with_alpha(0.85)));
+            }
+            if let Some(s) = &raids.said {
+                p.spawn(mid(s.clone(), 15.0, ACCENT));
+            }
+            main_button(p, "SETTINGS", Btn::Settings);
+            // (What a raid does to the world here isn't put back until the game's started again.)
+            if raids.been {
+                main_button(p, "EXIT", Btn::Quit);
+                p.spawn(mid("To play on your own, start the game again.".into(), 14.0, DIM));
+            } else {
+                main_button(p, "BACK", Btn::Offline);
+            }
+        });
+        if !up {
+            return;
         }
-        big_button(p, "SETTINGS", Btn::Settings);
-        // (What a raid does to the world here isn't put back until the game's started again.)
-        if raids.been {
-            big_button(p, "QUIT", Btn::Quit);
-            p.spawn(small("To play on your own, start the game again.".into(), DIM));
-        } else {
-            big_button(p, "BACK", Btn::Offline);
-        }
+        let card = || {
+            (
+                Node { flex_direction: FlexDirection::Column, padding: UiRect::all(px(20)), row_gap: px(6), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(4)), ..default() },
+                BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
+                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.09)),
+            )
+        };
+        root.spawn(Node { position_type: PositionType::Absolute, right: px(56), bottom: px(BAR + 34.0), width: px(430), flex_direction: FlexDirection::Column, row_gap: px(14), ..default() }).with_children(|c| {
+            if let Some(last) = &raids.last {
+                let (what, how) = crate::raid::how_it_went(last);
+                c.spawn(card()).with_children(|c| {
+                    c.spawn((Text::new(what), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(if last.end == crate::raid::End::Out { ACCENT } else { INK })));
+                    c.spawn((Text::new(how), fonts::regular(15.0), TextColor(INK.with_alpha(0.85))));
+                });
+            }
+            c.spawn(card()).with_children(|c| crate::raid::bar::board(c, raids));
+        });
+        root.spawn(Node { position_type: PositionType::Absolute, left: px(0), right: px(0), bottom: px(0), ..default() }).with_children(|root| crate::raid::bar::draw(root, raids));
     });
-    if let (true, Some(last)) = (up, &raids.last) {
-        let (what, how) = crate::raid::how_it_went(last);
-        root.spawn((
-            Node { position_type: PositionType::Absolute, right: px(64), top: px(60), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(10), border: UiRect::all(px(1)), ..default() },
-            BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
-            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.09)),
-        ))
-        .with_children(|c| {
-            c.spawn((Text::new(what), fonts::title(30.0), LetterSpacing::Px(3.0), TextColor(if last.end == crate::raid::End::Out { ACCENT } else { INK })));
-            c.spawn((Text::new(how), fonts::regular(16.0), TextColor(INK.with_alpha(0.85))));
-        });
-    }
-    if up {
-        root.spawn((
-            Node { position_type: PositionType::Absolute, right: px(64), top: px(250), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(4), ..default() },
-            BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
-        ))
-        .with_children(|c| crate::raid::bar::board(c, raids));
-        let load = inv.load();
-        let guns: Vec<&str> = [crate::items::Slot::Primary, crate::items::Slot::Secondary, crate::items::Slot::Sidearm].into_iter().filter_map(|s| inv.slot(s)).map(|i| i.id.def().name).collect();
-        root.spawn((Node { position_type: PositionType::Absolute, right: px(64), bottom: px(60), width: px(500), flex_direction: FlexDirection::Column, padding: UiRect::all(px(22)), row_gap: px(8), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)))).with_children(|c| {
-            c.spawn((Text::new("GOING IN WITH"), fonts::bold(13.0), LetterSpacing::Px(1.5), TextColor(ACCENT)));
-            c.spawn((Text::new(if guns.is_empty() { "No gun".into() } else { guns.join(", ") }), fonts::regular(18.0), TextColor(INK)));
-            c.spawn((Text::new(format!("{:.1} kg in all", load.kg)), fonts::regular(14.0), TextColor(DIM)));
-        });
-    }
 }
 
 /// Your last game: where you were, and how things were going.
@@ -1153,8 +1153,10 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
     }
     menu.dirty = false;
     // You stand on the front screens as you stand in the save you'd go back to.
-    dressed.up = matches!(menu.screen, Screen::Main | Screen::Loading);
-    if menu.screen == Screen::Main || !dressed.up || !menu.load_save && !menu.started {
+    // Online there's only the one of you, and that's who you are now.
+    let out = menu.screen == Screen::Online;
+    dressed.up = matches!(menu.screen, Screen::Main | Screen::Loading) || out && raids.stands();
+    if out || menu.screen == Screen::Main || !dressed.up || !menu.load_save && !menu.started {
         dressed.inv = None;
     }
     for e in &roots {
@@ -1296,7 +1298,7 @@ fn rebuild(mut commands: Commands, mut menu: ResMut<Menu>, roots: Query<Entity, 
             });
         }
         Screen::Online => {
-            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, &scrolls, &art, (&sheets, &mut materials)));
+            commands.spawn((MenuRoot, GlobalZIndex(50), full.clone())).with_children(|root| online(root, &raids, &inv, &scrolls, &art, portrait.as_deref(), (&sheets, &mut materials)));
         }
         Screen::Paused => {
             let keys: Vec<(String, &str)> = Action::ALL.iter().filter(|a| binds.has(**a)).map(|a| (binds.name(*a), a.label())).collect();

@@ -331,6 +331,8 @@ pub enum Affair {
     Insure(u8),
     /// The parcel in this place.
     Claim(u8),
+    /// This worn thing put right, and by whom (mend.rs).
+    Mend(u32, u8),
 }
 
 /// Somewhere for all of it, or nothing's moved.

@@ -10,6 +10,7 @@ use super::{
     rules::As,
 };
 use crate::{
+    figure::Portrait,
     desk, fonts,
     items::{Category, Grid, Inventory, Item, Slot},
     line::Line,
@@ -21,7 +22,6 @@ use bevy::{ecs::system::EntityCommands, prelude::*, text::LetterSpacing};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Pick {
     Open,
-    Shut,
     Who(As),
     Map(u8),
     /// The next step, and the one before.
@@ -62,7 +62,6 @@ pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
     let (map, is) = raids.choosing.unwrap_or((raids.on.first().map_or(0, |o| o.map), As::Yourself));
     match p {
         Pick::Open => (raids.choosing, raids.step) = (Some((map, is)), Step::Who),
-        Pick::Shut => raids.choosing = None,
         Pick::Who(is) => raids.choosing = Some((map, is)),
         Pick::Map(m) => raids.choosing = Some((m, is)),
         Pick::On => raids.step = raids.step.then(is, true).unwrap_or(raids.step),
@@ -105,13 +104,13 @@ fn panel(node: Node) -> impl Bundle {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As), inv: &Inventory, art: &AssetServer, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
+pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As), inv: &Inventory, art: &AssetServer, portrait: Option<&Portrait>, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
     let empty = Grid::new(1, 1);
     let stash = raids.stash.as_ref().unwrap_or(&empty);
     let g = &GROUNDS[map as usize];
     root.spawn((Node { width: percent(100), height: percent(100), padding: UiRect::axes(px(28), px(18)), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(14), ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.86)))).with_children(|page| {
         if raids.waiting {
-            return finding(page, raids, g, is);
+            return finding(page, raids, g, is, portrait);
         }
         page.spawn(Node { column_gap: px(34), flex_shrink: 0.0, ..default() }).with_children(|r| {
             let mut gone = true;
@@ -123,7 +122,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As),
             }
         });
         page.spawn(Node { width: percent(100), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), justify_content: JustifyContent::Center, column_gap: px(18), ..default() }).with_children(|p| match raids.step {
-            Step::Who => who(p, raids, is, inv, art),
+            Step::Who => who(p, raids, is, inv, art, portrait),
             Step::Where => place(p, raids, map, is, sheets, materials),
             Step::Insure => _ = p.spawn(panel(Node { width: px(980), ..default() })).with_children(|p| super::after_page::insurance(p, raids, inv, stash)),
             Step::Ready => ready(p, raids, g, map, is, inv, sheets, materials),
@@ -144,12 +143,21 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As),
 }
 
 /// Yourself, or somebody nobody'll miss.
-fn who(p: &mut ChildSpawnerCommands, raids: &Raids, is: As, inv: &Inventory, art: &AssetServer) {
-    let mut card = |of: As, face: &str, name: &str, sub: String, f: &dyn Fn(&mut ChildSpawnerCommands)| {
+fn who(p: &mut ChildSpawnerCommands, raids: &Raids, is: As, inv: &Inventory, art: &AssetServer, portrait: Option<&Portrait>) {
+    let mut card = |of: As, face: Option<&str>, name: &str, sub: String, f: &dyn Fn(&mut ChildSpawnerCommands)| {
         let on = of == is;
         p.spawn((Node { width: px(470), border: UiRect::all(px(2)), min_height: px(0), ..default() }, BorderColor::all(if on { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.12) }))).with_children(|p| {
             p.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Raid(Pick::Who(of)), Node { width: percent(100), height: percent(100), overflow: Overflow::clip(), justify_content: JustifyContent::FlexEnd, flex_direction: FlexDirection::Column, ..default() }, BackgroundColor(Color::srgb(0.02, 0.022, 0.02)))).with_children(|p| {
-                p.spawn((ImageNode { image: art.load(format!("portraits/{face}.jpg")), color: Color::WHITE.with_alpha(if on { 1.0 } else { 0.38 }), ..default() }, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: px(466), height: px(582), ..default() }, Pickable::IGNORE));
+                match face {
+                    Some(face) => _ = p.spawn((ImageNode { image: art.load(format!("portraits/{face}.jpg")), color: Color::WHITE.with_alpha(if on { 1.0 } else { 0.38 }), ..default() }, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: px(466), height: px(582), ..default() }, Pickable::IGNORE)),
+                    // You, as you'd go.
+                    None => {
+                        p.spawn((Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: px(466), height: px(746), ..default() }, Pickable::IGNORE)).with_children(|p| crate::figure::show(p, portrait, None));
+                        if !on {
+                            p.spawn((Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::srgba(0.02, 0.022, 0.02, 0.6)), Pickable::IGNORE));
+                        }
+                    }
+                }
                 p.spawn((
                     Node { width: percent(100), flex_direction: FlexDirection::Column, row_gap: px(8), padding: UiRect::new(px(20), px(20), px(90), px(18)), ..default() },
                     BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.0), 0.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.92), 42.0), ColorStop::percent(Color::srgba(0.01, 0.012, 0.01, 0.97), 100.0)])),
@@ -165,7 +173,7 @@ fn who(p: &mut ChildSpawnerCommands, raids: &Raids, is: As, inv: &Inventory, art
     };
     let (now, c) = (raids.now(), raids.cond.at(raids.now(), &raids.hide.at(raids.now()).good()));
     let wait = raids.scav_at.saturating_sub(now);
-    card(As::Scav, "scav_hoodie", "Scav", "With whatever a scav has on. You can't lose anything of yours.".into(), &|p| {
+    card(As::Scav, Some("scav_hoodie"), "Scav", "With whatever a scav has on. You can't lose anything of yours.".into(), &|p| {
         p.spawn(small("You come in part way through. Scavs leave you be until you shoot one, and whatever you carry out is yours to keep.", INK));
         let s = raids.deals.street;
         p.spawn(small(format!("{} ({:+.2})", super::street::word(s), s as f32 / 100.0), if s < 0 { BAD } else { DIM }));
@@ -175,7 +183,7 @@ fn who(p: &mut ChildSpawnerCommands, raids: &Raids, is: As, inv: &Inventory, art
             p.spawn((small(format!("Ready in {}", needs_line(wait)), BAD), Until(raids.scav_at, "Ready in ")));
         }
     });
-    card(As::Yourself, "soldier_03", &raids.name, format!("Level {}   Raids {}   Got out {}", after::level(raids.xp).0, raids.tally[0], raids.tally[1]), &|p| {
+    card(As::Yourself, None, &raids.name, format!("Level {}   Raids {}   Got out {}", after::level(raids.xp).0, raids.tally[0], raids.tally[1]), &|p| {
         p.spawn(small("With what's on you now. If you don't get out you lose all of it but what's in your prison pocket.", INK));
         p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(4), row_gap: px(4), ..default() }).with_children(|p| {
             for i in worn(inv) {
@@ -340,7 +348,10 @@ pub fn waited(raids: Res<Raids>, mut texts: Query<(&Since, &mut Text)>) {
 }
 
 /// While they find you one.
-fn finding(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, is: As) {
+fn finding(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, is: As, portrait: Option<&Portrait>) {
+    if is == As::Yourself {
+        crate::menu::stand(page, portrait);
+    }
     page.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(10), ..default() }).with_children(|p| {
         p.spawn(big("Finding you a raid", 52.0, INK));
         p.spawn(big(&g.name, 28.0, ACCENT));
