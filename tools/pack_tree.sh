@@ -13,6 +13,8 @@ rm -rf "$P/tree" && mkdir -p "$P/tree"
 cp -rl "$S/assets" "$T" 2>/dev/null || { rm -rf "$T"; cp -r "$S/assets" "$T"; }
 cp -r --remove-destination "$P/assets/." "$T/"
 (cd "$P/assets"; find . -name '*diff.ktx2') | while read -r f; do b=$T/${f%diff.ktx2}; rm -f "${b}diff.jpg" "${b}nor.jpg" "${b}arm.jpg" "${b}alpha.jpg"; done
+# Pictures that several guns share: the packed ones do.
+(cd "$P/assets"; find . -path '*/tex/*.ktx2') | while read -r f; do rm -f "$T/${f%.ktx2}".{jpg,png}; done
 # 4K walls: the ones named in surface.rs and terrain_mat.rs, and no others.
 used=$( (grep -o 'set("[A-Za-z0-9_]*"' "$S/src/surface.rs" | cut -d'"' -f2; grep -o 'textures/pbr/[A-Za-z0-9_]*' "$S/src/terrain_mat.rs" | cut -d/ -f3) | sort -u)
 for id in $used; do [ -f "$T/textures/pbr/$id/albedo.ktx2" ] || { echo "missing $id"; exit 1; }; done

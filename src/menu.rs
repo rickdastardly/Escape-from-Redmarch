@@ -66,17 +66,17 @@ pub(crate) enum Side {
 }
 
 /// The build people are playing, and the short list of what changed in it.
-pub const BUILD: &str = "34";
+pub const BUILD: &str = "35";
 const NEWS: [(&str, &str); 9] = [
-    ("Guns that look carried", "Worn steel, real wood and makers' marks. The M4A1 and MP5 have new shapes."),
-    ("97 new things to find", "Where you'd look for them, and different in every game."),
-    ("Computers to strip", "Office PCs, server racks and the odd gaming PC, for memory, processors and graphics cards."),
-    ("Sights and reloads put right", "Magazines and bolts move again, and a red dot shows where the next round goes."),
-    ("Many hands", "Everybody you recruit takes a job of their own, and builds about five times faster."),
-    ("Eleven names", "Every city has somebody it's afraid of. When they're about, you'll hear."),
-    ("Send somebody else", "Whoever lives with you will go out scavenging and fill your storage boxes."),
-    ("52 new things to wear", "Rigs with real pouches, packs, armour, helmets, headsets, masks and glasses."),
-    ("Somewhere safe to start", "Nobody attacks the starting area, ever. Chase or be chased, they stop at its edge."),
+    ("75 guns", "57 of them new, with places for parts all over, and 99 new parts that change how they look and handle."),
+    ("Your game, on any computer", "Playing on your own is saved on the server now. Log in anywhere and carry on."),
+    ("Weather", "Drizzle, downpours, thunder and mist. Rain covers your noise and shortens their sight."),
+    ("People who move like people", "They go to ground, reload lying down, fire blind over cover and climb walls."),
+    ("75 more things to find", "And something to do with all of them."),
+    ("A new front door", "You, as you are in your save, on the main menu and while it loads."),
+    ("Traders who look the part", "With their own things on, new pictures and a new screen to deal with them on."),
+    ("You speak, and you breathe", "Quietly, or not so quietly. So will anyone close enough to hear it."),
+    ("Streets nobody sweeps", "Leaves, glass, brick and newspapers in every town and city."),
 ];
 
 /// The front-end systems; the cinematic camera runs after them.
