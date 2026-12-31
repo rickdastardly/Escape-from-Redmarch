@@ -2,6 +2,8 @@
 //! a real server. The first time in, the runner looks through a cupboard, cuts down a
 //! tree and gets out with what that came to. The second, the hunter's waiting for them.
 //! `raid,scavs` is one that goes after whoever lives there, and through their pockets.
+//! `raid,ann` and `raid,bo` stay out of them: they trade, build, start a guild and call on each other
+//! (evening.rs).
 //! `raid,see` is drawn, for having a look: the page for choosing, going in, the nearest way out, the map.
 
 use super::*;
@@ -39,15 +41,24 @@ struct Trial {
     shots: u32,
     /// Where they came in.
     from: Vec3,
+    /// Where whoever's hunted was last seen.
+    seen: Option<Vec3>,
 }
 
 pub fn plugin(app: &mut App, how: &str) {
+    if let (true, Ok(file)) = (how == "see", std::env::var("HOLDOUT_HIDEOUT")) {
+        app.add_systems(First, at_home(file));
+        return;
+    }
+    if let "ann" | "bo" = how {
+        return super::evening::plugin(app, how == "ann");
+    }
     if how == "see" {
         app.add_systems(First, see.after(bevy::ecs::message::MessageUpdateSystems));
         return;
     }
     let now = std::time::Instant::now();
-    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO })
+    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO, seen: None })
         .add_systems(First, attend.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
@@ -83,7 +94,7 @@ fn attend(
     mut boxes: Query<(Entity, &mut LootBox, &GlobalTransform, Option<&Stocked>, Option<&RaidBag>, Has<Locked>, Has<StashBox>)>,
     (terrain, colliders, mut nav): (Option<Res<Terrain>>, Res<Colliders>, ResMut<Nav>),
     (window, trees): (Query<Entity, With<bevy::window::PrimaryWindow>>, Query<(Entity, &ResourceNode, &Transform), (With<Planted>, Without<Depleted>)>),
-    (mut send, binds): (Send, Res<Binds>),
+    (mut send, binds, mut arm): (Send, Res<Binds>, ResMut<crate::grenade::Arm>),
     mut end: MessageWriter<AppExit>,
 ) {
     // No faster than somebody with a screen would see it.
@@ -97,6 +108,11 @@ fn attend(
     let forward = Held::Key(binds.key(Action::Forward));
     let k = &mut *k;
     let friend = others.iter().filter(|(_, s, t)| s.afar.is_some_and(|a| (a.id != 0) == k.scavs) && !s.dead && t.translation.y > -1000.0).min_by(|a, b| a.2.translation.distance(at).total_cmp(&b.2.translation.distance(at))).map(|o| (o.0, o.2.translation));
+    // A supply drop's worth leaving off for.
+    if matches!(k.doing, Doing::Looting | Doing::Cutting) && boxes.iter().any(|b| b.4.is_some() && b.1.name == crate::airdrop::NAME) {
+        info!("RAID a crate's come down");
+        k.go(Doing::Robbing);
+    }
     if t > k.said {
         k.said = t + 5.0;
         info!("RAID {:?} {t:.0} s, at {:.1?}, health {:.0}, {} things, line {:?}, them {:.1?}, {:?} {:?}", k.doing, at.to_array(), body.overall(), inv.pockets.items.len(), raids.link, friend.map(|f| f.1.to_array()), *mode, menu.screen);
@@ -293,18 +309,28 @@ fn attend(
                         p.yaw += t * 0.8;
                     }
                 } else {
-                    walk(&mut send, k, &mut p, at, 1.0);
+                    let to = k.seen.unwrap_or(at);
+                    walk(&mut send, k, &mut p, to, 3.0);
+                    send.set(Held::Key(binds.key(Action::Sprint)), true, w);
                 }
                 return;
             };
-            // (Time for them to have had a look round.)
-            if !k.scavs && t < 20.0 && k.shots == 0 {
-                walk(&mut send, k, &mut p, at, 1.0);
-                return;
-            }
+            k.seen = Some(them);
+            send.set(Held::Key(binds.key(Action::Sprint)), them.distance(at) > 25.0, w);
             let eye = at + Vec3::Y * 1.6;
             let to = them + Vec3::Y * 1.2 - eye;
             let clear = colliders.raycast(eye, to.normalize(), to.length() - 0.6).is_none();
+            // Anything to throw goes first, from far enough off.
+            let beat = t % 3.0;
+            if clear && beat < 0.4 && (12.0..24.0).contains(&to.length()) && inv.count(ItemId::FragGrenade) > 0 {
+                walk(&mut send, k, &mut p, them, 100.0);
+                (p.yaw, p.pitch) = ((-to.x).atan2(-to.z), (to.length() - 17.0) * 0.012);
+                if beat > 0.25 && arm.held.is_none() {
+                    info!("RAID throwing one from {:.0} m", to.length());
+                    arm.held = Some((ItemId::FragGrenade, 5.0, KeyCode::F24));
+                }
+                return;
+            }
             if !clear || to.length() > if k.scavs { 45.0 } else { 18.0 } {
                 walk(&mut send, k, &mut p, them, 6.0);
                 return;
@@ -391,6 +417,7 @@ fn see(
         0 if raids.stash.is_some() => next(&mut stage, "online"),
         1 if t > 25.0 => {
             choose::pressed(choose::Pick::Map(map), line.as_deref(), &mut raids);
+            raids.step = choose::Step::Where;
             menu.dirty = true;
             next(&mut stage, "choosing");
         }
@@ -425,4 +452,262 @@ fn see(
         7 if t > 1.0 => send.set(Held::Key(binds.key(Action::Map)), false, w),
         _ => {}
     }
+}
+
+/// `HOLDOUT_HIDEOUT=<file>` with `raid,see`: a hideout with no server behind it, to look at. The
+/// file has `level,x,z,yaw,pitch` in it and then, if it's a page that's wanted, which station's.
+/// It's read again whenever it changes. Nothing done in it goes anywhere.
+#[allow(clippy::type_complexity)]
+fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>, ResMut<UiMode>, Query<(&mut Player, &mut Transform)>, Res<Time<Real>>, Local<(f32, String)>) {
+    move |mut raids, mut kept, mut menu, mut mode, mut you, time, mut had| {
+        had.0 += time.delta_secs();
+        let Ok(text) = std::fs::read_to_string(&file) else { return };
+        if had.0 < 8.0 || had.1 == text {
+            return;
+        }
+        let words: Vec<&str> = text.trim().split(',').collect();
+        let n = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(0.0);
+        if !kept.online {
+            kept.online = true;
+            raids.set_clock(1_800_000_000);
+            raids.name = "Wren".into();
+            raids.link = Link::Up;
+            raids.stash = Some(Grid::new(9, 28));
+            menu.go(Screen::Online);
+        }
+        let level = n(0) as u8;
+        let now = raids.now();
+        let hide = &mut raids.hide;
+        *hide = hideout::Hideout { since: now, ..default() };
+        hide.up = hideout::Spot::ALL.iter().map(|s| (*s, if level >= 3 { s.steps().len() as u8 } else { level.min(s.steps().len() as u8) })).filter(|u| u.1 > 0).collect();
+        if level > 0 {
+            hide.fill(hideout::Spot::Generator);
+            hide.on = true;
+            (hide.cards, hide.tags) = (level * 9, level * 11);
+        }
+        (raids.page, raids.at, raids.stand, raids.choosing) = default();
+        (raids.doing_up, raids.carry, raids.xp) = (None, None, 900_000);
+        // `@file` anywhere in it is how it's been done up, and `do:` something on the page for that.
+        if let Some(d) = words.iter().find_map(|w| w.strip_prefix('@')).and_then(|f| std::fs::read_to_string(f).ok()) {
+            match serde_json::from_str(&d) {
+                Ok(d) => raids.hide.decor = d,
+                Err(e) => warn!("that's no way to do a room up: {e}"),
+            }
+        }
+        if let Some(w) = words.iter().find_map(|w| w.strip_prefix("hold:")) {
+            raids.carry = decor::FURNISHINGS.iter().find(|f| format!("{:?}", f.id) == w).map(|f| (f.id, 0));
+        }
+        // `guild:` how far on it is and how many are in it, `hall` to be in there, `board:` a tab of
+        // its page, and `visit` for somebody else's.
+        let find = |s: &str| words.iter().find_map(|w| w.strip_prefix(s));
+        raids.circle.guild = find("guild:").map(|w| {
+            let (l, n) = w.split_once('x').and_then(|(l, n)| Some((l.parse().ok()?, n.parse().ok()?))).unwrap_or((1, 5));
+            some_guild(l, n, now)
+        });
+        raids.place = if words.contains(&"hall") { guild::Where::Hall } else if words.contains(&"visit") { guild::Where::Of("Wick".into()) } else { guild::Where::Home };
+        raids.theirs = Some(("Wick".into(), raids.hide.clone()));
+        raids.board = None;
+        if let Some(w) = find("board:") {
+            use guild_page::{Open, Tab};
+            let wing = guild::Wing::ALL.into_iter().find(|x| format!("{x:?}") == w).map(Tab::Wing);
+            raids.board = Some(Open::at(wing.unwrap_or(match w { "week" => Tab::Week, "colours" => Tab::Colours, "log" => Tab::Log, _ => Tab::People })));
+            (raids.walking, *mode) = (false, UiMode::Menu);
+            menu.go(Screen::Online);
+            menu.touch();
+            had.1 = text;
+        } else if !had.1.is_empty() && words.get(5).is_some_and(|w| pretend(&mut raids, w)) {
+            (raids.walking, *mode) = (false, UiMode::Menu);
+            menu.go(Screen::Online);
+            menu.touch();
+            had.1 = text;
+        } else if had.1.is_empty() || !raids.walking {
+            lair::walk_in(&mut raids);
+        } else {
+            if let Some(s) = words.get(5).and_then(|w| hideout::Spot::ALL.into_iter().find(|s| format!("{s:?}") == **w)) {
+                raids.looking = Some(s);
+                *mode = UiMode::Menu;
+                menu.go(Screen::Online);
+            } else if let Some(w) = words.iter().find_map(|w| w.strip_prefix("do:")) {
+                use decor_page::{Open, Tab};
+                let side = decor::Side::ALL.iter().find(|s| format!("{:?}", s.0) == w).map(|s| Tab::Side(s.0));
+                let kind = decor::Kind::ALL.iter().find(|k| format!("{:?}", k.0) == w).map(|k| Tab::Kind(k.0));
+                let show = w.parse().ok().map(Tab::Show);
+                raids.looking = None;
+                raids.doing_up = side.or(kind).or(show).map(|t| Open::at(t, 0));
+                *mode = UiMode::Menu;
+                menu.go(Screen::Online);
+            } else {
+                raids.looking = None;
+            }
+            if let Ok((mut p, mut tr)) = you.single_mut() {
+                (tr.translation, p.yaw, p.pitch) = (lair::AT + Vec3::new(n(1), 0.05, n(2)), n(3), n(4));
+            }
+            had.1 = text;
+        }
+        if had.1.is_empty() {
+            had.1 = " ".into();
+        }
+    }
+}
+
+/// A guild that's so far on, with so many in it. You're the first.
+fn some_guild(level: u8, many: u8, now: u64) -> guild::Guild {
+    use guild::{Here, Member, Rank, Wing};
+    let names = ["Wren", "Wick", "Ada Finch", "Joss", "Little Mo", "Harrow", "Tench", "Cobb", "Vesper", "Pike", "Ros", "Dunmore", "Sefton", "Marl", "Quill", "Brandt"];
+    let who = names.iter().zip(0..many).map(|(n, i)| Member {
+        name: n.to_string(),
+        rank: [Rank::Head, Rank::Officer, Rank::Officer, Rank::Member][i.min(3) as usize],
+        level: 31 - i,
+        door: i,
+        gave: 61_200 / (i as u32 + 1),
+        here: [Here::Hall, Here::Hall, Here::Raid, Here::In, Here::Off][i as usize % 5],
+        ..default()
+    });
+    let mut g = guild::Guild {
+        id: 7,
+        name: "Kestrel Row".into(),
+        tag: "KRW".into(),
+        mark: 2,
+        colour: 1,
+        who: who.collect(),
+        xp: [3_100, 31_000, 160_000, 900_000][level.min(3) as usize],
+        up: Wing::ALL.iter().filter(|_| level > 0).map(|w| (*w, level.min(3))).collect(),
+        decor: guild::bare().clone(),
+        asking: vec!["Lowther".into()],
+        given: vec![(Wing::Stores, vec![(ItemId::Nails, 7), (ItemId::Wood, 200)]), (Wing::Workshop, vec![(ItemId::Cash, 7_500), (ItemId::ToolRoll, 1)])],
+        log: [(90_000, "Joss joined"), (50_000, "Ada Finch handed in 200 wood for the stores"), (4_000, "Wick took a P38 out of the stores"), (400, "The mess is finished")].map(|(t, s)| (now - t, s.to_string())).to_vec(),
+        ..default()
+    };
+    g.settle(now);
+    for (n, by) in [(0, ("Wick", 31)), (0, ("Wren", 12)), (1, ("Joss", 9)), (2, ("Ada Finch", 6))] {
+        g.jobs[n].help(by.0, by.1);
+    }
+    g
+}
+
+/// Put one of the pages between raids up, with something made up to show on it.
+fn pretend(raids: &mut Raids, what: &str) -> bool {
+    use after::{Condition, For, Kill, Parcel};
+    use after_page::Page;
+    let now = raids.now();
+    let kill = |name: &str, scav, chief, with, part, far, at| Kill { name: name.into(), scav, chief, with, part, far, at };
+    raids.xp = 60_000;
+    raids.tally = [14, 8, 11];
+    let mut stash = Grid::new(9, 28);
+    for (id, n) in [(ItemId::Cash, 4200), (ItemId::Rifle, 1), (ItemId::GoldWatch, 1), (ItemId::Medkit, 1), (ItemId::Splint, 1), (ItemId::CannedStew, 2), (ItemId::Aks74u, 1), (ItemId::Nails, 1), (ItemId::Ammo9, 30), (ItemId::SpringSet, 1), (ItemId::SpringSet, 1), (ItemId::SpringSet, 1), (ItemId::GunBits, 1), (ItemId::GunBits, 1), (ItemId::PlateCarrier, 1), (ItemId::BrassStag, 1), (ItemId::CleaningKit, 1), (ItemId::DogTag, 9), (ItemId::LaptopComputer, 1), (ItemId::Decanter, 1), (ItemId::OldWhisky, 1), (ItemId::CopperWire, 2), (ItemId::JunkBox, 1)] {
+        stash.insert(Item::new(id, n));
+    }
+    raids.found = stash.items.iter().map(|p| p.item.uid).collect();
+    raids.cond = Condition { since: now, ..Condition::killed(60.0, 45.0, now) };
+    raids.cond.broken[5] = true;
+    raids.cover.parcels = vec![
+        Parcel { who: 2, at: now - 60, until: now + 200_000, items: vec![Item::new(ItemId::Rifle, 1), Item::new(ItemId::SteelHelmet, 1)] },
+        Parcel { who: 0, at: now + 50_000, until: now + 500_000, items: vec![Item::new(ItemId::ChestRig, 1)] },
+    ];
+    (raids.deals.level, raids.deals.standing) = (11, vec![(0, 21), (1, 13), (2, 5), (3, 8), (4, 5), (18, 13)]);
+    raids.deals.done = 4;
+    raids.jobs = default();
+    raids.jobs.settle(now, 11, 7);
+    let lots = flea::theirs(20_833).into_iter().chain(flea::stalls(&raids.deals, 0, now));
+    raids.flea.wish = vec![ItemId::GraphicsCard, ItemId::Salt, ItemId::CopperWire];
+    (raids.flea.lots, raids.flea.of, raids.flea.tally) = flea::find(lots, &raids.stand.find, &raids.flea.wish);
+    raids.flea.stars = 134;
+    for l in &mut raids.flea.lots {
+        l.until = now + 40_000;
+    }
+    raids.stash = Some(stash);
+    let better = vec![("endurance".to_string(), 3.4, None), ("recoil".to_string(), 2.1, Some(2)), ("m_rifle".to_string(), 1.6, None), ("scavenging".to_string(), 2.7, Some(1)), ("strength".to_string(), 1.2, None)];
+    let went = |end, by| Result {
+        better: better.clone(),
+        end,
+        secs: 1544,
+        kills: 2,
+        scavs: 3,
+        worth: 5210,
+        killed: vec![
+            kill("Ada Finch", false, false, ItemId::Rifle, Part::Head, 87.0, 340),
+            kill("Joss", true, false, ItemId::Rifle, Part::Chest, 22.0, 610),
+            kill("The Stoker", true, true, ItemId::Rifle, Part::Head, 14.0, 1190),
+        ],
+        by,
+        xp: vec![(For::Kills, 1920), (For::Heads, 160), (For::Looking, 228), (For::Found, 651), (For::Time, 257), (For::Out, 1104)],
+        ran: false,
+    };
+    raids.record = super::record::pretend(&went(End::Out, None));
+    for f in ["out", "scavs", "scav_out", "worth", "streak"] {
+        raids.record.feats.push((f.into(), now - 90_000 * raids.record.feats.len() as u64));
+    }
+    // (One thing up at a time.)
+    (raids.page, raids.at, raids.board, raids.choosing, raids.waiting, raids.stand.up) = (None, None, None, None, false, false);
+    match what {
+        "front" => raids.last = None,
+        "won" | "kills" | "learned" | "hurt" => {
+            raids.last = Some(went(End::Out, None));
+            raids.page = Some(Page::Went(["won", "kills", "learned", "hurt"].iter().position(|w| *w == what).unwrap_or(0) as u8));
+        }
+        "lost" => {
+            raids.last = Some(went(End::Killed, Some(kill("Wick", false, false, ItemId::Mp5, Part::Head, 31.0, 1544))));
+            raids.page = Some(Page::Went(0));
+        }
+        "health" => raids.page = Some(Page::Health),
+        "who" | "scav" | "where" | "insure" | "ready" | "finding" => {
+            (raids.page, raids.waiting) = (None, what == "finding");
+            raids.choosing = Some((2, if what == "scav" { rules::As::Scav } else { rules::As::Yourself }));
+            raids.step = match what { "where" => choose::Step::Where, "insure" => choose::Step::Insure, "ready" => choose::Step::Ready, _ => choose::Step::Who };
+        }
+        "overall" | "feats" => raids.page = Some(Page::Record(what == "feats")),
+        "repairs" => {
+            for (i, k) in [0.62, 0.41, 0.88].into_iter().enumerate() {
+                let at = [ItemId::Rifle, ItemId::PlateCarrier, ItemId::Aks74u][i];
+                if let Some(p) = raids.stash.as_mut().and_then(|s| s.items.iter_mut().find(|p| p.item.id == at)) {
+                    p.item.condition = k;
+                }
+            }
+            raids.page = Some(Page::Mend(None));
+        }
+        "parcels" => raids.page = Some(Page::Parcels),
+        "market" => raids.stand.up = true,
+        // `market-guns`, `market-one`, `market-mine`, `market-buy`
+        w if w.starts_with("market-") => {
+            use flea_page::Tap;
+            raids.stand.up = true;
+            let (scrolls, uid) = (&mut default(), raids.stash.as_ref().map_or(0, |s| s.items[2].item.uid));
+            let (n, id) = (raids.flea.lots[1].n, raids.flea.lots[0].item.id);
+            let taps = match &w[7..] {
+                "guns" => vec![Tap::Shelf(Some(flea::Shelf::Guns))],
+                "one" => vec![Tap::Only(Some(id))],
+                "buy" => vec![Tap::Take(n)],
+                _ => vec![Tap::Selling(true), Tap::Pick(uid)],
+            };
+            for t in taps {
+                flea_page::pressed(t, None, raids, scrolls);
+            }
+            let lots = flea::theirs(20_833).into_iter().chain(flea::stalls(&raids.deals, 0, now));
+            (raids.flea.lots, raids.flea.of, raids.flea.tally) = flea::find(lots, &raids.stand.find, &raids.flea.wish);
+            raids.flea.usual = Some((id, (id.value() as f32 * 1.35).ceil() as u32));
+            raids.flea.mine = raids.flea.lots.iter().filter(|l| l.stall.is_none()).take(2).cloned().collect();
+            raids.flea.lots.iter_mut().for_each(|l| l.until = l.until.max(now + 40_000));
+        }
+        "jobs" => (raids.at, raids.wants) = (Some(1), true),
+        "traders" => raids.at = Some(stall_page::ALL),
+        // `trade-1-b3-m2-s0`: with somebody, and then what's pressed: theirs, more of it, yours.
+        w if w.starts_with("trade-") => {
+            let (inv, scrolls) = (Inventory::starter(), &mut default());
+            for w in w.split('-').skip(1) {
+                let (k, n) = w.split_at(w.find(|c: char| c.is_ascii_digit()).unwrap_or(w.len()));
+                let n: u16 = n.parse().unwrap_or(0);
+                let uid = raids.stash.as_ref().and_then(|s| s.items.get(n as usize)).map_or(0, |i| i.item.uid);
+                use crate::desk::Tap;
+                match k {
+                    "" => stall_page::turn_to(n as u8, raids, scrolls),
+                    "b" => stall_page::pressed(Tap::Ware(n), None, raids, &inv, scrolls),
+                    "m" => stall_page::pressed(Tap::More(n as i16), None, raids, &inv, scrolls),
+                    "s" => stall_page::pressed(Tap::Mine(uid), None, raids, &inv, scrolls),
+                    _ => {}
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
 }

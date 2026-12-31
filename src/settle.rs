@@ -716,7 +716,7 @@ pub struct SettlePlugin;
 
 impl Plugin for SettlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (whereabouts, work.run_if(yours_to_build), morning.run_if(crate::coop::yours), about, rooted).chain().run_if(resource_exists::<ScavAssets>));
+        app.add_systems(Update, (whereabouts, work.run_if(yours_to_build), morning.run_if(crate::coop::yours), about, rooted).chain().run_if(resource_exists::<ScavAssets>).run_if(crate::raid::offline));
     }
 }
 

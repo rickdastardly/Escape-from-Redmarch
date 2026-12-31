@@ -42,6 +42,95 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### Next build: a hideout to come home to
+
+Online's still locked while there's more to do. This is what's been added to it, and the trading screen's new on your own too.
+
+**The hideout**
+
+- **A bunker you walk round.** It starts as a dark, damp concrete room with one lamp and chalk marks on the floor.
+- **Upgrades do up the place.** As you build, the damp goes, then the puddles. Bare bulbs turn into strip lights, the walls get painted and the floor gets laid. Every station you put in turns up in the room, and changes each time you make it better.
+- **25 things to build,** up to six levels each: stash, generator, workbench, laboratory, intelligence centre, water, kitchen, washroom, air, security, lighting, heating, somewhere to rest, shooting range, weapon rack, a wall to break through, gym, library, a runner, a counting room, solar panels, air filters, a still, a trophy shelf, and a circle nobody will explain.
+- **They take parts, trust and time.** What you need is found in raids. Some want other things built first, or a trader who knows you. Then you wait, from minutes to a day.
+- **Power.** The generator burns fuel while it's on. The better crafts stop when it's off, and so do the lights.
+- **Shoot in it.** The range runs to 41 metres with paper targets, moving ones at the top level. Rounds don't cost you anything in there.
+- **Sixty-odd things to make,** and a runner to send out who may come back with something better than you paid.
+
+**Make it yours**
+
+- **Move anything.** Press the building key in your hideout and pick up whatever you're looking at, stations included. It goes where you point, the wheel turns it, and it shows red where it won't fit.
+- **64 things to put round it:** seats and beds, tables, cupboards, lights, things for the walls, odds and ends, and stands and racks to show off your own guns and finds.
+- **Do up every room its own way.** 16 kinds of wall, 9 of lower wall, 9 floors, 6 ceilings and 7 colours of light.
+
+**A guild hideout**
+
+- **Start a guild,** with its own name, tag, colours and badge, and up to 16 of you in it.
+- **A hall underground that you all build.** Everybody puts in towards it. It starts as bad as your own did and is done up as you go.
+- **Everybody's hideout has a door onto it.** Your name's over it, with a lamp to say you're in. Walk down the passage and knock on somebody else's. You're told when there's somebody at yours.
+- **Eight wings,** three levels each: a longer passage, shared stores, a radio room, a workshop, an infirmary, a counter, an armoury and a mess. They help everybody in the guild, wherever they are.
+- **Three jobs a week** to do between you, and ranks for who may do what.
+
+**Things to find**
+
+- **43 new things,** most of them for building with: hoses, cables, filters, chips, cloth and tools, where you'd expect to find each.
+- **7 new cases** for keeping things in: magazines, grenades, documents, dog tags, money, food, and one that takes nearly any junk.
+- **What you're after is marked** wherever it turns up: gold for what's on your list, blue for what your hideout wants next.
+
+**Traders, online and on your own**
+
+- **A new trading screen.** What they have is on the left, the deal's in the middle and your stash is on the right, all as pictures. Pick several things to sell at once.
+- **Swaps.** Some things go for goods and not money. They're in with the rest, with what's wanted marked on them.
+- **Loyalty.** Online, a trader opens up their better stock when you've reached a level and done enough for them. Every job done counts.
+- **31 jobs from eight traders,** each leading to the next, with guns and gear for doing them. Rowan's are another matter.
+- **Three fresh ones every day** and a long one every week.
+- **They only take what you found in a raid yourself.**
+- **The new guns are in the shops,** with whoever deals in that sort of thing, and their magazines and rounds are too.
+- **So are the 28 newest and their parts,** online: AK parts with one, shotgun parts with another, sights with a third, and the better ones once they know you. Five guns and most of the armour-piercing rounds aren't sold at all. You'll have to find those.
+
+**The market**
+
+- **Sell to other players, and buy from them,** from level 10, with the traders' stock listed in among it.
+- **Everything there is down the side,** with how many are up. Press the top of a column to sort by it.
+- **Buy some of a pile,** keep a list of what you're after, and see how each seller's thought of.
+- **Put things up at your own price.** It shows what the thing usually goes for. It costs a little to put something up, and a lot if the price is silly.
+
+**Getting about**
+
+- **A bar along the bottom** of every online page: main menu, hideout, character, traders, market, guild and health. It shows where there's something for you.
+- **Going in, a step at a time.** Who's going, where to, insuring it, and a last look at what you're taking. It tells you if you've no armour, no medicine or hardly any rounds.
+- **What's waiting for you** is on the front page: tasks to be paid for, things that are made, building that's done and parcels that are back.
+- **The front page is the new main menu's twin,** with you standing beside it in what you've got on and the gun you're carrying.
+- **Your tasks, your skills and the gun bench** are all there from the character page, without going into a raid.
+
+**Raids**
+
+- **Three more places to go:** Harrock, Barrowgate and Grindle, each with its own ways in and out. That's all eleven cities.
+- **More than one raid at a time.** If the one that's on is for another city, or it's too late to join, you get one of your own and don't wait for theirs to finish. The map says which cities somebody's in and how long they've left.
+- **If your line drops,** come back within a minute and you're where you were. If a raid ever falls over, everybody in it's sent home with everything they had on them.
+- **It says what time it is there** before you go in. About one raid in four's after dark.
+- **Go in with your guild.** Anybody from it who goes in within a minute of you starts beside you.
+- **Grenades and smoke** work in raids now, for you and for whoever lives there. They're in shops, in the odd box, and you can make them.
+- **Supply drops.** More than half of all raids have one. Everybody's told which way, and so is everybody who lives there.
+- **What the scavs make of you.** Go in as one and leave them be, and the next one's ready sooner and better armed. Shoot them and it's the other way round, until they shoot you on sight.
+
+**Between raids**
+
+- **You come out as hurt as you were in there.** It mends with time, quicker in a better hideout. Or use what's in your stash, or have Mara see to it. She doesn't charge your first few times.
+- **Insurance.** Varley's cheap and Mara's quick. If you don't come back and nobody carries it off, it's returned to you in a day or so.
+- **Repairs.** Right-click anything worn, or press Repairs at a trader who does them. Corwin's cheap and rough, Magda's fair, and Tallow and Captain Strand do it properly once they know you. Or do it yourself at your workbench for materials. Nobody makes it new again.
+- **Overall.** Every raid you've been on, added up: how many you got out of, who you've killed and with what, your farthest shot, your best run and what you've brought home.
+- **34 achievements,** from getting out once to killing the boss of every city. It shows how near you are to each.
+- **How it went, a page at a time.** Who you killed, with what, where it hit and from how far. Who killed you. What you learned, and your level.
+- **In and straight out again hardly counts.**
+- **You get better at what you do,** and keep it. Running, shooting, searching, patching yourself up, throwing and the rest all count in a raid, and so do making things, bargaining and the gym between them. Do one thing over and over and it counts for less until you rest. Your last raid's page shows what you learned.
+
+**Put right**
+
+- **Names on the raid maps** aren't cut off at the right-hand edge.
+- **Online, the game was putting gangs out and taking them away again twice a second.** It's stopped, and the game has less to do.
+
+---
+
 ### 30 Dec: forty-seven guns and proper weather, next build
 
 **A clear screen**

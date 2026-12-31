@@ -31,6 +31,7 @@ mod chiefs;
 mod clips;
 mod clouds;
 mod deeds;
+mod desk;
 mod devview;
 mod daze;
 mod dress;
@@ -129,6 +130,7 @@ mod loading;
 mod locks;
 mod mag_pick;
 mod mags;
+mod makings;
 mod marking;
 mod ragdoll;
 mod weather;
@@ -242,6 +244,8 @@ pub enum Interact {
     /// One thing lying there, and a pack put down (drops.rs).
     Take,
     Wear,
+    /// Part of your hideout, between raids (raid/lair.rs).
+    Station,
     /// A friend who's down, for as long as you hold the key (coop.rs).
     Help,
 }

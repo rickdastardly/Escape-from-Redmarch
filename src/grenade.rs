@@ -47,6 +47,15 @@ pub struct Live {
     fuse: f32,
     by_player: bool,
     show: bool,
+    /// Where it left the hand.
+    from: Vec3,
+}
+
+/// One's gone off (not one that's only for show): where, and where it was thrown from.
+#[derive(Message, Clone, Copy)]
+pub struct Burst {
+    pub at: Vec3,
+    pub from: Vec3,
 }
 
 impl Live {
@@ -90,7 +99,8 @@ pub struct Throw {
     pub by_player: bool,
     /// Seconds until it goes off, if not the usual.
     pub fuse: Option<f32>,
-    /// A friend's (coop.rs): to see and hear. What it does is for their game to say.
+    /// A friend's (coop.rs), or anybody's in a raid online: to see and hear. What it does is for their
+    /// game to say, or the server's.
     pub show: bool,
 }
 
@@ -139,6 +149,7 @@ impl Plugin for GrenadePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Arm>()
             .add_message::<Throw>()
+            .add_message::<Burst>()
             .add_systems(Startup, warning_ui.in_set(crate::StartupSet::Late))
             .add_systems(Update, (throw_yours, spawn_thrown, fly, clouds, puffs, warn).chain().in_set(GrenadeSet));
     }
@@ -157,12 +168,13 @@ fn throw_yours(
     mut inv: ResMut<Inventory>,
     mut hands: ResMut<Hands>,
     body: Res<crate::health::Body>,
-    players: Query<&Player>,
+    (players, raids): (Query<&Player>, Res<crate::raid::Raids>),
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     mut out: MessageWriter<Throw>,
     (mut notify, mut sfx, mut deeds): (MessageWriter<Notify>, MessageWriter<Sfx>, MessageWriter<crate::deeds::Deed>),
 ) {
-    if *mode != UiMode::Play || build.active {
+    // (Nobody lets one off in a hideout.)
+    if *mode != UiMode::Play || build.active || raids.at_home() {
         (arm.held, arm.threw) = (None, false);
         hands.throwing = false;
         return;
@@ -195,7 +207,7 @@ fn throw_yours(
                 let power = if p.knack.top.throw { 1.0 } else { (t / READY).min(1.0) } / body.clumsy() * p.knack.throw;
                 let f = c.forward().as_vec3();
                 let from = c.translation() + f * 0.35 + c.right() * 0.18;
-                out.write(Throw { kind: id, from, vel: f * (7.5 + 9.5 * power) + Vec3::Y * (1.6 + 1.6 * power) + p.vel * 0.8, by_player: true, fuse: None, show: false });
+                out.write(Throw { kind: id, from, vel: f * (7.5 + 9.5 * power) + Vec3::Y * (1.6 + 1.6 * power) + p.vel * 0.8, by_player: true, fuse: None, show: raids.inside });
                 sfx.write(Sfx { kind: SfxKind::Swing, at: None });
                 deeds.write(crate::deeds::Deed::Threw);
             }
@@ -208,7 +220,7 @@ fn spawn_thrown(mut commands: Commands, mut thrown: MessageReader<Throw>, art: R
     for t in thrown.read() {
         let spin = Vec3::new(rng.0.random_range(-9.0..-4.0), rng.0.random_range(-3.0..3.0), rng.0.random_range(-6.0..6.0));
         commands
-            .spawn((Live { kind: t.kind, vel: t.vel, spin, fuse: t.fuse.unwrap_or(if t.kind == ItemId::SmokeGrenade { 2.2 } else { FUSE }), by_player: t.by_player, show: t.show }, Transform::from_translation(t.from), Visibility::default()))
+            .spawn((Live { kind: t.kind, vel: t.vel, spin, fuse: t.fuse.unwrap_or(if t.kind == ItemId::SmokeGrenade { 2.2 } else { FUSE }), by_player: t.by_player, show: t.show, from: t.from }, Transform::from_translation(t.from), Visibility::default()))
             .with_children(|g| {
                 for (mesh, mat) in art.pieces(&format!("{:?}", t.kind)) {
                     g.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone())));
@@ -258,7 +270,7 @@ fn fly(
     mut players: Query<(&mut Player, &Transform)>,
     (fx, world, mut mats, mode): (Res<FxAssets>, Res<WorldAssets>, ResMut<Assets<FireMaterial>>, Res<UiMode>),
     mut rng: ResMut<WorldRng>,
-    (mut hurt, mut breaks, mut shots, mut sfx): (MessageWriter<Damage>, MessageWriter<StructureDamage>, MessageWriter<Gunshot>, MessageWriter<Sfx>),
+    (mut hurt, mut breaks, mut shots, mut sfx, mut bursts): (MessageWriter<Damage>, MessageWriter<StructureDamage>, MessageWriter<Gunshot>, MessageWriter<Sfx>, MessageWriter<Burst>),
 ) {
     let rng = &mut rng.0;
     for (e, mut g, mut tr) in &mut live {
@@ -294,6 +306,9 @@ fn fly(
             continue;
         }
         commands.entity(e).despawn();
+        if !g.show {
+            bursts.write(Burst { at, from: g.from });
+        }
         // Whoever the fragments can see gets them.
         for (st, mut s) in &mut scavs {
             if s.dead || g.show || g.by_player && s.side == crate::factions::Side::Yours {
@@ -341,7 +356,7 @@ fn daylight(clock: &DayClock) -> f32 {
 }
 
 /// Damage to someone standing at `feet`: how close, and how much of them the blast can see.
-fn blast(at: Vec3, feet: Vec3, tall: f32, colliders: &Colliders) -> f32 {
+pub(crate) fn blast(at: Vec3, feet: Vec3, tall: f32, colliders: &Colliders) -> f32 {
     let d = (feet + Vec3::Y * tall * 0.5).distance(at);
     if d > REACH {
         return 0.0;
@@ -368,7 +383,7 @@ fn bulk(p: Part) -> f32 {
 }
 
 /// Splits it into pieces that land here and there, most often on the biggest parts.
-fn fragments(total: f32, rng: &mut impl Rng) -> Vec<(Part, f32)> {
+pub(crate) fn fragments(total: f32, rng: &mut impl Rng) -> Vec<(Part, f32)> {
     if total < 3.0 {
         return Vec::new();
     }

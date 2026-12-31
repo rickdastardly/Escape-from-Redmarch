@@ -258,12 +258,12 @@ pub const GOODS: &[Good] = &[
 ];
 
 pub fn find(id: ItemId) -> &'static Good {
-    GOODS.iter().chain(crate::kit::all()).chain(crate::finds::FINDS).find(|g| g.id == id).unwrap_or(&GOODS[0])
+    GOODS.iter().chain(crate::kit::all()).chain(crate::finds::FINDS).chain(crate::makings::MAKINGS).find(|g| g.id == id).unwrap_or(&GOODS[0])
 }
 
 /// Whether it's one of these at all, or something `items.rs` knows by itself.
 pub fn knows(id: ItemId) -> bool {
-    GOODS.iter().chain(crate::kit::all()).chain(crate::finds::FINDS).any(|g| g.id == id)
+    GOODS.iter().chain(crate::kit::all()).chain(crate::finds::FINDS).chain(crate::makings::MAKINGS).any(|g| g.id == id)
 }
 
 impl Good {
@@ -304,11 +304,11 @@ pub fn holds(case: ItemId) -> Option<(u8, u8)> {
         MedCase => (6, 6),
         WeaponCase => (8, 6),
         StrongBox => (6, 6),
-        _ => return None,
+        _ => return crate::makings::holds(case),
     })
 }
 
-/// Whether `it` belongs in a `case`. A key case goes in a strongbox; no other case goes in another.
+/// Whether `it` belongs in a `case`. The small ones go in a strongbox; no other case goes in another.
 pub fn takes(case: ItemId, it: ItemId) -> bool {
     let cat = it.def().cat;
     match case {
@@ -316,8 +316,9 @@ pub fn takes(case: ItemId, it: ItemId) -> bool {
         AmmoCase => matches!(cat, Category::Ammo | Category::Magazine),
         MedCase => cat == Category::Medical || clinical(it),
         WeaponCase => matches!(cat, Category::Weapon | Category::Part | Category::Magazine),
-        StrongBox => matches!(cat, Category::Valuable | Category::Electronics | Category::Key) || it == KeyCase,
+        StrongBox => matches!(cat, Category::Valuable | Category::Electronics | Category::Key) || matches!(it, KeyCase | MoneyTin | DocCase | TagCase),
         // Off your back they still hold things, but no pack goes in a pack, nor anything worn in a vest.
+        _ if crate::makings::holds(case).is_some() => crate::makings::takes(case, it),
         _ if case.grid().is_some() => cat != Category::Backpack && (!matches!(cat, Category::Rig | Category::Armour) || case.def().cat == Category::Backpack),
         _ => false,
     }
@@ -465,6 +466,7 @@ pub fn more(kind: LootTable, land: Option<usize>, rng: &mut impl rand::Rng) -> V
         return out;
     }
     out.extend(crate::finds::more(kind, land, rng));
+    out.extend(crate::makings::more(kind, rng));
     if let Some(l) = land.filter(|_| rng.random::<f32>() < native(kind)) {
         out.extend(one_of(LOCAL[l % LOCAL.len()], rng));
     }

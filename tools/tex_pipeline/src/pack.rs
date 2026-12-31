@@ -4,12 +4,13 @@
 //! Reads an assets folder and writes only what it converted, laid out the same way, elsewhere:
 //! * `*diff.jpg`, `*nor.jpg`, `*arm.jpg` (Poly Haven's 1K sets) become `.ktx2`, with a set's
 //!   `*alpha.jpg` put in the colour's alpha.
-//! * `.glb` files keep their name and get their pictures swapped inside.
+//! * `.glb` files keep their name and get their pictures swapped inside. Pictures that several models
+//!   share are files of their own, and become `.ktx2` beside where they were.
 //!
 //! Every picture gets a mip chain, which the ones in the models never had.
 
 use crate::{encode, ktx2::{self, Format}};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use image::RgbaImage;
 use rayon::prelude::*;
 use serde_json::{Value, json};
@@ -94,6 +95,13 @@ fn kinds(j: &Value) -> HashMap<usize, Kind> {
     kinds
 }
 
+/// Where one of a model's pictures is.
+enum Place {
+    Inside(usize),
+    /// A file of its own, from where the model is.
+    Beside(PathBuf),
+}
+
 fn model(from: &Path, to: &Path) -> Result<u64> {
     let d = std::fs::read(from)?;
     ensure!(&d[..4] == b"glTF", "not a .glb");
@@ -101,16 +109,31 @@ fn model(from: &Path, to: &Path) -> Result<u64> {
     let json_end = 20 + at(12);
     let mut j: Value = serde_json::from_slice(&d[20..json_end])?;
     let Some(count) = j["images"].as_array().map(Vec::len).filter(|n| *n > 0) else { return Ok(0) };
-    let bin = &d[json_end + 8..json_end + 8 + at(json_end)];
-    let views = j["bufferViews"].as_array().context("no buffer views")?.clone();
+    let bin = if d.len() > json_end { &d[json_end + 8..json_end + 8 + at(json_end)] } else { &[] };
+    let views = j["bufferViews"].as_array().cloned().unwrap_or_default();
     let slice = |v: &Value| {
         let start = v["byteOffset"].as_u64().unwrap_or(0) as usize;
         &bin[start..start + v["byteLength"].as_u64().unwrap() as usize]
     };
 
     let kinds = kinds(&j);
-    let view_of: Vec<usize> = (0..count).map(|i| j["images"][i]["bufferView"].as_u64().context("a picture outside the file").map(|v| v as usize)).collect::<Result<_>>()?;
-    let pictures: Vec<RgbaImage> = view_of.par_iter().map(|v| Ok(image::load_from_memory(slice(&views[*v]))?.to_rgba8())).collect::<Result<_>>()?;
+    let places: Vec<Place> = (0..count)
+        .map(|i| match (j["images"][i]["bufferView"].as_u64(), j["images"][i]["uri"].as_str()) {
+            (Some(v), _) => Ok(Place::Inside(v as usize)),
+            (None, Some(u)) if !u.contains(':') => Ok(Place::Beside(u.into())),
+            _ => bail!("picture {i} isn't anywhere"),
+        })
+        .collect::<Result<_>>()?;
+    let pictures: Vec<RgbaImage> = places
+        .par_iter()
+        .map(|p| {
+            let i = match p {
+                Place::Inside(v) => image::load_from_memory(slice(&views[*v]))?,
+                Place::Beside(u) => image::open(from.with_file_name(u)).with_context(|| u.display().to_string())?,
+            };
+            Ok(i.to_rgba8())
+        })
+        .collect::<Result<_>>()?;
     let mut lengths = HashMap::new();
     let mut packed: HashMap<usize, Vec<u8>> = HashMap::new();
     // Normal maps first: the roughness under them is widened by what their mips lose.
@@ -130,7 +153,18 @@ fn model(from: &Path, to: &Path) -> Result<u64> {
             Kind::Surface(normal) => (Format::Bc7Unorm, encode::orm_chain(&rgb(p), w, h, normal.and_then(|n| lengths.get(&n)).map_or(&[], Vec::as_slice))),
             Kind::Data => (Format::Bc7Unorm, encode::orm_chain(&rgb(p), w, h, &[])),
         };
-        packed.insert(view_of[i], ktx2::bytes(format, w as u32, h as u32, 0, 1, &levels)?);
+        match &places[i] {
+            Place::Inside(v) => {
+                packed.insert(*v, ktx2::bytes(format, w as u32, h as u32, 0, 1, &levels)?);
+            }
+            Place::Beside(u) => {
+                let u = u.with_extension("ktx2");
+                let out = to.with_file_name(&u);
+                std::fs::create_dir_all(out.parent().unwrap())?;
+                std::fs::write(&out, ktx2::bytes(format, w as u32, h as u32, 0, 1, &levels)?)?;
+                j["images"][i]["uri"] = json!(u.to_string_lossy());
+            }
+        }
         j["images"][i]["mimeType"] = json!("image/ktx2");
     }
 

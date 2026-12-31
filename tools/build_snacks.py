@@ -7,7 +7,7 @@ one small set of textures.
 
 With `finds` for the lone `-` it's everything else out of cupboards and garages instead (into
 finds.glb), each called what its picture's called and standing on the origin, as it'd be put down;
-and to eat out of them, food as above.
+and to eat out of them, food as above. With `makings`, what a hideout's built with (makings.glb).
 
 One node per thing, in the game's space: metres, +Y up along the thing, its middle at the origin.
 """
@@ -87,7 +87,7 @@ surveymap .22|sealedorders .24|microfilm .07|rubberstamp .12|fishingreel .11|mes
 EATEN = {"sardines": .11, "souptin": .108, "oatbar": .12, "juicecarton": .165, "beer": .23, "gherkins": .125, "rationpack": .20, "energydrink": .125}
 SHINY = {"bolts": .7, "steelpipe": .6, "pipewrench": .3, "ratchetset": .4, "silverspoons": .7, "brasscompass": .6, "incense": .6, "messtin": .7, "enamelegg": .5, "flashdrive": .2, "electricmotor": .2, "oldcamera": .3, "brooch": .5}
 MATT = "towel twine cement planks surveymap writingpaper airfilter sealedorders weldingrods sugar whetstone".split()
-FLOOR = args[0] == "finds"
+FLOOR = args[0] in ("finds", "makings")
 if FLOOR:
     SHAPES = {g[0]: g[2] for g in G["GOODS"]}
     THINGS = {}
@@ -102,6 +102,8 @@ if FLOOR:
     for name, long in list(EATEN.items())[:8]:
         THINGS[name] = (SHAPES[name], (0, -90, 90) if name in ("rationpack", "oatbar") else (0, 0, 0), long, 0.42, 0.0)
     SIZE = 256
+if args[0] == "makings":
+    THINGS = {name: (make, (-turn[0] if turn else 0, 0, 0), long, 0.85 if name in ("fleece", "toolroll", "bakingsoda", "quarrycharge") else 0.42, metal) for name, _, make, _, long, metal, *turn in G["MAKINGS"]}
 if ONLY_THESE: THINGS = {k: v for k, v in THINGS.items() if k in ONLY_THESE}
 
 made = []
@@ -151,7 +153,7 @@ for name, (make, turn, long, rough, metal, *up) in THINGS.items():
     o.data.transform(Matrix.Translation((0, 0, up[0] if up else 0)) @ Matrix.Scale(s, 4) @ Matrix.Translation(Vector(-(lo + hi) / 2)))
     if FLOOR and name not in EATEN: o.data.transform(Matrix.Translation((0, 0, (hi - lo)[2] * s / 2)))
     tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
-    most = 1800 if FLOOR and name not in EATEN else 3000 if name in {m[0] for m in G["MORE"]} else 9000
+    most = 1800 if FLOOR and name not in EATEN else 3000 if name in {m[0] for m in G["MORE"] + G["MAKINGS"]} else 9000
     if tris > most:
         d = o.modifiers.new("fewer", "DECIMATE"); d.ratio = most / tris; bpy.ops.object.modifier_apply(modifier="fewer")
     d = o.modifiers.new("tris", "TRIANGULATE"); bpy.ops.object.modifier_apply(modifier="tris")

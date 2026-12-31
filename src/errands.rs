@@ -86,7 +86,7 @@ pub struct ErrandsPlugin;
 
 impl Plugin for ErrandsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Errands>().add_message::<Begin>().add_systems(Update, (stand, work, hold).chain().run_if(resource_exists::<WorldAssets>.and_then(resource_exists::<ScavAssets>)));
+        app.init_resource::<Errands>().add_message::<Begin>().add_systems(Update, (stand, work, hold).chain().run_if(resource_exists::<WorldAssets>.and_then(resource_exists::<ScavAssets>)).run_if(crate::raid::offline));
     }
 }
 

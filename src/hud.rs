@@ -419,13 +419,14 @@ fn build_panel(
     st: Res<BuildState>,
     inv: Res<Inventory>,
     mode: Res<UiMode>,
-    binds: Res<crate::settings::Binds>,
+    (binds, kept): (Res<crate::settings::Binds>, Res<crate::save::Kept>),
     mut panel: Query<&mut Visibility, With<BuildPanel>>,
     mut cards: Query<(&BuildCard, &mut BackgroundColor, &mut BorderColor, &Children)>,
     mut texts: Query<&mut TextColor, Without<BuildLine>>,
     mut lines: Query<(&BuildLine, &mut Text, &mut TextColor)>,
 ) {
-    let show = st.active && *mode == UiMode::Play;
+    // (Moving your hideout round has a bar of its own.)
+    let show = st.active && *mode == UiMode::Play && !kept.online;
     for mut v in &mut panel {
         *v = if show { Visibility::Inherited } else { Visibility::Hidden };
     }

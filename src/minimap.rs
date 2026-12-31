@@ -729,10 +729,13 @@ fn pins(
             }
             if pane.big && !m.name.is_empty() {
                 let wide = m.name.len() as f32 * 7.0;
-                let r = Rect::from_corners(to + Vec2::new(-6.0, -9.0), to + Vec2::new(size * 0.6 + wide, 9.0));
+                // (To the left of it, near the right hand edge.)
+                let back = to.x + size * 0.6 + wide > pane.size.x * 0.5;
+                let x = if back { -size * 0.62 - wide } else { size * 0.62 };
+                let r = Rect::from_corners(to + Vec2::new(x.min(-6.0), -9.0), to + Vec2::new((x + wide).max(6.0), 9.0));
                 if full.iter().all(|f| f.intersect(r).is_empty()) {
                     full.push(r);
-                    say.push((to + Vec2::new(size * 0.62, -8.0), m.name.into(), m.tint.mix(&INK, 0.35), 13.0));
+                    say.push((to + Vec2::new(x, -8.0), m.name.into(), m.tint.mix(&INK, 0.35), 13.0));
                 }
             } else if !pane.big && m.icon == Icon::Grave {
                 // How far there is to go, whatever else is about.
