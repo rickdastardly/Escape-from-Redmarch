@@ -10,7 +10,7 @@ use crate::{
     line::Line,
     menu::{ACCENT, INK},
     player::Player,
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     sky::DayClock,
     terrain::Terrain,
     world::WorldAssets,
@@ -255,7 +255,7 @@ fn signs(raids: Res<Raids>, clock: Res<DayClock>, (mut mats, mut smokes): (ResMu
 fn switch(line: Option<Res<Line>>, (keys, binds, mode): (Res<ButtonInput<KeyCode>>, Res<Binds>, Res<UiMode>), mut raids: ResMut<Raids>, you: Query<&Transform, With<Player>>) {
     let at = you.single().map_or(Vec2::MAX, |t| t.translation.xz());
     let near = raids.inside && raids.arrived && !raids.dead && *mode == UiMode::Play && raids.ways.iter().any(|w| w.stands == Stands::Dark && matches!(raids.ground().outs[w.n as usize].how, How::Switch(s) if s.distance(at) < REACH));
-    let say = near.then(|| format!("{}: throw the switch", key_name(binds.key(Action::Interact))));
+    let say = near.then(|| format!("{}: throw the switch", binds.name(Action::Interact)));
     if raids.prompt != say {
         raids.prompt = say;
     }

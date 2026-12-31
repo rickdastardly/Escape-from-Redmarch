@@ -1318,7 +1318,7 @@ fn panel(mut commands: Commands, binds: Res<crate::settings::Binds>, parley: Res
                     for (i, (_, label, ok)) in parley.picks.iter().enumerate() {
                         line(p, PickBtn(i), &format!("{}", i + 1), label, *ok);
                     }
-                    line(p, PickBtn(9), &crate::settings::key_name(binds.key(crate::settings::Action::Interact)), "Leave it there", true);
+                    line(p, PickBtn(9), &binds.name(crate::settings::Action::Interact), "Leave it there", true);
                 });
             });
         });

@@ -22,7 +22,7 @@ use crate::{
     physics::{ColKind, Collider, Colliders, Shape},
     player::{Player, STAND_EYE},
     region::REGION,
-    settings::{Action, Binds, key_name},
+    settings::{Action, Binds},
     spring::{Spring, Swung},
     story::{Objective, Status, Story},
     surface::SurfaceKit,
@@ -1427,7 +1427,7 @@ fn show_dash(
             Dial::Note if t.hp <= 0.0 => ("The engine's done for".into(), RED),
             Dial::Note if t.fuel <= 0.0 => ("Out of fuel".into(), RED),
             Dial::Note if t.crank > 0.0 => ("Starting".into(), DIM),
-            Dial::Note => (format!("{} out   {} lights   {} handbrake", key_name(binds.key(Action::Interact)), key_name(binds.key(Action::Light)), key_name(binds.key(Action::Jump))), DIM),
+            Dial::Note => (format!("{} out   {} lights   {} handbrake", binds.name(Action::Interact), binds.name(Action::Light), binds.name(Action::Jump)), DIM),
             _ => continue,
         };
         if text.0 != want {

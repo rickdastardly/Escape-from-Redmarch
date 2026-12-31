@@ -345,7 +345,7 @@ fn press(file: Res<LookFile>, mut quick: ResMut<crate::quick::Quick>, mut inv: R
             keys.release(k);
         }
         if let Some(k) = want {
-            if k == KeyCode::KeyO {
+            if k == KeyCode::KeyN {
                 inv.slots[crate::items::Slot::Eyes.idx()] = Some(Item::new(crate::items::ItemId::NightGoggles, 1));
             }
             if let Some((n, id)) = [(KeyCode::Digit4, 0, crate::items::ItemId::Medkit), (KeyCode::Digit5, 1, crate::items::ItemId::TripMine), (KeyCode::KeyP, 2, crate::items::ItemId::FieldGlasses)].into_iter().find(|x| x.0 == k).map(|x| (x.1, x.2)) {

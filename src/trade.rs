@@ -1154,7 +1154,7 @@ fn rebuild(
                     Page::Goods => "Click to buy or sell  |  Shift-click buys five  |  ",
                     _ => "",
                 };
-                p.spawn((Text::new(format!("{how}{} or Esc to leave", crate::settings::key_name(binds.key(crate::settings::Action::Interact)))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
+                p.spawn((Text::new(format!("{how}{} or Esc to leave", binds.name(crate::settings::Action::Interact))), font(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, ..default() }));
             });
         })
         .id();

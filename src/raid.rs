@@ -964,7 +964,7 @@ fn clock(mut commands: Commands, (time, binds): (Res<Time<Real>>, Res<crate::set
     let line = match (raids.leaving, near) {
         (None, _) if raids.prompt.is_some() => raids.prompt.clone().unwrap_or_default(),
         (Some(s), _) => format!("Getting out in {:.0}", s.ceil()),
-        (None, Some(d)) => format!("{}:{:02}   nearest way out {:.0} m   {} lists them", left / 60, left % 60, (d / 10.0).round() * 10.0, crate::settings::key_name(binds.key(crate::settings::Action::WaysOut))),
+        (None, Some(d)) => format!("{}:{:02}   nearest way out {:.0} m   {} lists them", left / 60, left % 60, (d / 10.0).round() * 10.0, binds.name(crate::settings::Action::WaysOut)),
         _ => format!("{}:{:02}", left / 60, left % 60),
     };
     if t.0 != line {

@@ -867,7 +867,10 @@ fn handle_gun(
     hands.busy = ease(hands.busy, if medic.job.is_some() || sight.glasses || build.active || p.vault.is_some() || p.climb_out.is_some_and(|c| c.1 < 0.35) || hands.throwing || crate::loading::busy(&hands, &pressing, *mode) { 1.0 } else { 0.0 }, 11.0);
     // Held out over what you're behind, or round the side of it with a lean key.
     let on = |a: crate::settings::Action| binds.pressed(&keys, a);
-    let out = g.is_some() && on(crate::settings::Action::BlindFire) && !build.active && !p.sprinting && p.prone < 0.3 && hands.run < 0.3 && hands.busy < 0.3 && p.glance.abs().max_element() < 0.2 && crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing;
+    // (With your eye to the sights, Alt is for your breath, whichever way you're walking.)
+    // It takes a press to start: walking along with W when you reach for Alt doesn't.
+    use crate::settings::Action::BlindFire;
+    let out = g.is_some() && on(BlindFire) && (hands.blind != Vec2::ZERO || binds.just_pressed(&keys, BlindFire)) && !hands.aiming && !build.active && !p.sprinting && p.prone < 0.3 && hands.run < 0.3 && hands.busy < 0.3 && p.glance.abs().max_element() < 0.2 && crate::gun_anim::doing(&hands).0 == crate::gun_anim::Doing::Nothing;
     let side = on(crate::settings::Action::LeanRight) as i8 as f32 - on(crate::settings::Action::LeanLeft) as i8 as f32;
     let to = if !out { Vec2::ZERO } else if side != 0.0 { Vec2::X * side } else { Vec2::Y };
     let b = hands.blind + (to - hands.blind) * (1.0 - (-dt * 11.0 / (0.6 + 0.6 * heft)).exp());
@@ -920,7 +923,7 @@ fn handle_gun(
         hands.rig.swing.shove(Vec2::NEG_Y * 0.1);
     }
     // Holding your breath, while your arms last.
-    let want = binds.pressed(&keys, crate::settings::Action::Sprint) && hands.ads > 0.6 && p.moving < 1.5;
+    let want = [crate::settings::Action::Breath, crate::settings::Action::Sprint].iter().any(|a| binds.pressed(&keys, *a)) && hands.ads > 0.6 && p.moving < 1.5;
     p.breath = want && vitals.arms > if p.breath { 1.0 } else { 22.0 };
     // Breathing, tired arms, wounds, walking.
     let t = time.elapsed_secs();
@@ -1292,14 +1295,14 @@ pub(crate) fn aim_and_fire(
     if hands.jam {
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
-            notify.write(Notify(format!("{}. {} clears it", hands.fault.name(), crate::settings::key_name(binds.key(Action::CheckMag)))));
+            notify.write(Notify(format!("{}. {} clears it", hands.fault.name(), binds.name(Action::CheckMag))));
         }
         return;
     }
     if held.loaded == 0 {
         if mouse.just_pressed(MouseButton::Left) {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });
-            notify.write(Notify(format!("Click. Empty ({} to reload)", crate::settings::key_name(binds.key(Action::Reload)))));
+            notify.write(Notify(format!("Click. Empty ({} to reload)", binds.name(Action::Reload))));
             look_at(&mut inv, uid);
             hands.known = 4.0;
         }
@@ -1312,7 +1315,7 @@ pub(crate) fn aim_and_fire(
     if jams {
         hands.jam = true;
         hands.fault = crate::faults::Fault::pick(kind, heat, rng);
-        notify.write(Notify(format!("{}! {} clears it", hands.fault.name(), crate::settings::key_name(binds.key(Action::CheckMag)))));
+        notify.write(Notify(format!("{}! {} clears it", hands.fault.name(), binds.name(Action::CheckMag))));
         // (Some of them only show once the round's gone.)
         if !hands.fault.after() {
             sfx.write(Sfx { kind: SfxKind::DryFire, at: None });

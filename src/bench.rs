@@ -636,7 +636,7 @@ fn rebuild(mut commands: Commands, mut bench: ResMut<Bench>, inv: Res<Inventory>
                         });
                     }
                 });
-                c.spawn((Text::new(format!("Drag to turn the gun   |   wheel to look closer   |   click a part to fit it   |   {} or Esc closes", crate::settings::key_name(binds.key(Action::ModRifle)))), font(12.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
+                c.spawn((Text::new(format!("Drag to turn the gun   |   wheel to look closer   |   click a part to fit it   |   {} or Esc closes", binds.name(Action::ModRifle))), font(12.0), TextColor(MUTED.with_alpha(0.8)), Pickable::IGNORE));
             });
         })
         .id();

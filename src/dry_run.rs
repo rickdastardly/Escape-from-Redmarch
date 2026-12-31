@@ -816,7 +816,7 @@ fn handle(
         }
         // The pack, off and on.
         1 => {
-            if (0.2..0.3).contains(&b.t) {
+            if (0.2..0.3).contains(&b.t) || (0.4..0.5).contains(&b.t) {
                 want.push(Action::DropPack);
             }
             if at(1.5) {

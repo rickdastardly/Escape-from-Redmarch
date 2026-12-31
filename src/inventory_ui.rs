@@ -534,7 +534,7 @@ pub fn layers(inv: &Inventory) -> Vec<&'static str> {
 
 /// The name of the key an action is on.
 fn key_name(binds: &crate::settings::Binds, a: crate::settings::Action) -> Option<String> {
-    binds.0.iter().find(|(b, _)| *b == a).and_then(|(_, k)| crate::settings::KEYS.iter().find(|(kc, _)| kc == k)).map(|(_, n)| n.to_string())
+    Some(binds.name(a)).filter(|_| binds.has(a))
 }
 
 /// A tab along the top, and where it takes you.
