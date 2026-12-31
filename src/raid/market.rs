@@ -6,7 +6,7 @@
 
 #![allow(deprecated)]
 
-use super::{Raids, errands::{TASKS, Task}, hideout::{Spot, have}, hideout_page::{Press, press}};
+use super::{Raids, errands::{TASKS, Task}, hideout::{Spot, have}, hideout_page::{Press, Until, press}, jobs::{Do, Goal, Jobs, On}};
 use crate::{
     fonts,
     items::{Grid, Inventory, ItemId, ItemId::*, Rarity},
@@ -38,31 +38,37 @@ pub const STALLS: &[Stall] = &[
     ] },
     Stall { who: 1, line: "AKs and shotguns", has: &[
         (Mr133, 1, 1, 2), (Ammo12g, 1, 10, 8), (Aks74u, 1, 1, 1), (Mag545x30, 1, 1, 6), (Ammo545, 1, 30, 6),
-        (Rifle, 2, 1, 1), (MagAkm, 2, 1, 6), (Ammo762, 2, 30, 6), (Ak74m, 2, 1, 1),
-        (Saiga12, 3, 1, 1), (SaigaMag, 3, 1, 4), (Mag545x45, 3, 1, 2), (Mag762x45, 3, 1, 2),
-        (Rpk74, 4, 1, 1), (Ammo545Ap, 4, 20, 2), (Ammo762Ap, 4, 20, 2),
+        (Rifle, 2, 1, 1), (MagAkm, 2, 1, 6), (Ammo762, 2, 30, 6), (Ak74m, 2, 1, 1), (Sks, 2, 1, 1),
+        (Saiga12, 3, 1, 1), (SaigaMag, 3, 1, 4), (Mag545x45, 3, 1, 2), (Mag762x45, 3, 1, 2), (Ak104, 3, 1, 1),
+        (Rpk74, 4, 1, 1), (Ammo545Ap, 4, 20, 2), (Ammo762Ap, 4, 20, 2), (Ak15, 4, 1, 1),
     ] },
     Stall { who: 4, line: "Guns, and only guns", has: &[
-        (Pistol, 1, 1, 3), (Makarov, 1, 1, 3), (M1911, 1, 1, 2), (Sterling, 1, 1, 1),
-        (Stechkin, 2, 1, 1), (Vityaz, 2, 1, 1), (Mp5, 2, 1, 1),
-        (L85, 3, 1, 1), (M4, 3, 1, 1), (Slr, 4, 1, 1),
+        (Pistol, 1, 1, 3), (Makarov, 1, 1, 3), (M1911, 1, 1, 2), (Sterling, 1, 1, 1), (Tt33, 1, 1, 3), (Mac10, 1, 1, 2),
+        (Stechkin, 2, 1, 1), (Vityaz, 2, 1, 1), (Mp5, 2, 1, 1), (M9, 2, 1, 2), (Skorpion, 2, 1, 1), (Uzi, 2, 1, 1), (Mp40, 2, 1, 1),
+        (L85, 3, 1, 1), (M4, 3, 1, 1), (Ppsh, 3, 1, 1), (Thompson, 3, 1, 1), (Ump, 3, 1, 1), (M16, 3, 1, 1),
+        (Slr, 4, 1, 1), (Famas, 4, 1, 1), (Aug, 4, 1, 1), (M14, 4, 1, 1),
     ] },
     Stall { who: 18, line: "Shotguns and shotgun parts", has: &[
-        (Mr133, 1, 1, 3), (Ammo12g, 1, 10, 10), (Choke, 1, 1, 2),
-        (ShellTube, 2, 1, 2), (Ammo12gSlug, 2, 5, 6), (Saiga12, 2, 1, 1), (SaigaMag, 2, 1, 6),
-        (WeaponLight, 3, 1, 1), (LaserSight, 3, 1, 1), (RedDot, 4, 1, 1),
+        (Mr133, 1, 1, 3), (Ammo12g, 1, 10, 10), (Choke, 1, 1, 2), (Coach, 1, 1, 2),
+        (ShellTube, 2, 1, 2), (Ammo12gSlug, 2, 5, 6), (Saiga12, 2, 1, 1), (SaigaMag, 2, 1, 6), (M870, 2, 1, 1),
+        (WeaponLight, 3, 1, 1), (LaserSight, 3, 1, 1),
+        (RedDot, 4, 1, 1), (M1014, 4, 1, 1), (Ammo12gFlechette, 4, 5, 3),
     ] },
     Stall { who: 2, line: "Rounds and magazines", has: &[
-        (Ammo9, 1, 30, 8), (Ammo9x18, 1, 30, 8), (Ammo45, 1, 30, 5), (PistolMag, 1, 1, 6), (MakarovMag, 1, 1, 6), (M1911Mag, 1, 1, 6), (SterlingMag, 1, 1, 4),
-        (StechkinMag, 2, 1, 4), (VityazMag, 2, 1, 4), (Mp5Mag, 2, 1, 4), (AmmoCase, 2, 1, 1),
-        (Ammo556, 3, 30, 6), (M4Mag, 3, 1, 6), (Ammo762x51, 3, 20, 4), (SlrMag20, 3, 1, 4),
-        (SlrMag30, 4, 1, 2),
+        (Ammo9, 1, 30, 8), (Ammo9x18, 1, 30, 8), (Ammo45, 1, 30, 5), (PistolMag, 1, 1, 6), (MakarovMag, 1, 1, 6), (M1911Mag, 1, 1, 6), (SterlingMag, 1, 1, 4), (Ammo762x25, 1, 30, 6),
+        (TtMag, 1, 1, 6), (MacMag, 1, 1, 6),
+        (StechkinMag, 2, 1, 4), (VityazMag, 2, 1, 4), (Mp5Mag, 2, 1, 4), (AmmoCase, 2, 1, 1), (M9Mag, 2, 1, 6), (SkorpionMag, 2, 1, 4), (UziMag, 2, 1, 4), (Mp40Mag, 2, 1, 4),
+        (Ammo9Hp, 2, 30, 4),
+        (Ammo556, 3, 30, 6), (M4Mag, 3, 1, 6), (Ammo762x51, 3, 20, 4), (SlrMag20, 3, 1, 4), (PpshDrum, 3, 1, 2), (ThompsonDrum, 3, 1, 2), (UmpMag, 3, 1, 4), (Ammo556Hp, 3, 30, 4),
+        (SlrMag30, 4, 1, 2), (FamasMag, 4, 1, 4), (AugMag, 4, 1, 4), (M14Mag, 4, 1, 4), (Ammo9Ap, 4, 20, 2),
     ] },
     Stall { who: 10, line: "Sights and rifle parts", has: &[
-        (RubberGrip, 1, 1, 2), (SideRail, 1, 1, 2), (MuzzleBrake, 1, 1, 2), (HandStop, 1, 1, 2),
-        (RedDot, 2, 1, 1), (FoldingStock, 2, 1, 1), (Foregrip, 2, 1, 2), (RailHandguard, 2, 1, 1), (Brake556, 2, 1, 2), (PolymerMag, 2, 1, 4), (WeaponLight, 2, 1, 1),
-        (HoloSight, 3, 1, 1), (LaserSight, 3, 1, 1), (Bipod, 3, 1, 1), (RailCover, 3, 1, 1), (SuppressorPistol, 3, 1, 1), (BlackFurniture, 3, 1, 1),
-        (Suppressor545, 4, 1, 1), (Suppressor762, 4, 1, 1), (PrismSight, 4, 1, 1),
+        (RubberGrip, 1, 1, 2), (SideRail, 1, 1, 2), (MuzzleBrake, 1, 1, 2), (HandStop, 1, 1, 2), (StubbyGrip, 1, 1, 2), (GripTape, 1, 1, 3), (RecoilPad, 1, 1, 2),
+        (RedDot, 2, 1, 1), (FoldingStock, 2, 1, 1), (Foregrip, 2, 1, 2), (RailHandguard, 2, 1, 1), (Brake556, 2, 1, 2), (PolymerMag, 2, 1, 4), (WeaponLight, 2, 1, 1), (ScopeRail, 2, 1, 2),
+        (CarbineStock, 2, 1, 1), (CheekRest, 2, 1, 1),
+        (HoloSight, 3, 1, 1), (LaserSight, 3, 1, 1), (Bipod, 3, 1, 1), (RailCover, 3, 1, 1), (SuppressorPistol, 3, 1, 1), (BlackFurniture, 3, 1, 1), (MicroDot, 3, 1, 1), (QuadHandguard, 3, 1, 1),
+        (CompactScope, 3, 1, 1),
+        (Suppressor545, 4, 1, 1), (Suppressor762, 4, 1, 1), (PrismSight, 4, 1, 1), (HeavyStock, 4, 1, 1), (HuntingScope, 4, 1, 1), (LongSuppressor, 4, 1, 1), (MatchTrigger, 4, 1, 1),
     ] },
     Stall { who: 11, line: "Armour, rigs and helmets", has: &[
         (ChestRig, 1, 1, 2), (SteelHelmet, 1, 1, 2), (SoftVest, 1, 1, 2), (MilitiaRig, 1, 1, 1),
@@ -77,10 +83,10 @@ pub const STALLS: &[Stall] = &[
         (RaidPack, 4, 1, 1), (GasCylinder, 4, 1, 1),
     ] },
     Stall { who: ROWAN, line: "Daft tasks, rare rifles", has: &[
-        (Ammo303, 1, 10, 4), (FieldGlasses, 1, 1, 1),
-        (No4, 2, 1, 1), (No4Mag, 2, 1, 4),
-        (NightGoggles, 3, 1, 1), (LongScope, 3, 1, 1), (Ammo9x39, 3, 20, 4), (VssMag10, 3, 1, 4),
-        (Vss, 4, 1, 1), (VssMag20, 4, 1, 2),
+        (Ammo303, 1, 10, 4), (FieldGlasses, 1, 1, 1), (Mosin, 1, 1, 1), (Ammo54R, 1, 10, 4),
+        (No4, 2, 1, 1), (No4Mag, 2, 1, 4), (Kar98, 2, 1, 1), (Ammo792, 2, 10, 4),
+        (NightGoggles, 3, 1, 1), (LongScope, 3, 1, 1), (Ammo9x39, 3, 20, 4), (VssMag10, 3, 1, 4), (Garand, 3, 1, 1), (Ammo3006, 3, 8, 4),
+        (Vss, 4, 1, 1), (VssMag20, 4, 1, 2), (Svd, 4, 1, 1), (SvdMag, 4, 1, 4), (Sv98, 4, 1, 1), (Sv98Mag, 4, 1, 4), (Ammo54RAp, 4, 10, 2),
     ] },
 ];
 
@@ -242,7 +248,19 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, who
             list(page, "WHAT ROWAN WANTS", sub, 7, &mut |p| tasks(p, deals));
             return;
         }
+        let jobs = raids.jobs.of(who).count();
+        if raids.wants {
+            let sub = if jobs == 0 { "Nothing just now. They'll ask when they know you better.".into() } else { "They'll only take what you found in a raid yourself.".into() };
+            list(page, &format!("{} WANTS", PEOPLE[who as usize].name.to_uppercase()), sub, 7, &mut |p| {
+                press(p, "SELL TO THEM INSTEAD", Some(Press::Wants(false)));
+                for (n, o) in raids.jobs.of(who) {
+                    wanted(p, n as u8, o, raids, stash);
+                }
+            });
+            return;
+        }
         list(page, "YOUR STASH", "What you'd get for it here. They pay more for what they deal in.".into(), 7, &mut |p| {
+            press(p, &if jobs > 0 { format!("WHAT THEY WANT DONE ({jobs})") } else { "WHAT THEY WANT DONE".into() }, Some(Press::Wants(true)));
             let mut mine: Vec<_> = stash.items.iter().map(|p| &p.item).filter(|i| i.id != ItemId::Cash).map(|i| (trade::offer_for(who as usize, i, k, today), i)).collect();
             mine.sort_by_key(|(n, i)| (std::cmp::Reverse(*n), i.uid));
             if mine.is_empty() {
@@ -255,6 +273,45 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, who
                 row(p, i.id, name, note, n, Some(("SELL", (n > 0).then_some(Deal::Sell(who, i.uid)))));
             }
         });
+    });
+}
+
+/// One thing a trader wants, how far you are with it, and what it's worth to them.
+fn wanted(p: &mut ChildSpawnerCommands, n: u8, o: &On, raids: &Raids, stash: &Grid) {
+    let text = |s: String, size: f32, c: Color| (Text::new(s), fonts::regular(size), TextColor(c));
+    let edge = if o.ready() { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.2) };
+    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(6), padding: UiRect::all(px(14)), border: UiRect::left(px(3)), margin: UiRect::bottom(px(8)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)), BorderColor::all(edge))).with_children(|c| {
+        c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
+            r.spawn((Text::new(o.job.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(1.5), TextColor(if o.over { DIM } else { INK })));
+            if o.over {
+                r.spawn(text("Done".into(), 13.0, DIM));
+            } else if let Some(u) = o.until {
+                r.spawn((Until(u, "For another "), Text::default(), fonts::regular(13.0), TextColor(DIM)));
+            }
+        });
+        if o.over {
+            return;
+        }
+        if !o.job.says.is_empty() {
+            c.spawn(text(format!("\"{}\"", o.job.says), 14.0, DIM));
+        }
+        for (g, (goal, got)) in o.job.goals.iter().zip(&o.got).enumerate() {
+            c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(10), ..default() }).with_children(|r| {
+                let all = *got >= goal.of();
+                r.spawn((text(goal.says(), 15.0, if all { DIM } else { INK }), Node { flex_shrink: 1.0, ..default() }));
+                r.spawn(Node { align_items: AlignItems::Center, column_gap: px(10), flex_shrink: 0.0, ..default() }).with_children(|r| {
+                    r.spawn(text(format!("{got} of {}", goal.of()), 14.0, if all { ACCENT } else { DIM }));
+                    if let (Goal::Hand(..), false) = (goal, all) {
+                        press(r, "HAND OVER", (!Jobs::could(goal, stash, &raids.found).is_empty()).then_some(Press::Job(Do::Hand(n, g as u8))));
+                    }
+                });
+            });
+        }
+        let gift: String = o.job.gift.iter().map(|(id, n)| if *n > 1 { format!(", {} x{n}", id.def().name) } else { format!(", {}", id.def().name) }).collect();
+        c.spawn(text(format!("{} notes, {} experience{gift}", o.job.notes, o.job.xp), 14.0, ACCENT));
+        if o.ready() {
+            press(c, "COLLECT", Some(Press::Job(Do::Collect(n))));
+        }
     });
 }
 
@@ -283,5 +340,23 @@ fn tasks(p: &mut ChildSpawnerCommands, deals: &Dealings) {
             r.spawn(text(t.name.into(), 15.0, if over { INK } else { DIM.with_alpha(0.35) }));
             r.spawn(text(if over { "Done".into() } else { "Not yet".into() }, 13.0, DIM));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_gun_they_sell_can_be_fed_and_nothings_there_twice() {
+        let all: Vec<ItemId> = STALLS.iter().flat_map(|s| s.has.iter().map(|h| h.0)).collect();
+        let hungry: Vec<ItemId> = all.iter().copied().filter(|g| g.magazine().is_some_and(|(_, round)| !all.contains(&round))).collect();
+        assert!(hungry.is_empty(), "nobody sells rounds for {hungry:?}");
+        for s in STALLS {
+            for (n, h) in s.has.iter().enumerate() {
+                assert!(s.has[..n].iter().all(|b| b.0 != h.0), "{:?}", h.0);
+                assert!(h.0.value() > 0 && (1..=4).contains(&h.1) && h.2 <= h.0.def().stack && h.3 > 0, "{:?}", h.0);
+            }
+        }
     }
 }

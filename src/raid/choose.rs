@@ -32,7 +32,12 @@ pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
         Pick::Map(m) => raids.choosing = Some((m, is)),
         Pick::Go(is) => {
             raids.choosing = Some((map, is));
-            super::enter(line, raids, map, is);
+            // (Nothing on a scav's yours to insure.)
+            if is == As::Yourself {
+                raids.page = Some(super::after_page::Page::Insure(map, is));
+            } else {
+                super::enter(line, raids, map, is);
+            }
         }
         Pick::Stay => {
             raids.waiting = false;
@@ -97,6 +102,10 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, _): (u8, As), 
                 big_button(p, "NEVER MIND", Btn::Raid(Pick::Stay));
             } else {
                 big_button(p, "GO IN", Btn::Raid(Pick::Go(As::Yourself)));
+                let c = raids.cond.at(raids.now(), &raids.hide.at(raids.now()).good());
+                if !c.well() {
+                    p.spawn(small(format!("You're hurt: {:.0}% of what you should be. You'll go in like that.", c.whole() * 100.0), ACCENT));
+                }
                 let wait = raids.scav_at.saturating_sub(raids.now());
                 if wait == 0 {
                     big_button(p, "GO IN AS A SCAV", Btn::Raid(Pick::Go(As::Scav)));

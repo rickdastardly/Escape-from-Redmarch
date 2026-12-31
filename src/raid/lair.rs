@@ -8,7 +8,7 @@
 use super::{Raids, hideout::*};
 use crate::{
     Interact, Interactable, Looting, Notify, UiMode,
-    building::{BuildAssets, Lamplight, Make, Piece},
+    building::{BuildAssets, Make, Piece},
     campworks::{self, Works},
     carpentry::Stuff,
     computers::Rig,
@@ -73,6 +73,8 @@ struct Target {
 /// The parts of it that are up, and what they were built from.
 #[derive(Resource, Default)]
 struct Up {
+    /// Frames left of your eyes getting used to it at once: the light takes a couple to catch up.
+    blink: u8,
     all: Vec<Entity>,
     of: Option<Look>,
     /// Where you were standing, which way you faced, and what time it was.
@@ -134,10 +136,24 @@ fn stand(s: Spot) -> (Vec3, f32) {
 /// Where you come in: a step inside the door, facing the room.
 const DOORSTEP: Vec3 = Vec3::new(0.0, 0.05, 3.6);
 
+/// One of the lights in here, and how bright it is next to a lantern.
+#[derive(Component)]
+struct Bulb(f32);
+
+/// They're as bright as they need to be for how far open your eyes are. A flame's never quite still.
+fn shine(eye: Res<ExposureState>, time: Res<Time>, mut all: Query<(&Bulb, &mut PointLight, &Transform)>) {
+    let k = 3400.0 * 2f32.powf(eye.ev100 - 4.6).clamp(0.35, 26.0);
+    for (b, mut l, tr) in &mut all {
+        let t = time.elapsed_secs() * 7.0 + tr.translation.x * 7.3;
+        let flame = if l.color == WARM { 0.94 + 0.04 * t.sin() + 0.02 * (t * 2.7).sin() } else { 1.0 };
+        l.intensity = k * b.0 * flame;
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Up>().add_systems(
         Update,
-        (tend.after(crate::menu::MenuSet), (touched, for_nothing, moving, scored).run_if(|r: Res<Raids>| r.walking)).run_if(super::online),
+        (tend.after(crate::menu::MenuSet), (touched, for_nothing, moving, scored, shine).run_if(|r: Res<Raids>| r.walking)).run_if(super::online),
     );
 }
 
@@ -156,6 +172,9 @@ fn tend(
         return;
     };
     let Ok((mut p, mut tr)) = you.single_mut() else { return };
+    if up.blink > 0 {
+        (up.blink, eye.snap) = (up.blink - 1, true);
+    }
     // Escape's the way out, as well as the door.
     if raids.walking && menu.screen == Screen::Paused {
         raids.walking = false;
@@ -168,7 +187,8 @@ fn tend(
         if let Some((at, yaw, t)) = up.from.take() {
             // (Going into a raid, where you are is up to that.)
             if !raids.inside {
-                (tr.translation, p.yaw, clock.t, eye.snap) = (at, yaw, t, true);
+                (tr.translation, p.yaw, clock.t, eye.snap, eye.thinned) = (at, yaw, t, true, 0.0);
+                up.blink = 4;
                 p.vel = Vec3::ZERO;
             }
             up.of = None;
@@ -191,8 +211,10 @@ fn tend(
     if up.from.is_none() {
         up.from = Some((tr.translation, p.yaw, clock.t));
         (tr.translation, p.yaw, p.pitch, p.vel) = (AT + DOORSTEP, 0.0, 0.0, Vec3::ZERO);
-        eye.snap = true;
+        (eye.snap, up.blink) = (true, 4);
     }
+    // (There's no weather in here.)
+    eye.thinned = 0.9;
     clock.t = HOUR_IN_HERE;
     // Shutting the page puts you back where you were standing.
     if menu.screen == Screen::Online && raids.looking.is_none() && raids.at.is_none() {
@@ -291,11 +313,15 @@ struct Fit<'a> {
     dice: StdRng,
     /// Lights: where, how strong (1 is a lantern), what colour, and whether it wavers.
     lights: Vec<(Vec3, f32, Color)>,
+    /// Painted ones: a wall's mesh has no room for colours of its own.
+    painted: Vec<Painted>,
 }
 
 const WARM: Color = Color::srgb(1.0, 0.72, 0.42);
 const BULB: Color = Color::srgb(1.0, 0.84, 0.62);
 const TUBE: Color = Color::srgb(0.93, 0.97, 1.0);
+
+type Painted = (Mesh, Transform, Handle<StandardMaterial>);
 
 impl Fit<'_> {
     fn kit(&self) -> &Kit {
@@ -312,7 +338,12 @@ impl Fit<'_> {
         let p = AT + at;
         for (stuff, mesh) in crate::carpentry::shape(piece, Make::Wood, 0.0).into_iter().chain(crate::homestead::scanned(piece)) {
             let mat: Handle<StandardMaterial> = self.works.of(stuff);
-            self.b.piece(&mesh, Transform::from_translation(p).with_rotation(rot), mat, !matches!(stuff, Stuff::Glow | Stuff::Water));
+            let at = Transform::from_translation(p).with_rotation(rot);
+            if mesh.contains_attribute(Mesh::ATTRIBUTE_COLOR) {
+                self.painted.push((mesh, at, mat));
+                continue;
+            }
+            self.b.piece(&mesh, at, mat, !matches!(stuff, Stuff::Glow | Stuff::Water));
         }
         for (c, half) in crate::carpentry::boxes(piece, 0.0) {
             self.b.solid(p + rot * c, half, yaw);
@@ -355,18 +386,18 @@ impl Fit<'_> {
 }
 
 fn raise(commands: &mut Commands, kit: &Kit, works: &BuildAssets, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>, colliders: &mut Colliders, look: &Look) -> Vec<Entity> {
-    let (b, lights) = lay_out(kit, works, look);
+    let (b, lights, painted) = lay_out(kit, works, look);
     let mut all = b.out.raise(commands, meshes, colliders, kit, None, &|_, _, _, _| None);
+    for (mesh, at, mat) in painted {
+        all.push(commands.spawn((Name::new("Hideout piece"), Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), at)).id());
+    }
     // Nothing in here's for searching: what there is to use says so itself.
     for e in &all {
         commands.entity(*e).remove::<(Interactable, LootBox)>();
     }
     for (at, k, color) in &lights {
         let light = PointLight { color: *color, intensity: 0.0, range: 11.0, radius: 0.06, shadow_maps_enabled: false, ..default() };
-        // (Each is as bright as a lantern, so one that's more than that is a few in the same place.)
-        for n in 0..k.round().max(1.0) as u32 {
-            all.push(commands.spawn((Name::new("Hideout light"), Lamplight { lit: true, walls: false }, light, Transform::from_translation(AT + *at + Vec3::X * 0.02 * n as f32))).id());
-        }
+        all.push(commands.spawn((Name::new("Hideout light"), Bulb(*k), light, Transform::from_translation(AT + *at))).id());
     }
     // What comes off the walls: more of it the better it's lit.
     let lit = lit(look);
@@ -376,7 +407,7 @@ fn raise(commands: &mut Commands, kit: &Kit, works: &BuildAssets, meshes: &mut A
                 .spawn((
                     Name::new("Room light"),
                     LightProbe { falloff: Vec3::splat(0.04) },
-                    EnvironmentMapLight { diffuse_map: kit.indoor.clone(), specular_map: kit.indoor.clone(), intensity: [5.0, 9.0, 26.0, 52.0][lit as usize], ..default() },
+                    EnvironmentMapLight { diffuse_map: kit.indoor.clone(), specular_map: kit.indoor.clone(), intensity: [2.0, 3.0, 6.0, 8.0][lit as usize], ..default() },
                     Transform::from_translation(AT + c).with_scale(half * 2.0 + Vec3::splat(0.2)),
                 ))
                 .id(),
@@ -448,12 +479,12 @@ fn rooms(look: &Look) -> Vec<(Vec3, Vec3)> {
 }
 
 /// Everything that doesn't move, and where the light comes from.
-fn lay_out<'a>(kit: &'a Kit, works: &'a BuildAssets, look: &Look) -> (Builder<'a>, Vec<(Vec3, f32, Color)>) {
+fn lay_out<'a>(kit: &'a Kit, works: &'a BuildAssets, look: &Look) -> (Builder<'a>, Vec<(Vec3, f32, Color)>, Vec<Painted>) {
     let mut b = Builder::new(kit, AT, false);
     b.inside = true;
     b.floor(crate::ground::Ground::Concrete);
     let o = town::Spot { rot: Quat::IDENTITY, origin: AT, yaw: 0.0 };
-    let mut f = Fit { b, o, works, j: default(), pc: default(), dice: StdRng::seed_from_u64(0x4ede), lights: Vec::new() };
+    let mut f = Fit { b, o, works, j: default(), pc: default(), dice: StdRng::seed_from_u64(0x4ede), lights: Vec::new(), painted: Vec::new() };
     let lv = |s: Spot| look.level(s);
     shell(&mut f, look);
     for s in Spot::ALL {
@@ -467,7 +498,7 @@ fn lay_out<'a>(kit: &'a Kit, works: &'a BuildAssets, look: &Look) -> (Builder<'a
         let mat = kit.computers.clone();
         f.b.piece(&pc.mesh(), base, mat, true);
     }
-    (f.b, f.lights)
+    (f.b, f.lights, f.painted)
 }
 
 /// Floor, walls and ceiling, with a way through to whatever's been opened up.
@@ -559,7 +590,7 @@ fn lighting(f: &mut Fit, look: &Look) {
                 let on_floor = matches!((x, look.level(Spot::Workbench), look.level(Spot::Laboratory)), (-0.35, 0, _) | (-7.6, _, 0)) || x > 0.0;
                 let y = if on_floor { 0.0 } else { y };
                 f.b.candle(AT + Vec3::new(x, y, z), 0.028, 0.13);
-                f.lights.push((Vec3::new(x, y + 0.3, z), 1.0, WARM));
+                f.lights.push((Vec3::new(x, y + 0.3, z), 0.45, WARM));
             }
             // (They'd give one light from the middle of them all, and they aren't near each other.)
             f.b.out.candles.clear();
@@ -578,14 +609,14 @@ fn lighting(f: &mut Fit, look: &Look) {
         }
     }
     if on >= 2 {
-        let (k, c) = if on == 2 { (2.0, BULB) } else { (3.0, TUBE) };
+        let (k, c) = if on == 2 { (1.0, BULB) } else { (1.25, TUBE) };
         for p in spots {
             f.lights.push((p - Vec3::Y * 0.85, k, c));
         }
     } else if l != 1 {
         // A lantern on the floor's better than nothing.
         f.piece(Piece::Lantern, Vec3::new(1.2, 0.0, 1.9), 0.4);
-        f.lights.push((Vec3::new(1.2, 2.0, 1.9), 2.0, WARM));
+        f.lights.push((Vec3::new(1.2, 1.1, 1.9), 0.9, WARM));
     }
     let long = LONG[look.level(Spot::Range) as usize];
     let mut x = 3.0;
@@ -593,7 +624,7 @@ fn lighting(f: &mut Fit, look: &Look) {
         let at = Vec3::new(W + x, 2.45, (LANE.0 + LANE.1) * 0.5);
         f.bit("tube_light", at + Vec3::Y * 0.12, 0.0);
         if on >= 2 || x < 4.0 {
-            f.lights.push((at - Vec3::Y * 0.2, 1.0, if on >= 2 { TUBE } else { WARM }));
+            f.lights.push((at - Vec3::Y * 0.2, 0.6, if on >= 2 { TUBE } else { WARM }));
         }
         x += 8.0;
     }
@@ -716,7 +747,7 @@ fn put_up(f: &mut Fit, s: Spot, level: u8, look: &Look) {
             let mouth = c + turn * Vec3::new(0.0, 0.42, 0.315);
             let ember = lm::plain(&kit.flame);
             f.b.slab(AT + mouth, Vec3::new(0.2, 0.09, 0.02), yaw, ember.0, 1.0, false);
-            f.lights.push((mouth + turn * Vec3::Z * 0.3, 1.0, Color::srgb(1.0, 0.45, 0.16)));
+            f.lights.push((mouth + turn * Vec3::Z * 0.3, 0.4, Color::srgb(1.0, 0.45, 0.16)));
             f.bar([c.x, 0.95, c.z], [c.x, H, c.z], 0.13, &black);
             f.bx(arr(on(0.0, 0.03, 0.62)), [1.2, 0.05, 1.2], &sheet, false);
             if level >= 2 {
@@ -811,7 +842,7 @@ fn put_up(f: &mut Fit, s: Spot, level: u8, look: &Look) {
             if level >= 3 {
                 f.piece(Piece::Radio, at + Vec3::new(-1.7, 0.0, -1.1), 0.3);
                 f.j.put(at + Vec3::new(1.55, 0.0, -1.1), 0.0).lamp();
-                f.lights.push((at + Vec3::new(1.55, 1.7, -0.9), 1.0, BULB));
+                f.lights.push((at + Vec3::new(1.55, 1.7, -0.9), 0.35, BULB));
             }
         }
         Spot::Workbench if level > 0 => {
@@ -823,7 +854,7 @@ fn put_up(f: &mut Fit, s: Spot, level: u8, look: &Look) {
             }
             if level >= 3 {
                 f.bit("wall_lamp", on(0.0, 2.05, 0.0), yaw);
-                f.lights.push((on(0.0, 1.75, 0.45), 1.0, BULB));
+                f.lights.push((on(0.0, 1.75, 0.45), 0.4, BULB));
                 f.bit("gas", on(-0.95, 0.0, 0.85), yaw);
                 f.bit("weapon_crate", on(0.1, 0.02, 1.35), yaw + 0.03);
                 f.solid(on(0.1, 0.28, 1.35), Vec3::new(0.6, 0.28, 0.31), yaw);
@@ -959,7 +990,7 @@ fn put_up(f: &mut Fit, s: Spot, level: u8, look: &Look) {
                 }
             }
             f.b.out.candles.clear();
-            f.lights.push((at + Vec3::Y * 0.6, 1.0, WARM));
+            f.lights.push((at + Vec3::Y * 0.6, 0.4, WARM));
             f.b.emblem(AT + Vec3::new(at.x, 1.6, BACK + 0.03), Quat::IDENTITY, 1.5);
             f.b.emblem(AT + Vec3::new(at.x, 0.008, at.z), Quat::from_rotation_x(-FRAC_PI_2), 1.2);
         }

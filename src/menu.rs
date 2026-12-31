@@ -145,6 +145,8 @@ pub(crate) enum Btn {
     Stash,
     Offline,
     Hide(crate::raid::hideout_page::Press),
+    /// Between raids: how it went, how you are, insurance.
+    Between(crate::raid::after_page::Tap),
     Raid(crate::raid::Pick),
     Back,
     Tab(u8),
@@ -457,6 +459,10 @@ fn buttons(
             }
             Btn::Hide(p) => {
                 crate::raid::hideout_page::pressed(p, line.as_deref(), &mut raids, &mut scrolls);
+                menu.dirty = true;
+            }
+            Btn::Between(t) => {
+                crate::raid::after_page::pressed(t, line.as_deref(), &mut raids);
                 menu.dirty = true;
             }
             Btn::Offline => {
@@ -867,6 +873,12 @@ pub(crate) fn place_name(at: Vec2) -> String {
 fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
     use crate::raid::Link;
     let up = raids.link == Link::Up && !raids.name.is_empty();
+    if let (true, Some(on)) = (up, raids.page) {
+        return crate::raid::after_page::page(root, raids, inv, on, scrolls.0[5]);
+    }
+    if up && raids.stand.up {
+        return crate::raid::flea_page::page(root, raids, inv, scrolls.0[5]);
+    }
     if let (true, Some(pick)) = (up, raids.choosing) {
         return crate::raid::choose_page(root, raids, pick, sheets, materials);
     }
@@ -884,8 +896,8 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
     .with_children(|p| {
         p.spawn((Text::new("ONLINE"), fonts::title(72.0), LetterSpacing::Px(6.0), TextColor(INK)));
         let how = match &raids.link {
-            Link::Up if up && raids.tally[0] == 0 => format!("{}   No raids yet", raids.name),
-            Link::Up if up => format!("{}   Raids {}   Got out {}   Kills {}", raids.name, raids.tally[0], raids.tally[1], raids.tally[2]),
+            Link::Up if up && raids.tally[0] == 0 => format!("{}   Level {}   No raids yet", raids.name, crate::raid::after::level(raids.xp).0),
+            Link::Up if up => format!("{}   Level {}   Raids {}   Got out {}   Kills {}", raids.name, crate::raid::after::level(raids.xp).0, raids.tally[0], raids.tally[1], raids.tally[2]),
             Link::Down(why) => why.clone(),
             _ => "Getting through to the server...".into(),
         };
@@ -897,6 +909,12 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
             big_button(p, "STASH AND GEAR", Btn::Stash);
             big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout_page::Press::Open));
             big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout_page::Press::Trade));
+            big_button(p, "MARKET", Btn::Hide(crate::raid::hideout_page::Press::Flea(crate::raid::flea_page::Tap::Open)));
+            use crate::raid::after_page::{Page, Tap};
+            big_button(p, "HEALTH", Btn::Between(Tap::Open(Page::Health)));
+            if raids.parcels() > 0 {
+                big_button(p, "PARCELS", Btn::Between(Tap::Open(Page::Parcels)));
+            }
         }
         if up && raids.owed() {
             p.spawn(small("Rowan owes you for a task.".into(), ACCENT));

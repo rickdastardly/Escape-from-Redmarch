@@ -316,46 +316,46 @@ pub const CRAFTS: &[Craft] = &[
     make(Spot::Workbench, 2, (Ammo762, 60), &[(MetalParts, 12), (Gunpowder, 1)], 50 * MIN),
     make(Spot::Workbench, 2, (Ammo545, 60), &[(MetalParts, 12), (Gunpowder, 1)], 50 * MIN),
     make(Spot::Workbench, 2, (Ammo556, 60), &[(MetalParts, 12), (Gunpowder, 1)], 50 * MIN),
-    make(Spot::Workbench, 2, (Ammo12gSlug, 15), &[(MetalParts, 10), (Gunpowder, 1)], 50 * MIN),
+    make(Spot::Workbench, 2, (Ammo12gSlug, 30), &[(MetalParts, 10), (Gunpowder, 1)], 50 * MIN),
     make(Spot::Workbench, 2, (MuzzleBrake, 1), &[(MetalParts, 8), (FileSet, 1)], HOUR),
     make(Spot::Workbench, 2, (Mag545x45, 1), &[(MetalParts, 6), (SpringSet, 1)], HOUR),
     make(Spot::Workbench, 2, (Mag762x45, 1), &[(MetalParts, 6), (SpringSet, 1)], HOUR),
     make(Spot::Workbench, 2, (CleaningKit, 1), &[(GunOil, 1), (Cloth, 4), (MetalParts, 3)], 40 * MIN),
-    make(Spot::Workbench, 2, (CopperWire, 2), &[(ElectricMotor, 1)], HOUR),
-    make(Spot::Workbench, 2, (SoftVest, 1), &[(Cloth, 12), (AramidCloth, 1)], 2 * HOUR),
-    make(Spot::Workbench, 2, (FragGrenade, 2), &[(MetalParts, 8), (Gunpowder, 2)], 2 * HOUR),
-    make(Spot::Workbench, 3, (Ammo762Ap, 40), &[(MetalParts, 24), (Gunpowder, 2), (AngleGrinder, 1)], 3 * HOUR),
-    make(Spot::Workbench, 3, (Ammo545Ap, 40), &[(MetalParts, 24), (Gunpowder, 2), (HandDrill, 1)], 3 * HOUR),
-    make(Spot::Workbench, 3, (Ammo556Ap, 40), &[(MetalParts, 24), (Gunpowder, 2), (HandDrill, 1)], 3 * HOUR),
+    make(Spot::Workbench, 2, (CopperWire, 5), &[(ElectricMotor, 1)], HOUR),
+    make(Spot::Workbench, 2, (SoftVest, 1), &[(Cloth, 30)], 2 * HOUR),
+    make(Spot::Workbench, 2, (FragGrenade, 2), &[(MetalParts, 8), (Gunpowder, 1)], 2 * HOUR),
+    make(Spot::Workbench, 3, (Ammo762Ap, 60), &[(MetalParts, 24), (Gunpowder, 2), (AngleGrinder, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (Ammo545Ap, 60), &[(MetalParts, 24), (Gunpowder, 2), (HandDrill, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (Ammo556Ap, 60), &[(MetalParts, 24), (Gunpowder, 2), (HandDrill, 1)], 3 * HOUR),
     make(Spot::Workbench, 3, (RedDot, 1), &[(CircuitBoard, 1), (Batteries, 1), (MetalParts, 6)], 2 * HOUR),
     make(Spot::Workbench, 3, (NightGoggles, 1), &[(ImageTube, 1), (Batteries, 2), (CircuitBoard, 1)], 5 * HOUR),
     make(Spot::Workbench, 3, (Suppressor762, 1), &[(SteelPipe, 1), (MetalParts, 12), (WeldingRods, 1)], 4 * HOUR),
     make(Spot::Workbench, 3, (Suppressor545, 1), &[(SteelPipe, 1), (MetalParts, 12), (WeldingRods, 1)], 4 * HOUR),
-    make(Spot::Workbench, 3, (MilitiaCarrier, 1), &[(Cloth, 14), (MetalParts, 30), (AramidCloth, 1)], 6 * HOUR),
+    make(Spot::Workbench, 3, (MilitiaCarrier, 1), &[(Cloth, 14), (MetalParts, 10), (AramidCloth, 1)], 6 * HOUR),
     make(Spot::Workbench, 3, (GraphicsCard, 1), &[(CircuitBoard, 4), (Processor, 1), (CoolingFan, 2), (MemorySticks, 1)], 12 * HOUR),
-    make(Spot::Laboratory, 1, (Bandage, 4), &[(Cloth, 2)], 5 * MIN),
+    make(Spot::Laboratory, 1, (Bandage, 3), &[(Cloth, 3)], 5 * MIN),
     make(Spot::Laboratory, 1, (Tourniquet, 2), &[(Cloth, 2), (MetalParts, 1)], 10 * MIN),
-    make(Spot::Laboratory, 1, (Splint, 2), &[(Wood, 4), (Cloth, 2)], 10 * MIN),
+    make(Spot::Laboratory, 1, (Splint, 1), &[(Wood, 4), (Cloth, 2)], 10 * MIN),
     make(Spot::Laboratory, 1, (Painkillers, 1), &[(Fiber, 12), (Water, 1)], 20 * MIN),
     make(Spot::Laboratory, 2, (ClottingGauze, 3), &[(Bandage, 3), (Peroxide, 1)], 30 * MIN),
     make(Spot::Laboratory, 2, (Medkit, 2), &[(Bandage, 4), (Painkillers, 1), (SurgicalSpirit, 1)], HOUR),
     make(Spot::Laboratory, 2, (SalineDrip, 2), &[(SalineBottle, 1), (Syringes, 1), (Hose, 1)], HOUR),
     make(Spot::Laboratory, 2, (SurgicalKit, 1), &[(Scissors, 1), (Bandage, 2), (Soap, 1), (SewingKit, 1)], 90 * MIN),
     make(Spot::Laboratory, 3, (Adrenaline, 2), &[(Syringes, 2), (Reagent, 1), (Vitamins, 1)], 2 * HOUR),
-    make(Spot::Laboratory, 3, (ClotPen, 1), &[(ClottingGauze, 2), (Adrenaline, 1), (Reagent, 1)], 3 * HOUR),
-    make(Spot::Laboratory, 3, (CourserPen, 1), &[(Adrenaline, 1), (EnergyDrink, 2), (TestTubes, 1)], 3 * HOUR),
-    make(Spot::Laboratory, 3, (OxPen, 1), &[(Adrenaline, 1), (Vitamins, 1), (TestTubes, 1)], 3 * HOUR),
-    make(Spot::Laboratory, 3, (MendPen, 1), &[(Medkit, 1), (Adrenaline, 1), (BloodPlasma, 1)], 4 * HOUR),
+    make(Spot::Laboratory, 3, (ClotPen, 2), &[(ClottingGauze, 2), (Adrenaline, 1), (Reagent, 1)], 3 * HOUR),
+    make(Spot::Laboratory, 3, (CourserPen, 2), &[(Adrenaline, 1), (EnergyDrink, 2), (TestTubes, 1)], 3 * HOUR),
+    make(Spot::Laboratory, 3, (OxPen, 2), &[(Adrenaline, 1), (Vitamins, 1), (TestTubes, 1)], 3 * HOUR),
+    make(Spot::Laboratory, 3, (MendPen, 2), &[(Medkit, 1), (Adrenaline, 1), (BloodPlasma, 1)], 4 * HOUR),
     make(Spot::Kitchen, 1, (HotStew, 2), &[(CannedStew, 2), (Wood, 2)], 5 * MIN),
     make(Spot::Kitchen, 1, (PineTea, 1), &[(Fiber, 4), (Water, 1), (Wood, 1)], 5 * MIN),
-    make(Spot::Kitchen, 2, (Potatoes, 4), &[(SeedPacket, 1), (Water, 1)], 4 * HOUR),
+    make(Spot::Kitchen, 2, (Potatoes, 8), &[(SeedPacket, 1), (Water, 1)], 4 * HOUR),
     make(Spot::Kitchen, 2, (Cabbage, 3), &[(SeedPacket, 1), (Water, 1)], 3 * HOUR),
     make(Spot::Kitchen, 2, (Crackers, 3), &[(Potatoes, 2), (Salt, 1)], 30 * MIN),
     make(Spot::Kitchen, 2, (TomatoSoup, 3), &[(Cabbage, 1), (Beetroot, 1), (Salt, 1)], HOUR),
     make(Spot::Kitchen, 2, (Sugar, 1), &[(Beetroot, 3), (Wood, 4)], 2 * HOUR),
     make(Spot::Kitchen, 3, (Jerky, 3), &[(SausageRing, 1), (Salt, 1)], 3 * HOUR),
     make(Spot::Kitchen, 3, (RationPack, 2), &[(CannedStew, 2), (Crackers, 2), (Chocolate, 1)], 2 * HOUR),
-    make(Spot::Kitchen, 3, (EnergyDrink, 3), &[(CoffeeTin, 1), (Sugar, 1), (Water, 2)], 90 * MIN),
+    make(Spot::Kitchen, 3, (EnergyDrink, 5), &[(CoffeeTin, 1), (Sugar, 1), (Water, 2)], 90 * MIN),
     make(Spot::Wash, 1, (Cloth, 4), &[(Fiber, 10)], 10 * MIN),
     make(Spot::Wash, 1, (SlingBag, 1), &[(Cloth, 5), (Fiber, 3)], 20 * MIN),
     make(Spot::Wash, 1, (Satchel, 1), &[(Cloth, 7), (Fiber, 4)], 30 * MIN),
@@ -368,9 +368,9 @@ pub const CRAFTS: &[Craft] = &[
     make(Spot::Wash, 3, (BeltKit, 1), &[(Cloth, 14), (Canvas, 1), (MetalParts, 4)], 2 * HOUR),
     make(Spot::Wash, 3, (RaidPack, 1), &[(Cloth, 18), (Canvas, 1), (MetalParts, 8)], 3 * HOUR),
     make(Spot::Wash, 3, (PlateCarrier, 1), &[(Canvas, 1), (AramidCloth, 2), (MetalParts, 30)], 6 * HOUR),
-    make(Spot::Intel, 2, (IntelFolder, 1), &[(GreyFolder, 1), (WritingPaper, 1), (HandPhone, 1)], 4 * HOUR),
+    make(Spot::Intel, 2, (IntelFolder, 1), &[(HardDrive, 1), (WritingPaper, 1), (HandPhone, 1)], 4 * HOUR),
     make(Spot::Intel, 2, (FlashDrive, 2), &[(HardDrive, 1), (Screwdriver, 1)], 3 * HOUR),
-    make(Spot::Intel, 3, (SealedOrders, 1), &[(IntelFolder, 2), (RubberStamp, 1)], 8 * HOUR),
+    make(Spot::Intel, 3, (SealedOrders, 1), &[(IntelFolder, 1), (RubberStamp, 1)], 8 * HOUR),
     make(Spot::Intel, 3, (SatPhone, 1), &[(HandPhone, 2), (SignalCable, 1), (CircuitBoard, 1), (LithiumCell, 1)], 8 * HOUR),
     make(Spot::Still, 1, (Moonshine, 1), &[(Sugar, 2), (Potatoes, 4), (Water, 1)], 3 * HOUR),
 ];
@@ -387,8 +387,8 @@ pub const ERRANDS: [Errand; 5] = [
     Errand { pay: (Cash, 250), secs: 2 * HOUR + 30 * MIN, worth: (80, 500), says: "Somebody's nephew" },
     Errand { pay: (Cash, 1500), secs: 7 * HOUR, worth: (700, 2600), says: "Somebody who's done it before" },
     Errand { pay: (Cash, 9500), secs: 16 * HOUR, worth: (6000, 14500), says: "The best there is" },
-    Errand { pay: (Moonshine, 1), secs: 12 * HOUR, worth: (1200, 5000), says: "Four of them, singing" },
-    Errand { pay: (IntelFolder, 1), secs: 14 * HOUR, worth: (1500, 6000), says: "Somebody who knows where to look" },
+    Errand { pay: (Moonshine, 1), secs: 12 * HOUR, worth: (500, 3000), says: "Four of them, singing" },
+    Errand { pay: (IntelFolder, 1), secs: 14 * HOUR, worth: (700, 3600), says: "Somebody who knows where to look" },
 ];
 /// How many things can be left in the circle, and the least they can be worth.
 pub const GIFTS: usize = 5;
@@ -566,11 +566,17 @@ impl Hideout {
             let next = self.rising.iter().map(|r| r.1).min().filter(|t| *t < now).unwrap_or(now).max(self.since);
             self.pass((next - self.since).min(u32::MAX as u64 / 8) as u32);
             self.since = next;
-            for (s, _) in self.rising.extract_if(.., |r| r.1 <= next).collect::<Vec<_>>() {
-                let l = self.level(s) + 1;
-                self.up.retain(|u| u.0 != s);
-                self.up.push((s, l));
-            }
+            self.finish(next);
+        }
+        self.finish(now);
+    }
+
+    /// What's done going up by then is up.
+    fn finish(&mut self, now: u64) {
+        for (s, _) in self.rising.extract_if(.., |r| r.1 <= now).collect::<Vec<_>>() {
+            let l = self.level(s) + 1;
+            self.up.retain(|u| u.0 != s);
+            self.up.push((s, l));
         }
     }
 
@@ -835,11 +841,14 @@ mod tests {
     /// Nothing asks for more of something than can be found, or makes what isn't worth the making.
     #[test]
     fn what_it_makes_is_worth_the_trouble() {
+        let mut bad = Vec::new();
         for c in CRAFTS {
             let (cost, worth) = (c.needs.iter().map(|(i, n)| i.value() * *n as u32).sum::<u32>(), c.out.0.value() * c.out.1 as u32);
-            println!("{:?} {:?} costs {cost} worth {worth}", c.at, c.out);
-            assert!(worth * 3 >= cost * 2 && worth <= cost.max(8) * 6, "{:?}: {cost} for {worth}", c.out);
+            if worth * 3 < cost * 2 || worth > cost.max(8) * 6 {
+                bad.push(format!("{:?}: {cost} for {worth}", c.out));
+            }
         }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     #[test]

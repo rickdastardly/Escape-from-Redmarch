@@ -27,6 +27,11 @@ pub enum Press {
     Trade,
     Stall(u8),
     Deal(Deal),
+    Between(super::after_page::Tap),
+    Flea(super::flea_page::Tap),
+    /// Show what the trader wants, or your stash. Something about one of those.
+    Wants(bool),
+    Job(super::jobs::Do),
 }
 
 /// A go in the gym. The mark runs along the bar and back, faster each time, and you push while
@@ -64,11 +69,16 @@ pub struct Mark;
 
 /// Text that counts down to a time on the server's clock.
 #[derive(Component)]
-pub struct Until(u64, &'static str);
+pub struct Until(pub u64, pub &'static str);
 
 /// The bar beside it: when it's full, and how long that takes.
 #[derive(Component)]
 pub struct Filling(u64, u32);
+
+/// The same, for the pages next door.
+pub fn needs_line(secs: u64) -> String {
+    long(secs)
+}
 
 fn long(secs: u64) -> String {
     match secs {
@@ -115,13 +125,21 @@ pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, scrolls: &mut c
         }
         Press::Trade => raids.at = Some(raids.at.unwrap_or(STALLS[0].who)),
         Press::Stall(s) => (raids.at, scrolls.0[6], scrolls.0[7]) = (Some(s), 0.0, 0.0),
+        Press::Between(t) => super::after_page::pressed(t, line, raids),
+        Press::Flea(t) => super::flea_page::pressed(t, line, raids),
+        Press::Wants(on) => raids.wants = on,
+        Press::Job(d) => {
+            if let Some(l) = line {
+                super::ask(l, &super::Ask::Job(d));
+            }
+        }
         Press::Deal(d) => if let Some(l) = line { ask(l, &Ask::Deal(d)) },
     }
 }
 
 /// Clocks and bars, and the page again when something's ready.
 pub fn tick(time: Res<Time<Real>>, mut raids: ResMut<Raids>, mut menu: ResMut<Menu>, mut texts: Query<(&Until, &mut Text)>, mut bars: Query<(&Filling, &mut Node)>, mut mark: Query<&mut Node, (With<Mark>, Without<Filling>)>, mut had: Local<u64>) {
-    if menu.screen != Screen::Online || raids.looking.is_none() {
+    if menu.screen != Screen::Online || raids.looking.is_none() && raids.page.is_none() && !raids.stand.up {
         return;
     }
     if let Some(l) = &mut raids.lift {

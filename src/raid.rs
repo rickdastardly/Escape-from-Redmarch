@@ -30,12 +30,17 @@ use crate::{
 use bevy::{input::InputSystems, platform::collections::HashMap, prelude::*};
 use serde::{Deserialize, Serialize};
 
+pub mod after;
+pub mod after_page;
 mod choose;
 pub use choose::{Pick, page as choose_page, pressed as chose};
 pub mod errands;
+pub mod flea;
+pub mod flea_page;
 pub mod ground;
 pub mod hideout;
 pub mod hideout_page;
+pub mod jobs;
 pub mod lair;
 pub mod market;
 pub mod rules;
@@ -88,6 +93,11 @@ pub enum Ask {
     Work(hideout::Work),
     /// Something bought or sold.
     Deal(market::Deal),
+    /// About how you are, or what's insured.
+    About(after::Affair),
+    Flea(flea::Flea),
+    /// What a trader wants done.
+    Job(jobs::Do),
 }
 
 /// How a raid went for somebody.
@@ -111,6 +121,16 @@ pub struct Result {
     pub scavs: u32,
     /// What the things brought out are worth.
     pub worth: u32,
+    /// Who, and who it was that got you.
+    #[serde(default)]
+    pub killed: Vec<after::Kill>,
+    #[serde(default)]
+    pub by: Option<after::Kill>,
+    /// What you learned from it. `ran`: in and straight out again.
+    #[serde(default)]
+    pub xp: Vec<(after::For, u32)>,
+    #[serde(default)]
+    pub ran: bool,
 }
 
 /// One of your ways out: which, where, and how it is as far as you'd know.
@@ -142,7 +162,9 @@ pub struct Now {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tell {
     /// How things stand, out of a raid. `open`: whether there's a raid to be let into.
-    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, now: u64, scav: u64 },
+    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, cond: after::Condition, cover: after::Cover, xp: u32, found: Vec<u32>, jobs: jobs::Jobs, now: u64, scav: u64 },
+    /// What's on the market, of what was asked for.
+    Flea(flea::Shown),
     /// Not just now, and why.
     Wait(String),
     /// You'll go in when you can, and what that's waiting for.
@@ -234,6 +256,18 @@ pub struct Raids {
     /// What you've bought and sold, and the trader you're with.
     deals: market::Dealings,
     pub at: Option<u8>,
+    /// How you are, what's insured, what you've learned, and which of those pages is up.
+    cond: after::Condition,
+    cover: after::Cover,
+    pub xp: u32,
+    pub page: Option<after_page::Page>,
+    /// The numbers of what you've found in raids and brought out, and the market.
+    found: Vec<u32>,
+    flea: flea::Shown,
+    pub jobs: jobs::Jobs,
+    /// Looking at what a trader wants, and not at what they'd give you.
+    pub wants: bool,
+    pub stand: flea_page::Stand,
     map: u8,
     is: rules::As,
     ways: Vec<Way>,
@@ -278,7 +312,12 @@ impl Raids {
 
     /// Whether there's something to collect for one of Rowan's tasks.
     pub fn owed(&self) -> bool {
-        self.deals.owed()
+        self.deals.owed() || self.jobs.owed()
+    }
+
+    /// How many parcels there are, here or on the way.
+    pub fn parcels(&self) -> usize {
+        self.cover.parcels.len()
     }
 
     /// Whether there are raids to go on.
@@ -332,7 +371,7 @@ impl Plugin for RaidPlugin {
             return;
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
-            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick).run_if(online))
+            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, flea_page::typing).run_if(online))
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (doors, dropped, look_over).chain().run_if(online));
         ways::plugin(app);
@@ -490,7 +529,7 @@ fn hear(
             }
         };
         match t {
-            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, now, scav } => {
+            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, cond, cover, xp, found, jobs, now, scav } => {
                 reserve_uids_above(top(&mine).max(stash.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0)));
                 let held = ui.held.take();
                 drop(held);
@@ -505,7 +544,7 @@ fn hear(
                     b.grid = stash.clone();
                 }
                 raids.stash = Some(stash);
-                (raids.hide, raids.deals) = (hide, deals);
+                (raids.hide, raids.deals, raids.cond, raids.cover, raids.xp, raids.found, raids.jobs) = (hide, deals, cond, cover, xp, found, jobs);
                 raids.set_clock(now);
                 raids.scav_at = scav;
                 raids.waiting = false;
@@ -513,6 +552,10 @@ fn hear(
                     // (The line was down when it ended.)
                     leave(&mut commands, &mut raids, &mut menu, &mut mode, &mut looting, &boxes.iter().map(|b| (b.0, b.3.is_some())).collect::<Vec<_>>());
                 }
+                menu.touch();
+            }
+            Tell::Flea(f) => {
+                raids.flea = f;
                 menu.touch();
             }
             Tell::Wait(why) => {
@@ -678,6 +721,7 @@ fn hear(
                 }
                 outing.downed = r.kills + r.scavs;
                 raids.last = Some(r);
+                raids.page = Some(after_page::Page::Went(0));
                 if !raids.dead {
                     leave(&mut commands, &mut raids, &mut menu, &mut mode, &mut looting, &boxes.iter().map(|b| (b.0, b.3.is_some())).collect::<Vec<_>>());
                 }
@@ -1044,7 +1088,7 @@ mod tests {
             let s = serde_json::to_string(a).unwrap();
             assert_eq!(serde_json::to_string(&serde_json::from_str::<Ask>(&s).unwrap()).unwrap(), s);
         }
-        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), now: 7, scav: 9 };
+        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), cond: default(), cover: default(), xp: 0, found: vec![3], jobs: default(), now: 7, scav: 9 };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::to_string(&serde_json::from_str::<Tell>(&s).unwrap()).unwrap(), s);
         // Nobody can say that something is "not a number" of anything.

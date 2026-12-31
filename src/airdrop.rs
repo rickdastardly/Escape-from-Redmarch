@@ -385,7 +385,7 @@ pub struct AirdropPlugin;
 
 impl Plugin for AirdropPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drops>().add_systems(Update, (schedule, fall, smoke).chain().run_if(resource_exists::<ScavAssets>.and_then(resource_exists::<WorldAssets>)));
+        app.init_resource::<Drops>().add_systems(Update, (schedule, fall, smoke).chain().run_if((crate::raid::offline).and_then(resource_exists::<ScavAssets>).and_then(resource_exists::<WorldAssets>)));
     }
 }
 

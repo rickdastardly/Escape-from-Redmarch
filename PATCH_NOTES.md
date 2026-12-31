@@ -4,6 +4,39 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### Next build: a hideout to come home to
+
+Online's still locked while there's more to do. This is what's been added to it.
+
+**The hideout**
+
+- **A bunker you walk round.** It starts as a dark concrete room with one lamp and chalk marks on the floor. Everything you build in it turns up in it, and changes each time you make it better.
+- **25 things to build,** up to six levels each: stash, generator, workbench, laboratory, intelligence centre, water, kitchen, washroom, air, security, lighting, heating, somewhere to rest, shooting range, weapon rack, a wall to break through, gym, library, a runner, a counting room, solar panels, air filters, a still, a trophy shelf, and a circle nobody will explain.
+- **They take parts, trust and time.** What you need is found in raids. Some want other things built first, or a trader who knows you. Then you wait, from minutes to a day.
+- **Power.** The generator burns fuel while it's on. The better crafts stop when it's off, and so do the lights.
+- **Shoot in it.** The range runs to 41 metres with paper targets, moving ones at the top level. Rounds don't cost you anything in there.
+- **Sixty-odd things to make,** and a runner to send out who may come back with something better than you paid.
+
+**Between raids**
+
+- **You come out as hurt as you were in there.** It mends with time, quicker in a better hideout. Or use what's in your stash, or have Mara see to it. She doesn't charge your first few times.
+- **Insurance.** Varley's cheap and Mara's quick. If you don't come back and nobody carries it off, it's returned to you in a day or so.
+- **How it went, a page at a time.** Who you killed, with what, where it hit and from how far. Who killed you. What you learned, and your level.
+- **In and straight out again hardly counts.**
+
+**Traders**
+
+- **31 jobs from eight traders,** each leading to the next, with guns and gear for doing them. Rowan's are another matter.
+- **Three fresh ones every day** and a long one every week.
+- **They only take what you found in a raid yourself.**
+- **The new guns are in the shops,** with whoever deals in that sort of thing, and their magazines and rounds are too.
+
+**The market**
+
+- **Sell to other players, and buy from them,** from level 10. Search it, sort it, put things up at your own price. It costs a little to put something up, and a lot if the price is silly.
+
+---
+
 ### 30 Dec: forty-seven guns and proper weather, next build
 
 **A clear screen**

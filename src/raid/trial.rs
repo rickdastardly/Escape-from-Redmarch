@@ -462,7 +462,13 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
             hide.on = true;
             (hide.cards, hide.tags) = (level * 9, level * 11);
         }
-        if had.1.is_empty() || !raids.walking {
+        (raids.page, raids.at, raids.stand) = default();
+        if !had.1.is_empty() && words.get(5).is_some_and(|w| pretend(&mut raids, w)) {
+            (raids.walking, *mode) = (false, UiMode::Menu);
+            menu.go(Screen::Online);
+            menu.touch();
+            had.1 = text;
+        } else if had.1.is_empty() || !raids.walking {
             lair::walk_in(&mut raids);
         } else {
             if let Some(s) = words.get(5).and_then(|w| hideout::Spot::ALL.into_iter().find(|s| format!("{s:?}") == **w)) {
@@ -481,4 +487,65 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
             had.1 = " ".into();
         }
     }
+}
+
+/// Put one of the pages between raids up, with something made up to show on it.
+fn pretend(raids: &mut Raids, what: &str) -> bool {
+    use after::{Condition, For, Kill, Parcel};
+    use after_page::Page;
+    let now = raids.now();
+    let kill = |name: &str, scav, chief, with, part, far, at| Kill { name: name.into(), scav, chief, with, part, far, at };
+    raids.xp = 60_000;
+    raids.tally = [14, 8, 11];
+    let mut stash = Grid::new(9, 28);
+    for (id, n) in [(ItemId::Cash, 4200), (ItemId::Rifle, 1), (ItemId::GoldWatch, 1), (ItemId::Medkit, 1), (ItemId::Splint, 1), (ItemId::CannedStew, 2), (ItemId::Aks74u, 1), (ItemId::Nails, 1), (ItemId::Ammo9, 30)] {
+        stash.insert(Item::new(id, n));
+    }
+    raids.found = stash.items.iter().map(|p| p.item.uid).collect();
+    raids.cond = Condition { since: now, ..Condition::killed(60.0, 45.0, now) };
+    raids.cond.broken[5] = true;
+    raids.cover.parcels = vec![
+        Parcel { who: 2, at: now - 60, until: now + 200_000, items: vec![Item::new(ItemId::Rifle, 1), Item::new(ItemId::SteelHelmet, 1)] },
+        Parcel { who: 0, at: now + 50_000, until: now + 500_000, items: vec![Item::new(ItemId::ChestRig, 1)] },
+    ];
+    raids.jobs = default();
+    raids.jobs.settle(now, 11, 7);
+    let mut lots = flea::theirs(20_833);
+    (raids.flea.lots, raids.flea.of) = flea::find(lots.drain(..), &default());
+    for l in &mut raids.flea.lots {
+        l.until = now + 40_000;
+    }
+    raids.stash = Some(stash);
+    let went = |end, by| Result {
+        end,
+        secs: 1544,
+        kills: 2,
+        scavs: 3,
+        worth: 5210,
+        killed: vec![
+            kill("Ada Finch", false, false, ItemId::Rifle, Part::Head, 87.0, 340),
+            kill("Joss", true, false, ItemId::Rifle, Part::Chest, 22.0, 610),
+            kill("The Stoker", true, true, ItemId::Rifle, Part::Head, 14.0, 1190),
+        ],
+        by,
+        xp: vec![(For::Kills, 1920), (For::Heads, 160), (For::Looking, 228), (For::Found, 651), (For::Time, 257), (For::Out, 1104)],
+        ran: false,
+    };
+    match what {
+        "won" | "kills" | "learned" | "hurt" => {
+            raids.last = Some(went(End::Out, None));
+            raids.page = Some(Page::Went(["won", "kills", "learned", "hurt"].iter().position(|w| *w == what).unwrap_or(0) as u8));
+        }
+        "lost" => {
+            raids.last = Some(went(End::Killed, Some(kill("Wick", false, false, ItemId::Mp5, Part::Head, 31.0, 1544))));
+            raids.page = Some(Page::Went(0));
+        }
+        "health" => raids.page = Some(Page::Health),
+        "insure" => raids.page = Some(Page::Insure(0, rules::As::Yourself)),
+        "parcels" => raids.page = Some(Page::Parcels),
+        "market" => raids.stand.up = true,
+        "jobs" => (raids.at, raids.wants) = (Some(1), true),
+        _ => return false,
+    }
+    true
 }
