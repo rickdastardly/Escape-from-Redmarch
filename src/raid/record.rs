@@ -290,7 +290,8 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, hide: &Hideout, inv:
 fn overall(two: &mut ChildSpawnerCommands, raids: &Raids, r: &Record, who: &Who, inv: &Inventory, portrait: Option<&crate::figure::Portrait>) {
     let [went, out, _] = raids.tally;
     two.spawn(Node { width: px(430), flex_shrink: 0.0, position_type: PositionType::Relative, ..default() }).with_children(|p| {
-        crate::menu::stand(p, portrait);
+        // (Clear of the tabs above and his name below, at the shape his picture's taken in.)
+        p.spawn(Node { position_type: PositionType::Absolute, left: px(24), top: px(0), width: px(381), height: px(610), ..default() }).with_children(|f| crate::figure::show(f, portrait, Some(crate::menu::DARK)));
         p.spawn(Node { position_type: PositionType::Absolute, bottom: px(8), width: percent(100), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|c| {
             c.spawn((Text::new(raids.name.to_uppercase()), fonts::title(34.0), LetterSpacing::Px(3.0), TextColor(INK)));
             let (l, into, of) = level(raids.xp);
