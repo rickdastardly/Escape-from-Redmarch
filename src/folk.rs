@@ -414,7 +414,7 @@ pub struct FolkPlugin;
 
 impl Plugin for FolkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (about, hurt, helps, meet).run_if(resource_exists::<ScavAssets>));
+        app.add_systems(Update, (about, hurt, helps, meet).run_if(resource_exists::<ScavAssets>).run_if(crate::raid::offline));
     }
 }
 

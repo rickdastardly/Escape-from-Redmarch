@@ -14,7 +14,7 @@ use crate::{
 use bevy::prelude::*;
 
 /// One cell, in px.
-const CPX: f32 = 50.0;
+pub(crate) const CPX: f32 = 50.0;
 
 #[derive(Resource, Default)]
 pub struct InvUi {
@@ -39,6 +39,8 @@ pub struct InvUi {
     slot_menu: Option<(GearSlot, Vec2)>,
     /// Showing your health rather than your bags.
     pub health: bool,
+    /// Off to one of the pages there are between raids.
+    pub off: Option<crate::raid::after_page::Page>,
     /// Which recipes the crafting panel lists.
     pub group: CraftGroup,
     /// Magazines asked to be filled or emptied (mags.rs does the pressing).
@@ -95,6 +97,8 @@ enum MenuAct {
     Count,
     /// Look in a case.
     Open,
+    /// Off to have it put right (raid/mend.rs).
+    Mend,
 }
 
 /// How full a magazine feels.
@@ -312,7 +316,7 @@ fn rebuild(
     changed_loot: Query<(), Changed<LootBox>>,
     (fresh, built): (Res<FreshFind>, Query<&crate::building::Structure>),
     (portrait, mut shown): (Option<Res<crate::figure::Portrait>>, Local<Vec<i32>>),
-    (binds, quick, level): (Res<crate::settings::Binds>, Res<crate::quick::Quick>, Res<crate::level::Level>),
+    (binds, quick, level, kept, raids): (Res<crate::settings::Binds>, Res<crate::quick::Quick>, Res<crate::level::Level>, Res<crate::save::Kept>, Res<crate::raid::Raids>),
 ) {
     if *mode != UiMode::Inventory {
         return;
@@ -335,6 +339,7 @@ fn rebuild(
     let near = stations.near();
     let lootbox = looting.0.and_then(|e| loot.get(e).ok());
     let load = inv.load();
+    let home = kept.online && !raids.inside;
     let root = commands
         .spawn((
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, ..default() },
@@ -344,7 +349,7 @@ fn rebuild(
         ))
         .id();
     commands.entity(root).with_children(|p| {
-        header(p, &binds, &vitals, &load, level.level(), ui.health);
+        header(p, &binds, &vitals, &load, level.level(), ui.health, home);
         p.spawn(Node { flex_grow: 1.0, min_height: px(0), padding: UiRect::axes(px(22), px(16)), column_gap: px(16), ..default() }).with_children(|p| {
             if ui.health {
                 crate::health_page::show(p, &body, &vitals, &inv, &art);
@@ -483,14 +488,16 @@ fn rebuild(
         if let Some(m) = ui.menu {
             let g = seen(m.r, &inv, lootbox);
             if let Some(it) = g.and_then(|g| g.at(m.x, m.y).map(|i| g.items[i].item.clone())) {
-                let acts = menu_actions(&it, if away(m.r, &inv) { GridRef::Loot } else { m.r });
+                let mut acts = menu_actions(&it, if away(m.r, &inv) { GridRef::Loot } else { m.r });
+                mendable(&it, home, &mut acts);
                 menu_popup(p, &it, m.at, acts);
             }
         }
         // The right-click menu on an equipped item.
         if let Some((s, at)) = ui.slot_menu {
             if let Some(it) = gear_item(&inv, s) {
-                let acts = slot_actions(&it, inv.hands == Some(it.uid));
+                let mut acts = slot_actions(&it, inv.hands == Some(it.uid));
+                mendable(&it, home, &mut acts);
                 menu_popup(p, &it, at, acts);
             }
         }
@@ -522,11 +529,13 @@ enum Tab {
     Health,
     Modify,
     Journal(crate::journal::Tab),
+    /// One of the pages there are between raids.
+    Off(crate::raid::after_page::Page),
 }
 
 /// The top line: the screens you can go to, and how you and your load are doing.
-fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: &Vitals, load: &crate::items::Load, level: u32, health: bool) {
-    use crate::settings::Action;
+fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: &Vitals, load: &crate::items::Load, level: u32, health: bool, home: bool) {
+    use crate::{raid::after_page::Page, settings::Action};
     p.spawn((
         Node { height: px(54), padding: UiRect::horizontal(px(22)), align_items: AlignItems::Stretch, border: UiRect::bottom(px(1)), ..default() },
         BackgroundColor(Color::srgba(0.035, 0.04, 0.036, 0.94)),
@@ -534,13 +543,15 @@ fn header(p: &mut ChildSpawnerCommands, binds: &crate::settings::Binds, vitals: 
     ))
     .with_children(|h| {
         for (tab, name, act) in [
+            (Tab::Off(Page::Record(false)), "OVERALL", None),
             (Tab::Here, "GEAR", Some(Action::Inventory)),
             (Tab::Health, "HEALTH", None),
             (Tab::Journal(crate::journal::Tab::Skills), "SKILLS", None),
             (Tab::Journal(crate::journal::Tab::Map), "MAP", Some(Action::Map)),
             (Tab::Journal(crate::journal::Tab::Tasks), "TASKS", Some(Action::Tasks)),
             (Tab::Modify, "MODIFY GUN", Some(Action::ModRifle)),
-        ] {
+            (Tab::Off(Page::Record(true)), "ACHIEVEMENTS", None),
+        ].into_iter().filter(|t| if home { t.0 != Tab::Journal(crate::journal::Tab::Map) } else { !matches!(t.0, Tab::Off(_)) }) {
             let on = tab == if health { Tab::Health } else { Tab::Here };
             h.spawn((
                 tab,
@@ -615,6 +626,10 @@ fn on_tab(ev: On<PointerClick>, tabs: Query<&Tab>, mut mode: ResMut<UiMode>, mut
         Ok(Tab::Modify) if inv.hand_item().is_some_and(|g| !crate::guns::slots(g.id).is_empty()) => *mode = UiMode::Bench,
         Ok(Tab::Modify) => {
             notify.write(Notify("Hold the gun you want to work on".into()));
+        }
+        Ok(Tab::Off(p)) if ui.held.is_none() => {
+            ui.off = Some(*p);
+            *mode = UiMode::Play;
         }
         Ok(Tab::Journal(t)) => {
             journal.open_at(*t);
@@ -1149,7 +1164,7 @@ fn wear_bar(t: &mut ChildSpawnerCommands, it: &Item) {
     }
 }
 
-fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option<(GridRef, u8, u8)>) {
+pub(crate) fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option<(GridRef, u8, u8)>) {
     let (w, h) = it.size();
     let base = it.id.tile_color().mix(&Color::srgb(0.045, 0.048, 0.050), 0.38);
     let label = if let Some(c) = crate::guns::capacity(it) {
@@ -1218,6 +1233,7 @@ fn item_tile(p: &mut ChildSpawnerCommands, it: &Item, x: f32, y: f32, at: Option
             let (used, all) = g.used();
             t.spawn((Text::new(format!("{used}/{all}")), one_line(), font(10.0), TextColor(ACCENT), shadow, strip, Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), padding: UiRect::horizontal(px(3)), ..default() }, Pickable::IGNORE));
         }
+        crate::desk::marked(t, it.id);
         wear_bar(t, it);
     });
 }
@@ -1973,6 +1989,13 @@ fn menu_actions(it: &Item, r: GridRef) -> Vec<(MenuAct, &'static str)> {
     v
 }
 
+/// Between raids there are people to have it put right by.
+fn mendable(it: &Item, home: bool, acts: &mut Vec<(MenuAct, &'static str)>) {
+    if home && crate::raid::mend::worn(it) {
+        acts.insert(1, (MenuAct::Mend, "Repair"));
+    }
+}
+
 /// What the right-click menu offers for an equipped weapon or tool.
 fn slot_actions(it: &Item, in_hands: bool) -> Vec<(MenuAct, &'static str)> {
     if matches!(it.id.def().cat, Category::Helmet | Category::Armour | Category::Headset | Category::Mask | Category::Glasses) {
@@ -2182,6 +2205,18 @@ fn on_menu(
     player: Query<&Transform, With<Player>>,
 ) {
     let Ok(&MenuButton(act)) = buttons.get(ev.event_target()) else { return };
+    if act == MenuAct::Mend {
+        let it = match (ui.slot_menu.take(), ui.menu.take()) {
+            (Some((s, _)), _) => gear_item(&inv, s),
+            (_, Some(m)) => seen(m.r, &inv, looting.0.and_then(|e| loot.get(e).ok())).and_then(|g| g.at(m.x, m.y).map(|i| g.items[i].item.clone())),
+            _ => None,
+        };
+        (ui.off, ui.dirty) = (it.map(|i| crate::raid::after_page::Page::Mend(Some(i.uid))), true);
+        if ui.off.is_some() {
+            *mode = UiMode::Play;
+        }
+        return;
+    }
     if let Some((s, _)) = ui.slot_menu.take() {
         ui.dirty = true;
         let GearSlot::Weapon(s) = s else {
@@ -2267,7 +2302,7 @@ fn on_menu(
                 notify.write(Notify(format!("Hold one of these first: {}", fits.join(", "))));
             }
         }
-        MenuAct::Unequip => {}
+        MenuAct::Unequip | MenuAct::Mend => {}
         MenuAct::Open => {
             let uid = grid_in(r, &mut inv, lb.as_deref_mut()).and_then(|g| {
                 let i = g.at(x, y)?;

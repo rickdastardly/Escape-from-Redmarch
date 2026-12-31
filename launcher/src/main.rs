@@ -278,10 +278,10 @@ impl Launcher {
     }
 
     /// The build that's out, when it isn't the one that's here. (A copy that doesn't say which it is,
-    /// unpacked by hand say, is left to its owner.)
+    /// unpacked by hand say, is left to its owner, and so is one that isn't out yet.)
     fn newer(&self) -> Option<String> {
         let newest = look(&self.known).newest.clone()?;
-        THE_GAME.build_here(&self.dir).filter(|h| *h != newest).map(|_| newest)
+        THE_GAME.build_here(&self.dir).filter(|h| *h != newest && number(h) <= number(&newest)).map(|_| newest)
     }
 
     /// Whether there's a newer launcher than this. One that was put in place and still isn't the
@@ -441,8 +441,13 @@ impl Launcher {
     }
 
     fn at_least(&self, build: u32) -> bool {
-        THE_GAME.build_here(&self.dir).and_then(|b| b.split('.').next()?.parse::<u32>().ok()).is_some_and(|b| b >= build)
+        THE_GAME.build_here(&self.dir).is_some_and(|b| number(&b) >= build)
     }
+}
+
+/// "28.2" is a 28.
+fn number(build: &str) -> u32 {
+    build.split('.').next().and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
 const AWAY_NOW: [&str; 2] = ["The server isn't answering", "Your game is kept there, so there's nothing to play until it's back. Try again in a minute."];

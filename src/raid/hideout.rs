@@ -1,30 +1,44 @@
 //! The hideout: what you put up at home, between raids, with what you've carried out of them.
 //!
 //! There's no building in a raid. Wood, stone, ore and whatever you've found go into stations, each
-//! better than the last at every level, and the stations make things while you're away. As with the
-//! rest of the raids it's the server that keeps count (what it takes, and the clock): this has what
-//! both of them go by, and the page that shows it.
+//! better than the last at every level. They take time to put up, some need others first or somebody
+//! who trusts you, and most of what's worth having needs the generator running. They make things and
+//! do you good while you're away. As with the rest of the raids it's the server that keeps count
+//! (what it takes, and the clock): this has what both of them go by. The page is hideout_page.rs.
 
 #![allow(deprecated)]
 
-use super::{Ask, Raids, ask, market::{Deal, STALLS}};
-use crate::{
-    fonts,
-    items::{Grid, Inventory, ItemId, ItemId::*},
-    line::Line,
-    menu::{ACCENT, Btn, DIM, INK, Menu, Screen, big_button},
-};
-use bevy::{prelude::*, text::LetterSpacing};
+use super::{Raids, decor::Got, market::Dealings};
+use crate::items::{Grid, Inventory, ItemId, ItemId::*};
 use serde::{Deserialize, Serialize};
 
-const N: usize = 8;
+pub const N: usize = 25;
 pub const MIN: u32 = 60;
 pub const HOUR: u32 = 60 * MIN;
 /// How long a jerrycan keeps the generator going, hours.
-pub const CAN: u32 = 6;
-const TANK: [u32; 4] = [0, 12, 24, 48];
-/// How often the collector fills a bottle, and how many it has room for.
-pub const RAIN: [(u32, u32); 4] = [(0, 0), (2 * HOUR, 3), (HOUR, 6), (HOUR / 2, 12)];
+pub const CAN: u32 = 12;
+/// How many hours of petrol there's room for.
+const TANK: [u32; 4] = [0, 24, 48, 72];
+/// Petrol's counted in half seconds: with the sun helping it takes one for each, and without it two.
+const PETROL: u32 = 2 * HOUR;
+/// What it takes to fill a bottle (one a second at first, two when it's better), and how many there's room for.
+const BOTTLE: u32 = 2 * HOUR;
+const ROOM: [u32; 4] = [0, 3, 6, 12];
+/// How long a filter lasts, in the collector and in the air.
+const SIEVE: u32 = 24 * HOUR;
+const AIR: u32 = 18 * HOUR;
+/// Cards there's room for, what a bond takes, and how many of those will wait for you.
+pub const CARDS: [u8; 4] = [0, 10, 25, 50];
+const BOND: u32 = 145_000_000;
+pub const BONDS: u32 = 3;
+/// Tags there's room for on the wall.
+pub const TAGS: [u8; 4] = [0, 10, 30, 60];
+/// How many rows your stash has, and what the rack adds.
+const ROWS: [u8; 5] = [20, 28, 38, 48, 68];
+const RACK: [u8; 4] = [0, 4, 8, 12];
+/// How long your arms want after the gym.
+pub const REST: u32 = 8 * HOUR;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Spot {
     Stash,
@@ -35,6 +49,23 @@ pub enum Spot {
     Water,
     Kitchen,
     Wash,
+    Vents,
+    Security,
+    Lighting,
+    Heating,
+    Rest,
+    Range,
+    Rack,
+    Wall,
+    Gym,
+    Library,
+    Runner,
+    Cards,
+    Solar,
+    Air,
+    Still,
+    Trophies,
+    Circle,
 }
 
 pub type Needs = &'static [(ItemId, u16)];
@@ -44,15 +75,29 @@ pub struct Step {
     pub needs: Needs,
     /// What has to be there first.
     pub after: &'static [(Spot, u8)],
+    /// Who has to know you, and how well (their place in `PEOPLE`, as in market.rs).
+    pub trust: &'static [(u8, u8)],
+    pub secs: u32,
     pub gives: &'static str,
 }
 
-const fn step(needs: Needs, after: &'static [(Spot, u8)], gives: &'static str) -> Step {
-    Step { needs, after, gives }
+const fn step(secs: u32, needs: Needs, after: &'static [(Spot, u8)], trust: &'static [(u8, u8)], gives: &'static str) -> Step {
+    Step { needs, after, trust, secs, gives }
 }
 
+const MARA: u8 = 0;
+const CORWIN: u8 = 1;
+const VARLEY: u8 = 2;
+const MAGDA: u8 = 3;
+const TALLOW: u8 = 4;
+const VOLE: u8 = 10;
+const STRAND: u8 = 11;
+
 impl Spot {
-    pub const ALL: [Spot; N] = [Spot::Stash, Spot::Generator, Spot::Workbench, Spot::Laboratory, Spot::Intel, Spot::Water, Spot::Kitchen, Spot::Wash];
+    pub const ALL: [Spot; N] = [
+        Spot::Stash, Spot::Generator, Spot::Vents, Spot::Security, Spot::Lighting, Spot::Heating, Spot::Water, Spot::Wash, Spot::Laboratory, Spot::Kitchen, Spot::Rest, Spot::Workbench, Spot::Intel,
+        Spot::Range, Spot::Rack, Spot::Wall, Spot::Gym, Spot::Library, Spot::Runner, Spot::Cards, Spot::Solar, Spot::Air, Spot::Still, Spot::Trophies, Spot::Circle,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -64,67 +109,182 @@ impl Spot {
             Spot::Water => "Water collector",
             Spot::Kitchen => "Farm and kitchen",
             Spot::Wash => "Wash room",
+            Spot::Vents => "Vents",
+            Spot::Security => "Security",
+            Spot::Lighting => "Lighting",
+            Spot::Heating => "Heating",
+            Spot::Rest => "Rest space",
+            Spot::Range => "Shooting range",
+            Spot::Rack => "Weapon rack",
+            Spot::Wall => "Cracked wall",
+            Spot::Gym => "Gym",
+            Spot::Library => "Library",
+            Spot::Runner => "Runner's box",
+            Spot::Cards => "Counting room",
+            Spot::Solar => "Solar panels",
+            Spot::Air => "Air filter",
+            Spot::Still => "Still",
+            Spot::Trophies => "Trophy wall",
+            Spot::Circle => "Stag circle",
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
             Spot::Stash => "Shelves and crates for everything you're not taking with you.",
-            Spot::Generator => "Power. The better things to make use some, and it runs on petrol you bring out.",
+            Spot::Generator => "Power, for as long as you keep bringing petrol out. It burns whether you're here or not, so turn it off if nothing needs it.",
             Spot::Workbench => "Ammunition, magazines, gun parts and armour.",
-            Spot::Laboratory => "Medicine, from bandages to injectors.",
-            Spot::Intel => "Maps, a radio and somebody listening to it. You hear who's turned up before you go and look, and more scavs will have you along.",
+            Spot::Laboratory => "Medicine, from bandages to injectors, and somewhere clean to lie down while it works.",
+            Spot::Intel => "Maps, a radio and somebody listening to it. You hear who's turned up before you go and look, and word of you gets about.",
             Spot::Water => "Rain off the roof, bottled. It fills while you're away.",
-            Spot::Kitchen => "Something hot, and a few rows of vegetables.",
+            Spot::Kitchen => "Something hot, and a few rows of vegetables. You eat better at home for it.",
             Spot::Wash => "Cloth, and what can be sewn from it.",
+            Spot::Vents => "Air in and smoke out. Nothing that burns or fumes goes up without it.",
+            Spot::Security => "A door that shuts, then one that locks, then one that tells you who's behind it.",
+            Spot::Lighting => "Candles to start with. You can't mend what you can't see.",
+            Spot::Heating => "A stove, a pipe, and a room you can take your coat off in. You mend quicker warm.",
+            Spot::Rest => "A mattress, then a chair, then a corner that's nearly a home.",
+            Spot::Range => "A long room with sand at the far end. Try a gun here before you trust it out there.",
+            Spot::Rack => "Pegs for the long guns, so they aren't taking up the shelves.",
+            Spot::Wall => "There's a draught through it, and something hollow behind.",
+            Spot::Gym => "Whoever had the room behind the wall kept weights in it. You come out stronger, and sore.",
+            Spot::Library => "Shelves of other people's books. You make more of what happens to you when you've read about it.",
+            Spot::Runner => "Pay somebody to go and look for you. They won't say where they went, and you won't know what until it's in the box.",
+            Spot::Cards => "Graphics cards in racks, doing sums for a bank over the sea. It pays in bearer bonds, and it doesn't ask.",
+            Spot::Solar => "Panels on the roof. They won't run the place, but the petrol lasts twice as long.",
+            Spot::Air => "Clean air, while the filters last. You get fitter faster breathing it.",
+            Spot::Still => "Potatoes, sugar, and a length of copper pipe. Runners prefer it to money.",
+            Spot::Trophies => "Tags, hung up where you'll see them. Each one's a little of what you learned getting it.",
+            Spot::Circle => "Stones, antlers and tallow. Leave something in the middle overnight. Something's left in return, and you'd rather not know who by.",
         }
     }
 
     pub fn steps(self) -> &'static [Step] {
         use Spot::*;
-        const GEN: &[(Spot, u8)] = &[(Generator, 1)];
         match self {
             Stash => const { &[
-                step(&[(Wood, 40), (Nails, 2)], &[], "28 rows"),
-                step(&[(Wood, 80), (Nails, 4), (Screws, 4)], &[], "36 rows"),
-                step(&[(Wood, 120), (MetalParts, 20), (Screws, 6), (HandDrill, 1)], &[(Workbench, 2)], "44 rows"),
-                step(&[(MetalParts, 60), (Screws, 10), (StrongBox, 1)], &[(Workbench, 3)], "56 rows"),
+                step(0, &[(Wood, 40), (Nails, 2)], &[], &[], "28 rows"),
+                step(4 * HOUR, &[(Cash, 1500), (Wood, 80), (Nails, 4), (Screws, 4)], &[], &[(MAGDA, 2)], "38 rows"),
+                step(12 * HOUR, &[(Cash, 5000), (Planks, 4), (MetalParts, 20), (Screws, 6), (HandDrill, 1), (ToolRoll, 1)], &[(Heating, 2), (Vents, 2)], &[(MAGDA, 3)], "48 rows"),
+                step(24 * HOUR, &[(Cash, 15000), (MetalParts, 60), (Bolts, 8), (HexNuts, 8), (StrongBox, 1)], &[(Workbench, 3), (Security, 3)], &[(MAGDA, 4), (VOLE, 3)], "68 rows"),
             ] },
             Generator => const { &[
-                step(&[(MetalParts, 10), (SparkPlugs, 1), (CopperWire, 1)], &[], "Room for 12 hours of petrol"),
-                step(&[(MetalParts, 25), (SparkPlugs, 2), (CarBattery, 1)], &[], "Room for 24 hours of petrol"),
-                step(&[(MetalParts, 50), (CopperWire, 5), (CarBattery, 2), (PowerCell, 1)], &[(Workbench, 2)], "Room for 48 hours, and everything's made a quarter faster"),
+                step(0, &[(MetalParts, 10), (SparkPlugs, 1), (CopperWire, 1)], &[], &[], "Room for 2 jerrycans"),
+                step(4 * HOUR, &[(Cash, 1200), (MetalParts, 25), (SparkPlugs, 2), (MotorOil, 1), (HexNuts, 2), (CarBattery, 1)], &[(Vents, 2), (Security, 1)], &[(MAGDA, 2)], "Room for 4 jerrycans"),
+                step(16 * HOUR, &[(Cash, 4000), (ElectricMotor, 1), (ArmouredCable, 2), (PowerFilter, 1), (PowerCell, 1)], &[(Vents, 3), (Security, 2)], &[(VOLE, 3)], "Room for 6 jerrycans"),
             ] },
-            Workbench => const { &[
-                step(&[(Wood, 50), (Stone, 20), (IronOre, 10)], &[], "Pistol and shotgun rounds, tools, metal parts"),
-                step(&[(Wood, 80), (MetalParts, 25), (Hammer, 1), (Pliers, 1), (Screws, 4)], GEN, "Rifle rounds, magazines, gun parts, a soft vest"),
-                step(&[(MetalParts, 60), (HandDrill, 1), (Multimeter, 1), (CircuitBoard, 2)], &[(Generator, 2)], "Armour-piercing rounds, sights, a suppressor, plates"),
+            Vents => const { &[
+                step(0, &[(Hose, 1), (DuctTape, 1)], &[], &[], "Air enough for a stove and a generator"),
+                step(2 * HOUR, &[(CoolingFan, 1), (Hose, 1), (RubberTube, 1), (Screws, 3)], &[(Generator, 1)], &[], "A fan, so there can be fumes"),
+                step(8 * HOUR, &[(Cash, 2000), (CoolingFan, 3), (ArmouredHose, 2), (ElectricMotor, 1), (Relay, 1)], &[(Generator, 2)], &[(VOLE, 2)], "Air for the whole place"),
             ] },
-            Laboratory => const { &[
-                step(&[(Wood, 30), (Stone, 20), (Cloth, 10), (Soap, 1)], &[], "Bandages, tourniquets, painkillers"),
-                step(&[(MetalParts, 20), (WaterFilter, 1), (LightBulbs, 2), (GasCylinder, 1)], &[(Generator, 1), (Water, 1)], "Medkits, clotting gauze, surgical kits"),
-                step(&[(MetalParts, 40), (SampleCase, 1), (GeigerCounter, 1), (WaterFilter, 2)], &[(Generator, 2), (Water, 2)], "Adrenaline and injectors"),
+            Security => const { &[
+                step(0, &[(Planks, 1), (Bolts, 1), (Padlock, 1)], &[], &[], "A door that shuts"),
+                step(3 * HOUR, &[(Cash, 1200), (SteelPipe, 2), (Chain, 1), (WeldingRods, 1), (ColdWeld, 1)], &[(Lighting, 1)], &[(STRAND, 1)], "A steel one"),
+                step(12 * HOUR, &[(Cash, 4000), (DoorCamera, 2), (ArmouredCable, 1), (WorkingScreen, 1), (Padlock, 3)], &[(Lighting, 2), (Generator, 2)], &[(STRAND, 3)], "Eyes on the outside of it"),
             ] },
-            Intel => const { &[
-                step(&[(Wood, 40), (HandRadio, 1), (Batteries, 2)], &[], "You hear which drivers and lookouts have come, and better prices"),
-                step(&[(IntelFolder, 2), (HandPhone, 2), (CircuitBoard, 2), (CopperWire, 3)], GEN, "In as a scav every 10 minutes, not 15"),
-                step(&[(IntelFolder, 4), (LaptopComputer, 1), (HardDrive, 2), (CodeBook, 1)], &[(Generator, 3)], "In as a scav every 5 minutes"),
+            Lighting => const { &[
+                step(0, &[(Candles, 2), (Matches, 1)], &[], &[], "Candles"),
+                step(HOUR, &[(EcoLamp, 4), (CopperWire, 1), (InsulatingTape, 1)], &[(Generator, 1)], &[], "Bulbs"),
+                step(6 * HOUR, &[(Cash, 1500), (EcoLamp, 8), (PhaseConverter, 1), (CopperWire, 2), (PlugAdaptor, 2)], &[(Generator, 2)], &[(VOLE, 2)], "Proper light, everywhere"),
+            ] },
+            Heating => const { &[
+                step(0, &[(Stone, 30), (SteelPipe, 1), (Firelighters, 1)], &[(Vents, 1)], &[], "A stove. Your energy comes back at home"),
+                step(3 * HOUR, &[(Cash, 1000), (HeatingElement, 1), (SteelPipe, 2), (Fleece, 1)], &[(Vents, 2), (Generator, 1)], &[(MAGDA, 2)], "Your energy comes back faster"),
+                step(10 * HOUR, &[(Cash, 3000), (HeatingElement, 3), (PressureGauge, 1), (PipeWrench, 1), (ArmouredHose, 2), (SteelPipe, 4)], &[(Vents, 3), (Generator, 2)], &[(MAGDA, 3)], "Warm right through, and you heal faster too"),
             ] },
             Water => const { &[
-                step(&[(Wood, 30), (Canvas, 1), (EmptyBottle, 2)], &[], "A bottle every 2 hours, up to 3"),
-                step(&[(MetalParts, 15), (WaterFilter, 1), (DuctTape, 1)], &[], "A bottle every hour, up to 6"),
-                step(&[(MetalParts, 30), (WaterFilter, 2), (Spanner, 1)], GEN, "Two bottles an hour, up to 12"),
-            ] },
-            Kitchen => const { &[
-                step(&[(Stone, 30), (Wood, 20)], &[], "Hot stew, pine tea"),
-                step(&[(Wood, 60), (SeedPacket, 1), (Fertiliser, 1)], &[(Water, 1)], "Potatoes and cabbages, crackers"),
-                step(&[(MetalParts, 25), (GasCylinder, 1), (CopperWire, 2)], &[(Water, 2), (Generator, 1)], "Jerky, and something stronger"),
+                step(0, &[(Wood, 30), (Canvas, 1), (EmptyBottle, 2)], &[], &[], "A bottle every 2 hours, up to 3"),
+                step(3 * HOUR, &[(Cash, 800), (MetalParts, 15), (Hose, 1), (RubberTube, 1), (DuctTape, 1)], &[(Heating, 1)], &[(MAGDA, 2)], "A bottle every hour, up to 6"),
+                step(12 * HOUR, &[(Cash, 3000), (MetalParts, 30), (WaterFilter, 2), (ArmouredHose, 1), (PressureGauge, 1), (Descaler, 2)], &[(Heating, 2), (Generator, 2)], &[(MAGDA, 3)], "Two bottles an hour with a filter in, up to 12"),
             ] },
             Wash => const { &[
-                step(&[(Wood, 30), (Rope, 1), (Soap, 1)], &[], "Cloth, slings and satchels"),
-                step(&[(Wood, 40), (MetalParts, 10), (Soap, 2), (Rope, 2)], &[(Water, 1)], "Chest rigs and rucksacks"),
-                step(&[(MetalParts, 30), (Spanner, 1), (Soap, 3), (Canvas, 2)], &[(Water, 2), (Generator, 1)], "Belt kits and raid packs"),
+                step(0, &[(Wood, 30), (Rope, 1), (Soap, 1)], &[(Water, 1)], &[], "Cloth, slings and satchels"),
+                step(3 * HOUR, &[(Cash, 800), (MetalParts, 10), (Awl, 1), (BakingSoda, 2), (Hose, 1), (Towel, 1)], &[(Water, 1), (Vents, 1)], &[], "Chest rigs and rucksacks"),
+                step(10 * HOUR, &[(Cash, 2500), (ElectricMotor, 1), (WashingPowder, 2), (DrainCleaner, 1), (NylonCloth, 2)], &[(Water, 2), (Generator, 2)], &[(STRAND, 2)], "Armour and raid packs"),
             ] },
+            Laboratory => const { &[
+                step(0, &[(Wood, 30), (Cloth, 10), (Soap, 1), (Bandage, 2)], &[(Water, 1)], &[], "Bandages and painkillers. You heal at home"),
+                step(4 * HOUR, &[(Cash, 1500), (SurgicalSpirit, 1), (Scalpels, 1), (EcoLamp, 2), (Syringes, 2)], &[(Generator, 1), (Lighting, 2), (Water, 2)], &[(MARA, 2)], "Medkits and surgical kits. You heal faster"),
+                step(16 * HOUR, &[(Cash, 5000), (Microscope, 1), (Defibrillator, 1), (TestTubes, 2), (RubberTube, 2), (WaterFilter, 1)], &[(Generator, 2), (Vents, 3), (Water, 2)], &[(MARA, 3)], "Injectors. You heal much faster"),
+            ] },
+            Kitchen => const { &[
+                step(0, &[(Stone, 30), (FryingPan, 1), (Matches, 1)], &[(Vents, 1)], &[], "Hot stew and pine tea. You're fed at home"),
+                step(3 * HOUR, &[(Cash, 1000), (Kettle, 1), (HeatingElement, 1), (SeedPacket, 1), (Fertiliser, 1)], &[(Water, 1), (Generator, 1)], &[], "Vegetables, bread and tins. You're better fed"),
+                step(12 * HOUR, &[(Cash, 3000), (GasCylinder, 1), (CoolingFan, 1), (CookeryBook, 1), (Descaler, 1), (Fertiliser, 2)], &[(Water, 2), (Generator, 2), (Heating, 2)], &[(MAGDA, 3)], "Jerky and ration packs. You're very well fed"),
+            ] },
+            Rest => const { &[
+                step(0, &[(WoolBlanket, 1), (Wood, 20), (Paperback, 1)], &[], &[], "A mattress. What you've learned sticks a little better"),
+                step(3 * HOUR, &[(Cash, 1000), (ChessSet, 1), (Fleece, 2), (CoffeeTin, 2)], &[(Heating, 1), (Generator, 1)], &[(MARA, 2)], "A chair and a kettle"),
+                step(12 * HOUR, &[(Cash, 3500), (HandheldGame, 1), (VinylRecord, 2), (OldWhisky, 1), (WorkingScreen, 1), (PowerCord, 1)], &[(Heating, 2), (Generator, 2)], &[(CORWIN, 3)], "Music, and nowhere you have to be"),
+            ] },
+            Workbench => const { &[
+                step(0, &[(Wood, 50), (Stone, 20), (IronOre, 10)], &[], &[], "Pistol and shotgun rounds, tools, metal parts"),
+                step(4 * HOUR, &[(Cash, 1500), (RatchetSet, 1), (ToolRoll, 1), (LooseOil, 1), (Screws, 4)], &[(Generator, 1), (Lighting, 2)], &[(VOLE, 2)], "Rifle rounds, magazines, gun parts, a soft vest"),
+                step(16 * HOUR, &[(Cash, 5000), (AngleGrinder, 1), (HandDrill, 1), (Multimeter, 1), (SolderingIron, 1), (WorkshopManual, 1), (Multitool, 2)], &[(Generator, 2), (Vents, 2)], &[(VOLE, 3), (VARLEY, 2)], "Armour-piercing rounds, sights, a suppressor, plates"),
+            ] },
+            Intel => const { &[
+                step(0, &[(Wood, 40), (HandRadio, 1), (Batteries, 2), (SurveyMap, 1)], &[(Lighting, 1), (Security, 1)], &[], "Better prices, and you hear which drivers and lookouts have come"),
+                step(8 * HOUR, &[(Cash, 3000), (IntelFolder, 2), (HandPhone, 2), (WorkingScreen, 1), (DiscDrive, 1), (SignalCable, 1)], &[(Generator, 1), (Security, 2)], &[(TALLOW, 2)], "In as a scav sooner. Insured things come back sooner. Tasks pay 5% more"),
+                step(24 * HOUR, &[(Cash, 10000), (IntelFolder, 4), (LaptopComputer, 1), (PictureSender, 1), (SignalAmp, 1), (DataCassette, 2)], &[(Generator, 3), (Security, 3)], &[(TALLOW, 3)], "In as a scav sooner still. Tasks pay 15% more. Selling on the market costs less"),
+            ] },
+            Range => const { &[
+                step(HOUR, &[(Planks, 2), (Stone, 60), (PaintTin, 1)], &[(Lighting, 1)], &[], "Bottles and boards at 15 metres"),
+                step(4 * HOUR, &[(Cash, 1000), (Rope, 2), (BallBearings, 2), (LightBulbs, 4)], &[(Lighting, 2), (Generator, 1)], &[(CORWIN, 2)], "Paper targets that say where you hit"),
+                step(10 * HOUR, &[(Cash, 3000), (ElectricMotor, 2), (Relay, 2), (CameraLens, 1), (PowerSupply, 1)], &[(Lighting, 3), (Generator, 2)], &[(CORWIN, 3)], "Targets that move"),
+            ] },
+            Rack => const { &[
+                step(0, &[(Wood, 40), (Screws, 2)], &[], &[], "4 more rows"),
+                step(3 * HOUR, &[(Cash, 1000), (Planks, 2), (Bolts, 2), (GunBits, 1), (GunOil, 1)], &[(Workbench, 2)], &[(TALLOW, 2)], "8 more rows"),
+                step(8 * HOUR, &[(Cash, 3500), (SteelPipe, 3), (Bolts, 4), (CleaningKit, 1), (Padlock, 1)], &[(Workbench, 3), (Security, 2)], &[(TALLOW, 3)], "12 more rows"),
+            ] },
+            Wall => const { &[
+                step(0, &[(Cloth, 4), (Bleach, 1)], &[(Vents, 2), (Water, 1)], &[], "The mould's off, and you can see the crack"),
+                step(HOUR, &[(Cement, 1), (Planks, 1)], &[], &[], "It isn't going to fall on you"),
+                step(HOUR, &[(Crowbar, 1)], &[], &[], "The loose bricks are out"),
+                step(HOUR, &[(Sledgehammer, 1)], &[], &[], "A hole you could put a head through"),
+                step(HOUR, &[(AngleGrinder, 1)], &[], &[], "The iron's cut. There's a room in there"),
+                step(2 * HOUR, &[(Cash, 500), (Cement, 2), (Planks, 2)], &[], &[], "A doorway"),
+            ] },
+            Gym => const { &[step(6 * HOUR, &[(Cash, 1500), (SteelPipe, 2), (Bolts, 2), (HexNuts, 2), (Towel, 1)], &[(Wall, 6), (Lighting, 2)], &[], "Train, once every 8 hours, to carry more and run for longer")] },
+            Library => const { &[step(16 * HOUR, &[(Cash, 5000), (Planks, 4), (Paperback, 8), (FirstEdition, 1), (WorkshopManual, 2), (CookeryBook, 1), (TeaTin, 1)], &[(Rest, 3)], &[(MARA, 3)], "You learn 15% more from every raid")] },
+            Runner => const { &[step(12 * HOUR, &[(Cash, 5000), (StrongBox, 1), (Rope, 2), (Padlock, 1)], &[(Intel, 2)], &[(TALLOW, 2)], "Send somebody out for you")] },
+            Cards => const { &[
+                step(16 * HOUR, &[(Cash, 4000), (PowerSupply, 2), (CoolingFan, 5), (NetworkSwitch, 1), (Processor, 1)], &[(Intel, 2), (Generator, 2)], &[(VOLE, 3)], "Room for 10 cards"),
+                step(24 * HOUR, &[(Cash, 8000), (PowerSupply, 4), (CoolingFan, 10), (PowerFilter, 1), (Processor, 1)], &[(Generator, 3)], &[(VOLE, 3)], "Room for 25 cards"),
+                step(36 * HOUR, &[(Cash, 15000), (PowerSupply, 6), (ArmouredHose, 4), (ElectricMotor, 2), (LogicChip, 1), (MemorySticks, 4)], &[(Solar, 1), (Water, 3)], &[(VOLE, 4)], "Room for 50 cards"),
+            ] },
+            Solar => const { &[step(36 * HOUR, &[(Cash, 20000), (SolarPanel, 4), (PhaseConverter, 2), (ArmouredCable, 4), (PowerFilter, 2), (CarBattery, 2)], &[(Generator, 3), (Workbench, 3)], &[(VOLE, 4)], "Petrol lasts twice as long")] },
+            Air => const { &[step(16 * HOUR, &[(Cash, 6000), (AirFilter, 2), (CoolingFan, 4), (ElectricMotor, 1), (Sealant, 2)], &[(Generator, 3), (Vents, 3)], &[(MARA, 3)], "You get fitter 40% faster, with a filter in")] },
+            Still => const { &[step(8 * HOUR, &[(Cash, 2500), (SteelPipe, 2), (CopperWire, 2), (RubberTube, 2), (Decanter, 1), (PressureGauge, 1)], &[(Water, 2), (Kitchen, 2)], &[(CORWIN, 3)], "Moonshine")] },
+            Trophies => const { &[
+                step(0, &[(Wood, 30), (Nails, 1), (PaintTin, 1)], &[(Lighting, 1)], &[], "Room for 10 tags"),
+                step(3 * HOUR, &[(Cash, 1500), (Planks, 2), (Canvas, 1), (LightBulbs, 2)], &[(Lighting, 2)], &[(VARLEY, 2)], "Room for 30 tags"),
+                step(10 * HOUR, &[(Cash, 5000), (Planks, 4), (GiltCockerel, 1), (SilverCup, 1), (EcoLamp, 6)], &[(Lighting, 3)], &[(VARLEY, 3)], "Room for 60 tags"),
+            ] },
+            Circle => const { &[step(12 * HOUR, &[(Candles, 6), (PrayerBook, 1), (PaintedSaint, 1), (Stone, 80)], &[(Wall, 6)], &[], "Leave things for the stag")] },
+        }
+    }
+
+    /// The level from which it's no use without power.
+    fn plugged(self) -> u8 {
+        match self {
+            Spot::Cards | Spot::Air => 1,
+            Spot::Vents | Spot::Lighting | Spot::Heating | Spot::Laboratory | Spot::Rest | Spot::Kitchen | Spot::Intel => 2,
+            Spot::Security => 3,
+            _ => u8::MAX,
+        }
+    }
+
+    /// What you can keep putting into it.
+    pub fn feeds_on(self) -> Option<ItemId> {
+        match self {
+            Spot::Generator => Some(FuelCan),
+            Spot::Water => Some(WaterFilter),
+            Spot::Air => Some(AirFilter),
+            Spot::Cards => Some(GraphicsCard),
+            Spot::Trophies => Some(DogTag),
+            _ => None,
         }
     }
 }
@@ -136,71 +296,173 @@ pub struct Craft {
     pub out: (ItemId, u16),
     pub needs: Needs,
     pub secs: u32,
-    /// Hours of petrol it uses.
-    pub power: u32,
+    /// Only while the generator's running.
+    pub power: bool,
 }
 
-const fn make(at: Spot, level: u8, out: (ItemId, u16), needs: Needs, secs: u32, power: u32) -> Craft {
-    Craft { at, level, out, needs, secs, power }
+const fn make(at: Spot, level: u8, out: (ItemId, u16), needs: Needs, secs: u32) -> Craft {
+    Craft { at, level, out, needs, secs, power: level > 1 }
 }
 
 pub const CRAFTS: &[Craft] = &[
-    make(Spot::Workbench, 1, (MetalParts, 4), &[(IronOre, 5)], 10 * MIN, 0),
-    make(Spot::Workbench, 1, (Ammo9, 30), &[(MetalParts, 5), (Stone, 5)], 15 * MIN, 0),
-    make(Spot::Workbench, 1, (Ammo12g, 12), &[(MetalParts, 4), (Stone, 4), (Cloth, 1)], 15 * MIN, 0),
-    make(Spot::Workbench, 1, (Pickaxe, 1), &[(Wood, 10), (MetalParts, 2)], 10 * MIN, 0),
-    make(Spot::Workbench, 2, (Ammo762, 30), &[(MetalParts, 9), (Stone, 6)], 40 * MIN, 1),
-    make(Spot::Workbench, 2, (Ammo545, 30), &[(MetalParts, 9), (Stone, 6)], 40 * MIN, 1),
-    make(Spot::Workbench, 2, (Ammo556, 30), &[(MetalParts, 9), (Stone, 6)], 40 * MIN, 1),
-    make(Spot::Workbench, 2, (MuzzleBrake, 1), &[(MetalParts, 8)], HOUR, 1),
-    make(Spot::Workbench, 2, (SoftVest, 1), &[(Cloth, 18), (MetalParts, 8)], 2 * HOUR, 2),
-    make(Spot::Workbench, 3, (Ammo762Ap, 20), &[(MetalParts, 18), (Stone, 10)], 3 * HOUR, 3),
-    make(Spot::Workbench, 3, (RedDot, 1), &[(CircuitBoard, 1), (Batteries, 1), (MetalParts, 6)], 2 * HOUR, 2),
-    make(Spot::Workbench, 3, (Suppressor762, 1), &[(MetalParts, 20), (DuctTape, 1)], 4 * HOUR, 3),
-    make(Spot::Workbench, 3, (MilitiaCarrier, 1), &[(Cloth, 14), (MetalParts, 30)], 6 * HOUR, 4),
-    make(Spot::Laboratory, 1, (Bandage, 4), &[(Cloth, 2)], 5 * MIN, 0),
-    make(Spot::Laboratory, 1, (Tourniquet, 2), &[(Cloth, 2), (MetalParts, 1)], 10 * MIN, 0),
-    make(Spot::Laboratory, 1, (Painkillers, 1), &[(Fiber, 12), (Water, 1)], 20 * MIN, 0),
-    make(Spot::Laboratory, 2, (ClottingGauze, 2), &[(Bandage, 2), (Stone, 4), (Water, 1)], 30 * MIN, 1),
-    make(Spot::Laboratory, 2, (Medkit, 1), &[(Bandage, 4), (Painkillers, 1), (Cloth, 2)], HOUR, 1),
-    make(Spot::Laboratory, 2, (SurgicalKit, 1), &[(MetalParts, 6), (Bandage, 2), (Soap, 1)], 90 * MIN, 1),
-    make(Spot::Laboratory, 3, (Adrenaline, 1), &[(Painkillers, 2), (Water, 1), (SampleCase, 1)], 2 * HOUR, 2),
-    make(Spot::Laboratory, 3, (ClotPen, 1), &[(ClottingGauze, 2), (Adrenaline, 1)], 3 * HOUR, 3),
-    make(Spot::Laboratory, 3, (MendPen, 1), &[(Medkit, 1), (Adrenaline, 1)], 4 * HOUR, 3),
-    make(Spot::Kitchen, 1, (HotStew, 2), &[(CannedStew, 2), (Wood, 2)], 5 * MIN, 0),
-    make(Spot::Kitchen, 1, (PineTea, 1), &[(Fiber, 4), (Water, 1), (Wood, 1)], 5 * MIN, 0),
-    make(Spot::Kitchen, 2, (Potatoes, 4), &[(SeedPacket, 1), (Water, 1)], 4 * HOUR, 0),
-    make(Spot::Kitchen, 2, (Cabbage, 3), &[(SeedPacket, 1), (Water, 1)], 3 * HOUR, 0),
-    make(Spot::Kitchen, 2, (Crackers, 3), &[(Potatoes, 2), (Wood, 2)], 30 * MIN, 0),
-    make(Spot::Kitchen, 3, (OldWhisky, 1), &[(Potatoes, 6), (Water, 2), (EmptyBottle, 1)], 8 * HOUR, 2),
-    make(Spot::Wash, 1, (Cloth, 4), &[(Fiber, 10)], 10 * MIN, 0),
-    make(Spot::Wash, 1, (SlingBag, 1), &[(Cloth, 5), (Fiber, 3)], 20 * MIN, 0),
-    make(Spot::Wash, 1, (Satchel, 1), &[(Cloth, 7), (Fiber, 4)], 30 * MIN, 0),
-    make(Spot::Wash, 2, (ChestRig, 1), &[(Cloth, 8), (Fiber, 4)], 45 * MIN, 0),
-    make(Spot::Wash, 2, (HikingPack, 1), &[(Cloth, 12), (Rope, 1)], HOUR, 0),
-    make(Spot::Wash, 3, (BeltKit, 1), &[(Cloth, 14), (Canvas, 1), (MetalParts, 4)], 2 * HOUR, 1),
-    make(Spot::Wash, 3, (RaidPack, 1), &[(Cloth, 18), (Canvas, 1), (MetalParts, 8)], 3 * HOUR, 1),
+    make(Spot::Workbench, 1, (MetalParts, 4), &[(IronOre, 5)], 10 * MIN),
+    make(Spot::Workbench, 1, (Ammo9, 30), &[(MetalParts, 5), (Stone, 5)], 15 * MIN),
+    make(Spot::Workbench, 1, (Ammo9x18, 30), &[(MetalParts, 5), (Stone, 4)], 15 * MIN),
+    make(Spot::Workbench, 1, (Ammo12g, 12), &[(MetalParts, 4), (Stone, 4), (Cloth, 1)], 15 * MIN),
+    make(Spot::Workbench, 1, (Pickaxe, 1), &[(Wood, 10), (MetalParts, 2)], 10 * MIN),
+    make(Spot::Workbench, 1, (Gunpowder, 1), &[(Stone, 12), (CoalSack, 1)], 40 * MIN),
+    make(Spot::Workbench, 1, (Planks, 2), &[(Wood, 24)], 20 * MIN),
+    make(Spot::Workbench, 1, (Bolts, 2), &[(MetalParts, 5)], 20 * MIN),
+    make(Spot::Workbench, 2, (Ammo762, 60), &[(MetalParts, 12), (Gunpowder, 1)], 50 * MIN),
+    make(Spot::Workbench, 2, (Ammo545, 60), &[(MetalParts, 12), (Gunpowder, 1)], 50 * MIN),
+    make(Spot::Workbench, 2, (Ammo556, 60), &[(MetalParts, 12), (Gunpowder, 1)], 50 * MIN),
+    make(Spot::Workbench, 2, (Ammo12gSlug, 30), &[(MetalParts, 10), (Gunpowder, 1)], 50 * MIN),
+    make(Spot::Workbench, 2, (MuzzleBrake, 1), &[(MetalParts, 8), (FileSet, 1)], HOUR),
+    make(Spot::Workbench, 2, (Mag545x45, 1), &[(MetalParts, 6), (SpringSet, 1)], HOUR),
+    make(Spot::Workbench, 2, (Mag762x45, 1), &[(MetalParts, 6), (SpringSet, 1)], HOUR),
+    make(Spot::Workbench, 2, (CleaningKit, 1), &[(GunOil, 1), (Cloth, 4), (MetalParts, 3)], 40 * MIN),
+    make(Spot::Workbench, 2, (CopperWire, 5), &[(ElectricMotor, 1)], HOUR),
+    make(Spot::Workbench, 2, (SoftVest, 1), &[(Cloth, 30)], 2 * HOUR),
+    make(Spot::Workbench, 2, (FragGrenade, 2), &[(MetalParts, 8), (Gunpowder, 1)], 2 * HOUR),
+    make(Spot::Workbench, 3, (Ammo762Ap, 60), &[(MetalParts, 24), (Gunpowder, 2), (AngleGrinder, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (Ammo545Ap, 60), &[(MetalParts, 24), (Gunpowder, 2), (HandDrill, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (Ammo556Ap, 60), &[(MetalParts, 24), (Gunpowder, 2), (HandDrill, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (RedDot, 1), &[(CircuitBoard, 1), (Batteries, 1), (MetalParts, 6)], 2 * HOUR),
+    make(Spot::Workbench, 3, (NightGoggles, 1), &[(ImageTube, 1), (Batteries, 2), (CircuitBoard, 1)], 5 * HOUR),
+    make(Spot::Workbench, 3, (Suppressor762, 1), &[(SteelPipe, 1), (MetalParts, 12), (WeldingRods, 1)], 4 * HOUR),
+    make(Spot::Workbench, 3, (Suppressor545, 1), &[(SteelPipe, 1), (MetalParts, 12), (WeldingRods, 1)], 4 * HOUR),
+    make(Spot::Workbench, 3, (MilitiaCarrier, 1), &[(Cloth, 14), (MetalParts, 10), (AramidCloth, 1)], 6 * HOUR),
+    make(Spot::Workbench, 3, (GraphicsCard, 1), &[(CircuitBoard, 4), (Processor, 1), (CoolingFan, 2), (MemorySticks, 1)], 12 * HOUR),
+    make(Spot::Workbench, 1, (HexNuts, 4), &[(MetalParts, 5)], 20 * MIN),
+    make(Spot::Workbench, 1, (Awl, 1), &[(Nails, 1), (Wood, 4)], 20 * MIN),
+    make(Spot::Workbench, 2, (ToolRoll, 1), &[(Spanner, 1), (Pliers, 1), (Screwdriver, 1), (Canvas, 1)], HOUR),
+    make(Spot::Workbench, 2, (GunBits, 1), &[(MetalParts, 8), (SpringSet, 1), (HexNuts, 1)], HOUR),
+    make(Spot::Workbench, 2, (EcoLamp, 4), &[(LightBulbs, 4), (Capacitors, 1), (Relay, 1)], HOUR),
+    make(Spot::Workbench, 2, (QuarryCharge, 1), &[(Gunpowder, 3), (Fertiliser, 1), (InsulatingTape, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (PlateKit, 1), &[(AramidCloth, 1), (ColdWeld, 2), (MetalParts, 20)], 4 * HOUR),
+    make(Spot::Workbench, 3, (DoorCamera, 1), &[(CircuitBoard, 1), (BrokenScreen, 1), (Batteries, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (PowerFilter, 1), &[(Capacitors, 4), (CopperWire, 4), (PhaseConverter, 1)], 6 * HOUR),
+    make(Spot::Workbench, 3, (ArmouredCable, 1), &[(SignalCable, 1), (CopperWire, 6), (Chain, 1)], 5 * HOUR),
+    make(Spot::Workbench, 3, (ArmouredHose, 2), &[(Hose, 2), (MetalParts, 16), (ColdWeld, 1)], 3 * HOUR),
+    make(Spot::Workbench, 3, (PhaseConverter, 1), &[(PowerSupply, 1), (Relay, 2), (CopperWire, 2)], 3 * HOUR),
+    make(Spot::Laboratory, 1, (Bandage, 3), &[(Cloth, 3)], 5 * MIN),
+    make(Spot::Laboratory, 1, (Tourniquet, 2), &[(Cloth, 2), (MetalParts, 1)], 10 * MIN),
+    make(Spot::Laboratory, 1, (Splint, 1), &[(Wood, 4), (Cloth, 2)], 10 * MIN),
+    make(Spot::Laboratory, 1, (Painkillers, 1), &[(Fiber, 12), (Water, 1)], 20 * MIN),
+    make(Spot::Laboratory, 2, (ClottingGauze, 3), &[(Bandage, 3), (Peroxide, 1)], 30 * MIN),
+    make(Spot::Laboratory, 2, (Medkit, 2), &[(Bandage, 4), (Painkillers, 1), (SurgicalSpirit, 1)], HOUR),
+    make(Spot::Laboratory, 2, (SalineDrip, 2), &[(SalineBottle, 1), (Syringes, 1), (Hose, 1)], HOUR),
+    make(Spot::Laboratory, 2, (SurgicalKit, 1), &[(Scissors, 1), (Bandage, 2), (Soap, 1), (SewingKit, 1)], 90 * MIN),
+    make(Spot::Laboratory, 2, (Scalpels, 1), &[(Razor, 2), (Scissors, 1), (SurgicalSpirit, 1)], 2 * HOUR),
+    make(Spot::Laboratory, 2, (Descaler, 2), &[(BakingSoda, 1), (Salt, 1), (EmptyBottle, 2)], 40 * MIN),
+    make(Spot::Laboratory, 2, (DrainCleaner, 1), &[(Bleach, 1), (Salt, 1)], HOUR),
+    make(Spot::Laboratory, 3, (Adrenaline, 2), &[(Syringes, 2), (Reagent, 1), (Vitamins, 1)], 2 * HOUR),
+    make(Spot::Laboratory, 3, (ClotPen, 2), &[(ClottingGauze, 2), (Adrenaline, 1), (Reagent, 1)], 3 * HOUR),
+    make(Spot::Laboratory, 3, (CourserPen, 2), &[(Adrenaline, 1), (EnergyDrink, 2), (TestTubes, 1)], 3 * HOUR),
+    make(Spot::Laboratory, 3, (OxPen, 2), &[(Adrenaline, 1), (Vitamins, 1), (TestTubes, 1)], 3 * HOUR),
+    make(Spot::Laboratory, 3, (MendPen, 2), &[(Medkit, 1), (Adrenaline, 1), (BloodPlasma, 1)], 4 * HOUR),
+    make(Spot::Kitchen, 1, (HotStew, 2), &[(CannedStew, 2), (Wood, 2)], 5 * MIN),
+    make(Spot::Kitchen, 1, (PineTea, 1), &[(Fiber, 4), (Water, 1), (Wood, 1)], 5 * MIN),
+    make(Spot::Kitchen, 2, (Potatoes, 8), &[(SeedPacket, 1), (Water, 1)], 4 * HOUR),
+    make(Spot::Kitchen, 2, (Cabbage, 3), &[(SeedPacket, 1), (Water, 1)], 3 * HOUR),
+    make(Spot::Kitchen, 2, (Crackers, 3), &[(Potatoes, 2), (Salt, 1)], 30 * MIN),
+    make(Spot::Kitchen, 2, (TomatoSoup, 3), &[(Cabbage, 1), (Beetroot, 1), (Salt, 1)], HOUR),
+    make(Spot::Kitchen, 2, (Sugar, 1), &[(Beetroot, 3), (Wood, 4)], 2 * HOUR),
+    make(Spot::Kitchen, 3, (Jerky, 3), &[(SausageRing, 1), (Salt, 1)], 3 * HOUR),
+    make(Spot::Kitchen, 3, (RationPack, 2), &[(CannedStew, 2), (Crackers, 2), (Chocolate, 1)], 2 * HOUR),
+    make(Spot::Kitchen, 3, (EnergyDrink, 5), &[(CoffeeTin, 1), (Sugar, 1), (Water, 2)], 90 * MIN),
+    make(Spot::Wash, 1, (Cloth, 4), &[(Fiber, 10)], 10 * MIN),
+    make(Spot::Wash, 1, (SlingBag, 1), &[(Cloth, 5), (Fiber, 3)], 20 * MIN),
+    make(Spot::Wash, 1, (Satchel, 1), &[(Cloth, 7), (Fiber, 4)], 30 * MIN),
+    make(Spot::Wash, 1, (Rope, 1), &[(Fiber, 20)], 30 * MIN),
+    make(Spot::Wash, 2, (ChestRig, 1), &[(Cloth, 8), (Fiber, 4)], 45 * MIN),
+    make(Spot::Wash, 2, (HikingPack, 1), &[(Cloth, 12), (Rope, 1)], HOUR),
+    make(Spot::Wash, 2, (Canvas, 1), &[(Cloth, 10), (Twine, 1)], HOUR),
+    make(Spot::Wash, 2, (Fleece, 1), &[(WoolBlanket, 1), (Twine, 1)], HOUR),
+    make(Spot::Wash, 2, (NylonCloth, 1), &[(ParachuteSilk, 1), (Twine, 1)], HOUR),
+    make(Spot::Wash, 2, (WaterFilter, 1), &[(FilterCartridge, 1), (Cloth, 3), (CoalSack, 1)], 2 * HOUR),
+    make(Spot::Wash, 2, (AirFilter, 1), &[(FilterCartridge, 1), (Cloth, 4), (MetalParts, 2)], 2 * HOUR),
+    make(Spot::Wash, 3, (BeltKit, 1), &[(Cloth, 14), (Canvas, 1), (MetalParts, 4)], 2 * HOUR),
+    make(Spot::Wash, 3, (RaidPack, 1), &[(Cloth, 18), (Canvas, 1), (MetalParts, 8)], 3 * HOUR),
+    make(Spot::Wash, 3, (PlateCarrier, 1), &[(Canvas, 1), (AramidCloth, 2), (MetalParts, 30)], 6 * HOUR),
+    make(Spot::Intel, 2, (IntelFolder, 1), &[(HardDrive, 1), (WritingPaper, 1), (HandPhone, 1)], 4 * HOUR),
+    make(Spot::Intel, 2, (FlashDrive, 2), &[(HardDrive, 1), (Screwdriver, 1)], 3 * HOUR),
+    make(Spot::Intel, 3, (DataCassette, 1), &[(TapeRecorder, 1), (HardDrive, 2), (IntelFolder, 1)], 8 * HOUR),
+    make(Spot::Intel, 3, (PictureSender, 1), &[(BodyCamera, 1), (SignalCable, 1), (LithiumCell, 1)], 8 * HOUR),
+    make(Spot::Intel, 3, (SignalAmp, 1), &[(CircuitBoard, 2), (SignalCable, 1), (GoldChain, 1)], 6 * HOUR),
+    make(Spot::Intel, 3, (SealedOrders, 1), &[(IntelFolder, 1), (RubberStamp, 1)], 8 * HOUR),
+    make(Spot::Intel, 3, (SatPhone, 1), &[(HandPhone, 2), (SignalCable, 1), (CircuitBoard, 1), (LithiumCell, 1)], 8 * HOUR),
+    make(Spot::Still, 1, (Moonshine, 1), &[(Sugar, 2), (Potatoes, 4), (Water, 1)], 3 * HOUR),
 ];
 
-/// Something being made.
+/// What you can give a runner, how long they're gone, and what what they bring back is worth, about.
+pub struct Errand {
+    pub pay: (ItemId, u16),
+    pub secs: u32,
+    pub worth: (u32, u32),
+    pub says: &'static str,
+}
+
+pub const ERRANDS: [Errand; 5] = [
+    Errand { pay: (Cash, 250), secs: 2 * HOUR + 30 * MIN, worth: (80, 500), says: "Somebody's nephew" },
+    Errand { pay: (Cash, 1500), secs: 7 * HOUR, worth: (700, 2600), says: "Somebody who's done it before" },
+    Errand { pay: (Cash, 9500), secs: 16 * HOUR, worth: (6000, 14500), says: "The best there is" },
+    Errand { pay: (Moonshine, 1), secs: 12 * HOUR, worth: (500, 3000), says: "Four of them, singing" },
+    Errand { pay: (IntelFolder, 1), secs: 14 * HOUR, worth: (700, 3600), says: "Somebody who knows where to look" },
+];
+/// How many things can be left in the circle, and the least they can be worth.
+pub const GIFTS: usize = 5;
+pub const LEAST: u32 = 300;
+
+/// What a station's busy with.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Doing {
+    Making(ItemId, u16),
+    /// One of `ERRANDS`. Nobody's told what's come back until it's taken.
+    Errand(u8),
+    /// Something left in the circle, worth this much.
+    Gift(u32),
+}
+
+/// Something under way.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Job {
     pub at: Spot,
-    pub out: (ItemId, u16),
-    /// When it's ready, and how long it takes, by the server's clock.
-    pub done: u64,
+    pub doing: Doing,
+    /// Seconds still to go, and how long it is from start to finish.
+    pub left: u32,
     pub secs: u32,
+    pub power: bool,
 }
 
-/// Everything somebody has put up.
+/// Everything somebody has put up, as it was at `since`. `at` says how it is by now.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Hideout {
     pub up: Vec<(Spot, u8)>,
-    pub jobs: Vec<Job>,
-    /// Hours of petrol in the generator.
-    pub fuel: u32,
-    /// When the collector was last empty.
-    pub rain: u64,
+    /// Going up, and when it'll be done.
+    pub rising: Vec<(Spot, u64)>,
+    pub busy: Vec<Job>,
+    /// In half seconds.
+    pub petrol: u32,
+    pub on: bool,
+    /// How full the collector is, and how long its filter has left. Then the air's.
+    pub barrel: u32,
+    pub sieve: u32,
+    pub air: u32,
+    pub cards: u8,
+    pub sums: u32,
+    pub tags: u8,
+    /// When you can use the gym again.
+    pub sore: u64,
+    /// How much stronger you are for it, and longer in the wind: hundredths of a level.
+    pub strength: u32,
+    pub wind: u32,
+    pub since: u64,
+    /// Where you've put it all, and what you've done to the walls.
+    pub decor: super::decor::Decor,
+    /// What your guild's hall has in it, for the good it does you.
+    pub wings: Vec<(super::guild::Wing, u8)>,
 }
 
 /// What can be asked for there.
@@ -211,8 +473,33 @@ pub enum Work {
     Make(u16),
     /// What a station's finished with.
     Take(Spot),
-    /// A jerrycan into the generator.
-    Fuel,
+    /// Something into it: petrol, a filter, a card, a tag.
+    Feed(Spot),
+    /// The generator, on or off.
+    Power(bool),
+    /// One of `ERRANDS`.
+    Send(u8),
+    /// These things from the stash into the circle, by their numbers.
+    Leave([u32; GIFTS]),
+    /// In the gym, and how well it went, out of 100.
+    Train(u8),
+}
+
+/// What it all does for you. Hours are what you get back in one, at home.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Good {
+    pub health: f32,
+    pub energy: f32,
+    pub water: f32,
+    /// Shares added or taken off: 0.15 is 15%.
+    pub learning: f32,
+    pub fitness: f32,
+    pub scav: f32,
+    pub pay: f32,
+    pub insured: f32,
+    pub fee: f32,
+    pub making: f32,
+    pub mending: f32,
 }
 
 /// How many of something you have at home, on you or in the stash.
@@ -229,82 +516,278 @@ impl Hideout {
         self.up.iter().find(|u| u.0 == s).map_or(0, |u| u.1)
     }
 
-    pub fn tank(&self) -> u32 {
-        TANK[self.level(Spot::Generator).min(3) as usize]
+    /// The level it's any use at: nothing past what needs power, without it.
+    pub fn works(&self, s: Spot) -> u8 {
+        let l = self.level(s);
+        if self.powered() { l } else { l.min(s.plugged().saturating_sub(1)) }
+    }
+
+    /// What the next of everything still wants, that there isn't enough of here yet.
+    pub fn wants(&self, inv: &Inventory, stash: &Grid) -> Vec<ItemId> {
+        let next = Spot::ALL.into_iter().filter_map(|s| s.steps().get(self.level(s) as usize));
+        let mut all: Vec<ItemId> = next.flat_map(|s| s.needs).filter(|(id, n)| *id != Cash && have(*id, inv, stash) < *n as u32).map(|n| n.0).collect();
+        all.sort_by_key(|i| *i as u32);
+        all.dedup();
+        all
+    }
+
+    pub fn powered(&self) -> bool {
+        self.on && self.petrol > 0
+    }
+
+    /// Hours of petrol there are at the rate it's going, and jerrycans there's room for.
+    pub fn hours(&self) -> f32 {
+        self.petrol as f32 / (HOUR * self.burn()) as f32
+    }
+
+    fn burn(&self) -> u32 {
+        if self.level(Spot::Solar) > 0 { 1 } else { 2 }
+    }
+
+    pub fn cans(&self) -> (u32, u32) {
+        let most = TANK[self.level(Spot::Generator).min(3) as usize] / CAN;
+        (self.petrol.div_ceil(CAN * PETROL), most)
     }
 
     pub fn job(&self, s: Spot) -> Option<&Job> {
-        self.jobs.iter().find(|j| j.at == s)
+        self.busy.iter().find(|j| j.at == s)
     }
 
-    /// Bottles in the collector, and when there'll be another.
-    pub fn bottles(&self, now: u64) -> (u32, Option<u64>) {
-        let (each, most) = RAIN[self.level(Spot::Water).min(3) as usize];
-        if each == 0 {
-            return (0, None);
+    pub fn rows(&self) -> u8 {
+        ROWS[self.level(Spot::Stash).min(4) as usize] + RACK[self.level(Spot::Rack).min(3) as usize]
+    }
+
+    /// Bottles in the collector, how many it holds, and seconds until there's another.
+    pub fn bottles(&self) -> (u32, u32, Option<u32>) {
+        let (l, n) = (self.level(Spot::Water).min(3), self.barrel / BOTTLE);
+        let most = ROOM[l as usize];
+        let rate = if l == 3 && self.sieve > 0 { 4 } else { l.min(2) as u32 };
+        (n, most, (n < most && rate > 0).then(|| (BOTTLE - self.barrel % BOTTLE).div_ceil(rate)))
+    }
+
+    /// What the cards get through in a second. (The first does most of it, as in any office.)
+    fn sums_a_second(&self) -> u32 {
+        if self.cards == 0 { 0 } else { 1000 + 41 * (self.cards as u32 - 1) }
+    }
+
+    /// Bonds waiting, and seconds of power until there's another.
+    pub fn bonds(&self) -> (u32, Option<u32>) {
+        let (n, rate) = (self.sums / BOND, self.sums_a_second());
+        (n, (n < BONDS && rate > 0).then(|| (BOND - self.sums % BOND).div_ceil(rate)))
+    }
+
+    /// Seconds until something's done, if it's getting anywhere.
+    pub fn to_go(&self, j: &Job) -> Option<u32> {
+        (!j.power || self.powered() || j.left == 0).then_some(j.left)
+    }
+
+    /// How it all is by now.
+    pub fn at(&self, now: u64) -> Hideout {
+        let mut h = self.clone();
+        h.settle(now);
+        h
+    }
+
+    /// Let the time since it was last looked at go by.
+    pub fn settle(&mut self, now: u64) {
+        // (Nothing's gone by for one that's never been looked at.)
+        if self.since == 0 {
+            self.since = now;
         }
-        let n = (now.saturating_sub(self.rain) / each as u64).min(most as u64) as u32;
-        (n, (n < most).then(|| self.rain + (n as u64 + 1) * each as u64))
+        // What's finished going up part way through counts from then on.
+        while self.since < now {
+            let next = self.rising.iter().map(|r| r.1).min().filter(|t| *t < now).unwrap_or(now).max(self.since);
+            self.pass((next - self.since).min(u32::MAX as u64 / 8) as u32);
+            self.since = next;
+            self.finish(next);
+        }
+        self.finish(now);
     }
 
-    /// Whether that can be done, and if not, why.
-    pub fn may(&self, w: Work, inv: &Inventory, stash: &Grid, now: u64) -> Result<(), String> {
+    /// What's done going up by then is up.
+    fn finish(&mut self, now: u64) {
+        for (s, _) in self.rising.extract_if(.., |r| r.1 <= now).collect::<Vec<_>>() {
+            let l = self.level(s) + 1;
+            self.up.retain(|u| u.0 != s);
+            self.up.push((s, l));
+        }
+    }
+
+    fn pass(&mut self, secs: u32) {
+        let burn = self.burn();
+        let powered = if self.on { secs.min(self.petrol / burn) } else { 0 };
+        if self.on {
+            self.petrol -= powered * burn;
+            if powered < secs || self.petrol < burn {
+                (self.on, self.petrol) = (false, 0);
+            }
+        }
+        for j in &mut self.busy {
+            j.left = j.left.saturating_sub(if j.power { powered } else { secs });
+        }
+        let l = self.level(Spot::Water).min(3);
+        if l > 0 {
+            let clean = if l == 3 { secs.min(self.sieve) } else { 0 };
+            let most = ROOM[l as usize] * BOTTLE;
+            // (A full one's filter keeps.)
+            if self.barrel < most {
+                self.sieve -= clean;
+            }
+            self.barrel = (self.barrel as u64 + clean as u64 * 4 + (secs - clean) as u64 * l.min(2) as u64).min(most as u64) as u32;
+        }
+        self.sums = (self.sums as u64 + powered as u64 * self.sums_a_second() as u64).min(BONDS as u64 * BOND as u64) as u32;
+        if self.level(Spot::Air) > 0 {
+            self.air -= powered.min(self.air);
+        }
+    }
+
+    /// What it does for you just now.
+    pub fn good(&self) -> Good {
+        let of = |s: Spot, by: [f32; 4]| by[self.works(s).min(3) as usize];
+        let mut g = Good {
+            health: of(Spot::Laboratory, [0.0, 30.0, 85.0, 175.0]) + of(Spot::Heating, [0.0, 0.0, 0.0, 25.0]),
+            energy: of(Spot::Kitchen, [0.0, 4.0, 9.0, 18.0]) + of(Spot::Heating, [0.0, 3.0, 6.0, 12.0]),
+            water: of(Spot::Kitchen, [0.0, 3.0, 6.0, 12.0]) + of(Spot::Water, [0.0, 4.0, 9.0, 18.0]),
+            learning: of(Spot::Rest, [0.0, 0.02, 0.04, 0.07]) + of(Spot::Library, [0.0, 0.15, 0.15, 0.15]) + self.tags as f32 * 0.002,
+            fitness: if self.works(Spot::Air) > 0 && self.air > 0 { 0.4 } else { 0.0 },
+            scav: of(Spot::Intel, [0.0, 0.0, 0.15, 0.35]),
+            pay: of(Spot::Intel, [0.0, 0.0, 0.05, 0.15]),
+            insured: of(Spot::Intel, [0.0, 0.0, 0.2, 0.2]),
+            fee: of(Spot::Intel, [0.0, 0.0, 0.0, 0.3]),
+            making: of(Spot::Lighting, [0.0, 0.0, 0.05, 0.1]),
+            mending: of(Spot::Workbench, [0.0, 0.0, 0.03, 0.06]) + of(Spot::Wash, [0.0, 0.0, 0.03, 0.06]),
+        };
+        super::guild::good(&self.wings, &mut g);
+        g
+    }
+
+    /// Whether that can be done, and if not, why. (As it is by now: `at` first.)
+    pub fn may(&self, w: Work, inv: &Inventory, stash: &Grid, deals: &Dealings) -> Result<(), String> {
         let short = |needs| if all_there(needs, inv, stash) { Ok(()) } else { Err("You haven't got everything that takes.".to_string()) };
+        let no = |s: &str| Err(s.to_string());
+        let free = |s: Spot| {
+            if self.level(s) == 0 {
+                return Err("You haven't built that.".to_string());
+            }
+            if self.job(s).is_some() { Err("There's something on already.".into()) } else { Ok(()) }
+        };
         match w {
             Work::Build(s) => {
-                let Some(next) = s.steps().get(self.level(s) as usize) else { return Err("That's as good as it gets.".into()) };
+                let Some(next) = s.steps().get(self.level(s) as usize) else { return no("That's as good as it gets.") };
+                if self.rising.iter().any(|r| r.0 == s) {
+                    return no("It's going up already.");
+                }
                 if let Some((o, l)) = next.after.iter().find(|(o, l)| self.level(*o) < *l) {
                     return Err(format!("Needs the {} at level {l} first.", o.name().to_lowercase()));
                 }
-                short(next.needs)
+                if let Some((who, l)) = next.trust.iter().find(|(who, l)| deals.trust(*who) < *l as usize) {
+                    return Err(format!("{} has to know you better first (loyalty {l}).", crate::story::PEOPLE[*who as usize].name));
+                }
+                short(next.needs)?;
+                // (Something of yours could be standing where it's going to go.)
+                let (now, mut then) = (Got::soon(self), Got::soon(self));
+                then.up[super::decor::index(s)] += 1;
+                self.decor.room_to_grow(&now, &then)
             }
             Work::Make(n) => {
-                let Some(c) = CRAFTS.get(n as usize) else { return Err("There's no such thing.".into()) };
+                let Some(c) = CRAFTS.get(n as usize) else { return no("There's no such thing.") };
                 if self.level(c.at) < c.level {
                     return Err(format!("Needs level {}.", c.level));
                 }
-                if self.job(c.at).is_some() {
-                    return Err("There's something on already.".into());
-                }
-                if self.fuel < c.power {
-                    return Err("The generator hasn't enough petrol.".into());
+                free(c.at)?;
+                if c.power && !self.powered() {
+                    return no("The generator isn't running.");
                 }
                 short(c.needs)
             }
-            Work::Take(Spot::Water) => if self.bottles(now).0 > 0 { Ok(()) } else { Err("It's empty.".into()) },
-            Work::Take(s) => if self.job(s).is_some_and(|j| j.done <= now) { Ok(()) } else { Err("It isn't ready.".into()) },
-            Work::Fuel => {
-                if self.fuel + CAN > self.tank() {
-                    return Err("There's no room for a can.".into());
+            Work::Take(Spot::Water) => if self.bottles().0 > 0 { Ok(()) } else { no("It's empty.") },
+            Work::Take(Spot::Cards) => if self.bonds().0 > 0 { Ok(()) } else { no("Nothing's come yet.") },
+            Work::Take(s) => if self.job(s).is_some_and(|j| j.left == 0) { Ok(()) } else { no("It isn't ready.") },
+            Work::Feed(s) => {
+                let l = self.level(s).min(3) as usize;
+                let Some(id) = s.feeds_on().filter(|_| l > 0) else { return no("You haven't built that.") };
+                let room = match s {
+                    Spot::Generator => self.petrol + CAN * PETROL <= TANK[l] * PETROL,
+                    Spot::Water => l == 3 && self.sieve <= SIEVE,
+                    Spot::Air => self.air <= AIR,
+                    Spot::Cards => self.cards < CARDS[l],
+                    _ => self.tags < TAGS[l],
+                };
+                if !room {
+                    return no("There's no room for another.");
                 }
-                short(&[(FuelCan, 1)])
+                if have(id, inv, stash) == 0 {
+                    return Err(format!("You haven't got one ({}).", id.def().name.to_lowercase()));
+                }
+                let now = Got::soon(self);
+                if s == Spot::Cards { self.decor.room_to_grow(&now, &Got { cards: now.cards + 1, ..now }) } else { Ok(()) }
             }
+            Work::Power(on) => {
+                if self.level(Spot::Generator) == 0 {
+                    return no("You haven't built that.");
+                }
+                if on && self.petrol == 0 { no("It's empty.") } else { Ok(()) }
+            }
+            Work::Send(n) => {
+                let Some(e) = ERRANDS.get(n as usize) else { return no("There's no such thing.") };
+                free(Spot::Runner)?;
+                if have(e.pay.0, inv, stash) >= e.pay.1 as u32 { Ok(()) } else { no("You haven't got what they want.") }
+            }
+            Work::Leave(uids) => {
+                free(Spot::Circle)?;
+                if given(&uids, stash)? >= LEAST { Ok(()) } else { Err(format!("It wants to be worth {LEAST} notes at least.")) }
+            }
+            Work::Train(_) => {
+                if self.level(Spot::Gym) == 0 {
+                    return no("You haven't built that.");
+                }
+                if self.sore > self.since { no("Your arms want a rest.") } else { Ok(()) }
+            }
+        }
+    }
+
+    pub fn fill(&mut self, s: Spot) {
+        match s {
+            Spot::Generator => self.petrol += CAN * PETROL,
+            Spot::Water => self.sieve += SIEVE,
+            Spot::Air => self.air += AIR,
+            Spot::Cards => self.cards += 1,
+            _ => self.tags += 1,
+        }
+    }
+
+    /// How a go in the gym went, out of 100. (Less to be had from it the better you get.)
+    pub fn train(&mut self, score: u8) {
+        let more = score.min(100) as f32 * (1.0 + self.good().fitness);
+        for s in [&mut self.strength, &mut self.wind] {
+            *s = (*s + (more / (1.0 + *s as f32 / 1000.0)) as u32).min(5000);
+        }
+    }
+
+    /// Out of the collector, or the counting room.
+    pub fn draw(&mut self, s: Spot, n: u32) {
+        match s {
+            Spot::Water => self.barrel -= n * BOTTLE,
+            _ => self.sums -= n * BOND,
         }
     }
 }
 
-// The page.
-
-/// Something pressed on it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Press {
-    Open,
-    Shut,
-    Look(Spot),
-    Do(Work),
-    /// The traders, one of them, and something bought or sold.
-    Trade,
-    Stall(u8),
-    Deal(Deal),
+/// What the things with these numbers are worth, if they're all there (0 is none).
+pub fn given(uids: &[u32; GIFTS], stash: &Grid) -> Result<u32, String> {
+    let mut seen = Vec::new();
+    let mut worth = 0;
+    for u in uids.iter().filter(|u| **u != 0) {
+        let Some(p) = stash.items.iter().find(|p| p.item.uid == *u).filter(|_| !seen.contains(u)) else { return Err("That isn't there.".into()) };
+        seen.push(*u);
+        // (Money doesn't mean anything to it, nor does something with things still in it.)
+        if p.item.id == Cash || p.item.inside.as_ref().is_some_and(|g| !g.items.is_empty()) {
+            return Err("It won't have that.".into());
+        }
+        worth += p.item.id.value() * p.item.count as u32;
+    }
+    Ok(worth)
 }
-
-/// Text that counts down to a time on the server's clock.
-#[derive(Component)]
-pub struct Until(u64, &'static str);
-
-/// The bar beside it: when it's full, and how long that takes.
-#[derive(Component)]
-pub struct Filling(u64, u32);
 
 fn clock() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
@@ -321,201 +804,103 @@ impl Raids {
     }
 }
 
-fn long(secs: u64) -> String {
-    match secs {
-        0..60 => format!("{secs} s"),
-        60..3600 => format!("{} min", secs.div_ceil(60)),
-        _ if secs.is_multiple_of(3600) => format!("{} h", secs / 3600),
-        _ => format!("{} h {} min", secs / 3600, secs % 3600 / 60),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, scrolls: &mut crate::inventory_ui::Scrolls) {
-    raids.said = None;
-    match p {
-        Press::Open => raids.looking = Some(raids.looking.unwrap_or(Spot::Workbench)),
-        Press::Shut => (raids.looking, raids.at) = (None, None),
-        Press::Look(s) => (raids.looking, scrolls.0[5]) = (Some(s), 0.0),
-        Press::Do(w) => if let Some(l) = line { ask(l, &Ask::Work(w)) },
-        Press::Trade => raids.at = Some(raids.at.unwrap_or(STALLS[0].who)),
-        Press::Stall(s) => (raids.at, scrolls.0[6], scrolls.0[7]) = (Some(s), 0.0, 0.0),
-        Press::Deal(d) => if let Some(l) = line { ask(l, &Ask::Deal(d)) },
-    }
-}
+    const T: u64 = 1_000_000;
 
-/// Clocks and bars, and the page again when something's ready.
-pub fn tick(raids: Res<Raids>, mut menu: ResMut<Menu>, mut texts: Query<(&Until, &mut Text)>, mut bars: Query<(&Filling, &mut Node)>, mut had: Local<u64>) {
-    if menu.screen != Screen::Online || raids.looking.is_none() {
-        return;
+    fn with(up: &[(Spot, u8)]) -> Hideout {
+        Hideout { up: up.to_vec(), since: T, ..Default::default() }
     }
-    let now = raids.now();
-    for (u, mut t) in &mut texts {
-        if u.0 <= now && u.0 > *had && *had > 0 {
-            menu.touch();
+
+    fn hours(n: f32) -> u64 {
+        T + (n * HOUR as f32) as u64
+    }
+
+    #[test]
+    fn rain_fills_up_and_stops() {
+        let mut h = with(&[(Spot::Water, 1)]);
+        assert_eq!(h.at(hours(2.0) - 1).bottles(), (0, 3, Some(1)));
+        assert_eq!(h.at(hours(100.0)).bottles(), (3, 3, None));
+        // Emptied half way to the next, that half isn't lost.
+        h.settle(hours(3.0));
+        h.draw(Spot::Water, 1);
+        assert_eq!(h.at(hours(4.0)).bottles().0, 1);
+        // The best wants a filter, and is only as good as the last without one.
+        let mut h = with(&[(Spot::Water, 3)]);
+        assert_eq!(h.at(hours(3.0)).bottles().0, 3);
+        h.fill(Spot::Water);
+        assert_eq!(h.at(hours(3.0)).bottles().0, 6);
+    }
+
+    #[test]
+    fn petrol_runs_out_and_the_work_waits() {
+        let mut h = with(&[(Spot::Generator, 1), (Spot::Workbench, 2)]);
+        h.fill(Spot::Generator);
+        h.on = true;
+        let job = |power| Job { at: Spot::Workbench, doing: Doing::Making(Ammo762, 60), left: 20 * HOUR, secs: 20 * HOUR, power };
+        h.busy = vec![job(true), job(false)];
+        assert_eq!(h.hours(), CAN as f32);
+        // Looked at once or every minute, it's the same.
+        let mut often = h.clone();
+        for m in 0..=24 * 60 {
+            often.settle(T + m * 60);
         }
-        let s = format!("{}{}", u.1, long(u.0.saturating_sub(now)));
-        if t.0 != s {
-            t.0 = s;
-        }
+        let h = h.at(hours(24.0));
+        assert_eq!(often, h);
+        assert!(!h.powered());
+        assert_eq!((h.busy[0].left, h.busy[1].left), (8 * HOUR, 0));
+        assert_eq!((h.to_go(&h.busy[0]), h.to_go(&h.busy[1])), (None, Some(0)));
     }
-    for (f, mut n) in &mut bars {
-        let w = percent(100.0 * (1.0 - f.0.saturating_sub(now) as f32 / f.1.max(1) as f32).clamp(0.0, 1.0));
-        if n.width != w {
-            n.width = w;
-        }
+
+    #[test]
+    fn the_sun_makes_it_last_from_when_the_panels_are_up() {
+        let mut h = with(&[(Spot::Generator, 3)]);
+        h.fill(Spot::Generator);
+        h.on = true;
+        h.rising = vec![(Spot::Solar, hours(4.0))];
+        let h = h.at(hours(5.0));
+        assert_eq!((h.level(Spot::Solar), h.rising.len()), (1, 0));
+        assert_eq!(h.hours(), 15.0);
     }
-    *had = now;
-}
 
-const SHORT: Color = Color::srgb(0.80, 0.42, 0.34);
-
-pub fn press(p: &mut ChildSpawnerCommands, label: &str, w: Option<Press>) {
-    let look = (Node { padding: UiRect::axes(px(16), px(6)), border: UiRect::left(px(3)), flex_shrink: 0.0, ..default() }, BorderColor::all(Color::NONE));
-    let text = |c| (Text::new(label), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(1.5), TextColor(c));
-    match w {
-        Some(w) => p.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Hide(w), BackgroundColor(Color::NONE), look)).with_child(text(ACCENT)),
-        None => p.spawn(look).with_child(text(DIM.with_alpha(0.45))),
-    };
-}
-
-/// What something takes: a picture of each, how many you have and how many it wants.
-fn needs(p: &mut ChildSpawnerCommands, all: Needs, inv: &Inventory, stash: &Grid, names: bool) {
-    p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(if names { 20 } else { 12 }), row_gap: px(6), flex_grow: if names { 0.0 } else { 1.0 }, ..default() }).with_children(|r| {
-        for (id, n) in all {
-            let got = have(*id, inv, stash);
-            r.spawn(Node { align_items: AlignItems::Center, column_gap: px(6), ..default() }).with_children(|c| {
-                if let Some(i) = crate::icons::icon(*id) {
-                    c.spawn((ImageNode::new(i), Node { width: px(26), height: px(26), ..default() }));
-                }
-                let label = if names { format!("{}  {}/{n}", id.def().name, got.min(9999)) } else { format!("{}/{n}", got.min(9999)) };
-                c.spawn((Text::new(label), fonts::regular(14.0), TextColor(if got >= *n as u32 { INK } else { SHORT })));
-            });
+    #[test]
+    fn cards_count_only_with_the_power_on() {
+        let mut h = with(&[(Spot::Generator, 3), (Spot::Cards, 1)]);
+        for _ in 0..CARDS[1] {
+            h.fill(Spot::Cards);
         }
-    });
-}
+        assert_eq!(h.at(hours(100.0)).bonds().0, 0);
+        for _ in 0..6 {
+            h.fill(Spot::Generator);
+        }
+        h.on = true;
+        let next = h.bonds().1.unwrap() as u64;
+        assert_eq!(h.at(T + next - 1).bonds().0, 0);
+        assert_eq!(h.at(T + next).bonds().0, 1);
+    }
 
-pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on: Spot, down: f32) {
-    let (hide, now) = (&raids.hide, raids.now());
-    let empty = Grid::new(1, 1);
-    let stash = raids.stash.as_ref().unwrap_or(&empty);
-    let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c));
-    root.spawn((Node { width: percent(100), height: percent(100), padding: UiRect::axes(px(64), px(44)), column_gap: px(36), ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.84)))).with_children(|page| {
-        page.spawn(Node { width: px(330), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(3), ..default() }).with_children(|p| {
-            p.spawn((Text::new("HIDEOUT"), fonts::title(56.0), LetterSpacing::Px(5.0), TextColor(INK), Node { margin: UiRect::bottom(px(10)), ..default() }));
-            for s in Spot::ALL {
-                let (level, most) = (hide.level(s), s.steps().len());
-                let ready = hide.may(Work::Take(s), inv, stash, now).is_ok();
-                p.spawn((
-                    Interaction::default(),
-                    bevy::ui::FocusPolicy::Block,
-                    Btn::Hide(Press::Look(s)),
-                    Node { padding: UiRect::axes(px(14), px(7)), border: UiRect::left(px(3)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
-                    BorderColor::all(Color::NONE),
-                    BackgroundColor(Color::NONE),
-                ))
-                .with_children(|b| {
-                    b.spawn((Text::new(s.name().to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 21.0), LetterSpacing::Px(1.5), TextColor(if s == on { ACCENT } else if level > 0 { INK } else { DIM })));
-                    b.spawn(Node { column_gap: px(5), align_items: AlignItems::Center, ..default() }).with_children(|d| {
-                        if ready {
-                            d.spawn((Text::new("READY"), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(ACCENT), Node { margin: UiRect::right(px(6)), ..default() }));
-                        }
-                        for n in 0..most {
-                            d.spawn((Node { width: px(8), height: px(8), border: UiRect::all(px(1)), ..default() }, BorderColor::all(DIM), BackgroundColor(if n < level as usize { ACCENT } else { Color::NONE })));
-                        }
-                    });
-                });
+    /// Nothing asks for more of something than can be found, or makes what isn't worth the making.
+    #[test]
+    fn what_it_makes_is_worth_the_trouble() {
+        let mut bad = Vec::new();
+        for c in CRAFTS {
+            let (cost, worth) = (c.needs.iter().map(|(i, n)| i.value() * *n as u32).sum::<u32>(), c.out.0.value() * c.out.1 as u32);
+            if worth * 3 < cost * 2 || worth > cost.max(8) * 6 {
+                bad.push(format!("{:?}: {cost} for {worth}", c.out));
             }
-            p.spawn(Node { flex_grow: 1.0, ..default() });
-            big_button(p, "BACK", Btn::Hide(Press::Shut));
-        });
-        page.spawn((
-            Node { flex_grow: 1.0, min_width: px(0), max_width: px(980), flex_direction: FlexDirection::Column, padding: UiRect::all(px(24)), row_gap: px(8), border: UiRect::all(px(1)), ..default() },
-            BackgroundColor(Color::srgba(0.02, 0.025, 0.02, 0.80)),
-            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.09)),
-        ))
-        .with_children(|p| {
-            let level = hide.level(on);
-            p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Baseline, ..default() }).with_children(|r| {
-                r.spawn((Text::new(on.name().to_uppercase()), fonts::title(34.0), LetterSpacing::Px(3.0), TextColor(INK)));
-                r.spawn(small(if level == 0 { "Not built".into() } else { format!("Level {level} of {}", on.steps().len()) }, DIM));
-            });
-            p.spawn(small(on.about().into(), INK.with_alpha(0.85)));
-            if let Some(s) = &raids.said {
-                p.spawn(small(s.clone(), ACCENT));
-            }
-            let rule = |p: &mut ChildSpawnerCommands| {
-                p.spawn((Node { height: px(1), margin: UiRect::vertical(px(5)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.09))));
-            };
-            if let Some(next) = on.steps().get(level as usize) {
-                rule(p);
-                let may = hide.may(Work::Build(on), inv, stash, now);
-                p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                    r.spawn(small(format!("Level {}: {}", level + 1, next.gives), INK));
-                    press(r, if level == 0 { "BUILD" } else { "BUILD UP" }, may.is_ok().then_some(Press::Do(Work::Build(on))));
-                });
-                needs(p, next.needs, inv, stash, true);
-                for (o, l) in next.after.iter().filter(|(o, l)| hide.level(*o) < *l) {
-                    p.spawn(small(format!("Needs the {} at level {l} first", o.name().to_lowercase()), SHORT));
-                }
-            }
-            if on == Spot::Generator && level > 0 {
-                rule(p);
-                p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                    r.spawn(small(format!("Petrol for {} hours, of {}. You have {} jerrycans, {CAN} hours each.", hide.fuel, hide.tank(), have(FuelCan, inv, stash)), INK));
-                    press(r, "FILL UP", hide.may(Work::Fuel, inv, stash, now).is_ok().then_some(Press::Do(Work::Fuel)));
-                });
-            }
-            if on == Spot::Water && level > 0 {
-                rule(p);
-                let (n, next) = hide.bottles(now);
-                p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                    r.spawn(small(format!("{n} {} ready", if n == 1 { "bottle" } else { "bottles" }), INK));
-                    match next {
-                        Some(t) => r.spawn((Until(t, "Another in "), Text::default(), fonts::regular(15.0), TextColor(DIM))),
-                        None => r.spawn(small("Full".into(), DIM)),
-                    };
-                    press(r, "TAKE", (n > 0).then_some(Press::Do(Work::Take(on))));
-                });
-            }
-            if let Some(j) = hide.job(on) {
-                rule(p);
-                let done = j.done <= now;
-                p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(14), ..default() }).with_children(|r| {
-                    r.spawn(small(format!("{} x{}", j.out.0.def().name, j.out.1), INK));
-                    if done {
-                        r.spawn(small("Ready".into(), ACCENT));
-                    } else {
-                        r.spawn((Until(j.done, ""), Text::default(), fonts::regular(15.0), TextColor(DIM)));
-                    }
-                    press(r, "TAKE", done.then_some(Press::Do(Work::Take(on))));
-                });
-                p.spawn((Node { height: px(2), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)))).with_child((Filling(j.done, j.secs), Node { height: percent(100), ..default() }, BackgroundColor(ACCENT)));
-            }
-            let mine: Vec<_> = CRAFTS.iter().enumerate().filter(|c| c.1.at == on).collect();
-            if !mine.is_empty() {
-                rule(p);
-                p.spawn((crate::inventory_ui::Scroller(5), ScrollPosition(Vec2::new(0.0, down)), Node { flex_direction: FlexDirection::Column, row_gap: px(2), min_height: px(0), flex_shrink: 1.0, overflow: Overflow::scroll_y(), ..default() })).with_children(|p| {
-                    for (n, c) in mine {
-                        let open = level >= c.level;
-                        let w = Work::Make(n as u16);
-                        p.spawn((Node { align_items: AlignItems::Center, column_gap: px(12), min_height: px(42), flex_shrink: 0.0, padding: UiRect::horizontal(px(4)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)))).with_children(|r| {
-                            if let Some(i) = crate::icons::icon(c.out.0) {
-                                r.spawn((ImageNode { image: i, color: Color::WHITE.with_alpha(if open { 1.0 } else { 0.35 }), ..default() }, Node { width: px(34), height: px(34), flex_shrink: 0.0, ..default() }));
-                            }
-                            let name = if c.out.1 > 1 { format!("{} x{}", c.out.0.def().name, c.out.1) } else { c.out.0.def().name.into() };
-                            r.spawn((small(name, if open { INK } else { DIM }), Node { width: px(210), flex_shrink: 0.0, ..default() }));
-                            if open {
-                                needs(r, c.needs, inv, stash, false);
-                                let power = if c.power > 0 { format!("   {} h petrol", c.power) } else { String::new() };
-                                r.spawn((small(format!("{}{power}", long(c.secs as u64)), DIM), Node { flex_shrink: 0.0, ..default() }));
-                                press(r, "MAKE", hide.may(w, inv, stash, now).is_ok().then_some(Press::Do(w)));
-                            } else {
-                                r.spawn(small(format!("Level {}", c.level), DIM));
-                            }
-                        });
-                    }
-                });
-            }
-        });
-    });
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    #[test]
+    fn without_power_it_does_less() {
+        let mut h = with(&[(Spot::Generator, 1), (Spot::Heating, 3), (Spot::Library, 1)]);
+        let off = h.good();
+        h.fill(Spot::Generator);
+        h.on = true;
+        let on = h.good();
+        assert!(off.energy > 0.0 && on.energy > off.energy && on.learning == off.learning);
+    }
 }

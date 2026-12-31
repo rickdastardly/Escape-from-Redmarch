@@ -93,12 +93,13 @@ impl Plugin for JournalPlugin {
     }
 }
 
-fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<UiMode>, mut j: ResMut<Journal>, menu: Res<crate::menu::Menu>, naming: Res<Naming>) {
+fn keys(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mut mode: ResMut<UiMode>, mut j: ResMut<Journal>, menu: Res<crate::menu::Menu>, (naming, kept, raids): (Res<Naming>, Res<crate::save::Kept>, Res<crate::raid::Raids>)) {
     // (Nor while a name's being typed.)
-    if !menu.started || naming.0.is_some() {
+    if !(menu.started || kept.online && menu.screen == crate::menu::Screen::None) || naming.0.is_some() {
         return;
     }
-    let map = binds.just_pressed(&keys, Action::Map);
+    // (There's no map of a hideout.)
+    let map = binds.just_pressed(&keys, Action::Map) && (!kept.online || raids.inside);
     let log = binds.just_pressed(&keys, Action::Tasks);
     match *mode {
         UiMode::Play if map || log => {
@@ -143,7 +144,7 @@ fn rebuild(
     mut commands: Commands,
     mode: Res<UiMode>,
     mut j: ResMut<Journal>,
-    (story, skills, level): (Res<Story>, Res<Skills>, Res<Level>),
+    (story, skills, level, kept, raids, scrolls): (Res<Story>, Res<Skills>, Res<Level>, Res<crate::save::Kept>, Res<crate::raid::Raids>, Res<crate::inventory_ui::Scrolls>),
     inv: Res<Inventory>,
     clock: Res<DayClock>,
     player: Query<&Transform, With<Player>>,
@@ -163,6 +164,10 @@ fn rebuild(
     }
     if !open {
         return;
+    }
+    let online = kept.online;
+    if online && (j.tab == Tab::Factions || j.tab == Tab::Map && !raids.inside) {
+        j.tab = Tab::Tasks;
     }
     let tab = j.tab;
     let me = player.single().map_or(Vec2::ZERO, |t| t.translation.xz());
@@ -188,19 +193,22 @@ fn rebuild(
             root.spawn(Node { align_items: AlignItems::End, column_gap: px(36), ..default() }).with_children(|h| {
                 h.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|t| {
                     t.spawn((Text::new("REDMARCH"), fonts::with(&fonts::TITLE_MEDIUM, 15.0), LetterSpacing::Px(5.0), TextColor(GOLD)));
-                    t.spawn((Text::new(crate::region::REGION.lands[crate::region::REGION.land_at(me)].name.to_uppercase()), fonts::title(44.0), LetterSpacing::Px(3.0), TextColor(INK)));
+                    let place = if online && !raids.inside { raids.name.as_str() } else { crate::region::REGION.lands[crate::region::REGION.land_at(me)].name };
+                    t.spawn((Text::new(place.to_uppercase()), fonts::title(44.0), LetterSpacing::Px(3.0), TextColor(INK)));
                 });
-                for (label, t) in [("MAP  (M)", Tab::Map), ("TASKS  (J)", Tab::Tasks), ("SKILLS AND LEVEL", Tab::Skills), ("FACTIONS", Tab::Factions)] {
+                for (label, t) in [("MAP  (M)", Tab::Map), ("TASKS  (J)", Tab::Tasks), ("SKILLS AND LEVEL", Tab::Skills), ("FACTIONS", Tab::Factions)].into_iter().filter(|(_, t)| !online || !(*t == Tab::Factions || *t == Tab::Map && !raids.inside)) {
                     h.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, JBtn::Tab(t), Node { padding: UiRect::new(px(4), px(4), px(4), px(6)), border: UiRect::bottom(px(2)), margin: UiRect::bottom(px(6)), ..default() }, BorderColor::all(if t == tab { GOLD } else { Color::NONE })))
                         .with_child((Text::new(label), fonts::with(&fonts::TITLE_MEDIUM, 24.0), LetterSpacing::Px(3.0), TextColor(if t == tab { INK } else { DIM })));
                 }
                 let (md, mt) = story.counts(Kind::Main);
                 let (sd, st) = story.counts(Kind::Side);
                 h.spawn(Node { flex_grow: 1.0, ..default() });
-                h.spawn((Text::new(format!("Main tasks  {md} / {mt}        Side tasks  {sd} / {st}        Day {}", clock.day)), font(15.0), TextColor(DIM), Node { margin: UiRect::bottom(px(10)), ..default() }));
+                let sum = if online { format!("Tasks done  {}", raids.tasks_done()) } else { format!("Main tasks  {md} / {mt}        Side tasks  {sd} / {st}        Day {}", clock.day) };
+                h.spawn((Text::new(sum), font(15.0), TextColor(DIM), Node { margin: UiRect::bottom(px(10)), ..default() }));
             });
             match tab {
                 Tab::Map => map_tab(root, pane, &sheets, &mut materials, me),
+                Tab::Tasks if online => crate::raid::stall_page::mine(root, &raids, scrolls.0[5]),
                 Tab::Tasks => tasks_tab(root, &story, &inv, &clock, selected),
                 Tab::Skills => skills_tab(root, &skills, &level, chosen),
                 Tab::Factions => crate::factions::page(root, &ties, &naming, &mut images, &mut crests, clock.now()),

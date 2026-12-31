@@ -262,6 +262,12 @@ pub enum ItemId {
     Ak74, Ak101, Ak103, Ak105, Ak12, Rpk, Saiga12k, M4Cqb, M16A2, Hk417, ThompsonM1, M21, M45, Mp5Sd, Mp5k, AsVal, Svds, SawnOff, Obrez, M9130, M590, M870Short, Pb,
     Ak101Mag, Hk417Mag, ThompsonMag,
     P17, Scar, Vector, G36, Ax, P17Mag, ScarMag, VectorMag, G36Mag, AxMag,
+    // What a hideout's built with: makings.rs.
+    EcoLamp, PowerFilter, ArmouredCable, WorkingScreen, DoorCamera, PictureSender, DiscDrive, SignalAmp, LogicChip, PhaseConverter,
+    DataCassette, RubberTube, ArmouredHose, HexNuts, Fleece, NylonCloth, ColdWeld, BakingSoda, QuarryCharge, DrainCleaner,
+    Descaler, WindowCleaner, LooseOil, ToolRoll, Multitool, Awl, WireCutters, Sledgehammer, GunBits, PlateKit,
+    Scalpels, WorkshopManual, CookeryBook, CameraLens, GiltCockerel, Baubles, JunkBox, CoolBox, MagCase, GrenadeCase,
+    MoneyTin, DocCase, TagCase,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1670,7 +1676,7 @@ impl Inventory {
         rig.as_mut().map(|(_, g)| g).into_iter().chain(Some(pockets)).chain(backpack.as_mut().map(|(_, g)| g)).chain(Some(pouch))
     }
 
-    fn grids(&self) -> impl Iterator<Item = &Grid> {
+    pub fn grids(&self) -> impl Iterator<Item = &Grid> {
         self.rig.as_ref().map(|(_, g)| g).into_iter().chain(Some(&self.pockets)).chain(self.backpack.as_ref().map(|(_, g)| g)).chain(Some(&self.pouch))
     }
 

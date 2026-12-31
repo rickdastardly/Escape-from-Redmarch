@@ -1,4 +1,4 @@
-//! Where online raids are: eight stretches of the country, each with its own edge, ways in and ways
+//! Where online raids are: eleven stretches of the country, each with its own edge, ways in and ways
 //! out. They're windows on the same world you walk about in on your own, so none of them needs
 //! anything more of your computer than that does.
 //!
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn every_map_can_be_got_into_and_out_of() {
-        assert!(GROUNDS.len() >= 8);
+        assert!(GROUNDS.len() >= 11);
         for g in GROUNDS.iter() {
             let (mid, r) = g.round();
             println!("{}: {:.0} m to its furthest corner, {} in, {} out", g.name, r, g.ins.len(), g.outs.len());

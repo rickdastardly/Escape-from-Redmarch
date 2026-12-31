@@ -558,6 +558,13 @@ impl Skills {
     }
 }
 
+impl Knack {
+    /// How well a body copes with it.
+    pub fn hardy(&self) -> Hardy {
+        Hardy { bleed: self.bleed, mend: self.mend, shaken: self.shaken, appetite: self.appetite, cuts: self.top.cuts, no_crash: self.top.no_crash }
+    }
+}
+
 /// What a guard costs somebody with this rank of leadership, out of `full`, and how long a friend's
 /// laid up for, out of `days`.
 pub fn hiring(lead: u32, full: u32) -> u32 {
@@ -576,7 +583,7 @@ pub struct SkillsPlugin;
 
 impl Plugin for SkillsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Skills>().add_message::<Learned>().add_systems(Update, (learn, apply).chain());
+        app.init_resource::<Skills>().add_message::<Learned>().add_systems(Update, (learn.run_if(crate::raid::offline), apply).chain());
     }
 }
 
@@ -722,7 +729,7 @@ fn apply(skills: Res<Skills>, mut ties: ResMut<Ties>, hands: Res<Hands>, mut pla
     }
     let mut k = skills.knack(hands.kind);
     crate::gear::helps(&inv, &mut k);
-    let hardy = Hardy { bleed: k.bleed, mend: k.mend, shaken: k.shaken, appetite: k.appetite, cuts: k.top.cuts, no_crash: k.top.no_crash };
+    let hardy = k.hardy();
     if body.hardy != hardy {
         body.hardy = hardy;
     }

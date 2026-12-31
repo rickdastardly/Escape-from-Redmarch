@@ -432,7 +432,7 @@ impl Plugin for FactionsPlugin {
             .init_resource::<Crests>()
             .init_resource::<Naming>()
             .add_systems(Startup, make_bands)
-            .add_systems(Update, (reckon, poles, hang, wave, watch, mind_sites.run_if(crate::coop::yours), dye).run_if(resource_exists::<ScavAssets>))
+            .add_systems(Update, (reckon, poles, hang, wave, watch.run_if(crate::raid::offline), mind_sites.run_if(crate::coop::yours).run_if(crate::raid::offline), dye).run_if(resource_exists::<ScavAssets>))
             .add_systems(Update, (approach, answer, panel).chain())
             .add_systems(Update, (faction_clicks, type_name).chain());
     }
