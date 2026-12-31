@@ -470,7 +470,7 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
         if !kept.online {
             kept.online = true;
             raids.set_clock(1_800_000_000);
-            raids.name = "Sam".into();
+            raids.name = "Wren".into();
             raids.link = Link::Up;
             raids.stash = Some(Grid::new(9, 28));
             menu.go(Screen::Online);
@@ -553,7 +553,7 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
 /// A guild that's so far on, with so many in it. You're the first.
 fn some_guild(level: u8, many: u8, now: u64) -> guild::Guild {
     use guild::{Here, Member, Rank, Wing};
-    let names = ["Sam", "Wick", "Ada Finch", "Joss", "Little Mo", "Harrow", "Tench", "Cobb", "Vesper", "Pike", "Ros", "Dunmore", "Sefton", "Marl", "Quill", "Brandt"];
+    let names = ["Wren", "Wick", "Ada Finch", "Joss", "Little Mo", "Harrow", "Tench", "Cobb", "Vesper", "Pike", "Ros", "Dunmore", "Sefton", "Marl", "Quill", "Brandt"];
     let who = names.iter().zip(0..many).map(|(n, i)| Member {
         name: n.to_string(),
         rank: [Rank::Head, Rank::Officer, Rank::Officer, Rank::Member][i.min(3) as usize],
@@ -579,7 +579,7 @@ fn some_guild(level: u8, many: u8, now: u64) -> guild::Guild {
         ..default()
     };
     g.settle(now);
-    for (n, by) in [(0, ("Wick", 31)), (0, ("Sam", 12)), (1, ("Joss", 9)), (2, ("Ada Finch", 6))] {
+    for (n, by) in [(0, ("Wick", 31)), (0, ("Wren", 12)), (1, ("Joss", 9)), (2, ("Ada Finch", 6))] {
         g.jobs[n].help(by.0, by.1);
     }
     g
