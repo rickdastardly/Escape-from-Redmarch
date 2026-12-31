@@ -35,6 +35,8 @@ pub use choose::{Pick, page as choose_page, pressed as chose};
 pub mod errands;
 pub mod ground;
 pub mod hideout;
+pub mod hideout_page;
+pub mod lair;
 pub mod market;
 pub mod rules;
 mod trial;
@@ -42,7 +44,7 @@ pub mod ways;
 pub use trial::plugin as trial;
 
 /// Goes up whenever the words below change: the server turns away a game that speaks another.
-pub const TALK: u16 = 5;
+pub const TALK: u16 = 6;
 /// How often what's in your bags is looked over for changes, seconds.
 const LOOK_OVER: f32 = 0.1;
 
@@ -223,6 +225,11 @@ pub struct Raids {
     /// What you've put up at home, the station you're looking at, and how far on the server's clock is.
     hide: hideout::Hideout,
     pub looking: Option<hideout::Spot>,
+    /// You're walking round it (lair.rs).
+    walking: bool,
+    /// What you've picked out for the circle, and a go in the gym.
+    giving: [u32; hideout::GIFTS],
+    lift: Option<hideout_page::Lift>,
     ahead: f64,
     /// What you've bought and sold, and the trader you're with.
     deals: market::Dealings,
@@ -317,7 +324,7 @@ pub struct RaidPlugin;
 
 impl Plugin for RaidPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Used>().init_resource::<Gone>();
+        app.add_message::<Used>().add_message::<lair::Touched>().init_resource::<Gone>();
         let call = way(Call::raids(), owner());
         let there = call.is_some();
         app.insert_resource(Raids { call, ..default() });
@@ -325,10 +332,11 @@ impl Plugin for RaidPlugin {
             return;
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
-            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout::tick).run_if(online))
+            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick).run_if(online))
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (doors, dropped, look_over).chain().run_if(online));
         ways::plugin(app);
+        lair::plugin(app);
         crate::coop::raid(app);
     }
 }
@@ -794,6 +802,9 @@ fn home_again(
             commands.entity(e).despawn();
         }
         raids.open = None;
+        if raids.walking {
+            return;
+        }
         *mode = UiMode::Menu;
         menu.go(Screen::Online);
     }
@@ -859,12 +870,20 @@ fn hewing(
 struct Put(Vec<Item>);
 
 /// What you put down is the server's to lay there.
-fn dropped(mut commands: Commands, mut raids: ResMut<Raids>, new: Query<(Entity, &LootBox, Option<&crate::drops::Pack>), (With<Dropped>, Without<RaidBag>)>, put: Option<ResMut<Put>>) {
+fn dropped(mut commands: Commands, mut raids: ResMut<Raids>, mut inv: ResMut<Inventory>, new: Query<(Entity, &LootBox, Option<&crate::drops::Pack>), (With<Dropped>, Without<RaidBag>)>, put: Option<ResMut<Put>>) {
     let Some(mut put) = put else {
         commands.init_resource::<Put>();
         return;
     };
     for (e, b, pack) in &new {
+        // (At home there's nobody to leave it for: it's back in your bags, if there's room.)
+        if !raids.inside {
+            for i in pack.map(|p| p.item().clone()).into_iter().chain(b.grid.items.iter().map(|p| p.item.clone())) {
+                let _ = inv.add(i);
+            }
+            commands.entity(e).despawn();
+            continue;
+        }
         put.0.extend(pack.map(|p| p.item().clone()));
         put.0.extend(b.grid.items.iter().map(|p| p.item.clone()));
         commands.entity(e).despawn();

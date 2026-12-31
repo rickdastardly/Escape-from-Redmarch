@@ -144,7 +144,7 @@ pub(crate) enum Btn {
     Online,
     Stash,
     Offline,
-    Hide(crate::raid::hideout::Press),
+    Hide(crate::raid::hideout_page::Press),
     Raid(crate::raid::Pick),
     Back,
     Tab(u8),
@@ -452,7 +452,7 @@ fn buttons(
                 }
             }
             Btn::Hide(p) => {
-                crate::raid::hideout::pressed(p, line.as_deref(), &mut raids, &mut scrolls);
+                crate::raid::hideout_page::pressed(p, line.as_deref(), &mut raids, &mut scrolls);
                 menu.dirty = true;
             }
             Btn::Offline => {
@@ -870,7 +870,7 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
         return crate::raid::market::page(root, raids, inv, who, scrolls, art);
     }
     if let (true, Some(on)) = (up, raids.looking) {
-        return crate::raid::hideout::page(root, raids, inv, on, scrolls.0[5]);
+        return crate::raid::hideout_page::page(root, raids, inv, on, scrolls.0[5]);
     }
     let small = |s: String, c: Color| (Text::new(s), fonts::regular(15.0), TextColor(c), Node { max_width: px(470), margin: UiRect::new(px(4), px(0), px(0), px(6)), ..default() });
     root.spawn((
@@ -891,8 +891,8 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
             p.spawn(Node { height: px(14), ..default() });
             big_button(p, if raids.waiting { "GETTING YOU IN..." } else { "GO ON A RAID" }, Btn::Raid(crate::raid::Pick::Open));
             big_button(p, "STASH AND GEAR", Btn::Stash);
-            big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout::Press::Open));
-            big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout::Press::Trade));
+            big_button(p, "HIDEOUT", Btn::Hide(crate::raid::hideout_page::Press::Open));
+            big_button(p, "TRADERS", Btn::Hide(crate::raid::hideout_page::Press::Trade));
         }
         if up && raids.owed() {
             p.spawn(small("Rowan owes you for a task.".into(), ACCENT));

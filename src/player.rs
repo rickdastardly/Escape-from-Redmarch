@@ -1108,7 +1108,7 @@ pub(crate) fn interact(
     (mut notify, mut reach): (MessageWriter<Notify>, ResMut<crate::reach::Reach>),
     (mut talk, mut deeds, mut errand): (MessageWriter<crate::story::TalkTo>, MessageWriter<Deed>, MessageWriter<crate::errands::Begin>),
     (mut structures, mut locks, mut rooms): (Query<&mut crate::building::Structure>, Query<&mut crate::locks::Locked>, Query<&mut crate::locks::RoomDoor>),
-    (mut truck, mut train, mut doors): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>),
+    (mut truck, mut train, mut doors, mut station): (MessageWriter<crate::drive::Use>, MessageWriter<crate::gym::Train>, MessageWriter<DoorToggle>, MessageWriter<crate::raid::lair::Touched>),
     (mut commands, fed, held, mut medic): (Commands, crate::homestead::IsFed, Query<&crate::share::InUse>, ResMut<crate::health::Medic>),
 ) {
     if *mode != UiMode::Play {
@@ -1199,6 +1199,9 @@ pub(crate) fn interact(
                     let fed = fed.get(*e).unwrap_or(false);
                     notify.write(Notify(crate::homestead::tend(&mut commands, *e, &mut s, fed, &mut inv, &mut rng.0).into()));
                 }
+            }
+            Interact::Station => {
+                station.write(crate::raid::lair::Touched(*e));
             }
             Interact::Train => {
                 train.write(crate::gym::Train(*e));

@@ -34,7 +34,7 @@ impl How {
             Interact::Door | Interact::Drive => How::Handle,
             Interact::Loot | Interact::Workbench | Interact::SleepingBag | Interact::Bunk | Interact::Help => How::Open,
             Interact::Fiber | Interact::Take | Interact::Wear | Interact::Farm => How::Pick,
-            Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand | Interact::Refuel | Interact::Mend | Interact::Train => How::Press,
+            Interact::Lantern | Interact::Generator | Interact::Floodlight | Interact::Radio | Interact::Errand | Interact::Refuel | Interact::Mend | Interact::Train | Interact::Station => How::Press,
             Interact::RainBarrel => How::Dip,
             Interact::Talk => return None,
         })

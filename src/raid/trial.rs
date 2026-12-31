@@ -42,6 +42,10 @@ struct Trial {
 }
 
 pub fn plugin(app: &mut App, how: &str) {
+    if let (true, Ok(file)) = (how == "see", std::env::var("HOLDOUT_HIDEOUT")) {
+        app.add_systems(First, at_home(file));
+        return;
+    }
     if how == "see" {
         app.add_systems(First, see.after(bevy::ecs::message::MessageUpdateSystems));
         return;
@@ -424,5 +428,57 @@ fn see(
         }
         7 if t > 1.0 => send.set(Held::Key(binds.key(Action::Map)), false, w),
         _ => {}
+    }
+}
+
+/// `HOLDOUT_HIDEOUT=<file>` with `raid,see`: a hideout with no server behind it, to look at. The
+/// file has `level,x,z,yaw,pitch` in it and then, if it's a page that's wanted, which station's.
+/// It's read again whenever it changes. Nothing done in it goes anywhere.
+#[allow(clippy::type_complexity)]
+fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>, ResMut<UiMode>, Query<(&mut Player, &mut Transform)>, Res<Time<Real>>, Local<(f32, String)>) {
+    move |mut raids, mut kept, mut menu, mut mode, mut you, time, mut had| {
+        had.0 += time.delta_secs();
+        let Ok(text) = std::fs::read_to_string(&file) else { return };
+        if had.0 < 8.0 || had.1 == text {
+            return;
+        }
+        let words: Vec<&str> = text.trim().split(',').collect();
+        let n = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(0.0);
+        if !kept.online {
+            kept.online = true;
+            raids.set_clock(1_800_000_000);
+            raids.name = "Sam".into();
+            raids.link = Link::Up;
+            raids.stash = Some(Grid::new(9, 28));
+            menu.go(Screen::Online);
+        }
+        let level = n(0) as u8;
+        let now = raids.now();
+        let hide = &mut raids.hide;
+        *hide = hideout::Hideout { since: now, ..default() };
+        hide.up = hideout::Spot::ALL.iter().map(|s| (*s, if level >= 3 { s.steps().len() as u8 } else { level.min(s.steps().len() as u8) })).filter(|u| u.1 > 0).collect();
+        if level > 0 {
+            hide.fill(hideout::Spot::Generator);
+            hide.on = true;
+            (hide.cards, hide.tags) = (level * 9, level * 11);
+        }
+        if had.1.is_empty() || !raids.walking {
+            lair::walk_in(&mut raids);
+        } else {
+            if let Some(s) = words.get(5).and_then(|w| hideout::Spot::ALL.into_iter().find(|s| format!("{s:?}") == **w)) {
+                raids.looking = Some(s);
+                *mode = UiMode::Menu;
+                menu.go(Screen::Online);
+            } else {
+                raids.looking = None;
+            }
+            if let Ok((mut p, mut tr)) = you.single_mut() {
+                (tr.translation, p.yaw, p.pitch) = (lair::AT + Vec3::new(n(1), 0.05, n(2)), n(3), n(4));
+            }
+            had.1 = text;
+        }
+        if had.1.is_empty() {
+            had.1 = " ".into();
+        }
     }
 }

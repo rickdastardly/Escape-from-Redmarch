@@ -6,7 +6,7 @@
 
 #![allow(deprecated)]
 
-use super::{Raids, errands::{TASKS, Task}, hideout::{Press, Spot, have, press}};
+use super::{Raids, errands::{TASKS, Task}, hideout::{Spot, have}, hideout_page::{Press, press}};
 use crate::{
     fonts,
     items::{Grid, Inventory, ItemId, ItemId::*, Rarity},
@@ -159,7 +159,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, who
     let empty = Grid::new(1, 1);
     let stash = raids.stash.as_ref().unwrap_or(&empty);
     let money = have(ItemId::Cash, inv, stash);
-    let k = deals.standing(who, raids.hide.level(Spot::Intel));
+    let k = deals.standing(who, raids.hide.at(raids.now()).works(Spot::Intel));
     let trust = deals.trust(who);
     let text = |s: String, size: f32, c: Color| (Text::new(s), fonts::regular(size), TextColor(c));
     root.spawn((Node { width: percent(100), height: percent(100), padding: UiRect::axes(px(64), px(44)), column_gap: px(24), ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.84)))).with_children(|page| {
