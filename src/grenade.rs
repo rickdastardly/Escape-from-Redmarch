@@ -58,6 +58,13 @@ pub struct Burst {
     pub from: Vec3,
 }
 
+impl Live {
+    /// You threw it.
+    pub fn mine(&self) -> bool {
+        self.by_player
+    }
+}
+
 /// Smoke hanging about. Nobody sees through the middle of it.
 #[derive(Component)]
 pub struct Cloud {

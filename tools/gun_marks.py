@@ -1,6 +1,6 @@
 """Where a gun's maker would have stamped it: the biggest flat spot on the left of each receiver.
 
-    blender -b --python tools/gun_marks.py -- GUNS_DIR
+    blender -b --python tools/gun_marks.py -- GUNS_DIR [names...]
 
 Prints src/marking.rs's table: the middle of the spot, which way it faces, and how wide and high it is.
 Rays go in from the left over a grid; a spot will do if everything in it lies within a third of a
@@ -16,6 +16,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 SRC = sys.argv[sys.argv.index("--") + 1]
+ONLY = set(sys.argv[sys.argv.index("--") + 2:])
 MOVES = re.compile(r"magazine|shutter|slider|trigger|hammer|handle|bolt|stock|grip/|break|lever|furniture|glass|reticle|guard/|mag/|foregrip|mount|muzzle|handguard|wood|saddle|bipod|mag1|hummer|_3$", re.I)
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +28,8 @@ SIZES = [(w, h) for h in (0.0135, 0.0105, 0.0085, 0.0065, 0.005) for w in (0.062
 SIZES.sort(key=lambda s: -(s[0] * s[1] ** 1.3))
 
 for name, (hy, hz) in sorted(hints.items()):
+    if ONLY and name not in ONLY:
+        continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, name + ".glb"))
     bpy.context.view_layer.update()

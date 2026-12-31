@@ -379,7 +379,7 @@ fn rebuild(
                         ]),
                         BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
                     ))
-                    .with_children(|f| crate::figure::show(f, portrait.as_deref()));
+                    .with_children(|f| crate::figure::show(f, portrait.as_deref(), None));
                     side(row, [(Slot::Head, 84.0, None), (Slot::Face, 84.0, None), (Slot::Sidearm, 118.0, Some(Action::Pistol)), (Slot::Pick, 80.0, Some(Action::Pickaxe))]);
                 });
                 c.spawn(Node { column_gap: px(8), margin: UiRect::top(px(2)), ..default() }).with_children(|row| {
@@ -508,28 +508,6 @@ fn rebuild(
         }
     });
     ui.root = Some(root);
-}
-
-/// The pictures that make up the character: the bare figure, then each piece of worn gear, back to
-/// front.
-pub fn layers(inv: &Inventory) -> Vec<&'static str> {
-    let has = |s: Slot, l: &'static str| inv.slot(s).map(|_| l);
-    let worn = |w: &Option<(Item, Grid)>| w.as_ref().and_then(|(i, _)| crate::icons::worn_layer(i.id));
-    let helmet = inv.slot(Slot::Head).and_then(|i| crate::icons::worn_layer(i.id));
-    [
-        Some(if helmet.is_some() { "basebare" } else { "base" }),
-        has(Slot::Secondary, "secondary"),
-        has(Slot::Primary, "primary"),
-        worn(&inv.backpack),
-        has(Slot::Pick, "pickaxe"),
-        worn(&inv.rig),
-        has(Slot::Sidearm, "sidearm"),
-        has(Slot::Axe, "hatchet"),
-        helmet,
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
 /// The name of the key an action is on.

@@ -384,9 +384,9 @@ def _finish_material():
     return m, dict(base=base, orm=orm.outputs[0]), emit, bsdf, out, target
 
 
-def bake(size=2048, samples=6):
-    """Unwrap everything on to one sheet and paint it. Leaves each part with a plain textured finish."""
-    objs = [o for o in bpy.data.objects if o.type == "MESH"]
+def bake(size=2048, samples=6, objs=None):
+    """Unwrap everything (or just `objs`) on to one sheet and paint it. Leaves each part with a plain textured finish."""
+    objs = objs or [o for o in bpy.data.objects if o.type == "MESH"]
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)

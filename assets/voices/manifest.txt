@@ -1098,3 +1098,79 @@ task_va_36_brief|9.95|There's a lady in Marlow End turning ninety. She used to c
 task_va_36_done|7.75|She conducted it. At the window. In her nightie. I watched through the binoculars, crying like a tap.
 task_va_37_brief|7.45|I say hello to everyone who writes in. The post stops at Polder Farm now, and there are scavs using my fan mail as kindling.
 task_va_37_done|3.65|Dear Dez, please stop. Well, they can't all be winners.
+you_a_reload_1|0.74|Reloading.
+you_a_reload_2|1.30|Changing mags.
+you_a_reload_3|0.66|Loading.
+you_a_dry_1|0.98|I'm empty.
+you_a_dry_2|1.20|That's it. Dry.
+you_a_last_1|2.28|Last magazine. Make it count.
+you_a_last_2|1.92|One left. That's all I've got.
+you_a_kill_1|0.57|Got him.
+you_a_kill_3|1.14|That's one less.
+you_a_kill_4|0.98|Stay down.
+you_a_spot_2|1.14|Somebody's out there.
+you_a_hit_1|2.08|Ah! I'm hit.
+you_a_hit_2|1.38|Damn it, that hurts.
+you_a_bad_1|1.90|That's bad. That's really bad.
+you_a_bleed_1|1.86|I'm bleeding. I have to stop it.
+you_a_bleed_2|1.38|That's a lot of blood.
+you_a_broken_1|2.58|Something's broken. I can't put any weight on it.
+you_a_broken_2|1.94|It's broken. I need a splint.
+you_a_patched_1|1.54|There. That'll hold.
+you_a_patched_2|1.18|Better. That's better.
+you_a_nade_1|0.97|Grenade!
+you_a_nade_2|1.04|Get down!
+you_a_jam_2|1.61|Come on, clear, damn you.
+you_a_hungry_1|2.18|I need something to eat.
+you_a_hungry_2|1.44|When did I last eat?
+you_a_thirsty_1|1.57|I need water. Soon.
+you_a_thirsty_2|1.54|My mouth's like sand.
+you_a_heavy_1|1.62|I can't carry all of this.
+you_a_heavy_2|1.14|This is too much weight.
+you_a_find_1|1.30|Now that's worth having.
+you_a_find_2|1.04|Well, look at you.
+you_a_dark_1|2.22|It's getting dark. I shouldn't be out here.
+you_a_dawn_1|1.55|Morning. Still here.
+you_b_reload_1|0.85|Reloading.
+you_b_reload_2|1.22|Changing mags.
+you_b_reload_3|0.90|Loading.
+you_b_dry_1|1.22|I'm empty.
+you_b_dry_2|1.22|That's it. Dry.
+you_b_last_1|2.25|Last magazine. Make it count.
+you_b_last_2|2.16|One left. That's all I've got.
+you_b_kill_1|0.72|Got him.
+you_b_kill_3|1.09|That's one less.
+you_b_kill_4|0.98|Stay down.
+you_b_spot_2|1.14|Somebody's out there.
+you_b_hit_1|1.42|Ah! I'm hit.
+you_b_hit_2|1.31|Damn it, that hurts.
+you_b_bad_1|2.03|That's bad. That's really bad.
+you_b_bad_2|3.06|I've got to stop. I've got to patch this up.
+you_b_bleed_1|2.17|I'm bleeding. I have to stop it.
+you_b_bleed_2|1.38|That's a lot of blood.
+you_b_broken_1|3.05|Something's broken. I can't put any weight on it.
+you_b_broken_2|2.42|It's broken. I need a splint.
+you_b_patched_1|1.34|There. That'll hold.
+you_b_patched_2|1.32|Better. That's better.
+you_b_nade_1|0.98|Grenade!
+you_b_nade_2|1.00|Get down!
+you_b_jam_1|1.98|It's jammed. Come on, move.
+you_b_jam_2|2.02|Come on, clear, damn you.
+you_b_hungry_1|1.67|I need something to eat.
+you_b_hungry_2|1.30|When did I last eat?
+you_b_thirsty_1|1.79|I need water. Soon.
+you_b_thirsty_2|1.70|My mouth's like sand.
+you_b_heavy_1|1.78|I can't carry all of this.
+you_b_heavy_2|1.52|This is too much weight.
+you_b_find_1|1.26|Now that's worth having.
+you_b_find_2|1.07|Well, look at you.
+you_b_dawn_1|1.60|Morning. Still here.
+you_a_kill_2|1.30|He's on the ground.
+you_a_spot_1|1.06|I can see one.
+you_a_hit_3|1.50|I'm hit, but I'm all right.
+you_a_bad_2|2.24|I've got to stop. I've got to patch this up.
+you_a_jam_1|2.04|It's jammed. Come on, move.
+you_b_kill_2|1.38|He's on the ground.
+you_b_spot_1|1.38|I can see one.
+you_b_hit_3|1.79|I'm hit, but I'm all right.
+you_b_dark_1|2.42|It's getting dark. I shouldn't be out here.

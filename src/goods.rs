@@ -258,12 +258,12 @@ pub const GOODS: &[Good] = &[
 ];
 
 pub fn find(id: ItemId) -> &'static Good {
-    GOODS.iter().chain(crate::kit::KIT).chain(crate::finds::FINDS).chain(crate::makings::MAKINGS).find(|g| g.id == id).unwrap_or(&GOODS[0])
+    GOODS.iter().chain(crate::kit::all()).chain(crate::finds::FINDS).chain(crate::makings::MAKINGS).find(|g| g.id == id).unwrap_or(&GOODS[0])
 }
 
 /// Whether it's one of these at all, or something `items.rs` knows by itself.
 pub fn knows(id: ItemId) -> bool {
-    GOODS.iter().chain(crate::kit::KIT).chain(crate::finds::FINDS).chain(crate::makings::MAKINGS).any(|g| g.id == id)
+    GOODS.iter().chain(crate::kit::all()).chain(crate::finds::FINDS).chain(crate::makings::MAKINGS).any(|g| g.id == id)
 }
 
 impl Good {

@@ -1,0 +1,38 @@
+reload_1|Reloading.
+reload_2|Changing mags.
+reload_3|Loading.
+dry_1|I'm empty.
+dry_2|That's it. Dry.
+last_1|Last magazine. Make it count.
+last_2|One left. That's all I've got.
+kill_1|Got him.
+kill_2|He's on the ground.
+kill_3|That's one less.
+kill_4|Stay down.
+spot_1|I can see one.
+spot_2|Somebody's out there.
+hit_1|Ah! I'm hit.
+hit_2|Damn it, that hurts.
+hit_3|I'm hit, but I'm all right.
+bad_1|That's bad. That's really bad.
+bad_2|I've got to stop. I've got to patch this up.
+bleed_1|I'm bleeding. I have to stop it.
+bleed_2|That's a lot of blood.
+broken_1|Something's broken. I can't put any weight on it.
+broken_2|It's broken. I need a splint.
+patched_1|There. That'll hold.
+patched_2|Better. That's better.
+nade_1|Grenade!
+nade_2|Get down!
+jam_1|It's jammed. Come on, move.
+jam_2|Come on, clear, damn you.
+hungry_1|I need something to eat.
+hungry_2|When did I last eat?
+thirsty_1|I need water. Soon.
+thirsty_2|My mouth's like sand.
+heavy_1|I can't carry all of this.
+heavy_2|This is too much weight.
+find_1|Now that's worth having.
+find_2|Well, look at you.
+dark_1|It's getting dark. I shouldn't be out here.
+dawn_1|Morning. Still here.

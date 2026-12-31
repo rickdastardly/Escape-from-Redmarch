@@ -774,7 +774,7 @@ fn come_and_go(mut commands: Commands, server: Res<AssetServer>, terrain: Res<Te
             continue;
         }
         let at = Vec3::new(h.at.x, terrain.height(h.at.x, h.at.y) + 0.08, h.at.y);
-        commands.spawn((Name::new(h.name.clone()), Stallholder { who: i, rigged: false }, crate::story::Idler, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(h.yaw)), Visibility::default())).with_children(|c| {
+        commands.spawn((Name::new(h.name.clone()), Stallholder { who: i, rigged: false }, crate::story::Idler, crate::attire::Attire::new(crate::attire::of(h.face), h.face), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(h.yaw)), Visibility::default())).with_children(|c| {
             c.spawn((WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{}.glb", h.face)))), Transform::from_rotation(Quat::from_rotation_y(PI))));
             if h.line == Line::Guns {
                 // Real ones on the wall behind, a different lot at every market.

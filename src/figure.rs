@@ -36,8 +36,9 @@ impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Turned>()
             .init_resource::<Lit>()
+            .init_resource::<Dressed>()
             .add_systems(Startup, build.in_set(crate::StartupSet::Late))
-            .add_systems(Update, (find_bones, light, (put_on, arm), keep_in, size_up).chain())
+            .add_systems(Update, (find_bones, light, (put_on, arm), keep_in, size_up, come_up).chain())
             .add_systems(PostUpdate, pose.before(TransformSystems::Propagate));
     }
 }
@@ -45,6 +46,26 @@ impl Plugin for FigurePlugin {
 /// The picture he's drawn into.
 #[derive(Resource)]
 pub struct Portrait(pub Handle<Image>);
+
+/// Who he's dressed as while there's no game going: whoever's in the save, on the front screens.
+#[derive(Resource, Default)]
+pub struct Dressed {
+    pub up: bool,
+    pub inv: Option<Inventory>,
+}
+
+/// What he has on.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Wearing<'w> {
+    own: Res<'w, Inventory>,
+    other: Res<'w, Dressed>,
+}
+
+impl Wearing<'_> {
+    fn get(&self) -> &Inventory {
+        self.other.inv.as_ref().filter(|_| self.other.up).unwrap_or(&self.own)
+    }
+}
 
 /// Whether the studio's in use: while you're looking, and for a moment as the game loads, dressed
 /// as you are, so that everything it takes to draw him is ready before you first look.
@@ -54,11 +75,11 @@ struct Lit(bool);
 /// Frames of being drawn while the game loads.
 const REHEARSAL: u32 = 90;
 
-fn light(mode: Res<UiMode>, figures: Query<&Figure>, inv: Option<Res<Inventory>>, a: Option<Res<ScavAssets>>, mut done: Local<u32>, mut lit: ResMut<Lit>) {
+fn light(mode: Res<UiMode>, figures: Query<&Figure>, inv: Option<Res<Inventory>>, a: Option<Res<ScavAssets>>, mut done: Local<u32>, mut lit: ResMut<Lit>, other: Res<Dressed>) {
     let ready = a.is_some() && inv.is_some() && figures.iter().any(|f| f.bones.is_some());
     let rehearsing = ready && *done < REHEARSAL;
     *done += rehearsing as u32;
-    lit.0 = *mode == UiMode::Inventory || rehearsing;
+    lit.0 = *mode == UiMode::Inventory || rehearsing || other.up;
 }
 
 /// Which way he's facing, how fast he's still turning from the last push, and whether he's held.
@@ -93,6 +114,22 @@ struct Gear;
 struct Arms {
     slung: bool,
     is: Option<(ItemId, Vec<ItemId>)>,
+}
+
+/// His picture on a screen, dark until he's there to be seen.
+#[derive(Component)]
+struct Screen;
+
+fn come_up(figures: Query<&Figure>, time: Res<Time<Real>>, mut up: Local<f32>, mut all: Query<&mut ImageNode, With<Screen>>) {
+    if figures.iter().any(|f| f.bones.is_some()) {
+        *up = (*up + time.delta_secs().min(0.05) * 1.6).min(1.6);
+    }
+    let a = (*up - 0.6).max(0.0);
+    for mut i in &mut all {
+        if i.color.alpha() != a {
+            i.color.set_alpha(a);
+        }
+    }
 }
 
 /// The camera that draws him.
@@ -190,7 +227,7 @@ fn build(mut commands: Commands, server: Res<AssetServer>, mut images: ResMut<As
     commands
         .spawn((Name::new("Studio"), Studio, Transform::from_translation(FLOOR), Visibility::Hidden))
         .with_children(|s| {
-            let cloth = StandardMaterial { base_color: Color::linear_rgb(0.030, 0.033, 0.031), perceptual_roughness: 0.92, reflectance: 0.25, ..default() };
+            let cloth = StandardMaterial { base_color: Color::linear_rgb(0.013, 0.0145, 0.0135), perceptual_roughness: 0.92, reflectance: 0.25, ..default() };
             s.spawn((Mesh3d(meshes.add(backdrop())), MeshMaterial3d(mats.add(cloth)), Transform::default(), NotShadowCaster));
             // The models face +Z.
             s.spawn((Figure::default(), Transform::default(), Visibility::Inherited)).with_child((WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("characters/soldier_05.glb"))), Transform::from_rotation(Quat::from_rotation_y(PI))));
@@ -229,10 +266,10 @@ fn find_bones(mut figures: Query<(Entity, &mut Figure)>, children: Query<&Childr
 }
 
 /// The vest, the pack and the helmet you have on.
-fn put_on(mut commands: Commands, lit: Res<Lit>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, mut figures: Query<&mut Figure>, children: Query<&Children>, on: Query<(), With<Gear>>) {
+fn put_on(mut commands: Commands, lit: Res<Lit>, inv: Wearing, a: Option<Res<ScavAssets>>, server: Res<AssetServer>, gltfs: Res<Assets<Gltf>>, meshes: Res<Assets<bevy::gltf::GltfMesh>>, mut figures: Query<&mut Figure>, children: Query<&Children>, on: Query<(), With<Gear>>) {
     let Some(g) = a.as_ref().filter(|_| lit.0).and_then(|a| a.worn(&gltfs)) else { return };
     for mut f in &mut figures {
-        let now = outfit(&inv);
+        let now = outfit(inv.get());
         let Some((bones, _)) = f.bones.as_ref().filter(|_| f.worn != now) else { continue };
         let (chest, head) = (bones[SPINE2], bones[HEAD]);
         for old in children.iter_descendants(chest).filter(|c| on.contains(*c)) {
@@ -257,9 +294,9 @@ fn guns(inv: &Inventory) -> [Option<(ItemId, Vec<ItemId>)>; 2] {
     [held, back].map(|i| i.map(|i| (i.id, i.mods.clone())))
 }
 
-fn arm(mut commands: Commands, lit: Res<Lit>, inv: Res<Inventory>, a: Option<Res<ScavAssets>>, mut arms: Query<(Entity, &mut Arms)>) {
+fn arm(mut commands: Commands, lit: Res<Lit>, inv: Wearing, a: Option<Res<ScavAssets>>, mut arms: Query<(Entity, &mut Arms)>) {
     let Some(a) = a.filter(|_| lit.0) else { return };
-    let want = guns(&inv);
+    let want = guns(inv.get());
     for (e, mut g) in &mut arms {
         let want = &want[g.slung as usize];
         if g.is == *want {
@@ -286,7 +323,7 @@ fn keep_in(mut commands: Commands, lit: Res<Lit>, studios: Query<Entity, With<St
 }
 
 /// Lights on and camera running while you're looking, at twice the pixels it's shown at.
-fn size_up(lit: Res<Lit>, windows: Query<&Window>, portrait: Res<Portrait>, mut images: ResMut<Assets<Image>>, mut studios: Query<&mut Visibility, With<Studio>>, mut eyes: Query<&mut Camera, With<Eye>>) {
+fn size_up(lit: Res<Lit>, other: Res<Dressed>, windows: Query<&Window>, portrait: Res<Portrait>, mut images: ResMut<Assets<Image>>, mut studios: Query<&mut Visibility, With<Studio>>, mut eyes: Query<&mut Camera, With<Eye>>) {
     let on = lit.0;
     for mut v in &mut studios {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -298,7 +335,9 @@ fn size_up(lit: Res<Lit>, windows: Query<&Window>, portrait: Res<Portrait>, mut 
     }
     let Some(w) = windows.iter().next().filter(|_| on) else { return };
     // (It's shown at 0.43 of the window's height: twice that; even, so it halves cleanly.)
-    let high = (w.physical_height() as f32 * 0.43 * 2.0 / 32.0).round().clamp(12.0, 60.0) as u32 * 32;
+    // (On the front screens he's most of the height of it.)
+    let part = if other.up { 1.1 } else { 0.86 };
+    let high = (w.physical_height() as f32 * part / 32.0).round().clamp(12.0, 60.0) as u32 * 32;
     let size = UVec2::new((high as f32 * SHAPE / 2.0).round() as u32 * 2, high);
     if images.get(&portrait.0).is_some_and(|i| i.size() != size) {
         let _ = images.insert(&portrait.0, picture(size));
@@ -307,9 +346,9 @@ fn size_up(lit: Res<Lit>, windows: Query<&Window>, portrait: Res<Portrait>, mut 
 
 #[allow(clippy::type_complexity)]
 fn pose(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     lit: Res<Lit>,
-    inv: Res<Inventory>,
+    inv: Wearing,
     mut turned: ResMut<Turned>,
     mut figures: Query<(&Figure, &mut Transform), Without<Arms>>,
     mut arms: Query<(&Arms, &mut Transform), Without<Figure>>,
@@ -325,7 +364,8 @@ fn pose(
         turned.yaw += turned.spin * dt;
         turned.spin *= (-3.2 * dt).exp();
     }
-    let [held, _] = guns(&inv);
+    let inv = inv.get();
+    let [held, _] = guns(inv);
     let kind = held.as_ref().map_or(HandKind::Empty, |(id, _)| HandKind::from_item(*id));
     let t = time.elapsed_secs();
     let c = Cue {
@@ -364,9 +404,9 @@ fn pose(
 }
 
 /// His picture, for the character screen. Push him round with the mouse.
-pub fn show(p: &mut ChildSpawnerCommands, portrait: Option<&Portrait>) {
+pub fn show(p: &mut ChildSpawnerCommands, portrait: Option<&Portrait>, over: Option<Color>) {
     let Some(portrait) = portrait else { return };
-    p.spawn((ImageNode::new(portrait.0.clone()), Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }))
+    p.spawn((Screen, ImageNode::new(portrait.0.clone()).with_color(Color::WHITE.with_alpha(0.0)), Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }))
         .observe(|ev: On<PointerDrag>, mut t: ResMut<Turned>, time: Res<Time>| {
             let by = ev.delta.x * 0.0095;
             t.yaw += by;
@@ -379,9 +419,19 @@ pub fn show(p: &mut ChildSpawnerCommands, portrait: Option<&Portrait>) {
             t.held = false;
             t.spin = t.spin.clamp(-6.0, 6.0);
         });
+    let all = Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() };
+    if let Some(dark) = over {
+        // Standing in the dark of the screen itself: the picture has no edges.
+        let clear = dark.with_alpha(0.0);
+        let stops = |a: f32, b: f32, c: f32, d: f32| vec![ColorStop::percent(dark, a), ColorStop::percent(clear, b), ColorStop::percent(clear, c), ColorStop::percent(dark, d)];
+        for fade in [LinearGradient::to_right(stops(1.0, 34.0, 66.0, 99.0)), LinearGradient::to_bottom(stops(1.0, 14.0, 80.0, 99.0))] {
+            p.spawn((all.clone(), Pickable::IGNORE, BackgroundGradient::from(fade)));
+        }
+        return;
+    }
     // The light's on him, and falls away to the edges.
     p.spawn((
-        Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() },
+        all,
         Pickable::IGNORE,
         BackgroundGradient::from(RadialGradient {
             shape: RadialGradientShape::FarthestCorner,

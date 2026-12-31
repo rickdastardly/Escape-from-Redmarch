@@ -236,6 +236,7 @@ pub struct Summary {
     pub inventory: Inventory,
     pub built: usize,
     pub tasks_done: usize,
+    pub level: u32,
 }
 
 fn read(path: &str) -> Result<SaveFile, String> {
@@ -329,6 +330,7 @@ fn summary(f: SaveFile) -> Summary {
         hydration: f.player.hydration / 100.0,
         built: f.structures.len(),
         tasks_done: f.tasks.iter().filter(|t| t.status == crate::story::Status::Done).count(),
+        level: f.level.level(),
         inventory: f.inventory,
     }
 }
@@ -463,11 +465,17 @@ pub enum SaveRequest {
     Load,
 }
 
+/// Trying the front screens out while the game's being worked on: a game from the folder it's run
+/// in, with no server. Never in a build that anyone's given.
+pub fn here() -> bool {
+    cfg!(debug_assertions) && std::env::var("HOLDOUT_HERE").is_ok()
+}
+
 pub struct SavePlugin;
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Kept { world: Call::asked().map(|c| c.world), ..default() });
+        app.insert_resource(Kept { last: here().then(|| latest(SAVE_FILE).ok().and_then(|f| Held::old(&f).ok())).flatten(), world: Call::asked().map(|c| c.world), ..default() });
         // (Not in a shared world, which has a line of its own.)
         if Call::asked().is_none()
             && let Some(solo) = solo::Solo::asked()

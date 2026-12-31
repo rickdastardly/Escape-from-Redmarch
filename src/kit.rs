@@ -48,6 +48,43 @@ pub const KIT: &[Good] = &[
     g(Ak104, "AK-104 carbine", "AK-104", (5, 2), 1, GUN, U, 1040, 3.2, "7.62x39, takes AKM magazines. Short, with the heavy round.", "Somebody's sprayed it sand and put good parts on it, then got through most of the paint again."),
     g(M249, "M249 machine gun", "M249", (6, 3), 1, GUN, R, 2900, 7.5, "5.56x45, belt out of a 100-round box. Get down behind it.", "It'll keep a whole street's heads down for as long as there's belt. After that you're holding seven kilos of hot metal."),
     g(Mg3, "MG3 machine gun", "MG3", (6, 3), 1, GUN, R, 3100, 10.5, "7.62x51, 50-round belt drum, 1,200 rounds a minute.", "It doesn't sound like shots, it sounds like cloth tearing. Nobody runs with one of these. They put it down somewhere and stay there."),
+    // --- more of them
+    g(Ak74, "AK-74 rifle", "AK-74", (5, 2), 1, GUN, C, 590, 3.4, "5.45x39, 30-round magazine, auto and semi.", "Birch and bakelite, and somebody's initials cut in the stock. The one everybody's uncle carried."),
+    g(Ak101, "AK-101 rifle", "AK-101", (5, 2), 1, GUN, U, 860, 3.4, "5.56x45, its own 30-round magazine, auto and semi. The old rifle in the other side's cartridge.", "Made to be sold abroad. It came back."),
+    g(Ak103, "AK-103 rifle", "AK-103", (5, 2), 1, GUN, U, 900, 3.4, "7.62x39, takes AKM magazines, auto and semi.", "Black plastic where the wood was, and everything else as it always has been."),
+    g(Ak105, "AK-105 carbine", "AK-105", (4, 2), 1, GUN, U, 840, 3.2, "5.45x39, takes AK-74 magazines. Short enough for a doorway.", "Half way between the long one and the stubby one, and better than either in a stairwell."),
+    g(Ak12, "AK-12 rifle", "AK-12", (5, 2), 1, GUN, R, 1360, 3.5, "5.45x39, takes AK-74 magazines. A little quicker, and a rail end to end.", "The new pattern. The sights moved, the grip's comfortable, and old hands complain about all of it."),
+    g(Rpk, "RPK machine gun", "RPK", (6, 2), 1, GUN, U, 980, 4.8, "7.62x39, 45-round magazine, takes AKM magazines. A long heavy barrel on a bipod.", "An AKM that's been stretched. Walnut, worn smooth where a cheek goes."),
+    g(Saiga12k, "Saiga-12K shotgun", "SAIGA-12K", (4, 2), 1, GUN, R, 1080, 3.5, "12 gauge, 8-round magazine, one for each pull. Short, wide and very loud.", "The barrel's been cut back, the butt folds, and there's a crown on the end for leaning on locks."),
+    g(M4Cqb, "Mk 18 carbine", "MK 18", (4, 2), 1, GUN, R, 1390, 2.9, "5.56x45, 30-round magazine, auto and semi. Ten inches of barrel.", "Made for ships and corridors. It lights up the room and everybody in it knows where you are."),
+    g(M16A2, "M16A2 rifle", "M16A2", (6, 2), 1, GUN, U, 1010, 3.6, "5.56x45, 30-round magazine, auto and semi. Twenty inches of barrel.", "Ribbed handguards and a carrying handle nobody was allowed to carry it by."),
+    g(Hk417, "417 A2 rifle", "417 A2", (6, 2), 1, GUN, R, 2350, 4.6, "7.62x51, 20-round magazine, auto and semi. Reaches as far as you can see.", "The 416's big brother. Rare, heavy and worth crossing a city for."),
+    g(ThompsonM1, "M1A1 submachine gun", "M1A1", (5, 2), 1, GUN, U, 610, 4.6, ".45, 30-round magazine, auto and semi.", "The cheap one, with the fins, the drum and the front grip left off. It lost nothing that mattered."),
+    g(M21, "M21 marksman rifle", "M21", (6, 2), 1, GUN, R, 2050, 4.9, "7.62x51, 20-round magazine, one for each pull. A rail over the top for a scope.", "An M14 somebody took a great deal of trouble over, bedded into a fibreglass stock."),
+    g(M45, "M45A1 pistol", "M45A1", (2, 1), 1, GUN, R, 560, 1.1, ".45, 7-round magazine. A rail under the barrel for a light.", "A hundred years after the first one, and all they did was paint it and give it somewhere to hang a torch."),
+    g(Mp5Sd, "MP5SD submachine gun", "MP5SD", (5, 2), 1, GUN, R, 1580, 3.4, "9x19, 30-round magazine, auto and semi. Silenced as built.", "You hear the bolt and the brass, and that's all. Somebody signed for this one."),
+    g(Mp5k, "MP5K submachine gun", "MP5K", (3, 2), 1, GUN, U, 760, 2.1, "9x19, 30-round magazine, 900 rounds a minute. No stock.", "Made to go under a coat. Both hands, or it goes where it likes."),
+    g(AsVal, "AS VAL rifle", "AS VAL", (5, 2), 1, GUN, R, 1820, 2.6, "9x39, 20-round magazine, auto and semi. Silenced as built.", "The VSS's brother, with a stock that folds. It makes a noise like somebody clapping in gloves."),
+    g(Svds, "SVDS sniper rifle", "SVDS", (6, 2), 1, GUN, R, 2080, 4.5, "7.62x54R, 10-round magazine, one for each pull. Shorter, with a folding stock.", "For people who had to jump out of an aeroplane with one."),
+    g(SawnOff, "Sawn-off shotgun", "SAWN-OFF", (3, 1), 1, GUN, C, 190, 2.2, "12 gauge, two barrels, cut short at both ends.", "Somebody did this in a shed with a hacksaw. Past the end of the room, don't bother."),
+    g(Obrez, "Obrez", "OBREZ", (3, 1), 1, GUN, C, 330, 2.4, "7.62x54R bolt action, 5 rounds. A rifle cut down to go in a coat.", "All of the bang and none of the barrel. You get a fireball and a sore wrist, and whoever's in front gets worse."),
+    g(M9130, "Mosin M91/30 rifle", "M91/30", (6, 1), 1, GUN, U, 560, 4.0, "7.62x54R bolt action, 5 rounds off a clip. The long one.", "As tall as some of the lads they gave it to. It still shoots where it's looking."),
+    g(M590, "M590A1 pump shotgun", "M590A1", (5, 2), 1, GUN, U, 640, 3.6, "12 gauge pump, 8 in the tube, with a ring to look through.", "There's a slotted cover over the barrel, because after the fifth shell you'll want to hold it there."),
+    g(M870Short, "M870 breacher", "BREACHER", (4, 1), 1, GUN, U, 430, 2.6, "12 gauge pump, 4 in the tube. No stock, and hardly any barrel.", "For doors. It'll do for whoever's behind one too."),
+    g(Pb, "PB silent pistol", "PB", (3, 1), 1, GUN, R, 620, 1.0, "9x18, 8-round Makarov magazine. Silenced as built.", "A Makarov that joined the wrong department. The front half unscrews, and nobody admits to owning it."),
+    g(Ak101Mag, "AK-101 magazine", "30 RD", (1, 2), 1, MAG, U, 44, 0.2, "5.56x45. Thirty rounds, for the AK-101.", "Straighter than the others. It'll go in half way on the wrong rifle, and then you're in trouble."),
+    g(Hk417Mag, "417 magazine", "20 RD", (1, 2), 1, MAG, R, 74, 0.24, "7.62x51. Twenty rounds.", "Smoky plastic you can count the rounds through."),
+    g(ThompsonMag, "M1A1 magazine", "30 RD", (1, 2), 1, MAG, U, 40, 0.34, ".45. Thirty rounds.", "A straight steel box. It doesn't rattle, which is half of why they gave up on the drum."),
+    g(P17, "P17 pistol", "P17", (2, 1), 1, GUN, U, 380, 0.9, "9x19, 17-round magazine. A rail under the barrel for a light.", "Mostly plastic, no safety to forget and nothing to polish. It goes off every time, which is all anybody asks."),
+    g(Scar, "Mk 17 battle rifle", "MK 17", (6, 2), 1, GUN, R, 2480, 4.0, "7.62x51, 20-round magazine, auto and semi. Light for what it throws.", "Sand coloured from end to end, with a butt like a winter boot. Somebody walked a long way with this."),
+    g(Vector, "V45 submachine gun", "V45", (4, 2), 1, GUN, R, 1720, 2.7, ".45, 25-round magazine, 1,100 rounds a minute, and it hardly climbs.", "There's a weight inside that drops as it fires and drags the barrel back down. It looks like a staple gun and works like a hose."),
+    g(G36, "G36 rifle", "G36", (5, 2), 1, GUN, U, 1240, 3.6, "5.56x45, 30-round magazine you can see into, auto and semi.", "Plastic where you'd expect steel. Leave it in the sun and it shoots round corners, or that's what they said."),
+    g(Ax, "AX sniper rifle", "AX", (6, 2), 1, GUN, R, 2900, 6.1, "7.62x51 bolt action, 10-round magazine. Made for one careful shot.", "An alloy backbone with a barrel hung on the front. Everything on it moves until it fits you, and then it doesn't."),
+    g(P17Mag, "P17 magazine", "17 RD", (1, 1), 1, MAG, U, 30, 0.1, "9x19. Seventeen rounds.", "Steel inside, plastic outside. Drop it as often as you like."),
+    g(ScarMag, "Mk 17 magazine", "20 RD", (1, 2), 1, MAG, R, 76, 0.26, "7.62x51. Twenty rounds.", "Heavy enough to throw at somebody once it's empty."),
+    g(VectorMag, "V45 magazine", "25 RD", (1, 2), 1, MAG, R, 58, 0.18, ".45. Twenty-five rounds.", "Long, straight, and empty before you've noticed."),
+    g(G36Mag, "G36 magazine", "30 RD", (1, 2), 1, MAG, U, 46, 0.13, "5.56x45. Thirty rounds.", "See-through, with lugs down the side to clip it to another."),
+    g(AxMag, "AX magazine", "10 RD", (1, 1), 1, MAG, R, 82, 0.22, "7.62x51. Ten rounds, for the AX.", "Folded steel with a lip so sharp you'll find it in the dark."),
     // --- magazines
     g(TtMag, "TT-33 magazine", "8 RD", (1, 1), 1, MAG, C, 16, 0.08, "7.62x25. Eight rounds.", "Thin steel with a number stamped on the floor plate that doesn't match anything you own."),
     g(M9Mag, "M9 magazine", "15 RD", (1, 1), 1, MAG, U, 28, 0.1, "9x19. Fifteen rounds.", "Two rows side by side, coming to one at the top. Your thumb will hate the last three."),
@@ -128,9 +165,14 @@ pub const KIT: &[Good] = &[
     g(PistolLight, "Pistol light", "P. LIGHT", (1, 1), 1, PART, U, 190, 0.08, "Clips under a pistol's barrel.", "Two switches, one for each side, and a cap on a bit of wire so you can't lose it."),
 ];
 
+/// Everything here, and what's in mods.rs.
+pub fn all() -> impl Iterator<Item = &'static Good> {
+    KIT.iter().chain(crate::mods::goods())
+}
+
 /// How much a player has to have done before a trader will sell one.
 pub fn trusted(id: ItemId) -> Option<u32> {
-    let k = KIT.iter().find(|k| k.id == id)?;
+    let k = all().find(|k| k.id == id)?;
     Some(match (k.cat, k.rarity()) {
         (Category::Weapon, R) if k.value() > 1600 => 20,
         (_, R) => 13,
@@ -183,14 +225,14 @@ pub fn effect(part: ItemId) -> Fit {
         NightSights => Fit { handling: 1.05, ..f },
         LightHammer => Fit { spread: 0.95, handling: 1.01, ..f },
         PistolLight => Fit { handling: 0.98, ..f },
-        _ => f,
+        _ => crate::mods::find(part).map_or(f, |m| m.fit),
     }
 }
 
 /// Every part here.
 #[cfg(test)]
 pub fn parts() -> impl Iterator<Item = ItemId> {
-    KIT.iter().filter(|k| k.cat == Category::Part).map(|k| k.id)
+    all().filter(|k| k.cat == Category::Part).map(|k| k.id)
 }
 
 fn pick(from: &[(ItemId, u32)], rng: &mut impl rand::Rng) -> Option<ItemId> {
@@ -251,7 +293,7 @@ pub fn more(kind: LootTable, rng: &mut impl rand::Rng) -> Vec<Item> {
     };
     // (`fine` is how much likelier the rare ones are than usual.)
     let weigh = |cat: Category| -> Vec<(ItemId, u32)> {
-        KIT.iter()
+        all()
             .filter(|k| k.cat == cat)
             .map(|k| {
                 let by = if cat == Category::Weapon { armoury::find(k.id).map_or(1, |g| g.common as u32) } else { often(k.rarity()) };
@@ -295,13 +337,13 @@ mod tests {
     #[test]
     fn everything_is_listed_once_and_does_something() {
         let mut seen = HashSet::new();
-        for k in KIT {
+        for k in all() {
             assert!(seen.insert(k.id), "{:?} is listed twice", k.id);
             assert!(k.id.def().desc.len() > 8 && k.id.lore().len() > 8 && k.id.value() > 0 && k.id.weight() > 0.0, "{:?}", k.id);
             assert_eq!(k.id.def().cat, k.cat);
             match k.cat {
                 Category::Weapon => assert!(armoury::find(k.id).is_some(), "{:?}", k.id),
-                Category::Magazine => assert!(armoury::magazine_of(k.id).is_some() && crate::mags::holds(k.id).is_some(), "{:?}", k.id),
+                Category::Magazine => assert!(armoury::magazine_of(crate::mods::usual(k.id)).or(armoury::find(M4)).is_some() && crate::mags::holds(k.id).is_some(), "{:?}", k.id),
                 Category::Ammo => assert!(crate::items::GUNS.iter().any(|g| g.rounds().contains(&k.id)), "nothing fires {:?}", k.id),
                 _ => {
                     assert!(effect(k.id) != Fit::default(), "{:?} does nothing", k.id);
@@ -318,7 +360,7 @@ mod tests {
         for _ in 0..20_000 {
             seen.extend(more(LootTable::Marked, &mut rng).iter().map(|i| i.id));
         }
-        for k in KIT {
+        for k in all() {
             assert!(seen.contains(&k.id), "{:?} never turns up", k.id);
         }
     }

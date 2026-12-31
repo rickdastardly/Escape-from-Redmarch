@@ -1119,7 +1119,7 @@ fn hear_shots(mut shots: MessageReader<Gunshot>, out: Option<Res<crate::weather:
 /// How far from the middle of their base settlers will go for somebody.
 const MINE: f32 = 40.0;
 
-fn line_of_sight(from: Vec3, to: Vec3, colliders: &Colliders, terrain: &Terrain) -> bool {
+pub fn line_of_sight(from: Vec3, to: Vec3, colliders: &Colliders, terrain: &Terrain) -> bool {
     let d = to - from;
     let len = d.length();
     let dir = d / len;
@@ -2484,7 +2484,7 @@ mod tests {
         let json = String::from_utf8_lossy(&d[20..20 + n]).into_owned();
         use ItemId::*;
         for id in [SteelHelmet, CompositeHelmet, AssaultHelmet, TacticalVest, PlateCarrier, ArmorCarrier, ChestRig, HikingPack, AssaultPack, RaidPack, FieldRucksack, DuffelBag] {
-            let name = crate::icons::worn_layer(id).unwrap();
+            let name = crate::icons::model(id).unwrap();
             assert!(json.contains(&format!("\"name\":\"{name}\"")), "{name} isn't in {}", WORN[0]);
         }
     }

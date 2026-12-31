@@ -208,3 +208,11 @@ All CC0, made level and trimmed by `tools/audio_normalize.py`:
 - The bags you put down (`assets/items/ground.glb`): the duffel bag, raid pack and field rucksack named above (Sousinho, yronthal, InReality Solutions, all CC-BY-4.0), made lighter and stood on the ground by `tools/build_dropped.py`.
 - `hessian` and `canvas`: made for this game in code by `tools/make_hessian.py`.
 - `home` (furniture, rugs, pictures and wallpaper): made for this game in code by `tools/make_household.py`; its wood and cloth start from `gun_wood`, `laminate_floor_02` and `canvas` above.
+
+Guns made out of other guns: `tools/more_guns.py` cuts, stretches, repaints and refits the models credited above, all under the same licence (CC-BY-4.0) and to the same makers:
+
+- AK-74, AK-101, AK-103 and RPK from the AK-74M and RPK-74 (`ak74m.glb`, `rpk74.glb`); AK-105 from the AK-105 (`ak105.glb`); AK-12 from `ak12.glb`; Saiga-12K from `saiga12.glb`
+- Mk 18 and 417 A2 from `m4.glb` and `hk416.glb`; M16A2 from `m16.glb`; M1 Thompson from `thompson.glb`; M21 from `m14.glb`; M45 from `m1911.glb`
+- MP5SD and MP5K from `mp5.glb`; AS Val from `vss.glb`; SVDS from `svd.glb`; the sawn-off from `coach.glb`; the M91/30 and the obrez from `mosin.glb`; M590 and M870 breacher from `m870.glb`; PB from `makarov.glb`
+
+The P17, Mk 17, V45, G36 and AX rifles and pistol (`tools/build_modern.py`), and the weapon parts in `assets/guns/mods.glb` (`tools/build_mods.py`), were made for this game.

@@ -352,7 +352,9 @@ pub(crate) fn look(settings: Res<crate::settings::Settings>, sight: Res<crate::n
     let Ok(mut p) = q.single_mut() else { return };
     let sens = 0.0021 * settings.sensitivity * (1.0 - p.ads * 0.45) / p.zoom.powf(0.8) * sight.steadier() * (1.0 - 0.4 * p.dazed);
     let dt = time.delta_secs();
-    let turn = Vec2::new(-motion.delta.x, -motion.delta.y) * sens;
+    // At a run you can only turn so sharply, and on your belly you have to shuffle round.
+    let nimble = if p.sprinting { 0.72 } else { 1.0 - 0.3 * p.prone };
+    let turn = Vec2::new(-motion.delta.x * nimble, -motion.delta.y) * sens;
     let glance = mouse.is_some_and(|m| m.pressed(MouseButton::Middle)) || binds.pressed(&keys, crate::settings::Action::FreeLook);
     if p.hold_glance || glance && p.ads < 0.1 {
         // Only your head turns: as far as a neck goes, and never past straight up or down.
@@ -724,6 +726,8 @@ fn movement(
         let climb = if wish.z < 0.0 && !body.limping() { vault_ahead(&colliders, &terrain, tr.translation, fwd) } else { None };
         if let Some(v) = climb.filter(|_| vitals.stamina > 8.0) {
             vitals.stamina = (vitals.stamina - 8.0 * mass).max(0.0);
+            // (Hauling yourself over is mostly arms.)
+            vitals.arms = (vitals.arms - 14.0 * mass).max(0.0);
             vitals.winded = 0.8;
             p.vault = Some(Vault { secs: v.secs * (1.0 + 0.5 * bulk), ..v });
             return;
@@ -734,6 +738,7 @@ fn movement(
             p.vel.y = 4.6 - 0.5 * bulk;
             p.grounded = false;
             vitals.stamina = (vitals.stamina - 11.0 * mass).max(0.0);
+            vitals.arms = (vitals.arms - 4.0 * mass).max(0.0);
             vitals.winded = 1.0;
         }
     }
@@ -806,7 +811,8 @@ fn movement(
     if p.knack.top.silent && p.crouch > 0.6 && !p.sprinting {
         p.noise = 0.0;
     }
-    p.noise = p.noise.max(p.clatter);
+    // Panting gives you away too.
+    p.noise = p.noise.max(p.clatter).max(9.0 * (1.0 - vitals.stamina / 25.0).max(0.0));
     p.clatter = (p.clatter - dt * 55.0).max(0.0);
     tr.translation = pos;
 }

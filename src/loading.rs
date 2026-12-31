@@ -30,6 +30,13 @@ struct Shape {
 }
 
 fn shape(mag: ItemId) -> Option<Shape> {
+    // (One of mods.rs: the usual one, stretched.)
+    let usual = crate::mods::usual(mag);
+    if usual != mag {
+        let s = shape(usual)?;
+        let gun = crate::armoury::of(s.of).map_or(if s.of == HandKind::Rifle { ItemId::Rifle } else { ItemId::Ak74m }, |g| g.id);
+        return Some(Shape { long: crate::mods::stretch(gun, mag), ..s });
+    }
     use ItemId::*;
     let long = Vec3::new(1.0, 1.38, 1.15);
     let ak = |node, stretch| Shape { of: HandKind::Rifle, node, hold: Vec3::new(0.0, -0.150, -0.050), top: Vec3::new(0.0, -0.038, 0.017), long: stretch };

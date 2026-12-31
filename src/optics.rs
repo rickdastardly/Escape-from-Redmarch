@@ -1,7 +1,7 @@
 //! What sights, lights and lasers do on screen: the view through the magnifying sights with drop
 //! marks for the round loaded, the weapon light's beam and the laser's dot.
 
-use crate::{UiMode, hud::font, items::{Inventory, ItemId}, physics::Colliders, settings::{Action, Binds}, terrain::Terrain, weapons::Hands};
+use crate::{UiMode, hud::font, items::Inventory, physics::Colliders, settings::{Action, Binds}, terrain::Terrain, weapons::Hands};
 use bevy::{asset::RenderAssetUsages, light::{NotShadowCaster, NotShadowReceiver}, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}};
 
 /// The field of view through a magnifying sight, degrees top to bottom: `zoom` times closer than
@@ -12,8 +12,11 @@ pub fn scope_fov(zoom: f32) -> f32 {
 /// The low power of a sight that has two. (The rest are fixed.)
 pub fn low_power(zoom: f32) -> Option<f32> {
     match zoom {
+        z if z >= 11.0 => Some(4.0),
         z if z >= 7.0 => Some(3.0),
-        z if z >= 5.0 => Some(2.5),
+        z if z >= 5.9 => Some(2.5),
+        // (As good as none at all.)
+        z if z >= 4.9 => Some(1.2),
         z if z > 1.0 && z < 3.9 => Some(1.5),
         _ => None,
     }
@@ -35,6 +38,10 @@ struct DropMark(usize);
 
 #[derive(Component)]
 struct LaserDot;
+
+/// What it's drawn with: the red one and the green one.
+#[derive(Resource)]
+struct Dots([Handle<StandardMaterial>; 2]);
 
 /// The weapon light's lamp, on the part itself.
 #[derive(Component)]
@@ -119,10 +126,12 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
             d.spawn((abs(Node { left: percent(49.94), top: percent(51.6), width: percent(0.12), min_width: px(1), height: percent(20), ..default() }), BackgroundColor(line)));
         });
     });
+    let dots = [LinearRgba::rgb(7.0, 0.12, 0.08), LinearRgba::rgb(0.25, 7.0, 0.5)].map(|c| mats.add(StandardMaterial { base_color: Color::LinearRgba(c), unlit: true, alpha_mode: AlphaMode::Add, ..default() }));
+    commands.insert_resource(Dots(dots.clone()));
     commands.spawn((
         LaserDot,
         Mesh3d(meshes.add(Circle::new(1.0).mesh().resolution(20).build())),
-        MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::LinearRgba(LinearRgba::rgb(7.0, 0.12, 0.08)), unlit: true, alpha_mode: AlphaMode::Add, ..default() })),
+        MeshMaterial3d(dots[0].clone()),
         Transform::default(),
         Visibility::Hidden,
         NotShadowCaster,
@@ -136,8 +145,9 @@ fn disc_at(window: Vec2, off: Vec2, ui: f32) -> Rect {
     Rect::from_center_size((window * 0.5 + off) / ui, Vec2::splat(window.y * PICTURE / ui))
 }
 
-fn wears(inv: &Inventory, part: ItemId) -> bool {
-    inv.hand_item().is_some_and(|i| i.mods.contains(&part))
+/// Whether there's a light on the gun in your hands, and a laser.
+fn beams(inv: &Inventory) -> (bool, bool) {
+    inv.hand_item().map_or((false, false), |i| crate::mods::beams(&i.mods))
 }
 
 fn switch_light(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mode: Res<UiMode>, inv: Res<Inventory>, mut hands: ResMut<Hands>, mut notify: MessageWriter<crate::Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
@@ -145,7 +155,7 @@ fn switch_light(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mode: Res<Ui
         return;
     }
     if binds.just_pressed(&keys, Action::LampMode) {
-        if wears(&inv, ItemId::WeaponLight) && wears(&inv, ItemId::LaserSight) {
+        if beams(&inv) == (true, true) {
             hands.beam = (hands.beam + 1) % 3;
             hands.light = true;
             sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Click, at: None });
@@ -158,7 +168,7 @@ fn switch_light(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mode: Res<Ui
     if !binds.just_pressed(&keys, Action::Light) {
         return;
     }
-    if wears(&inv, ItemId::WeaponLight) || wears(&inv, ItemId::LaserSight) {
+    if beams(&inv) != (false, false) {
         hands.light = !hands.light;
         sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Click, at: None });
     } else {
@@ -167,16 +177,16 @@ fn switch_light(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mode: Res<Ui
 }
 
 fn lamps(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, mut lamps: Query<&mut Visibility, With<Lamp>>) {
-    let on = hands.lamp(wears(&inv, ItemId::LaserSight)) && !matches!(*mode, UiMode::Bench | UiMode::Menu | UiMode::Dead);
+    let on = beams(&inv).0 && hands.lamp(beams(&inv).1) && !matches!(*mode, UiMode::Bench | UiMode::Menu | UiMode::Dead);
     for mut v in &mut lamps {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
 /// The laser's dot, where the barrel is pointing.
-fn laser(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, colliders: Res<Colliders>, terrain: Res<Terrain>, scavs: Query<(&Transform, &crate::ai::Scav), Without<LaserDot>>, cam: Query<&GlobalTransform, With<crate::weapons::ViewRoot>>, mut dot: Query<(&mut Transform, &mut Visibility), With<LaserDot>>) {
-    let (Ok(ct), Ok((mut t, mut v))) = (cam.single(), dot.single_mut()) else { return };
-    let on = hands.dot(wears(&inv, ItemId::WeaponLight)) && *mode == UiMode::Play && wears(&inv, ItemId::LaserSight) && hands.run < 0.4 && hands.busy < 0.3 && hands.wall < 0.4 && hands.reload.is_none();
+fn laser(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, colliders: Res<Colliders>, terrain: Res<Terrain>, scavs: Query<(&Transform, &crate::ai::Scav), Without<LaserDot>>, cam: Query<&GlobalTransform, With<crate::weapons::ViewRoot>>, mut dot: Query<(&mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), With<LaserDot>>, looks: Res<Dots>) {
+    let (Ok(ct), Ok((mut t, mut v, mut look))) = (cam.single(), dot.single_mut()) else { return };
+    let on = hands.dot(beams(&inv).0) && *mode == UiMode::Play && beams(&inv).1 && hands.run < 0.4 && hands.busy < 0.3 && hands.wall < 0.4 && hands.reload.is_none();
     let rot = ct.rotation() * Quat::from_rotation_y(hands.point.x) * Quat::from_rotation_x(hands.point.y);
     // From beside the barrel, meeting the line of fire at 25 m.
     let from = ct.translation() + rot * Vec3::new(0.09, -0.12, -0.5);
@@ -198,6 +208,10 @@ fn laser(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, colliders: R
         return;
     };
     let at = from + dir * d;
+    let want = &looks.0[inv.hand_item().is_some_and(|i| i.mods.iter().any(|m| crate::mods::green(*m))) as usize];
+    if look.0 != *want {
+        look.0 = want.clone();
+    }
     // Never smaller than a couple of pixels, so it doesn't sparkle.
     *t = Transform::from_translation(at + n * 0.012 - dir * 0.01).with_rotation(Quat::from_rotation_arc(Vec3::Z, -dir)).with_scale(Vec3::splat((d * 0.0022).clamp(0.005, 0.2)));
     v.set_if_neq(Visibility::Inherited);
@@ -253,6 +267,6 @@ mod tests {
 
     #[test]
     fn two_powers() {
-        assert_eq!([3.4, 4.0, 6.0, 8.0, 1.0].map(low_power), [Some(1.5), None, Some(2.5), Some(3.0), None]);
+        assert_eq!([3.4, 4.0, 5.0, 6.0, 8.0, 12.0, 1.0].map(low_power), [Some(1.5), None, Some(1.2), Some(2.5), Some(3.0), Some(4.0), None]);
     }
 }

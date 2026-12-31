@@ -192,7 +192,7 @@ fn come_and_go(
         let (face, _) = FACES[(n * 3 + m * 7) % FACES.len()];
         let at = p.frame.out(s.at);
         commands
-            .spawn((Name::new("shopper"), s, crate::story::Idler, Transform::from_xyz(at.x, -900.0, at.y), Visibility::Hidden))
+            .spawn((Name::new("shopper"), s, crate::story::Idler, crate::attire::Attire::new(crate::attire::passing(n * 5 + m * 3), face), Transform::from_xyz(at.x, -900.0, at.y), Visibility::Hidden))
             .with_child((WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("characters/{face}.glb")))), Transform::default()));
     }
 }

@@ -725,7 +725,7 @@ fn spawn_people(mut commands: Commands, server: Res<AssetServer>, terrain: Res<T
         ));
         let body = server.load(GltfAssetLabel::Scene(0).from_asset(p.model));
         commands
-            .spawn((Name::new(p.name), NpcBody { rigged: false }, Looks { body, up: None }, Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
+            .spawn((Name::new(p.name), NpcBody { rigged: false }, Looks { body, up: None }, crate::attire::Attire::new(crate::attire::of(p.id), p.model), Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()))
             .with_children(|c| {
                 c.spawn((Npc(i), Transform::from_xyz(0.0, 1.25, 0.0), Visibility::default(), Interactable { kind: Interact::Talk, label: format!("Talk to {}", p.name), radius: 0.9 }));
             });

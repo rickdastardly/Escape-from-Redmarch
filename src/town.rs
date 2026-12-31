@@ -516,6 +516,7 @@ fn street(b: &mut Builder, extras: &mut Vec<Extra>, o: &Spot, len: f32, busy: bo
         x += 14.0;
     }
     let along = |rng: &mut StdRng| rng.random_range(-len * 0.5 + 1.0..len * 0.5 - 1.0);
+    b.unswept(|x, up, z| o.at(x, up, z), o.yaw, len, ROAD_HALF, WALK);
     // Bins with bags piled round them, and what's blown about.
     for _ in 0..if busy { 3 } else { 1 } {
         let s = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
