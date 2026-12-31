@@ -84,6 +84,14 @@ pub enum Action {
     Glance,
     /// Hold your breath, aiming.
     Breath,
+    // Added 31 Dec.
+    /// Over to one side a little at a time, and stay there.
+    EaseLeft,
+    EaseRight,
+    /// Feel which way the fire selector is.
+    CheckMode,
+    /// Light, laser or both.
+    LampMode,
 }
 
 /// What an action is bound to when it isn't bound to anything (no keyboard has this key).
@@ -95,7 +103,7 @@ impl Action {
         matches!(self, Action::BuildRotate | Action::Demolish | Action::Upgrade | Action::WaysOut)
     }
 
-    pub const ALL: [Action; 54] = [
+    pub const ALL: [Action; 58] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -107,6 +115,8 @@ impl Action {
         Action::Quiet,
         Action::LeanLeft,
         Action::LeanRight,
+        Action::EaseLeft,
+        Action::EaseRight,
         Action::FreeLook,
         Action::Breath,
         Action::Grenade,
@@ -120,10 +130,12 @@ impl Action {
         Action::Inspect,
         Action::DropPack,
         Action::FireMode,
+        Action::CheckMode,
         Action::BlindFire,
         Action::ZeroUp,
         Action::ZeroDown,
         Action::Light,
+        Action::LampMode,
         Action::Goggles,
         Action::Glasses,
         Action::WaysOut,
@@ -163,7 +175,7 @@ impl Action {
             Action::Jump => "Jump",
             Action::Interact => "Interact / search",
             Action::Inventory => "Inventory",
-            Action::Reload => "Reload",
+            Action::Reload => "Reload (hold to choose)",
             Action::FireMode => "Fire mode",
             Action::Rifle => "Primary weapon",
             Action::Secondary => "Secondary weapon",
@@ -184,6 +196,10 @@ impl Action {
             Action::Help => "Controls help",
             Action::LeanLeft => "Lean left",
             Action::LeanRight => "Lean right",
+            Action::EaseLeft => "Lean left bit by bit",
+            Action::EaseRight => "Lean right bit by bit",
+            Action::CheckMode => "Check fire mode",
+            Action::LampMode => "Light, laser or both",
             Action::Breath => "Hold your breath (aiming)",
             Action::FreeLook => "Look around (or middle mouse)",
             Action::Grenade => "Frag grenade (hold)",
@@ -263,6 +279,11 @@ impl Action {
             Action::ZeroUp => PageUp,
             Action::ZeroDown => PageDown,
             Action::Light => KeyT,
+            // (With Alt, and the lamp with Ctrl.)
+            Action::EaseLeft => KeyA,
+            Action::EaseRight => KeyD,
+            Action::CheckMode => KeyB,
+            Action::LampMode => KeyT,
             Action::Goggles => KeyN,
             Action::Glasses => KeyP,
             // (With Alt.)
@@ -275,7 +296,8 @@ impl Action {
     /// What's held down with it.
     fn default_with(self) -> Also {
         match self {
-            Action::CheckMag | Action::BlindFire => Also::Alt,
+            Action::CheckMag | Action::BlindFire | Action::EaseLeft | Action::EaseRight | Action::CheckMode => Also::Alt,
+            Action::LampMode => Also::Ctrl,
             Action::CheckChamber => Also::Shift,
             _ => Also::Nothing,
         }

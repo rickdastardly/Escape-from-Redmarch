@@ -93,6 +93,11 @@ pub struct Player {
     pub clatter: f32,
     /// Holding your breath to steady the sights.
     pub breath: bool,
+    /// Eased over to one side to stay there (-1 to 1), and which way it's going now.
+    pub eased: f32,
+    pub easing: f32,
+    /// The wheel's choosing something else (a magazine, a sight's power).
+    pub wheel_taken: bool,
     /// How hard the gun you're aiming is to hold up: 1 for a full rifle.
     pub burden: f32,
     /// How well the gun is propped on something: 0 in your arms alone, 1 on a sill or sandbags.
@@ -152,6 +157,9 @@ impl Default for Player {
             stance: None,
             crouch_key: (false, false),
             quiet_key: (false, false),
+            eased: 0.0,
+            easing: 0.0,
+            wheel_taken: false,
             crouch_on: false,
             crouch_v: 0.0,
             lean_v: 0.0,
@@ -535,6 +543,21 @@ fn movement(
     if held(Action::Back) { wish.z += 1.0; }
     if held(Action::Left) { wish.x -= 1.0; }
     if held(Action::Right) { wish.x += 1.0; }
+    // Bit by bit to one side, and you stay there. (Reaching for Alt as you strafe doesn't start it.)
+    for (a, s) in [(Action::EaseLeft, -1.0), (Action::EaseRight, 1.0)] {
+        if binds.just_pressed(&keys, a) {
+            p.easing = s;
+        } else if p.easing == s && !held(a) {
+            p.easing = 0.0;
+        }
+    }
+    if p.easing != 0.0 {
+        let on = if p.easing < 0.0 { (Action::EaseLeft, Action::Left) } else { (Action::EaseRight, Action::Right) };
+        if binds.key(on.0) == binds.key(on.1) {
+            wish.x -= p.easing;
+        }
+        p.eased = (p.eased + p.easing * dt * 1.1).clamp(-1.0, 1.0);
+    }
 
     // Stance. Crouch gets you up off your belly; so does trying to jump or sprint.
     let mut crouching = held(Action::Crouch) || (settings.ctrl_crouch && keys.pressed(KeyCode::ControlLeft));
@@ -569,7 +592,7 @@ fn movement(
     // height, and stay there when you let go; another tap stands you up. (With a toggle, the wheel
     // still wants the key held.)
     let on_key = held(Action::Crouch) || settings.ctrl_crouch && keys.pressed(KeyCode::ControlLeft);
-    let wheel = if build.active || medic.pick.is_some() { 0.0 } else { scroll.delta.y };
+    let wheel = if build.active || medic.pick.is_some() || p.wheel_taken { 0.0 } else { scroll.delta.y };
     let (was_held, turned) = p.crouch_key;
     if crouching {
         p.crouch_key = (true, was_held && turned || wheel != 0.0 && on_key);
@@ -625,6 +648,10 @@ fn movement(
     let mut lean = 0.0;
     if held(Action::LeanLeft) { lean -= 1.0; }
     if held(Action::LeanRight) && !e_busy { lean += 1.0; }
+    if lean != 0.0 || p.sprinting || build.active || p.vault.is_some() {
+        p.eased = 0.0;
+    }
+    lean = if lean == 0.0 { p.eased } else { lean };
     // (With the gun held out by itself, your head stays where it is.)
     if p.sprinting || build.active || p.blind != Vec2::ZERO {
         lean = 0.0;

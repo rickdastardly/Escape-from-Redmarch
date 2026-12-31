@@ -9,6 +9,15 @@ use bevy::{asset::RenderAssetUsages, light::{NotShadowCaster, NotShadowReceiver}
 pub fn scope_fov(zoom: f32) -> f32 {
     2.0 * (30f32.to_radians().tan() / zoom.max(1.0)).atan().to_degrees()
 }
+/// The low power of a sight that has two. (The rest are fixed.)
+pub fn low_power(zoom: f32) -> Option<f32> {
+    match zoom {
+        z if z >= 7.0 => Some(3.0),
+        z if z >= 5.0 => Some(2.5),
+        z if z > 1.0 && z < 3.9 => Some(1.5),
+        _ => None,
+    }
+}
 /// How much of the window's height the round picture fills.
 const PICTURE: f32 = 0.94;
 /// Drop marks below the aiming point, metres.
@@ -94,7 +103,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
     commands.spawn((ScopeRoot, abs(Node { width: percent(100), height: percent(100), ..default() }), Visibility::Hidden, GlobalZIndex(-5), Pickable::IGNORE)).with_children(|p| {
         p.spawn((ScopeDisc, abs(Node { ..default() }))).with_children(|d| {
             // Everything round the picture is black, however wide the window.
-            d.spawn((abs(Node { left: px(-3000), right: px(-3000), top: px(-3000), bottom: px(-3000), border: UiRect::all(px(3001)), ..default() }), BorderColor::all(Color::BLACK)));
+            d.spawn((abs(Node { left: px(-3000), right: px(-3000), top: px(-3000), bottom: px(-3000), border: UiRect::all(px(3004)), ..default() }), BorderColor::all(Color::BLACK)));
             let line = Color::srgba(0.01, 0.01, 0.01, 0.92);
             d.spawn((ImageNode::new(ring), abs(Node { width: percent(100), height: percent(100), ..default() })));
             // Heavy posts from the edges, fine lines near the middle.
@@ -121,12 +130,32 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
     ));
 }
 
+/// Where the round picture goes, in the interface's own pixels, which are `ui` of the window's: its
+/// middle is `off` from the middle of the window.
+fn disc_at(window: Vec2, off: Vec2, ui: f32) -> Rect {
+    Rect::from_center_size((window * 0.5 + off) / ui, Vec2::splat(window.y * PICTURE / ui))
+}
+
 fn wears(inv: &Inventory, part: ItemId) -> bool {
     inv.hand_item().is_some_and(|i| i.mods.contains(&part))
 }
 
 fn switch_light(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mode: Res<UiMode>, inv: Res<Inventory>, mut hands: ResMut<Hands>, mut notify: MessageWriter<crate::Notify>, mut sfx: MessageWriter<crate::audio::Sfx>) {
-    if *mode != UiMode::Play || !binds.just_pressed(&keys, Action::Light) {
+    if *mode != UiMode::Play {
+        return;
+    }
+    if binds.just_pressed(&keys, Action::LampMode) {
+        if wears(&inv, ItemId::WeaponLight) && wears(&inv, ItemId::LaserSight) {
+            hands.beam = (hands.beam + 1) % 3;
+            hands.light = true;
+            sfx.write(crate::audio::Sfx { kind: crate::audio::SfxKind::Click, at: None });
+            notify.write(crate::Notify(["Light and laser", "Light only", "Laser only"][hands.beam as usize].into()));
+        } else {
+            notify.write(crate::Notify("It takes a light and a laser to choose between them".into()));
+        }
+        return;
+    }
+    if !binds.just_pressed(&keys, Action::Light) {
         return;
     }
     if wears(&inv, ItemId::WeaponLight) || wears(&inv, ItemId::LaserSight) {
@@ -137,8 +166,8 @@ fn switch_light(keys: Res<ButtonInput<KeyCode>>, binds: Res<Binds>, mode: Res<Ui
     }
 }
 
-fn lamps(hands: Res<Hands>, mode: Res<UiMode>, mut lamps: Query<&mut Visibility, With<Lamp>>) {
-    let on = hands.light && !matches!(*mode, UiMode::Bench | UiMode::Menu | UiMode::Dead);
+fn lamps(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, mut lamps: Query<&mut Visibility, With<Lamp>>) {
+    let on = hands.lamp(wears(&inv, ItemId::LaserSight)) && !matches!(*mode, UiMode::Bench | UiMode::Menu | UiMode::Dead);
     for mut v in &mut lamps {
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -147,7 +176,7 @@ fn lamps(hands: Res<Hands>, mode: Res<UiMode>, mut lamps: Query<&mut Visibility,
 /// The laser's dot, where the barrel is pointing.
 fn laser(hands: Res<Hands>, mode: Res<UiMode>, inv: Res<Inventory>, colliders: Res<Colliders>, terrain: Res<Terrain>, scavs: Query<(&Transform, &crate::ai::Scav), Without<LaserDot>>, cam: Query<&GlobalTransform, With<crate::weapons::ViewRoot>>, mut dot: Query<(&mut Transform, &mut Visibility), With<LaserDot>>) {
     let (Ok(ct), Ok((mut t, mut v))) = (cam.single(), dot.single_mut()) else { return };
-    let on = hands.light && *mode == UiMode::Play && wears(&inv, ItemId::LaserSight) && hands.run < 0.4 && hands.busy < 0.3 && hands.wall < 0.4 && hands.reload.is_none();
+    let on = hands.dot(wears(&inv, ItemId::WeaponLight)) && *mode == UiMode::Play && wears(&inv, ItemId::LaserSight) && hands.run < 0.4 && hands.busy < 0.3 && hands.wall < 0.4 && hands.reload.is_none();
     let rot = ct.rotation() * Quat::from_rotation_y(hands.point.x) * Quat::from_rotation_x(hands.point.y);
     // From beside the barrel, meeting the line of fire at 25 m.
     let from = ct.translation() + rot * Vec3::new(0.09, -0.12, -0.5);
@@ -179,6 +208,7 @@ fn scope(
     mode: Res<UiMode>,
     inv: Res<Inventory>,
     windows: Query<&Window>,
+    ui: Res<UiScale>,
     mut root: Query<&mut Visibility, With<ScopeRoot>>,
     mut disc: Query<&mut Node, (With<ScopeDisc>, Without<DropMark>)>,
     mut marks: Query<(&DropMark, &mut Node), Without<ScopeDisc>>,
@@ -193,7 +223,8 @@ fn scope(
     // Pixels per unit of tangent.
     let scale = w.height() * 0.5 / (scope_fov(hands.zoom).to_radians() * 0.5).tan();
     let (ox, oy) = (-hands.point.x.tan() * scale, -hands.point.y.tan() * scale);
-    (d.width, d.height, d.left, d.top) = (px(size), px(size), px((w.width() - size) * 0.5 + ox), px((w.height() - size) * 0.5 + oy));
+    let at = disc_at(w.size(), Vec2::new(ox, oy), ui.0);
+    (d.width, d.height, d.left, d.top) = (px(at.width()), px(at.height()), px(at.min.x), px(at.min.y));
     let Some((it, g)) = inv.hand_item().and_then(|i| crate::weapons::stats_of(i).map(|g| (i, g))) else { return };
     let Some(round) = it.round().map(crate::ballistics::round) else { return };
     let speed = round.speed * g.barrel;
@@ -203,5 +234,25 @@ fn scope(
         // Marks nearer than the sight setting, or past the edge of the picture, aren't shown.
         n.display = if below > 0.8 && below < 44.0 { Display::Flex } else { Display::None };
         n.top = percent(50.0 + below);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_is_centred_on_any_screen() {
+        for (w, ui) in [(Vec2::new(1280.0, 720.0), 0.8), (Vec2::new(1920.0, 1080.0), 1.2), (Vec2::new(3440.0, 1440.0), 1.6)] {
+            let r = disc_at(w, Vec2::ZERO, ui);
+            assert!((r.center() * ui - w * 0.5).length() < 0.01, "{w}: {r:?}");
+            assert!((r.height() * ui - w.y * PICTURE).abs() < 0.01);
+            assert!(((disc_at(w, Vec2::X * 30.0, ui).center() - r.center()) * ui - Vec2::X * 30.0).length() < 0.01);
+        }
+    }
+
+    #[test]
+    fn two_powers() {
+        assert_eq!([3.4, 4.0, 6.0, 8.0, 1.0].map(low_power), [Some(1.5), None, Some(2.5), Some(3.0), None]);
     }
 }
