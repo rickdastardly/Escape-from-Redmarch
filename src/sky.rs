@@ -259,7 +259,7 @@ fn reflections(steps: u32) -> ScreenSpaceReflections {
 
 /// The clear sky's light on everything.
 fn sky_light() -> AtmosphereEnvironmentMapLight {
-    AtmosphereEnvironmentMapLight { intensity: 1.8, ..default() }
+    AtmosphereEnvironmentMapLight { intensity: 2.5, ..default() }
 }
 
 /// The clear sky's light is put away while the camera isn't drawing: the window is minimised, say.
@@ -401,7 +401,7 @@ fn update_lighting(
     // Sunlit walls and ground throw warm light back into the shade, which would be all sky blue
     // without it. (Under cloud there's no such difference.)
     let sunny = if overcast { 0.0 } else { smooth(0.02, 0.35, h) };
-    let level = 1500.0 * sunny;
+    let level = 2400.0 * sunny;
     // And at night eyes get used to the dark: enough of a cold glow in every corner to find your way by,
     // indoors too, however far open they are.
     let dim = NIGHT_EYES * 1.2 * 2f32.powf(exposure_state.ev100) * (1.0 - day);

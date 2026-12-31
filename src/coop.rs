@@ -951,7 +951,7 @@ fn tell(
         seat,
         asleep: *mode == UiMode::Asleep,
         worn: crate::gear::outfit(&inv).into_iter().flatten().collect(),
-        light: held.is_some_and(|i| i.mods.contains(&ItemId::WeaponLight) && hands.lamp(i.mods.contains(&ItemId::LaserSight))),
+        light: held.map(|i| crate::mods::beams(&i.mods)).is_some_and(|(lamp, dot)| lamp && hands.lamp(dot)),
     };
     say(&line, &Word::Me(me), true);
 }

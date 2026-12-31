@@ -54,6 +54,9 @@ icons! {
     Tt33 => "tt33", M9 => "m9", Deagle => "deagle", Skorpion => "skorpion", Mp40 => "mp40", Ppsh => "ppsh",
     Ump => "ump", Mp7 => "mp7", Thompson => "thompson", Uzi => "uzi", Mac10 => "mac10", M870 => "m870",
     M1014 => "m1014", Coach => "coach", Mosin => "mosin", Kar98 => "kar98", Sv98 => "sv98", Sks => "sks",
+    Ak74 => "ak74", Ak101 => "ak101", Ak103 => "ak103", Ak105 => "ak105", Ak12 => "ak12", Rpk => "rpk", Saiga12k => "saiga12k", M4Cqb => "m4cqb", M16A2 => "m16a2", Hk417 => "hk417", ThompsonM1 => "thompsonm1", M21 => "m21", M45 => "m45", Mp5Sd => "mp5sd", Mp5k => "mp5k", AsVal => "asval", Svds => "svds", SawnOff => "sawnoff", Obrez => "obrez", M9130 => "m9130", M590 => "m590", M870Short => "m870short", Pb => "pb",
+    Ak101Mag => "ak101mag", Hk417Mag => "hk417mag", ThompsonMag => "thompsonmag",
+    P17 => "p17", Scar => "scar", Vector => "vector", G36 => "g36", Ax => "ax", P17Mag => "p17mag", ScarMag => "scarmag", VectorMag => "vectormag", G36Mag => "g36mag", AxMag => "axmag",
     Garand => "garand", M14 => "m14", Svd => "svd", Aug => "aug", Famas => "famas", Hk416 => "hk416",
     M16 => "m16", Ak15 => "ak15", Ak104 => "ak104", M249 => "m249", Mg3 => "mg3", TtMag => "magtt",
     M9Mag => "magm9", DeagleMag => "magdeagle", SkorpionMag => "magskorpion", Mp40Mag => "magmp40", PpshDrum => "magppsh", UmpMag => "magump",
@@ -133,22 +136,26 @@ icons! {
     RationPack => "rationpack", EnergyDrink => "energydrink", FishingReel => "fishingreel",
     MessTin => "messtin", BootPolish => "bootpolish", RailwayLamp => "raillamp",
     Ammo762Ap => "ammo762ap", Ammo545Ap => "ammo545ap", Ammo12gSlug => "ammo12gslug",
+    // src/mods.rs, tools/kit_icons.py
+    ThreadCap => "threadcap", FlameBooster => "flamebooster", RadialBrake => "radialbrake", ToothBrake => "toothbrake", TriHider => "trihider", ConeHider => "conehider",
+    ChamberBrake => "chamberbrake", WedgeComp => "wedgecomp", StubSuppressor => "stubsuppressor", FlowSuppressor => "flowsuppressor", HexSuppressor => "hexsuppressor", OffsetSuppressor => "offsetsuppressor",
+    PistolStub => "pistolstub", PistolComp => "pistolcomp", DuckChoke => "duckchoke", BreachBrake => "breachbrake", ShotSuppressor => "shotsuppressor", AngledGrip => "angledgrip",
+    RidgeGrip => "ridgegrip", KnobGrip => "knobgrip", SkeletonFore => "skeletonfore", PodGrip => "podgrip", PanelGrip => "panelgrip", FlaredGrip => "flaredgrip",
+    LightGuard => "lightguard", ShellGuard => "shellguard", HexGuard => "hexguard", TanGuard => "tanguard", AkRailGuard => "akrailguard", AkSlotGuard => "akslotguard",
+    AkWoodGuard => "akwoodguard", SteepGrip => "steepgrip", SlimGrip => "slimgrip", FluteGrip => "flutegrip", HoleGrip => "holegrip", WideGrip => "widegrip",
+    TailGrip => "tailgrip", WoodGrip => "woodgrip", MiniStock => "ministock", RifleStock => "riflestock", LightStock => "lightstock", PrecisionStock => "precisionstock",
+    WireStock => "wirestock", TubeStock => "tubestock", PlankStock => "plankstock", ThumbholeStock => "thumbholestock", MiniDot => "minidot", OpenDot => "opendot",
+    BoxDot => "boxdot", ScoutScope => "scoutscope", HoloMagnifier => "holomagnifier", PatrolScope => "patrolscope", FarScope => "farscope", SmallLight => "smalllight",
+    BigLight => "biglight", GreenLaser => "greenlaser", ComboLight => "combolight", PistolLaser => "pistollaser", PistolCombo => "pistolcombo", MatchBarrel => "matchbarrel",
+    LinedBarrel => "linedbarrel", LowBlock => "lowblock", VentedTube => "ventedtube", LightBolt => "lightbolt", CoatedBolt => "coatedbolt", HeavyBuffer => "heavybuffer",
+    CaptiveSpring => "captivespring", HairTrigger => "hairtrigger", TwoStageTrigger => "twostagetrigger", LatchHandle => "latchhandle", HookHandle => "hookhandle", QuickRelease => "quickrelease",
+    CompetitionWell => "competitionwell", RubberPanels => "rubberpanels", WoodPanels => "woodpanels", FibreSights => "fibresights", TallSights => "tallsights", BobbedHammer => "bobbedhammer",
+    GelPad => "gelpad", LeatherCheek => "leathercheek", PaddedSling => "paddedsling", SnapSling => "snapsling", Mag556x20 => "mag556x20", Mag556x40 => "mag556x40",
+    Mag556x60 => "mag556x60", Mag545x60 => "mag545x60", Mag762x10 => "mag762x10", Mp5Mag20 => "mp5mag20", Mp5Mag50 => "mp5mag50", M9Mag20 => "m9mag20",
+    M1911Mag11 => "m1911mag11", UziMag40 => "uzimag40", MacMag50 => "macmag50", SkorpionMag30 => "skorpionmag30", Mp7Mag20 => "mp7mag20", AugMag42 => "augmag42",
+    SaigaMag12 => "saigamag12", SvdMag20 => "svdmag20", M14Mag10 => "m14mag10",
     // tools/make_gear.py
     Bandolier => "bandolier", FishingVest => "fishingvest", MilitiaRig => "militiarig", BeltKit => "beltkit", MicroRig => "microrig", ScoutVest => "scoutvest", ReconRig => "reconrig", BreacherRig => "breacherrig", MarksmanRig => "marksmanrig", AssaultRig => "assaultrig", MilitiaCarrier => "militiacarrier", RaiderCarrier => "raidercarrier", AssaultCarrier => "assaultcarrier", SoftVest => "softvest", PoliceVest => "policevest", FlakVest => "flakvest", SlickPlates => "slickplates", SiegeArmour => "siegearmour", Drawstring => "drawstring", DayPack => "daypack", SchoolBag => "schoolbag", TacSling => "tacsling", Satchel => "satchel", PatrolPack => "patrolpack", MedicPack => "medicpack", MountainPack => "mountainpack", ScoutRaid => "scoutraid", FramePack => "framepack", TrapperPack => "trapperpack", RollTop => "rolltop", TankerCap => "tankercap", RiotHelmet => "riothelmet", AirborneHelmet => "airbornehelmet", HighCutHelmet => "highcuthelmet", BunkerHelmet => "bunkerhelmet", FurHat => "furhat", Beanie => "beanie", Boonie => "boonie", BallCap => "ballcap", PatrolHeadset => "patrolheadset", CrewHeadset => "crewheadset", RaidHeadset => "raidheadset", Balaclava => "balaclava", Shemagh => "shemagh", Bandana => "bandana", Respirator => "respirator", GasMask => "gasmask", FaceGuard => "faceguard", Sunglasses => "sunglasses", ShootingGlasses => "shootingglasses", BallisticGoggles => "ballisticgoggles", WeldGoggles => "weldgoggles",
-}
-
-/// Layers for the character view, rendered by `tools/render_loadout.py` at 320x680 with the
-/// body held out, so each piece of gear stacks on the bare character in the right place.
-macro_rules! loadout {
-    ($($name:literal),* $(,)?) => {
-        const LOADOUT_PNGS: &[(&str, &[u8])] = &[$(($name, include_bytes!(concat!("../assets/icons/loadout/", $name, ".png")))),*];
-    };
-}
-
-loadout! {
-    "base", "basebare", "steelhelmet", "compositehelmet", "assaulthelmet", "primary", "secondary", "sidearm", "hatchet", "pickaxe",
-    "hikingpack", "assaultpack", "raidpack", "fieldrucksack", "duffelbag",
-    "chestrig", "tacticalvest", "platecarrier", "armorcarrier",
 }
 
 /// Skills and level badges (tools/skill_icons.py), 160 px, light on nothing.
@@ -164,15 +171,9 @@ emblems! {
 
 static EMBLEMS: OnceLock<HashMap<&'static str, Handle<Image>>> = OnceLock::new();
 static ICONS: OnceLock<HashMap<ItemId, Handle<Image>>> = OnceLock::new();
-static LOADOUT: OnceLock<HashMap<&'static str, Handle<Image>>> = OnceLock::new();
 
-/// A gear layer for the character view ("primary", "raidpack", "platecarrier", ...).
-pub fn loadout_layer(name: &str) -> Option<Handle<Image>> {
-    LOADOUT.get().and_then(|m| m.get(name).cloned())
-}
-
-/// The character-view layer for a worn pack or rig, if it has one.
-pub fn worn_layer(id: ItemId) -> Option<&'static str> {
+/// What an older pack, rig or helmet is called in the models of things people wear.
+fn worn_layer(id: ItemId) -> Option<&'static str> {
     Some(match id {
         ItemId::HikingPack => "hikingpack",
         ItemId::AssaultPack => "assaultpack",
@@ -227,16 +228,6 @@ pub fn load_icons(mut images: ResMut<Assets<Image>>) {
         }
     }
     let _ = ICONS.set(map);
-    let mut layers = HashMap::new();
-    for (name, bytes) in LOADOUT_PNGS {
-        match Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD) {
-            Ok(img) => {
-                layers.insert(*name, images.add(img));
-            }
-            Err(e) => warn!("character layer {name}: {e}"),
-        }
-    }
-    let _ = LOADOUT.set(layers);
     let mut emblems = HashMap::new();
     for (name, bytes) in EMBLEM_PNGS {
         match Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD) {
@@ -259,18 +250,6 @@ mod tests {
             let img = Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD).unwrap();
             let d = id.def();
             assert_eq!((img.width(), img.height()), (d.w as u32 * 96, d.h as u32 * 96), "{id:?}");
-        }
-    }
-
-    #[test]
-    fn character_layers_line_up() {
-        for (name, bytes) in LOADOUT_PNGS {
-            let img = Image::from_buffer(bytes, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD).unwrap();
-            assert_eq!((img.width(), img.height()), (320, 680), "{name}");
-        }
-        for id in [ItemId::HikingPack, ItemId::AssaultPack, ItemId::RaidPack, ItemId::FieldRucksack, ItemId::DuffelBag, ItemId::ChestRig, ItemId::TacticalVest, ItemId::PlateCarrier, ItemId::ArmorCarrier, ItemId::SteelHelmet, ItemId::CompositeHelmet, ItemId::AssaultHelmet] {
-            let name = worn_layer(id).unwrap();
-            assert!(LOADOUT_PNGS.iter().any(|(n, _)| *n == name), "{name}");
         }
     }
 }

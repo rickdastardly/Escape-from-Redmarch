@@ -529,6 +529,66 @@ impl<'a> Builder<'a> {
         self.film(&mat, c, rot, size, Rect::from_corners(uv.min / 2048.0, uv.max / 2048.0));
     }
 
+    /// What's drifted together on the ground at `at`: the `nth` patch in `tools/make_litter.py`, `size`
+    /// across. `against` puts it up against a kerb or a wall instead, on the side `yaw` turns +Z to.
+    pub fn litter(&mut self, at: Vec3, yaw: f32, size: f32, nth: usize, against: bool) {
+        if self.shell {
+            return;
+        }
+        // (A little in from the patch's edges, so its neighbours don't show when it's small.)
+        const IN: f32 = 0.004;
+        let min = Vec2::new((nth % 4) as f32, (nth / 4 % 4) as f32) * 0.25;
+        let mut uv = Rect::from_corners(min + IN, min + 0.25 - IN);
+        let (turn, mut size, mut at) = (Quat::from_rotation_y(yaw), Vec2::splat(size), at);
+        if against {
+            // Half of it: it's thickest along the middle, and that's where the wall is.
+            uv.max.y = min.y + 0.125;
+            size.y *= 0.5;
+            at -= turn * Vec3::Z * size.y * 0.5;
+        }
+        let mat = self.kit.litter.clone();
+        self.film(&mat, at, turn * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2), size, uv);
+    }
+
+    /// A length of street nobody has swept: `spot` is a place on it, along, up from the road and
+    /// across, and `yaw` the way it runs. It has dice of its own, so that nothing else has moved.
+    pub fn unswept(&mut self, spot: impl Fn(f32, f32, f32) -> Vec3, yaw: f32, len: f32, half: f32, walk: f32) {
+        use rand::{Rng, SeedableRng};
+        use std::f32::consts::{PI, TAU};
+        // Leaves mostly, then grit, then what people dropped.
+        const DRIFT: [usize; 20] = [0, 1, 2, 4, 0, 1, 2, 4, 3, 5, 6, 7, 5, 6, 15, 15, 14, 1, 7, 13];
+        const LOOSE: [usize; 16] = [3, 3, 2, 6, 6, 6, 12, 13, 13, 14, 14, 10, 11, 8, 9, 15];
+        if self.shell {
+            return;
+        }
+        let o = spot(0.0, 0.0, 0.0);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(((o.x * 8.0) as i64 as u64) << 24 ^ (o.z * 8.0) as i64 as u64 ^ 0x117);
+        // Each at a height of its own, by a hair: two may lie across each other.
+        let mut n = 0;
+        let mut up = |base: f32| {
+            n += 1;
+            base + 0.0012 * (n % 9) as f32
+        };
+        for (every, how) in [(1.6, 0), (2.7, 1), (4.0, 2), (6.0, 3)] {
+            for _ in 0..(len / every * 2.0) as usize {
+                let s = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
+                let size = rng.random_range(1.1..2.6f32);
+                let x = rng.random_range(-0.5..0.5) * (len - size);
+                let to = yaw + if s > 0.0 { 0.0 } else { PI };
+                let drift = DRIFT[rng.random_range(0..DRIFT.len())];
+                let loose = LOOSE[rng.random_range(0..LOOSE.len())];
+                match how {
+                    // Along the gutter, and along the foot of the walls.
+                    0 => self.litter(spot(x, up(0.03), s * (half - 0.01)), to, size, drift, true),
+                    1 => self.litter(spot(x, up(0.156), s * (half + walk - 0.02)), to, size, drift, true),
+                    // Loose on the pavement, and on the road.
+                    2 => self.litter(spot(x, up(0.156), s * (half + walk * 0.5 + rng.random_range(-0.25..0.25))), rng.random_range(0.0..TAU), size.min(1.35), loose, false),
+                    _ => self.litter(spot(x, up(0.03), rng.random_range(-0.62..0.62) * half), rng.random_range(0.0..TAU), size, loose, false),
+                }
+            }
+        }
+    }
+
     /// A lit candle standing on `at`. They give their light together, from the middle of them.
     pub fn candle(&mut self, at: Vec3, r: f32, h: f32) {
         if self.shell {

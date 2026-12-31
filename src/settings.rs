@@ -476,6 +476,8 @@ pub struct Settings {
     /// How loud each sort of sound is beside the others, 1 as it comes: guns, your own hands and
     /// feet, the world, voices.
     pub mix: [f32; 4],
+    /// What you say to yourself (yourself.rs): 0 nothing, or one of two voices.
+    pub own_voice: u8,
     /// Left Ctrl also crouches, whatever Crouch is bound to.
     pub ctrl_crouch: bool,
     /// One press for the sights or a crouch and another to undo it, instead of holding.
@@ -525,6 +527,7 @@ impl Default for Settings {
             sensitivity: 1.0,
             volume: 0.8,
             mix: [1.0; 4],
+            own_voice: 1,
             ctrl_crouch: true,
             toggle_aim: false,
             toggle_crouch: false,

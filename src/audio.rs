@@ -165,7 +165,7 @@ impl Plugin for AudioPlugin {
             .insert_resource(Bank::open(&crate::clips::folder()))
             .init_resource::<Ears>()
             .add_systems(Update, (crate::clips::load, add_listener, listen, ambience, outdoors, hums, motors))
-            .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps).after(listen))
+            .add_systems(Update, (gunshots, effects, handling, footsteps, scav_footsteps, breathing, elsewhere).after(listen))
             .add_systems(Update, unheard)
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
     }
@@ -608,6 +608,67 @@ fn footsteps(mut s: Speaker, q: Query<&Player>, inv: Res<Inventory>, mut gait: L
     step(&mut s, p.ground, kg, vol * hush, hurry, None);
 }
 
+/// How hard you're breathing, 0 to 1: out of puff, or with your arms burning.
+fn puffed(stamina: f32, arms: f32) -> f32 {
+    ((42.0 - stamina) / 42.0).max((22.0 - arms) / 44.0).clamp(0.0, 1.0)
+}
+
+/// In and out, faster and louder the more you've spent, and one long one when you let go of a breath
+/// you've been holding.
+#[derive(Default)]
+struct Lungs {
+    next: f32,
+    out: bool,
+    held: f32,
+}
+
+fn breathing(mut s: Speaker, time: Res<Time>, vitals: Res<crate::player::Vitals>, q: Query<&Player>, mut lungs: Local<Lungs>) {
+    let Ok(p) = q.single() else { return };
+    let dt = time.delta_secs();
+    if p.breath {
+        lungs.held += dt;
+        lungs.next = 0.5;
+        lungs.out = false;
+        return;
+    }
+    if lungs.held > 1.5 {
+        s.play(Play::new("gear/breath", "letgo", 0.22 + 0.06 * lungs.held.min(4.0)));
+        lungs.next = 1.1;
+    }
+    lungs.held = 0.0;
+    lungs.next -= dt;
+    let k = puffed(vitals.stamina, vitals.arms);
+    if lungs.next > 0.0 || k <= 0.0 || vitals.health <= 0.0 {
+        return;
+    }
+    let (take, vol) = if lungs.out { ("out", 0.12 + 0.42 * k) } else { ("in", 0.08 + 0.34 * k) };
+    s.play(Play::new("gear/breath", take, vol).pitch(0.94 + 0.12 * k));
+    lungs.next = if lungs.out { 0.95 - 0.35 * k } else { 0.62 - 0.17 * k };
+    lungs.out = !lungs.out;
+}
+
+/// Somebody else's trouble: every few minutes, a long way off, a few shots and maybe an answer.
+fn elsewhere(mut s: Speaker, time: Res<Time>, mut next: Local<Option<(StdRng, f32)>>) {
+    let (rng, wait) = next.get_or_insert_with(|| (StdRng::seed_from_u64(19), 70.0));
+    *wait -= time.delta_secs();
+    let Some(ear) = s.ear().filter(|_| *wait <= 0.0) else { return };
+    *wait = rng.random_range(100.0..320.0);
+    const HEARD: [(&str, bool); 6] = [("weapons/shots/akm", true), ("weapons/shots/ak545", true), ("weapons/shots/l1a1", false), ("weapons/shots/shotgun", false), ("weapons/shots/akm", false), ("weapons/shots/ak545", true)];
+    let way = rng.random_range(0.0..std::f32::consts::TAU);
+    let mut t = 0.0;
+    for side in 0..rng.random_range(1..=3) {
+        let (gun, auto) = HEARD[rng.random_range(0..HEARD.len())];
+        let turn = way + side as f32 * 0.16;
+        let at = ear + Vec3::new(turn.cos() * 90.0, 24.0, turn.sin() * 90.0);
+        let loud = rng.random_range(0.10..0.20);
+        for _ in 0..rng.random_range(1..=if auto { 6 } else { 3 }) {
+            s.play(Play::new(gun, "far", loud).at(Some(at), 60.0).wait(t).dull(1_500.0));
+            t += if auto { rng.random_range(0.10..0.13) } else { rng.random_range(0.5..1.6) };
+        }
+        t += rng.random_range(0.6..2.8);
+    }
+}
+
 /// Scavs' footsteps, placed in the world, so you can hear someone coming through the trees.
 fn scav_footsteps(mut s: Speaker, players: Query<&Player>, body: Res<crate::health::Body>, scavs: Query<(Entity, &Transform, &Scav)>, mut last: Local<HashMap<Entity, i64>>) {
     let Some(ear) = s.ear() else { return };
@@ -822,6 +883,17 @@ mod tests {
     fn files(folder: &str, take: &str) -> usize {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/audio").join(folder);
         std::fs::read_dir(&dir).map_or(0, |d| d.flatten().filter(|f| f.file_name().to_string_lossy().starts_with(take)).count())
+    }
+
+    #[test]
+    fn you_only_pant_when_you_are_spent() {
+        assert_eq!(puffed(100.0, 100.0), 0.0);
+        assert_eq!(puffed(60.0, 40.0), 0.0);
+        assert!(puffed(5.0, 100.0) > puffed(25.0, 100.0));
+        assert!(puffed(100.0, 0.0) > 0.4);
+        for take in ["in", "out", "letgo"] {
+            assert!(std::fs::read_dir("assets/audio/gear/breath").unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with(take)), "{take}");
+        }
     }
 
     #[test]

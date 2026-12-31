@@ -652,7 +652,7 @@ fn fragment(
     let dark = 1.0 - smoothstep(7.5, 10.0, -log2(view.exposure * 1.2));
     let bumps = mix(0.75, 0.3, smoothstep(6.0, 45.0, away)) * (1.0 - damp * 0.6) * (1.0 - water) * (1.0 - 0.55 * dark);
     var lean = vec2<f32>(mixed.lean.x, -mixed.lean.y) * bumps + tilt * (1.0 - water);
-    var shade = mix(1.0, mixed.surface.x, 0.85) * (1.0 - 0.3 * ruts);
+    var shade = mix(1.0, mixed.surface.x, 0.55) * (1.0 - 0.3 * ruts);
     var wet = max(water, damp * 0.6);
 
     if (tar > 0.0) {
@@ -711,6 +711,11 @@ fn fragment(
     pbr_input.material.metallic = 0.0;
     pbr_input.material.reflectance = mix(vec3<f32>(0.15), vec3<f32>(0.36), wet);
     pbr_input.diffuse_occlusion = pbr_input.diffuse_occlusion * mix(shade, 1.0, water);
+    // On a clear day the sunlit ground all round throws its light into the shade as well, which no
+    // sky map knows about. (Such days are the only ones exposed for this much light. It goes in as a
+    // glow, already exposed, since occlusion can't be carried over to the lighting pass above 1.)
+    let bounced = 0.52 * smoothstep(12.05, 12.9, -log2(view.exposure * 1.2));
+    pbr_input.material.emissive = vec4<f32>(albedo * vec3<f32>(1.0, 0.94, 0.84) * mix(shade, 0.0, water) * bounced, 0.0);
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

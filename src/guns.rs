@@ -11,7 +11,7 @@
 //! First-person arms are scanned gloves and sleeves (bobeer, CC-BY-4.0), fitted to each weapon by
 //! tools/pose_hands.py so nothing passes through anything, in that weapon's view-model space.
 
-use crate::{armoury::{self, Action, Family, Rail}, items::{Item, ItemId}, weapons::{Hands, ViewRoot}};
+use crate::{armoury::{self, Action, Family, Rail}, items::{Item, ItemId}, mods::{self, Is, any_like, like}, weapons::{Hands, ViewRoot}};
 use bevy::{gltf::{Gltf, GltfMesh, GltfNode}, light::NotShadowCaster, platform::collections::HashMap, prelude::*};
 use rand::Rng;
 use std::sync::LazyLock;
@@ -20,6 +20,8 @@ pub const AK_KIT: &str = "guns/ak_kit.glb";
 const ATTACHMENTS: &str = "guns/attachments.glb";
 /// Pieces of the guns in armoury.rs that go on other guns too (tools/found_guns.py).
 const PIECES: &str = "guns/parts.glb";
+/// And what's in mods.rs (tools/build_mods.py).
+const MODS: &str = "guns/mods.glb";
 /// The kit's origin is the rear sight notch; the rifle view model puts it this far in front
 /// of its own origin, so the eye sits at a natural cheek weld when aiming.
 pub const AK_NOTCH_Z: f32 = 0.07;
@@ -63,6 +65,8 @@ const UNDER: &[ItemId] = &[HandStop, StubbyGrip, TallGrip, FoldingGrip, Bipod];
 const FOR_545: &[ItemId] = &[Suppressor545, TankBrake, VentedBrake];
 const AK_GRIPS: &[ItemId] = &[ErgoGrip, ScaledGrip];
 const AK_STOCKS: &[ItemId] = &[CollapsingStock, RailStock];
+/// Round the barrel of the late Russian guns, where the plastic one was.
+pub const AK_GUARDS: &[ItemId] = &[AkRailGuard, AkSlotGuard, AkWoodGuard];
 
 /// The places for parts on the older guns that aren't the same on every gun.
 fn outside(gun: ItemId) -> Vec<PartSlot> {
@@ -77,7 +81,7 @@ fn outside(gun: ItemId) -> Vec<PartSlot> {
             v.extend([slot("Magazine", "30-round steel", &[PolymerMag, Mag762x45]), slot("Tactical", "None", TACTICAL)]);
         }
         Ak74m => {
-            v.push(slot("Muzzle", "Muzzle brake", FOR_545));
+            v.extend([slot("Muzzle", "Muzzle brake", FOR_545), slot("Handguard", "Black polymer handguard", AK_GUARDS)]);
             v.extend(rail(SIGHTS));
             v.push(slot("Underbarrel", "None", UNDER));
             v.extend(ak());
@@ -99,20 +103,22 @@ fn outside(gun: ItemId) -> Vec<PartSlot> {
         ]),
         Mr133 => v.extend([slot("Muzzle", "Cylinder bore", &[Choke]), slot("Sight", "Bead", &[RedDot]), slot("Tube", "6-shell tube", &[ShellTube]), slot("Tactical", "None", TACTICAL)]),
         Rpk74 => {
-            v.push(slot("Muzzle", "Muzzle brake", FOR_545));
+            v.extend([slot("Muzzle", "Muzzle brake", FOR_545), slot("Handguard", "Black polymer handguard", AK_GUARDS)]);
             v.extend(rail(SIGHTS));
             v.push(slot("Underbarrel", "Its own bipod", &[HandStop, StubbyGrip, TallGrip, FoldingGrip]));
             v.extend(ak());
             v.push(slot("Tactical", "None", TACTICAL));
         }
         Saiga12 => {
+            v.extend([slot("Muzzle", "Bare barrel", &[Choke]), slot("Handguard", "Black polymer handguard", AK_GUARDS)]);
             v.extend(rail(SHORT_SIGHTS));
             v.push(slot("Underbarrel", "None", &[HandStop, StubbyGrip, TallGrip, FoldingGrip]));
             v.extend(ak());
+            v.push(slot("Magazine", "8-round", &[SaigaMag]));
             v.push(slot("Tactical", "None", TACTICAL));
         }
         Vityaz => {
-            v.push(slot("Muzzle", "Muzzle nut", &[SuppressorPistol]));
+            v.extend([slot("Muzzle", "Muzzle nut", &[SuppressorPistol]), slot("Handguard", "Black polymer handguard", AK_GUARDS)]);
             v.extend(rail(SHORT_SIGHTS));
             v.push(slot("Underbarrel", "None", &[HandStop, StubbyGrip, TallGrip, FoldingGrip]));
             v.extend(ak());
@@ -120,7 +126,7 @@ fn outside(gun: ItemId) -> Vec<PartSlot> {
         }
         L85 => {
             v.extend([slot("Muzzle", "Flash hider", &[Suppressor545, Brake556]), slot("Mount", "Carrying handle", &[SideRail]), slot_on("Sight", "Iron sights", SIGHTS, SideRail)]);
-            v.extend([slot("Underbarrel", "None", UNDER), slot("Tactical", "None", TACTICAL)]);
+            v.extend([slot("Underbarrel", "None", UNDER), slot("Magazine", "30-round alloy", &[M4Mag]), slot("Tactical", "None", TACTICAL)]);
         }
         Pistol | Makarov | Stechkin => v.push(slot("Muzzle", "Bare barrel", &[SuppressorPistol])),
         _ => {}
@@ -155,7 +161,13 @@ fn outside_of(g: &'static armoury::Gun) -> Vec<PartSlot> {
     };
     put("Pistol grip", "Factory grip", g.grips);
     put("Stock", "Factory stock", g.stocks);
-    put("Magazine", "As it was made", g.mags);
+    // (Its own is only there for what's like it: see `slots`.)
+    let own: &'static [ItemId] = g.mag.map_or(&[], |m| Vec::leak(vec![m]));
+    if g.mags.is_empty() {
+        put("Magazine", "As it was made", own);
+    } else {
+        put("Magazine", "As it was made", g.mags);
+    }
     put("Tactical", "None", if g.lamp.is_none() { &[] } else if g.pistol() { &[PistolLight] } else { TACTICAL });
     v
 }
@@ -205,6 +217,14 @@ pub fn slots(gun: ItemId) -> &'static [PartSlot] {
             .map(|g| {
                 let mut v = armoury::find(g).map_or_else(|| outside(g), outside_of);
                 inside(g, &mut v);
+                let own = crate::mags::factory(g);
+                for s in &mut v {
+                    let more = mods::MODS.iter().filter(|m| m.like.iter().any(|l| s.takes.contains(l) || is_magazine(s) && own == Some(*l))).map(|m| m.good.id);
+                    let mut all: Vec<ItemId> = s.takes.iter().copied().filter(|p| own != Some(*p)).chain(more).collect();
+                    all.dedup();
+                    s.takes = Vec::leak(all);
+                }
+                v.retain(|s| !s.takes.is_empty());
                 (g, v)
             })
             .collect()
@@ -364,7 +384,7 @@ pub fn capacity(it: &Item) -> Option<u16> {
 
 /// The sight a gun is aimed with, if it isn't the factory one.
 pub fn optic(mods: &[ItemId]) -> Option<ItemId> {
-    SIGHTS.iter().copied().find(|s| mods.contains(s))
+    mods.iter().copied().find(|m| any_like(&[*m], SIGHTS))
 }
 
 // ---- Ready-made builds ----------------------------------------------------------------------
@@ -479,12 +499,13 @@ pub fn anchor(gun: ItemId, s: &PartSlot) -> Vec3 {
     let g = armoury::find(gun);
     let muzzle = crate::arsenal::model(crate::weapons::HandKind::from_item(gun)).map_or(Vec3::new(0.0, 0.04, -0.6), |m| m.muzzle);
     let (bore, long) = (muzzle.y, -muzzle.z);
-    let placed = s.takes.iter().find_map(|p| place(gun, *p)).filter(|t| t.translation != Vec3::ZERO && s.label != "Pistol grip").map(|t| t.translation);
+    let placed = s.takes.iter().find_map(|p| place(gun, *p)).filter(|t| t.translation != Vec3::ZERO && !matches!(s.label, "Pistol grip" | "Magazine")).map(|t| t.translation);
     let (up, along) = match s.label {
         "Muzzle" => (0.0, -0.03),
         "Sight" => (0.032, 0.0),
         "Underbarrel" => (-0.018, 0.0),
         "Stock" => (-0.02, 0.10),
+        "Handguard" if gun != Rifle && g.is_none() => (0.012, -0.300),
         "Handguard" => (0.0, -0.12),
         "Tube" => (0.0, 0.05),
         _ => (0.0, 0.0),
@@ -542,6 +563,13 @@ fn stands(gun: ItemId, part: ItemId) -> Option<Transform> {
     if let Some(g) = armoury::find(gun) {
         return on_made(g, part);
     }
+    if AK_GUARDS.contains(&part) {
+        return Some(Transform::IDENTITY);
+    }
+    // The ones in mods.rs go where what they're like does.
+    if let Some(m) = mods::find(part) {
+        return m.like.iter().filter(|l| slots(gun).iter().any(|s| s.takes.contains(l))).find_map(|l| stands(gun, *l));
+    }
     // The newer parts go where the older ones did.
     match (gun, part) {
         (_, MicroDot | CompactScope | HuntingScope) => return stands(gun, PrismSight).or_else(|| stands(gun, RedDot)).filter(|_| takes(gun, part)),
@@ -562,6 +590,7 @@ fn stands(gun: ItemId, part: ItemId) -> Option<Transform> {
         (Ak74m, Suppressor545) => at(0.0, 0.035, -0.578),
         (Rpk74, Suppressor545) => at(0.0, 0.035, -0.743),
         (Rpk74, WeaponLight | LaserSight) => at(0.0, 0.035, -0.645),
+        (Saiga12, Choke) => at(0.0, 0.035, crate::arsenal::model(crate::weapons::HandKind::from_item(Saiga12))?.muzzle.z + 0.003),
         (Saiga12, WeaponLight | LaserSight) => at(0.0, 0.035, -0.508),
         (L85, Brake556) => at(0.0, 0.042, -0.3990).with_scale(Vec3::new(1.08, 1.08, 1.0)),
         (L85, Bipod) => at(0.0, 0.042, -0.318).with_scale(Vec3::new(1.0, 1.0, 0.8)),
@@ -607,6 +636,14 @@ fn on_made(g: &armoury::Gun, part: ItemId) -> Option<Transform> {
     if !takes(g.id, part) {
         return None;
     }
+    if AK_GUARDS.contains(&part) {
+        return Some(Transform::IDENTITY);
+    }
+    if let Some(m) = mods::find(part) {
+        // The slings and springs of it aren't drawn. Whatever's screwed on is the size it is.
+        let bare = |t: Transform| if matches!(m.is, Is::Muzzle(_)) { t.with_scale(Vec3::ONE) } else { t };
+        return if m.is == Is::Inside { None } else { m.like.iter().find_map(|l| on_made(g, *l)).map(bare) };
+    }
     // Over the end of the barrel, or over the flash hider if that doesn't come off.
     let bare = !matches!(g.id, Hk416 | Aug | Ak15 | Ak104 | Mp5 | Ump | Uzi);
     Some(match part {
@@ -635,7 +672,7 @@ fn on_made(g: &armoury::Gun, part: ItemId) -> Option<Transform> {
 /// Parts that are inside a gun, or no bigger than a strap: nothing's drawn for them.
 #[cfg(test)]
 pub fn unseen(part: ItemId) -> bool {
-    matches!(part, HeavyBarrel | LightBarrel | GasRegulator | RecoilPad | CheekRest | QuickSling | MatchTrigger | StiffSpring | PolishedBolt | BigHandle | Magwell | GripTape | NightSights | LightHammer)
+    matches!(part, HeavyBarrel | LightBarrel | GasRegulator | RecoilPad | CheekRest | QuickSling | MatchTrigger | StiffSpring | PolishedBolt | BigHandle | Magwell | GripTape | NightSights | LightHammer) || mods::find(part).is_some_and(|m| m.is == Is::Inside)
 }
 
 /// Folding sights a gun has for want of any of its own, until there's something better on it.
@@ -643,7 +680,7 @@ fn flips(gun: ItemId) -> &'static [(&'static str, Vec3)] {
     const M4S: &[(&str, Vec3)] = &[("FlipSights", Vec3::new(0.0, 0.0715, 0.0))];
     const AUGS: &[(&str, Vec3)] = &[("FlipSights", Vec3::new(0.0, 0.0930, 0.010)), ("FlipSightsFront", Vec3::new(0.0, 0.0930, -0.150))];
     match gun {
-        M4 => M4S,
+        M4 | M4Cqb => M4S,
         Aug => AUGS,
         _ => &[],
     }
@@ -652,10 +689,11 @@ fn flips(gun: ItemId) -> &'static [(&'static str, Vec3)] {
 /// Whether a piece of a gun in armoury.rs is still there with these parts on.
 fn still_on(name: &str, mods: &[ItemId]) -> bool {
     let Some((what, whose)) = name.split_once('/') else { return true };
-    let has = |list: &[ItemId]| mods.iter().any(|m| list.contains(m));
+    let has = |list: &[ItemId]| any_like(mods, list);
     match what {
         "muzzle" => !has(&[Suppressor762, Suppressor545, SuppressorPistol, MuzzleBrake, Brake556, BirdcageHider, ProngHider, TankBrake, VentedBrake, LongSuppressor, WideSuppressor]),
-        "guard" => !has(&[QuadHandguard, SlimHandguard]),
+        "guard" => !has(&[QuadHandguard, SlimHandguard]) && !has(AK_GUARDS),
+        "front" if whose.starts_with("flip") => optic(mods).is_none(),
         "grip" => !has(&[RubberisedGrip, StippledGrip, MouldedGrip, ErgoGrip, ScaledGrip]),
         "stock" => !has(&[CarbineStock, HeavyStock, CollapsingStock, RailStock]),
         // Folded away, or taken off, for anything you look through.
@@ -680,7 +718,10 @@ pub fn sight_line(gun: ItemId, mods: &[ItemId]) -> Option<Vec3> {
         HuntingScope => 0.0326,
         MicroDot => TUBE_AXIS,
         HoloSight => HOLO_AXIS,
-        _ => DOT_AXIS,
+        _ => match mods::find(sight).map(|m| m.is) {
+            Some(Is::Glass(y) | Is::Dot(y, ..)) => y,
+            _ => DOT_AXIS,
+        },
     };
     place(gun, sight).map(|t| t.transform_point(Vec3::Y * axis))
 }
@@ -691,6 +732,7 @@ pub fn eye_relief(sight: ItemId) -> f32 {
         RedDot => 0.205,
         MicroDot => 0.215,
         HoloSight => 0.225,
+        s if is_dot(s) => 0.210,
         _ => 0.30,
     }
 }
@@ -701,7 +743,8 @@ pub fn muzzle_shift(gun: ItemId, mods: &[ItemId]) -> f32 {
         (Suppressor762, 0.196), (Suppressor545, 0.18), (SuppressorPistol, 0.132), (MuzzleBrake, 0.069), (Brake556, 0.064), (Choke, 0.05),
         (BirdcageHider, 0.065), (ProngHider, 0.063), (TankBrake, 0.066), (VentedBrake, 0.066), (LongSuppressor, 0.188), (WideSuppressor, 0.2005),
     ];
-    let Some((part, len)) = list.into_iter().find(|(p, _)| mods.contains(p)) else { return 0.0 };
+    let more = mods.iter().find_map(|m| if let Is::Muzzle(l) = mods::find(*m)?.is { Some((*m, l)) } else { None });
+    let Some((part, len)) = more.or_else(|| list.into_iter().find(|(p, _)| mods.contains(p))) else { return 0.0 };
     let stock = match gun {
         Rifle => AK_MUZZLE.z,
         Pistol => -0.318,
@@ -712,7 +755,7 @@ pub fn muzzle_shift(gun: ItemId, mods: &[ItemId]) -> f32 {
 
 /// Which of the AKM kit's own nodes show with these parts on.
 fn kit_shows(slot: &str, option: &str, mods: &[ItemId]) -> bool {
-    let has = |p| mods.contains(&p);
+    let has = |p| mods.iter().any(|m| like(*m, p));
     match (slot, option) {
         ("base", _) | ("dustcover", _) => true,
         ("muzzle", "slant") => !has(Suppressor762) && !has(MuzzleBrake) && !has(TankBrake),
@@ -734,6 +777,9 @@ fn kit_shows(slot: &str, option: &str, mods: &[ItemId]) -> bool {
 /// magazine well. The first part of its node's name, that point, and the stretch.
 fn long_mag(gun: ItemId, mods: &[ItemId]) -> Option<(&'static str, Vec3, Vec3)> {
     let stretch = Vec3::new(1.0, 1.38, 1.15);
+    if let Some((about, by)) = mods.iter().find_map(|m| mods::stretch(gun, *m)) {
+        return Some((if gun == Rifle { "mag/steel" } else if gun == Aks74u { "magazine_" } else { "Magazine_" }, about, by));
+    }
     match gun {
         Rifle if mods.contains(&Mag762x45) => Some(("mag/steel", Vec3::new(0.0, -0.06, -0.05), stretch)),
         Ak74m if mods.contains(&Mag545x45) => Some(("Magazine_", Vec3::new(0.0, 0.0, -0.13), stretch)),
@@ -770,8 +816,17 @@ pub struct Fitted(pub ItemId);
 #[derive(Component)]
 struct Reticle(ItemId);
 
+/// Whether it's one with a lit mark in it.
+pub fn is_dot(sight: ItemId) -> bool {
+    matches!(sight, RedDot | HoloSight | MicroDot) || matches!(mods::find(sight).map(|m| m.is), Some(Is::Dot(..)))
+}
+
 /// Where the glass with the mark in it is, in the sight's own space, and half its size.
 fn window(sight: ItemId) -> (Vec3, Vec2) {
+    if let Some(Is::Dot(y, z, half)) = mods::find(sight).map(|m| m.is) {
+        // (Just this side of the glass.)
+        return (Vec3::new(0.0, y, 0.0008 - z), half.into());
+    }
     if sight == HoloSight { (Vec3::new(0.0, HOLO_AXIS, -0.0268), Vec2::new(0.0165, 0.0135)) } else if sight == MicroDot { (Vec3::new(0.0, TUBE_AXIS, -0.0310), Vec2::splat(0.0104)) } else { (Vec3::new(0.0, DOT_AXIS, -0.0232), Vec2::splat(0.0114)) }
 }
 
@@ -787,7 +842,7 @@ fn mark(sight: ItemId, from: Mat4, aim: Vec3) -> Option<(Vec3, f32)> {
     let t = (at.z - eye.z) / d.z;
     let p = eye + d * t;
     let off = (p.truncate() - at.truncate()) / half;
-    let inside = if sight == HoloSight { off.abs().max_element() < 1.0 } else { off.length() < 1.0 };
+    let inside = if sight == HoloSight || mods::find(sight).is_some() { off.abs().max_element() < 1.0 } else { off.length() < 1.0 };
     (t > 0.05 && inside).then_some((p, t / (eye_relief(sight) - at.z)))
 }
 
@@ -848,7 +903,7 @@ pub const LAMP: Vec3 = Vec3::new(-0.0235, -0.0095, -0.044);
 /// attachments.glb once it's loaded: the pieces of each part, by node name.
 #[derive(Resource)]
 pub struct PartArt {
-    files: [(&'static str, Handle<Gltf>); 2],
+    files: [(&'static str, Handle<Gltf>); 3],
     parts: HashMap<String, Vec<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     dot: (Handle<Mesh>, Handle<StandardMaterial>),
     /// The holographic sight's ring and the dot inside it.
@@ -887,7 +942,7 @@ fn load_parts(mut commands: Commands, server: Res<AssetServer>, mut meshes: ResM
     // (As it's cut in tools/build_attachments.py, a hair smaller.)
     let square: Vec<Vec2> = [(0.0160, 0.0205), (0.0178, 0.0225), (0.0178, 0.0458), (0.0140, 0.0494), (-0.0140, 0.0494), (-0.0178, 0.0458), (-0.0178, 0.0225), (-0.0160, 0.0205)].map(|(x, y)| Vec2::new(x * 0.955, 0.035 + (y - 0.035) * 0.955)).into();
     commands.insert_resource(PartArt {
-        files: [ATTACHMENTS, PIECES].map(|f| (f, server.load(f))),
+        files: [ATTACHMENTS, PIECES, MODS].map(|f| (f, server.load(f))),
         parts: default(),
         // The red dot's dot: a disc on the front glass, facing the eye. Emissive isn't scaled by
         // exposure, so this is a display brightness that holds up against a bright sky.
@@ -974,6 +1029,10 @@ pub enum KitArms {
 /// The upright grips that go under most handguards.
 const UPRIGHT: [ItemId; 3] = [StubbyGrip, TallGrip, FoldingGrip];
 
+fn upright(part: ItemId) -> bool {
+    UPRIGHT.contains(&part) || matches!(mods::find(part).map(|m| m.is), Some(Is::Under(true)))
+}
+
 /// Whether a gun is held differently with one of those. (Some have a front grip of their own.)
 pub fn fisted(gun: ItemId) -> bool {
     gun != Rifle && takes(gun, StubbyGrip) && armoury::find(gun).is_none_or(|g| g.arms != "rifle_foregrip")
@@ -981,7 +1040,7 @@ pub fn fisted(gun: ItemId) -> bool {
 
 /// Where the hand round the one that's fitted goes, from where it was posed on the modular rifle.
 pub fn fist(it: &Item) -> Option<Vec3> {
-    let part = it.mods.iter().copied().find(|m| UPRIGHT.contains(m)).filter(|_| fisted(it.id))?;
+    let part = it.mods.iter().copied().find(|m| upright(*m)).filter(|_| fisted(it.id))?;
     Some(place(it.id, part)?.translation - Vec3::new(0.0, 0.020, -0.383))
 }
 
@@ -1050,8 +1109,9 @@ fn dress_guns(
                 shown = still_on(name, mods);
             } else {
                 // (The late Russian ones come apart into a great many pieces.)
-                let has = |list: &[ItemId]| mods.iter().any(|m| list.contains(m));
+                let has = |list: &[ItemId]| any_like(mods, list);
                 shown = match name {
+                    n if n.starts_with("Forend") => !has(AK_GUARDS),
                     n if n.starts_with("Barrel1_") && matches!(kit.gun, Ak74m | Rpk74) => !has(FOR_545),
                     n if n.starts_with("Handle_low") || n.starts_with("pistol grip") => !has(AK_GRIPS),
                     n if n.starts_with("Stock") || n.starts_with("folding stock") => !has(AK_STOCKS),
@@ -1095,7 +1155,7 @@ fn dress_guns(
                     }
                 };
                 c.spawn((Fitted(part), at, Visibility::Inherited)).with_children(|p| {
-                    if matches!(part, WeaponLight | PistolLight) && mine {
+                    if mods::beam(part).0 && mine {
                         p.spawn(crate::optics::lamp());
                     }
                     for (mesh, mat) in pieces {
@@ -1110,7 +1170,7 @@ fn dress_guns(
                             lit(p, m);
                         }
                     }
-                    if matches!(part, RedDot | MicroDot) {
+                    if is_dot(part) && part != HoloSight {
                         lit(p, &art.dot.0);
                     }
                 });
@@ -1228,9 +1288,9 @@ mod tests {
         assert!(suggest(&gun, Goal::Quiet, |_| false).contains(&Mag545x45));
         assert_eq!(suggest(&gun, Goal::Bare, |_| true), [Mag545x45]);
         let all = |g| suggest(&gun, g, |_| true);
-        assert!(all(Goal::Quiet).contains(&Suppressor545));
-        assert!(all(Goal::Long).contains(&HuntingScope) && all(Goal::Long).contains(&SideRail), "{:?}", all(Goal::Long));
-        assert!(all(Goal::Close).contains(&LaserSight) && all(Goal::Close).contains(&StubbyGrip) && !all(Goal::Close).contains(&LongScope), "{:?}", all(Goal::Close));
+        assert!(any_like(&all(Goal::Quiet), &[Suppressor545]), "{:?}", all(Goal::Quiet));
+        assert!(any_like(&all(Goal::Long), &[HuntingScope, LongScope, CompactScope]) && all(Goal::Long).contains(&SideRail), "{:?}", all(Goal::Long));
+        assert!(any_like(&all(Goal::Close), &[LaserSight, WeaponLight]) && any_like(&all(Goal::Close), &[StubbyGrip, HandStop]) && !any_like(&all(Goal::Close), &[LongScope]), "{:?}", all(Goal::Close));
         // Whatever it comes up with goes on, in the order it's given.
         for g in GUNS {
             for goal in Goal::ALL {

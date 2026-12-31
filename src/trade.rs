@@ -1163,7 +1163,7 @@ fn rebuild(
 
 /// Everybody's picture (tools/render_portraits.py).
 pub fn portrait(who: usize) -> String {
-    let face = holder(who).map_or_else(|| PEOPLE[who].model.trim_start_matches("characters/").trim_end_matches(".glb"), |h| h.face);
+    let face = holder(who).map_or_else(|| PEOPLE[who].id, |h| h.face);
     format!("portraits/{face}.jpg")
 }
 

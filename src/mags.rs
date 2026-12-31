@@ -28,7 +28,7 @@ pub fn holds(id: ItemId) -> Option<u16> {
         VssMag20 | SlrMag20 | StechkinMag => 20,
         VityazMag | M4Mag => 30,
         PistolMag | MakarovMag | SaigaMag => 8,
-        _ => return crate::armoury::magazine_of(id).map(|g| g.holds),
+        _ => return crate::mods::holds(id).or_else(|| crate::armoury::magazine_of(id).map(|g| g.holds)),
     })
 }
 
@@ -170,7 +170,7 @@ pub fn loose(inv: &Inventory, mag: &Item, asked: Option<ItemId>) -> Option<ItemI
 /// slowest.
 pub fn per_round(id: ItemId) -> f32 {
     use ItemId::*;
-    match id {
+    match crate::mods::usual(id) {
         PistolMag | MakarovMag | StechkinMag | VityazMag | Mp5Mag | SterlingMag | M1911Mag | Mp5 | Sterling | M1911 | Pistol | Makarov | Stechkin | Vityaz => 0.42,
         SlrMag20 | SlrMag30 | Slr | SaigaMag | Saiga12 => 0.62,
         VssMag10 | VssMag20 | Vss => 0.58,

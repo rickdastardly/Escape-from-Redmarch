@@ -248,6 +248,20 @@ pub enum ItemId {
     FryingPan, InsectSpray, VacuumFlask, Firelighters, Thermite, CoalSack, FuelAdditive, Candles, WaterTablets, BloodPlasma,
     Vitamins, Ophthalmoscope, Ventilator, GreyFolder, Blueprints, IdPass, SpringSet, AramidCloth, ParachuteSilk, Noodles,
     RyeLoaf, FarmCheese, SausageRing, PeaTin, JamJar, Moonshine, Cordial,
+    // More for guns: mods.rs.
+    ThreadCap, FlameBooster, RadialBrake, ToothBrake, TriHider, ConeHider, ChamberBrake, WedgeComp, StubSuppressor, FlowSuppressor, HexSuppressor, OffsetSuppressor,
+    PistolStub, PistolComp, DuckChoke, BreachBrake, ShotSuppressor, AngledGrip, RidgeGrip, KnobGrip, SkeletonFore, PodGrip, PanelGrip, FlaredGrip,
+    LightGuard, ShellGuard, HexGuard, TanGuard, AkRailGuard, AkSlotGuard, AkWoodGuard, SteepGrip, SlimGrip, FluteGrip, HoleGrip, WideGrip,
+    TailGrip, WoodGrip, MiniStock, RifleStock, LightStock, PrecisionStock, WireStock, TubeStock, PlankStock, ThumbholeStock, MiniDot, OpenDot,
+    BoxDot, ScoutScope, HoloMagnifier, PatrolScope, FarScope, SmallLight, BigLight, GreenLaser, ComboLight, PistolLaser, PistolCombo, MatchBarrel,
+    LinedBarrel, LowBlock, VentedTube, LightBolt, CoatedBolt, HeavyBuffer, CaptiveSpring, HairTrigger, TwoStageTrigger, LatchHandle, HookHandle, QuickRelease,
+    CompetitionWell, RubberPanels, WoodPanels, FibreSights, TallSights, BobbedHammer, GelPad, LeatherCheek, PaddedSling, SnapSling, Mag556x20, Mag556x40,
+    Mag556x60, Mag545x60, Mag762x10, Mp5Mag20, Mp5Mag50, M9Mag20, M1911Mag11, UziMag40, MacMag50, SkorpionMag30, Mp7Mag20, AugMag42,
+    SaigaMag12, SvdMag20, M14Mag10,
+    // More guns in armoury.rs.
+    Ak74, Ak101, Ak103, Ak105, Ak12, Rpk, Saiga12k, M4Cqb, M16A2, Hk417, ThompsonM1, M21, M45, Mp5Sd, Mp5k, AsVal, Svds, SawnOff, Obrez, M9130, M590, M870Short, Pb,
+    Ak101Mag, Hk417Mag, ThompsonMag,
+    P17, Scar, Vector, G36, Ax, P17Mag, ScarMag, VectorMag, G36Mag, AxMag,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -910,6 +924,7 @@ impl ItemId {
             Pistol | PistolMag | Vityaz | VityazMag => &[Ammo9, Ammo9Ap, Ammo9Hp],
             M4Mag | L85 => &[Ammo556, Ammo556Ap, Ammo556Hp],
             Makarov | MakarovMag | Stechkin | StechkinMag => &[Ammo9x18],
+            _ if crate::mods::usual(self) != self => crate::mods::usual(self).rounds(),
             _ => crate::armoury::find(self).or_else(|| crate::armoury::magazine_of(self)).map_or(&[], |g| g.rounds),
         }
     }
@@ -937,9 +952,11 @@ impl ItemId {
 
 /// Every gun, for "fits" lists on ammunition.
 #[rustfmt::skip]
-pub const GUNS: [ItemId; 47] = [
+pub const GUNS: [ItemId; 75] = [
     ItemId::L85, ItemId::No4, ItemId::Rifle, ItemId::Ak74m, ItemId::M4, ItemId::Mp5, ItemId::Sterling, ItemId::M1911, ItemId::Rpk74, ItemId::Aks74u, ItemId::Vityaz, ItemId::Slr, ItemId::Vss, ItemId::Mr133, ItemId::Saiga12, ItemId::Pistol, ItemId::Makarov, ItemId::Stechkin,
     ItemId::Tt33, ItemId::M9, ItemId::Deagle, ItemId::Skorpion, ItemId::Mp40, ItemId::Ppsh, ItemId::Ump, ItemId::Mp7, ItemId::Thompson, ItemId::Uzi, ItemId::Mac10, ItemId::M870, ItemId::M1014, ItemId::Coach, ItemId::Mosin, ItemId::Kar98, ItemId::Sv98, ItemId::Sks, ItemId::Garand, ItemId::M14, ItemId::Svd, ItemId::Aug, ItemId::Famas, ItemId::Hk416, ItemId::M16, ItemId::Ak15, ItemId::Ak104, ItemId::M249, ItemId::Mg3,
+    ItemId::Ak74, ItemId::Ak101, ItemId::Ak103, ItemId::Ak105, ItemId::Ak12, ItemId::Rpk, ItemId::Saiga12k, ItemId::M4Cqb, ItemId::M16A2, ItemId::Hk417, ItemId::ThompsonM1, ItemId::M21, ItemId::M45, ItemId::Mp5Sd, ItemId::Mp5k, ItemId::AsVal, ItemId::Svds, ItemId::SawnOff, ItemId::Obrez, ItemId::M9130, ItemId::M590, ItemId::M870Short, ItemId::Pb,
+    ItemId::P17, ItemId::Scar, ItemId::Vector, ItemId::G36, ItemId::Ax,
 ];
 
 static NEXT_UID: AtomicU32 = AtomicU32::new(1);

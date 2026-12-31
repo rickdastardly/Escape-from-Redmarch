@@ -4,6 +4,44 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 
 ---
 
+### 31 Dec: seventy-five guns, ninety-nine parts and faces to trade with, next build
+
+**The front door**
+
+- **A new main menu.** You stand on the left as you are in your save, with what you had on and the gun you were carrying. The choices are down the middle, and a card tells you where you stopped, how you were and what you had.
+- **A new loading screen.** You, the place you're going, what's being got ready, a clock and a tip.
+
+**Guns**
+
+- **Twenty-eight more, seventy-five in all.** AK-74, AK-101, AK-103, AK-105, AK-12, RPK, Saiga-12K, Mk 18, M16A2, 417 A2, M1 Thompson, M21, M45, MP5SD, MP5K, AS Val, SVDS, a sawn-off, an obrez, M91/30, M590, M870 breacher and PB. And five made from nothing for this game: the P17 pistol, Mk 17, V45, G36 and the AX rifle.
+- **Eight new magazines** to go with them.
+- **Ninety-nine new weapon parts**: stocks, handguards, grips, muzzles, sights, mounts, foregrips, lamps and lasers. They change how the gun looks and how it handles, and they turn up in shops, on benches and in the wild.
+- **Lamps and lasers on pistols** work.
+
+**You**
+
+- **You speak.** Under your breath when you change magazines in a fight, out loud when you're hit, bleeding, jammed, out of rounds or down to the last magazine, and quietly when you get somebody in your sights. Two voices, or silence: Settings, Sound, "Your own voice". Nobody hears it but you.
+- **You breathe.** Run yourself out or hold a heavy gun up too long and you'll hear it, and so will anyone close by. Hold your breath for a shot and you'll let it go afterwards.
+- **You have weight.** You turn slower at a run and on your belly, and jumping and climbing tire your arms.
+
+**People**
+
+- **Traders look like traders.** Everyone you deal with has something of their own on: a rig, a pack, a cap, a headset, welding goggles. New pictures too, in front of what they've got to sell.
+- **Nobody's done any laundry.** The townspeople's clothes are faded, grubby and worn at the folds.
+- **Shoppers carry bags.**
+
+**The streets**
+
+- **Nobody sweeps them.** Dead leaves in the gutters, grit and crumbled mortar at the foot of the walls, broken glass, bits of brick, old newspapers, tins and packets, in every town and city.
+- **Shade isn't black.** On a bright day the ground under trees and beside walls picks up light from everything around it, so you can see what you're walking on.
+
+**Sound**
+
+- **The hum's gone.** There's no drone under everything any more, only what's there.
+- **Somebody else's trouble.** Now and then, a long way off, a few shots and maybe an answer.
+
+---
+
 ### 30 Dec: forty-seven guns and proper weather, next build
 
 **A clear screen**

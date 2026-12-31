@@ -49,6 +49,13 @@ pub struct Live {
     show: bool,
 }
 
+impl Live {
+    /// You threw it.
+    pub fn mine(&self) -> bool {
+        self.by_player
+    }
+}
+
 /// Smoke hanging about. Nobody sees through the middle of it.
 #[derive(Component)]
 pub struct Cloud {
