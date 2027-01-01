@@ -26,6 +26,9 @@ for id in $(grep -o 'set("[A-Za-z0-9_]*", [0-9.]*, 0\.0)' "$S/src/surface.rs" | 
 python3 "$S/tools/ktx_half.py" "$T"/textures/pbr/concrete_layers/*.ktx2
 # Boulders: 2K as well.
 python3 "$S/tools/ktx_half.py" "$T"/models/rock_moss_set_0?/*.ktx2
+# How rough and how shiny a thing is needs half the pixels its colour and its shape do. (Guns keep
+# theirs: they're a hand's breadth from your eye.)
+python3 "$S/tools/ktx_half.py" --to 1024 "$T"/textures/pbr/*/orm.ktx2 "$T"/vehicles/*/orm.ktx2 "$T"/models/*/arm.ktx2 | grep -c halved
 find "$T/models" \( -name '*.bin' -o -name '*.gltf' \) -delete
 rm -rf "$T/voices/.cache"; find "$T" -name .gitignore -delete
 du -sm "$T" "$T"/* | sort -n

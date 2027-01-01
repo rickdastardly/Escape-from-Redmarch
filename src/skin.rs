@@ -65,6 +65,6 @@ fn put_on(
         let skin = made.0.entry(m.id()).or_insert_with(|| skins.add(SkinMaterial { base: base.clone(), extension: Skin { what: Vec4::new(head as u8 as f32, 0.0, 0.0, 0.0) } })).clone();
         // The same number for a head and its body.
         let who = parents.iter_ancestors(e).last().unwrap_or(e);
-        commands.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(skin), MeshTag::new(who.index_u32().wrapping_mul(2_654_435_761) >> 8)));
+        commands.entity(e).try_remove::<MeshMaterial3d<StandardMaterial>>().try_insert((MeshMaterial3d(skin), MeshTag::new(who.index_u32().wrapping_mul(2_654_435_761) >> 8)));
     }
 }

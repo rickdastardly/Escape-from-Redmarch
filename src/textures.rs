@@ -47,7 +47,6 @@ pub const METAL_SHEET: TexSet = tex_set!("box_profile_metal_sheet");
 pub const BITUMEN: TexSet = tex_set!("bitumen");
 // Shop interiors.
 pub const PAINTED_PLASTER: TexSet = tex_set!("painted_plaster_wall");
-pub const CEILING: TexSet = tex_set!("ceiling_interior");
 pub const SHOP_TILES: TexSet = tex_set!("floor_tiles_06");
 pub const WARM_TILES: TexSet = tex_set!("interior_tiles");
 pub const CHECKER_TILES: TexSet = tex_set!("checkered_pavement_tiles");

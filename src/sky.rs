@@ -183,8 +183,9 @@ fn setup_sky(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>
 /// by mistake, which draws hard contours across clouds and walls if the two differ.
 ///
 /// `cold` (0 to 1) turns the light blue for cloudy nights, whose sky is a grey photo. It never quite
-/// reaches a neutral 0, because switching the white balance on and off rebuilds the shader.
-fn grading(punch: f32, cold: f32) -> ColorGrading {
+/// reaches a neutral 0, because switching the white balance on and off rebuilds the shader. `night` (0 to
+/// 1) takes the colour out: there's hardly any to be seen by moonlight, and the blue of it went purple.
+fn grading(punch: f32, cold: f32, night: f32) -> ColorGrading {
     const MID: f32 = 0.32;
     let power = 1.0 + 0.40 * punch;
     let gain = MID.powf(1.0 / power - 1.0);
@@ -193,7 +194,7 @@ fn grading(punch: f32, cold: f32) -> ColorGrading {
     // The eye allows for that, so take some of it out, and warm the whole picture a touch: shade comes out
     // grey and sunlight a little yellow (the tint keeps that on the line daylight follows, or it goes pink). (Moonlight stays blue.)
     let shade = ColorGradingSection { saturation: 0.97 - 0.5 * punch.min(1.0), ..all };
-    ColorGrading { global: ColorGradingGlobal { post_saturation: 0.96 - 0.13 * punch.min(1.0), exposure: -0.04 * punch.min(1.0), temperature: -0.0001 + 0.024 * punch.min(1.0) - 0.055 * cold, tint: 0.042 * cold - 0.026 * punch.min(1.0), ..default() }, shadows: shade, midtones: all, highlights: all }
+    ColorGrading { global: ColorGradingGlobal { post_saturation: (0.96 - 0.13 * punch.min(1.0)) * (1.0 - 0.52 * night), exposure: -0.04 * punch.min(1.0), temperature: -0.0001 + 0.024 * punch.min(1.0) - 0.055 * cold, tint: 0.042 * cold - 0.026 * punch.min(1.0), ..default() }, shadows: shade, midtones: all, highlights: all }
 }
 
 /// Everything the main camera needs for the look: HDR, AgX, TAA, bloom, grading, vignette.
@@ -218,7 +219,7 @@ pub fn camera_components() -> impl Bundle {
         (
             TemporalAntiAliasing::default(),
             Bloom { intensity: 0.08, ..Bloom::NATURAL },
-            grading(1.0, 0.0),
+            grading(1.0, 0.0, 0.0),
             // Smoothing from frame to frame takes the edge off fine detail; this gives it back.
             ContrastAdaptiveSharpening { enabled: true, sharpening_strength: 0.35, denoise: false },
             Vignette { intensity: 0.18, radius: 0.95, smoothness: 3.5, ..default() },
@@ -437,7 +438,7 @@ fn update_lighting(
     exposure_state.ev100 += (target - exposure_state.ev100) * adapt;
     if let Ok((mut exp, mut grade, fog, volumetric, sky)) = cam.single_mut() {
         // Sunlight is contrasty enough by itself.
-        *grade = if overcast { grading(day, 1.0 - day) } else { grading(0.90 * day, 0.0) };
+        *grade = if overcast { grading(day, 1.0 - day, 0.4 * (1.0 - day)) } else { grading(0.90 * day, 0.0, 1.0 - day) };
         exp.ev100 = exposure_state.ev100 - settings.brightness;
         if let Some((mut picture, mut env)) = sky {
             picture.brightness = OVERCAST_NITS * glow * lit;

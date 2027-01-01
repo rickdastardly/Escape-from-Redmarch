@@ -71,7 +71,7 @@ Scavs now use eight Microsoft Rocketbox characters (MIT): `Military_Male_01/03/0
 
 ## Shop interiors (overnight run, 20 Dec), Poly Haven, CC0
 
-Textures (1k): `painted_plaster_wall` (interior walls, tinted per shop), `ceiling_interior` (ceilings), `floor_tiles_06` (shops), `interior_tiles` (pharmacies), `checkered_pavement_tiles` (cafés), `laminate_floor_02` (flats), `garage_floor` (garages). Interior walls and ceilings use no normal maps, so they stay smooth.
+Textures (1k): `painted_plaster_wall` (interior walls, tinted per shop), `floor_tiles_06` (shops), `interior_tiles` (pharmacies), `checkered_pavement_tiles` (cafés), `laminate_floor_02` (flats), `garage_floor` (garages). Interior walls use no normal maps, so they stay smooth.
 
 Models (1k glTF in `assets/models/`): `CashRegister_01` (tills; its glass part is left out), `long_life_food` (tinned food and cartons on shelves), `medical_box`, `mounted_fluorescent_lights` (strip lights), `WoodenTable_01`, `plastic_crate_01`, `metal_toolbox`, `metal_jerrycan`, `metal_office_desk` (counters and desks), `Sofa_01`.
 

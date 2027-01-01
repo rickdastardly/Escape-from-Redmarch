@@ -141,9 +141,9 @@ fn put_on(
         // Other people's have seen some use, no two the same amount.
         let worn = if mine { FRESH } else { 70 + (kit.index_u32().wrapping_mul(2_654_435_761) >> 25) };
         let mut c = commands.entity(e);
-        c.remove::<MeshMaterial3d<StandardMaterial>>().insert((MeshMaterial3d(gun), Before(m.0.clone()), MeshTag::new(tagged(worn))));
+        c.try_remove::<MeshMaterial3d<StandardMaterial>>().try_insert((MeshMaterial3d(gun), Before(m.0.clone()), MeshTag::new(tagged(worn))));
         if mine {
-            c.insert(Mine(kit));
+            c.try_insert(Mine(kit));
         }
     }
 }
