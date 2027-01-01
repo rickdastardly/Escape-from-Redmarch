@@ -308,7 +308,7 @@ fn tray(b: &mut Builder, o: &Spot, at: Vec3, size: Vec2, tip: f32, what: usize, 
 }
 
 /// A sack, slumped and tied, or open with something in the top of it.
-fn sack(b: &mut Builder, o: &Spot, at: [f32; 3], big: f32, full: Option<usize>) {
+pub(crate) fn sack(b: &mut Builder, o: &Spot, at: [f32; 3], big: f32, full: Option<usize>) {
     let s = |v: &[(f32, f32)]| v.iter().map(|p| (p.0 * big, p.1 * big)).collect::<Vec<_>>();
     if let Some(of) = full {
         turn(b, o, at, &s(&[(0.0, 0.0), (0.2, 0.0), (0.25, 0.1), (0.24, 0.3), (0.21, 0.42), (0.235, 0.46), (0.215, 0.475), (0.19, 0.43), (0.19, 0.4)]), 16, SACKING);
@@ -331,7 +331,7 @@ fn lamp(b: &mut Builder, o: &Spot, at: [f32; 3], drop: f32) {
 }
 
 /// A stool: a dished round seat on three splayed legs, with a ring to put your feet on.
-fn stool(b: &mut Builder, o: &Spot, at: Vec3, rng: &mut StdRng) {
+pub(crate) fn stool(b: &mut Builder, o: &Spot, at: Vec3, rng: &mut StdRng) {
     let wood = pole(b);
     let spin = rng.random_range(0.0..6.0f32);
     turned(b, o, [at.x, at.y + 0.43, at.z], &[(0.0, 0.0), (0.15, 0.0), (0.172, 0.014), (0.172, 0.036), (0.155, 0.048), (0.1, 0.04), (0.0, 0.036)], 22, &wood, None);
@@ -361,7 +361,7 @@ fn table(b: &mut Builder, o: &Spot, at: Vec3, rng: &mut StdRng) {
 }
 
 /// A slate with today's prices on it, propped on an easel.
-fn slate(b: &mut Builder, o: &Spot, at: Vec3, turned_by: f32) {
+pub(crate) fn slate(b: &mut Builder, o: &Spot, at: Vec3, turned_by: f32) {
     let (wood, dark, chalk) = (pole(b), plain(&b.kit.wares[SLATE]), plain(&b.kit.chalk));
     let r = Quat::from_rotation_y(turned_by) * Quat::from_rotation_x(0.2);
     let of = |x: f32, y: f32, z: f32| (at + r * Vec3::new(x, y, z)).to_array();

@@ -64,7 +64,7 @@ fn line_of(who: usize) -> String {
 }
 
 /// What each person mostly deals in: they carry these, and give a fair price for them.
-fn deals_in(who: usize, cat: Category) -> bool {
+pub fn deals_in(who: usize, cat: Category) -> bool {
     use Category::*;
     if let Some(h) = holder(who) {
         return h.line.deals_in(cat);

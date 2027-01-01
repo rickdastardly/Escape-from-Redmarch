@@ -137,7 +137,7 @@ pub fn lookout(at: Vec2, reach: f32) -> Option<(Vec2, f32)> {
 /// How high that floor is above the ground.
 pub const LOOKOUT: f32 = 4.33;
 
-fn timber(b: &Builder) -> Finish {
+pub(crate) fn timber(b: &Builder) -> Finish {
     (b.kit.boards.clone(), 1.8)
 }
 
@@ -155,14 +155,14 @@ fn pole(b: &mut Builder, o: &Spot, from: Vec3, to: Vec3, r: f32) {
 }
 
 /// Canvas stretched over a ridge between poles: `w` across, `d` deep, from `eave` up to `top`.
-fn fly(b: &mut Builder, o: &Spot, (w, d): (f32, f32), eave: f32, top: f32) {
-    let cloth = canvas(b);
+pub(crate) fn fly(b: &mut Builder, o: &Spot, (w, d): (f32, f32), eave: f32, top: f32) {
+    let cloth: Finish = (b.kit.sacking.clone(), 2.1);
     for z in [0.12f32, d - 0.12] {
-        pole(b, o, Vec3::new(0.0, -0.3, z), Vec3::new(0.0, top + 0.06, z), 0.05);
+        pole(b, o, Vec3::new(0.0, -0.9, z), Vec3::new(0.0, top + 0.06, z), 0.05);
         b.pillar(o.at(0.0, 0.0, z), 0.06, top);
         for s in [-1.0f32, 1.0] {
             let x = s * (w * 0.5 - 0.06);
-            pole(b, o, Vec3::new(x, -0.3, z), Vec3::new(x, eave + 0.02, z), 0.042);
+            pole(b, o, Vec3::new(x, -0.9, z), Vec3::new(x, eave + 0.02, z), 0.042);
             b.pillar(o.at(x, 0.0, z), 0.05, eave);
             // A rope to a peg, out past the corner.
             let out = if z < d * 0.5 { -0.95 } else { 0.95 };
@@ -188,7 +188,7 @@ fn fly(b: &mut Builder, o: &Spot, (w, d): (f32, f32), eave: f32, top: f32) {
 }
 
 /// Planks for a floor, laid on the ground.
-fn duckboard(b: &mut Builder, o: &Spot, (x0, x1): (f32, f32), (z0, z1): (f32, f32), rng: &mut StdRng) {
+pub(crate) fn duckboard(b: &mut Builder, o: &Spot, (x0, x1): (f32, f32), (z0, z1): (f32, f32), rng: &mut StdRng) {
     let wood = timber(b);
     let n = ((z1 - z0) / 0.22).round().max(1.0) as usize;
     for i in 0..n {

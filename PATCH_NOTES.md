@@ -30,6 +30,13 @@ Newest first. The whole game is one zip, `EscapeFromRedmarch-Windows.zip`, on th
 - **Nobody's done any laundry.** The townspeople's clothes are faded, grubby and worn at the folds.
 - **Shoppers carry bags.**
 
+**Places**
+
+- **Shops have stock.** Sixty-four products from brands that don't exist: soup, tablets, engine oil, firelighters. What's on the shelf goes with what's over the door, with price tickets under it, posters on the walls, and whatever got dropped on the way out.
+- **Traders have a pitch.** Everyone you deal with has an awning by their fire, a table, and crates or shelves behind it. What's on the table is what they have for sale today, and it changes when their stock does.
+- **Homes were lived in more recently.** Less mould on the walls, softer stains, and paint and paper that come away like paint and paper do.
+- **Night is grey.** The purple's gone. The colour drains out of things after dark, as it does.
+
 **The streets**
 
 - **Nobody sweeps them.** Dead leaves in the gutters, grit and crumbled mortar at the foot of the walls, broken glass, bits of brick, old newspapers, tins and packets, in every town and city.

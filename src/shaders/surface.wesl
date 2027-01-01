@@ -400,15 +400,15 @@ fn indoors(p: vec2<f32>, high: f32, let_go: f32, colour: vec3<f32>, rough: f32, 
     let px = max(length(fwidth(p)) * 0.7, 0.0008);
     let near = 1.0 - smoothstep(0.004, 0.016, px);
     // Worst under the ceiling and just over the floor.
-    let ends = smoothstep(1.55, 2.75, high) * 0.11 + (1.0 - smoothstep(0.05, 0.80, high)) * 0.06 + let_go * 0.20 - 0.10;
+    let ends = smoothstep(1.55, 2.75, high) * 0.11 + (1.0 - smoothstep(0.05, 0.80, high)) * 0.06 + let_go * 0.21 - 0.155;
     // Water has come through and dried, more than once, and left a tide mark each time.
     let wet = lumps(p * vec2<f32>(0.55, 0.42) + 23.0) * 0.58 + lumps(p * 1.7 + 2.0) * 0.25 + lumps(p * 5.1) * 0.12 + lumps(p * 15.0) * 0.05 + ends;
     if (wet > 0.60) {
         let faint = 0.15 + 0.75 * lumps(p * 3.1 + 77.0);
         for (var i = 0; i < 3; i++) {
             let d = wet - (0.615 + 0.050 * f32(i));
-            f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.93, 0.87, 0.76), smoothstep(-0.01, 0.05, d));
-            f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.68, 0.50), smoothstep(-0.006, 0.0, d) * (1.0 - smoothstep(0.0, 0.030, d)) * faint);
+            f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.95, 0.91, 0.83), smoothstep(-0.01, 0.05, d));
+            f.colour *= mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.76, 0.62), smoothstep(-0.006, 0.0, d) * (1.0 - smoothstep(0.0, 0.030, d)) * faint);
         }
     }
     // Hands, chair backs, and the dust that settles above a skirting board.
@@ -440,7 +440,9 @@ fn indoors(p: vec2<f32>, high: f32, let_go: f32, colour: vec3<f32>, rough: f32, 
         let paste = lumps(vec2<f32>(p.x * 21.0, p.y * 3.1)) * 0.5 + lumps(p * 37.0) * 0.5;
         var plaster = mix(vec3<f32>(0.285, 0.262, 0.222), vec3<f32>(0.385, 0.362, 0.316), lumps(p * 3.3 + 71.0)) * (0.78 + 0.36 * paste);
         let c = lumps(p * vec2<f32>(1.3, 0.9) + 90.0) * 0.60 + lumps(p * 4.7 + 11.0) * 0.27 + lumps(p * 17.0) * 0.13 - 0.5;
-        plaster *= 1.0 - 0.55 * line(abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.3), 0.0016, px);
+        // (A crack runs out before it can come round to where it began.)
+        let runs = smoothstep(0.50, 0.66, lumps(p * vec2<f32>(2.1, 1.2) + 141.0));
+        plaster *= 1.0 - 0.34 * runs * line(abs(c) / max(length(vec2<f32>(dpdx(c), dpdy(c))) / px, 0.3), 0.0016, px);
         plaster *= mix(0.62, 1.0, smoothstep(-0.002, 0.020, off + above));
         // (The wet has been at this as well.)
         plaster *= mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.72, 0.58), smoothstep(0.60, 0.74, wet));
@@ -449,11 +451,11 @@ fn indoors(p: vec2<f32>, high: f32, let_go: f32, colour: vec3<f32>, rough: f32, 
         f.tilt = (vec2<f32>(lumps(p * 33.0 + 2.0), lumps(p * 33.0 + 61.0)) - 0.5) * 0.16 * bare * near;
     }
     // Mould, in colonies, where it stays damp.
-    let damp = smoothstep(0.64, 0.82, lumps(p * 0.8 + 5.0) * 0.5 + lumps(p * 2.9 + 31.0) * 0.3 + ends * 1.7);
+    let damp = smoothstep(0.66, 0.90, lumps(p * 0.8 + 5.0) * 0.5 + lumps(p * 2.9 + 31.0) * 0.3 + ends * 1.7);
     if (damp > 0.0) {
         let spots = smoothstep(0.66, 0.92, lumps(p * 34.0 + 3.0) * 0.36 + lumps(p * 95.0) * 0.36 + lumps(p * 240.0) * 0.28 + damp * 0.24);
-        let haze = smoothstep(0.25, 1.0, damp) * 0.30;
-        f.colour = mix(f.colour, vec3<f32>(0.030, 0.034, 0.026), max(spots * damp * 0.62, haze * (0.35 + 0.65 * lumps(p * 9.0))));
+        let haze = smoothstep(0.25, 1.0, damp) * 0.20;
+        f.colour = mix(f.colour, vec3<f32>(0.030, 0.034, 0.026), max(spots * damp * damp * 0.50, haze * (0.35 + 0.65 * lumps(p * 9.0))));
     }
     return f;
 }
