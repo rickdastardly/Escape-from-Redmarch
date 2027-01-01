@@ -387,7 +387,7 @@ pub fn scan_material(assets: &AssetServer, dir: &str) -> StandardMaterial {
 fn wear_in(mut commands: Commands, surfaces: Res<Surfaces>, new: Query<(Entity, &MeshMaterial3d<StandardMaterial>), (With<Mesh3d>, Added<MeshMaterial3d<StandardMaterial>>)>) {
     for (e, m) in &new {
         if let Some(w) = surfaces.worn.get(&m.id()) {
-            commands.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(w.material.clone()));
+            commands.entity(e).try_remove::<MeshMaterial3d<StandardMaterial>>().try_insert(MeshMaterial3d(w.material.clone()));
         }
     }
 }
