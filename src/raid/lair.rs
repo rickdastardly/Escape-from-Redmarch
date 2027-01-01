@@ -351,7 +351,7 @@ fn tend(
     eye.thinned = 0.9;
     clock.t = HOUR_IN_HERE;
     // Shutting the page puts you back where you were standing.
-    if menu.screen == Screen::Online && raids.looking.is_none() && raids.at.is_none() && raids.doing_up.is_none() && raids.board.is_none() && raids.page.is_none() && raids.choosing.is_none() && !raids.stand.up {
+    if menu.screen == Screen::Online && raids.looking.is_none() && raids.at.is_none() && raids.doing_up.is_none() && raids.board.is_none() && raids.pals.is_none() && raids.page.is_none() && raids.choosing.is_none() && !raids.stand.up {
         menu.go(Screen::None);
         *mode = UiMode::Play;
     }

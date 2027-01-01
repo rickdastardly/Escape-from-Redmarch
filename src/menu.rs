@@ -964,17 +964,30 @@ fn turn(q: Query<(&Interaction, &Children), (With<Turns>, Changed<Interaction>)>
     }
 }
 
-fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor, Has<Turns>), With<Btn>>) {
-    for (i, mut bg, mut border, turns) in &mut q {
+/// What's behind a button and round it while nobody's pointing at it, if it isn't nothing.
+#[derive(Component)]
+#[require(BackgroundColor, BorderColor)]
+pub(crate) struct Rests(pub Color, pub Color);
+
+impl Rests {
+    /// One of a list, and whether it's the one that's picked.
+    pub(crate) fn one(picked: bool) -> Self {
+        if picked { Self(Color::srgba(1.0, 1.0, 1.0, 0.035), ACCENT) } else { Self(Color::srgba(1.0, 1.0, 1.0, 0.004), Color::NONE) }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn hover(mut q: Query<(&Interaction, &mut BackgroundColor, &mut BorderColor, Has<Turns>, Option<&Rests>), With<Btn>>) {
+    for (i, mut bg, mut border, turns, rests) in &mut q {
         let (b, e) = match i {
             Interaction::Pressed if turns => (INK, Color::NONE),
             Interaction::Hovered if turns => (INK.with_alpha(0.88), Color::NONE),
             Interaction::Pressed => (Color::srgba(0.78, 0.62, 0.3, 0.35), ACCENT),
             Interaction::Hovered => (Color::srgba(1.0, 1.0, 1.0, 0.08), ACCENT),
-            Interaction::None => (Color::NONE, Color::NONE),
+            Interaction::None => rests.map_or((Color::NONE, Color::NONE), |r| (r.0, r.1)),
         };
-        bg.0 = b;
-        *border = BorderColor::all(e);
+        bg.set_if_neq(BackgroundColor(b));
+        border.set_if_neq(BorderColor::all(e));
     }
 }
 
@@ -1025,9 +1038,12 @@ fn online(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &cra
 
 fn online_page(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv: &crate::items::Inventory, scrolls: &crate::inventory_ui::Scrolls, art: &AssetServer, portrait: Option<&crate::figure::Portrait>, (sheets, materials): (&crate::minimap::Sheets, &mut Assets<crate::minimap::MapMaterial>)) {
     if let Some(on) = raids.page {
-        crate::raid::after_page::page(root, raids, inv, portrait, on, scrolls.0[5]);
+        crate::raid::after_page::page(root, raids, inv, portrait, art, on, scrolls.0[5]);
     } else if raids.stand.up {
         crate::raid::flea_page::page(root, raids, inv, scrolls);
+    } else if let Some(o) = raids.pals.as_ref().filter(|_| !raids.waiting) {
+        // (Over choosing where to go, and back to that when it's shut.)
+        crate::raid::mates_page::page(root, raids, o, scrolls.0[5]);
     } else if let Some(pick) = raids.choosing {
         crate::raid::choose_page(root, raids, pick, inv, art, portrait, sheets, materials);
     } else if let Some(who) = raids.at {
@@ -1050,6 +1066,13 @@ fn online_front(root: &mut ChildSpawnerCommands, raids: &crate::raid::Raids, inv
         if up {
             stand(root, portrait);
             let gun = [crate::items::Slot::Primary, crate::items::Slot::Secondary, crate::items::Slot::Sidearm].into_iter().find_map(|s| inv.slot(s)).map_or("No gun", |i| i.id.def().name);
+            if !raids.mates.squad.is_empty() {
+                root.spawn(Node { position_type: PositionType::Absolute, left: px(40), top: px(30), column_gap: px(6), ..default() }).with_children(|r| {
+                    for (n, m) in raids.mates.squad.iter().enumerate() {
+                        crate::raid::mates_page::chip(r, m, n == 0);
+                    }
+                });
+            }
             root.spawn(Node { position_type: PositionType::Absolute, left: px(60), width: px(500), bottom: px(BAR + 18.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(1), ..default() }).with_children(|c| {
                 c.spawn((Text::new(raids.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 26.0), LetterSpacing::Px(3.0), TextColor(INK), crate::hud::shadow()));
                 let how = if raids.tally[0] == 0 { "No raids yet".into() } else { format!("Raids {}   Got out {}   Kills {}", raids.tally[0], raids.tally[1], raids.tally[2]) };

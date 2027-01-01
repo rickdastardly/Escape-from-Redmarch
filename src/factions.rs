@@ -49,6 +49,8 @@ pub enum Side {
     Lines,
     /// You, and whoever's with you.
     Yours,
+    /// Somebody else in an online raid, out for themselves: each band of them has a number.
+    Rival(u8),
 }
 
 impl Side {
@@ -66,6 +68,7 @@ impl Side {
             Side::Wells => "The Wellkeepers",
             Side::Lines => "The Varnholt Linemen",
             Side::Yours => "Your people",
+            Side::Rival(_) => "Rivals",
         }
     }
 
@@ -79,7 +82,7 @@ impl Side {
             Side::Fen => "Eel catchers and reed cutters who know which ground holds. They trade fair and say little.",
             Side::Wells => "Nurses and gardeners from the old spa at Queenswell. The last clean water, and the last clean beds.",
             Side::Lines => "Engineers from the Varnholt power works. They want the lights back on, and they'll climb anything.",
-            Side::Yours => "",
+            Side::Yours | Side::Rival(_) => "",
         }
     }
 
@@ -93,7 +96,7 @@ impl Side {
             Side::Fen => Color::srgb(0.44, 0.38, 0.14),
             Side::Wells => Color::srgb(0.12, 0.46, 0.44),
             Side::Lines => Color::srgb(0.88, 0.52, 0.08),
-            Side::Yours => COLOURS[0].1,
+            Side::Yours | Side::Rival(_) => COLOURS[0].1,
         }
     }
 
@@ -117,7 +120,7 @@ impl Side {
             Side::Tide => -60.0,
             Side::Chapter => -30.0,
             Side::Union | Side::Wells => 5.0,
-            Side::Loose => -100.0,
+            Side::Loose | Side::Rival(_) => -100.0,
             Side::Yours => 100.0,
             Side::Fen | Side::Lines => 0.0,
         }
@@ -131,7 +134,7 @@ impl Side {
     /// Which bodies they come in (places in `ScavAssets::bodies`), or any.
     pub fn dress(self) -> &'static [usize] {
         match self {
-            Side::Loose | Side::Yours => &[],
+            Side::Loose | Side::Yours | Side::Rival(_) => &[],
             Side::Garrison => &[0, 1, 2],
             Side::Tide => &[3, 4, 5],
             Side::Chapter => &[4, 7, 6],
@@ -153,7 +156,7 @@ impl Side {
             Side::Fen => &[Mr133, Rifle, No4, Coach, Sks],
             Side::Wells => &[Pistol, Mr133, Aks74u, Ppsh, M9],
             Side::Lines => &[Aks74u, Rifle, Pistol, Mp40, Skorpion],
-            Side::Yours => &[Rifle, Ak74m, Sks, M870],
+            Side::Yours | Side::Rival(_) => &[Rifle, Ak74m, Sks, M870],
         }
     }
 
@@ -166,7 +169,8 @@ impl Side {
                 (Loose, Union | Wells | Lines) | (Garrison, Tide | Chapter) | (Tide, Union | Wells | Lines | Chapter) | (Chapter, Fen | Lines)
             )
         };
-        one(self, o) || one(o, self)
+        // (Rivals have a quarrel with everybody, each other included.)
+        self != o && matches!((self, o), (Rival(_), _) | (_, Rival(_))) || one(self, o) || one(o, self)
     }
 }
 

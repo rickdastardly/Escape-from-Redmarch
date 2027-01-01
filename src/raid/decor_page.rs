@@ -106,8 +106,7 @@ fn tab(p: &mut ChildSpawnerCommands, name: &str, on: bool, t: Tab) {
         bevy::ui::FocusPolicy::Block,
         Btn::Hide(Press::DoUp(Tap::Tab(t))),
         Node { padding: UiRect::axes(px(10), px(3)), border: UiRect::left(px(3)), ..default() },
-        BorderColor::all(Color::NONE),
-        BackgroundColor(Color::NONE),
+        crate::menu::Rests::one(on),
     ))
     .with_child((Text::new(name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(1.0), TextColor(if on { ACCENT } else { INK })));
 }

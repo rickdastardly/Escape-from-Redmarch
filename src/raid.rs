@@ -53,8 +53,11 @@ pub mod ground;
 pub mod hideout;
 pub mod hideout_page;
 pub mod jobs;
+pub mod kits;
 pub mod lair;
 pub mod market;
+pub mod mates;
+pub mod mates_page;
 pub mod mend;
 pub mod record;
 pub mod rules;
@@ -63,10 +66,13 @@ pub mod street;
 pub mod pieces;
 mod trial;
 pub mod ways;
+pub mod sights;
+pub mod table;
+pub mod tale;
 pub use trial::plugin as trial;
 
 /// Goes up whenever the words below change: the server turns away a game that speaks another.
-pub const TALK: u16 = 6;
+pub const TALK: u16 = 8;
 /// How often what's in your bags is looked over for changes, seconds.
 const LOOK_OVER: f32 = 0.1;
 
@@ -114,6 +120,10 @@ pub enum Ask {
     Decorate(decor::Change),
     /// Something about a guild, and where you've gone to out of a raid.
     Guild(guild::Do),
+    /// How everybody's doing.
+    Table(table::By),
+    /// Friends, your squad, and something to say to them.
+    Mates(mates::Do),
     Walk(guild::Where),
     /// Something bought or sold.
     Deal(market::Deal),
@@ -122,6 +132,10 @@ pub enum Ask {
     Flea(flea::Flea),
     /// What a trader wants done.
     Job(jobs::Do),
+    /// Something you wear, all of it at once (kits.rs).
+    Kit(kits::Do),
+    /// Getting on with something you were sent to do, where you're standing.
+    Errand(jobs::Goal),
 }
 
 /// How a raid went for somebody.
@@ -192,11 +206,16 @@ pub struct Now {
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Tell {
     /// How things stand, out of a raid. `open`: whether there's a raid to be let into.
-    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, cond: after::Condition, cover: after::Cover, xp: u32, found: Vec<u32>, jobs: jobs::Jobs, skills: BTreeMap<String, f32>, record: record::Record, now: u64, scav: u64 },
+    Home { name: String, inv: Box<Inventory>, stash: Grid, raids: u32, out: u32, kills: u32, hide: hideout::Hideout, deals: market::Dealings, cond: after::Condition, cover: after::Cover, xp: u32, found: Vec<u32>, jobs: jobs::Jobs, skills: BTreeMap<String, f32>, record: record::Record, now: u64, scav: u64, kits: Vec<kits::Kit> },
     /// What's on the market, of what was asked for.
     Flea(flea::Shown),
     /// How things are with your guild, if you're in one.
     Guild(Box<guild::Mine>),
+    Table(Box<table::Shown>),
+    /// And with your friends.
+    Mates(Box<mates::Mine>),
+    /// What's been said: something new, or everything there is.
+    Talk { all: bool, said: Vec<mates::Said> },
     /// You're through the door: whose place it is, and how it's done up if it's not yours.
     At { place: guild::Where, theirs: Option<Box<hideout::Hideout>> },
     /// There's somebody come round to yours, or they've all gone again.
@@ -235,6 +254,9 @@ pub enum Tell {
     Bang { at: [f32; 3], loud: f32, gun: ItemId },
     /// Seconds more to stand at a way out.
     Leaving(Option<f32>),
+    /// You're at something you were sent to do, for that many seconds, or you aren't any more. And it's done.
+    Errand(Option<f32>),
+    Did(jobs::Goal),
     /// What people are saying.
     Word(String),
     /// You're better at one of the skills than you were, and how much practice you've had at it.
@@ -301,6 +323,12 @@ pub struct Raids {
     /// Your guild and how things are with it, and its page.
     circle: guild::Mine,
     pub board: Option<guild_page::Open>,
+    pub table: table::Shown,
+    /// Your friends, what's been said between you, whose you've not read yet, and their page.
+    pub mates: mates::Mine,
+    talk: Vec<mates::Said>,
+    unread: Vec<mates::With>,
+    pub pals: Option<mates_page::Open>,
     /// Whose place you're walking round, how it's done up if it's somebody else's, and where the server
     /// was last told you were.
     place: guild::Where,
@@ -332,6 +360,11 @@ pub struct Raids {
     pub jobs: jobs::Jobs,
     /// Looking at what a trader wants, and not at what they'd give you.
     pub wants: bool,
+    /// And which of those.
+    pub task: Option<u16>,
+    pub kits: Vec<kits::Kit>,
+    /// The one of them you're looking at.
+    pub kit: Option<u8>,
     pub stand: flea_page::Stand,
     map: u8,
     is: rules::As,
@@ -340,6 +373,11 @@ pub struct Raids {
     listing: f32,
     stray: Option<f32>,
     prompt: Option<String>,
+    /// The same, for something you were sent to do; how long that's still to take, and takes altogether;
+    /// and what you've done of it this time.
+    nudge: Option<String>,
+    busy: Option<(f32, f32)>,
+    did: Vec<jobs::Goal>,
     /// What's on just now, and the page for choosing where to go: which map, and as whom.
     pub on: Vec<Now>,
     pub choosing: Option<(u8, rules::As)>,
@@ -470,7 +508,7 @@ impl Raids {
 
     /// Out of a raid with nothing else up.
     pub fn at_front(&self) -> bool {
-        self.page.is_none() && !self.stand.up && self.choosing.is_none() && self.at.is_none() && self.board.is_none() && self.doing_up.is_none() && self.looking.is_none()
+        self.page.is_none() && !self.stand.up && self.choosing.is_none() && self.at.is_none() && self.board.is_none() && self.pals.is_none() && self.doing_up.is_none() && self.looking.is_none()
     }
 
     /// Whether you're to be seen on what's up, as you'd go in.
@@ -524,11 +562,12 @@ impl Plugin for RaidPlugin {
             return;
         }
         app.add_systems(PreUpdate, (dead_key.after(InputSystems), (hear.after(crate::coop::hear), mend).chain().run_if(online)))
-            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, choose::waited, flea_page::typing, guild_page::typing, whereabouts, after_things, crate::coop::names.run_if(|r: Res<Raids>| r.company())).run_if(online))
+            .add_systems(Update, (alone, only_whats_here, home_again, clock, hideout_page::tick, choose::waited, flea_page::typing, guild_page::typing, mates_page::typing, whereabouts, after_things, crate::coop::names.run_if(|r: Res<Raids>| r.company() || r.inside)).run_if(online))
             .add_systems(Update, practised)
             .add_systems(PostUpdate, hewing.run_if(online))
             .add_systems(PostUpdate, (crated, doors, tossed, dropped, look_over).chain().run_if(online));
         ways::plugin(app);
+        sights::plugin(app);
         lair::plugin(app);
         arrange::plugin(app);
         crate::coop::raid(app);
@@ -725,7 +764,7 @@ fn hear(
             }
         };
         match t {
-            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, cond, cover, xp, found, jobs, skills, record, now, scav } => {
+            Tell::Home { name, inv: mine, stash, raids: went, out, kills, hide, deals, cond, cover, xp, found, jobs, skills, record, now, scav, kits } => {
                 reserve_uids_above(top(&mine).max(stash.items.iter().map(|p| p.item.top_uid()).max().unwrap_or(0)));
                 let held = ui.held.take();
                 drop(held);
@@ -752,6 +791,7 @@ fn hear(
                 raids.record = record;
                 raids.set_clock(now);
                 raids.scav_at = scav;
+                raids.kits = kits;
                 // (So you see yourself as hurt as you are, wherever you look.)
                 if !raids.inside {
                     let c = raids.cond.at(now, &raids.hide.good());
@@ -766,6 +806,26 @@ fn hear(
             }
             Tell::Guild(m) => {
                 raids.circle = *m;
+                menu.touch();
+            }
+            Tell::Table(t) => {
+                raids.table = *t;
+                menu.touch();
+            }
+            Tell::Mates(m) => {
+                for who in m.invites.iter().filter(|w| !raids.mates.invites.contains(w)) {
+                    notify.write(Notify(format!("{who} wants you in their squad")));
+                }
+                for who in m.asking.iter().filter(|w| !raids.mates.asking.contains(w)) {
+                    notify.write(Notify(format!("{who} would like to be friends")));
+                }
+                raids.mates = *m;
+                menu.touch();
+            }
+            Tell::Talk { all, said } => {
+                for s in mates_page::heard(&mut raids, all, said) {
+                    notify.write(Notify(format!("{}: {}", s.from, s.words)));
+                }
                 menu.touch();
             }
             Tell::At { place, theirs } => {
@@ -793,6 +853,13 @@ fn hear(
                 menu.touch();
             }
             Tell::Queue(why) => {
+                if !raids.waiting && let Some(to) = raids.mates.to {
+                    // (Whoever's leading the squad's going in, and you with them.)
+                    bar::clear(&mut raids);
+                    (raids.choosing, raids.asked) = (Some(to), raids.now());
+                    *mode = UiMode::Menu;
+                    menu.go(Screen::Online);
+                }
                 raids.waiting = true;
                 raids.said = Some(why);
                 menu.touch();
@@ -826,6 +893,8 @@ fn hear(
                 flags.0.clear();
                 (raids.left, raids.leaving, raids.dead, raids.inside, raids.waiting, raids.arrived) = (left, None, false, true, false, false);
                 (raids.said, raids.last, raids.open, raids.body, raids.been) = (None, None, None, None, true);
+                (raids.busy, raids.nudge) = (None, None);
+                raids.did.clear();
                 raids.boxes.clear();
                 raids.blows.clear();
                 for (e, .., bag, stash) in &boxes {
@@ -957,6 +1026,13 @@ fn hear(
                 shots.write(Gunshot { pos: at.into(), by_player: false, crack: None, loud, gun: Some(HandKind::from_item(gun)) });
             }
             Tell::Leaving(s) => raids.leaving = s,
+            Tell::Errand(s) => raids.busy = s.map(|s| (s, s)),
+            Tell::Did(g) => {
+                if !raids.did.contains(&g) {
+                    notify.write(Notify(format!("Done: {}", g.says())));
+                    raids.did.push(g);
+                }
+            }
             Tell::Word(s) => _ = notify.write(Notify(s)),
             Tell::Dead => {
                 raids.dead = true;
@@ -985,7 +1061,7 @@ fn hear(
 fn leave(commands: &mut Commands, raids: &mut Raids, menu: &mut Menu, mode: &mut UiMode, looting: &mut Looting, all: &[(Entity, bool)]) {
     (raids.inside, raids.dead, raids.arrived, raids.waiting) = (false, false, false, false);
     (raids.leaving, raids.open, looting.0) = (None, None, None);
-    (raids.stray, raids.prompt) = (None, None);
+    (raids.stray, raids.prompt, raids.nudge, raids.busy) = (None, None, None, None);
     raids.ways.clear();
     for (e, _) in all.iter().filter(|b| b.1) {
         commands.entity(*e).despawn();
@@ -1354,7 +1430,7 @@ fn clock(mut commands: Commands, (time, binds): (Res<Time<Real>>, Res<crate::set
     let near = raids.ways.iter().filter(|w| matches!(w.stands, rules::Stands::Open | rules::Stands::Leaves(_) | rules::Stands::Unsure)).map(|w| w.at().distance(at)).min_by(f32::total_cmp);
     let left = raids.left as u32;
     let line = match (raids.leaving, near) {
-        (None, _) if raids.prompt.is_some() => raids.prompt.clone().unwrap_or_default(),
+        (None, _) if raids.prompt.is_some() || raids.nudge.is_some() => raids.prompt.clone().or(raids.nudge.clone()).unwrap_or_default(),
         (Some(s), _) => format!("Getting out in {:.0}", s.ceil()),
         (None, Some(d)) => format!("{}:{:02}   nearest way out {:.0} m   {} lists them", left / 60, left % 60, (d / 10.0).round() * 10.0, binds.name(crate::settings::Action::WaysOut)),
         _ => format!("{}:{:02}", left / 60, left % 60),
@@ -1370,8 +1446,8 @@ pub fn how_it_went(r: &Result) -> (&'static str, String) {
     let killed = match (r.kills, r.scavs) {
         (0, 0) => "Nobody".into(),
         (0, n) => many(n, "scav"),
-        (n, 0) => many(n, "player"),
-        (a, b) => format!("{} and {}", many(a, "player"), many(b, "scav")),
+        (n, 0) => many(n, "rival"),
+        (a, b) => format!("{} and {}", many(a, "rival"), many(b, "scav")),
     };
     let time = format!("{} min {} s in there. {killed} killed.", r.secs / 60, r.secs % 60);
     match r.end {
@@ -1417,7 +1493,7 @@ mod tests {
             let s = serde_json::to_string(a).unwrap();
             assert_eq!(serde_json::to_string(&serde_json::from_str::<Ask>(&s).unwrap()).unwrap(), s);
         }
-        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), cond: default(), cover: default(), xp: 0, found: vec![3], jobs: default(), now: 7, skills: [("endurance".to_string(), 9.5)].into(), record: default(), scav: 9 };
+        let t = Tell::Home { name: "A".into(), inv: Box::new(inv), stash: Grid::new(10, 30), raids: 1, out: 1, kills: 0, hide: default(), deals: default(), cond: default(), cover: default(), xp: 0, found: vec![3], jobs: default(), now: 7, skills: [("endurance".to_string(), 9.5)].into(), record: default(), scav: 9, kits: Vec::new() };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::to_string(&serde_json::from_str::<Tell>(&s).unwrap()).unwrap(), s);
         // Nobody can say that something is "not a number" of anything.

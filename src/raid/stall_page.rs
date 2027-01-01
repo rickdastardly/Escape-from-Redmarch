@@ -9,7 +9,7 @@ use super::{
     errands::TASKS,
     hideout::{Spot, have},
     hideout_page::{Press, Until, press},
-    jobs::{Do, Goal, Jobs, On},
+    jobs::{Do, Goal, JOBS, Jobs, On},
     market::{Deal, Dealings, NUMERALS, ROWAN, STALLS, Stall, TASKS_FOR, TRUST, day, stall},
 };
 use crate::{
@@ -27,6 +27,7 @@ use bevy::{ecs::system::EntityCommands, prelude::*, text::LetterSpacing};
 /// Nobody yet: the page with all of them on.
 pub const ALL: u8 = u8::MAX;
 const SCROLLS: [usize; 2] = [6, 7];
+const FRESH: u16 = 500;
 
 fn text(s: impl Into<String>, size: f32, c: Color) -> impl Bundle {
     (Text::new(s), fonts::regular(size), TextColor(c))
@@ -42,7 +43,7 @@ fn tap(p: Press) -> impl Bundle {
 }
 
 pub fn turn_to(who: u8, raids: &mut Raids, scrolls: &mut Scrolls) {
-    (raids.at, raids.desk, raids.wants) = (Some(who), default(), false);
+    (raids.at, raids.desk, raids.wants, raids.task) = (Some(who), default(), false, None);
     SCROLLS.iter().for_each(|s| scrolls.0[*s] = 0.0);
 }
 
@@ -172,18 +173,11 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, who
             });
         });
         if raids.wants {
+            if who != ROWAN {
+                return asked(page, raids, who, scrolls, art);
+            }
             page.spawn((Scroller(SCROLLS[1]), ScrollPosition(Vec2::new(0.0, scrolls.0[SCROLLS[1]])), Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, flex_grow: 1.0, flex_basis: px(0), min_height: px(0), overflow: Overflow::scroll_y(), ..default() })).with_children(|p| {
-                p.spawn(Node { width: px(900), flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|p| {
-                    if who == ROWAN {
-                        return tasks(p, deals);
-                    }
-                    let any = raids.jobs.of(who).count() > 0;
-                    p.spawn((text(if any { "They'll only take what you found in a raid yourself." } else { "Nothing just now. They'll ask when they know you better." }, 14.0, DIM), Node { margin: UiRect::bottom(px(8)), ..default() }));
-                    let empty = Grid::new(1, 1);
-                    for (n, o) in raids.jobs.of(who) {
-                        wanted(p, n as u8, o, raids, raids.stash.as_ref().unwrap_or(&empty));
-                    }
-                });
+                p.spawn(Node { width: px(900), flex_direction: FlexDirection::Column, row_gap: px(4), ..default() }).with_children(|p| tasks(p, deals));
             });
             return;
         }
@@ -283,11 +277,101 @@ fn reward(p: &mut ChildSpawnerCommands, notes: u32, more: &str, gift: &[(ItemId,
     });
 }
 
+/// Everything they've asked, are asking and will: down the side, and whichever's picked beside it.
+/// (`Raids::task` goes by its place among everybody's, or from `FRESH` up for the day's and the week's.)
+fn asked(page: &mut ChildSpawnerCommands, raids: &Raids, who: u8, scrolls: &Scrolls, art: &AssetServer) {
+    let jobs = &raids.jobs;
+    let level = super::after::level(raids.xp).0;
+    // What it's called, which it is, how it stands, and whether that's worth shouting about.
+    let mut all: Vec<(&str, u16, String, Color)> = Vec::new();
+    for (i, o) in jobs.of(who) {
+        let key = o.n.map_or(FRESH + i as u16, u16::from);
+        let (how, c) = match () {
+            _ if o.over => ("Done".to_string(), DIM),
+            _ if o.ready() => ("Collect".to_string(), ACCENT),
+            _ if o.until.is_some() => (if o.job.gift.is_empty() { "Today" } else { "This week" }.to_string(), Color::srgb(0.60, 0.72, 0.78)),
+            _ => {
+                let (got, of) = o.job.goals.iter().zip(&o.got).fold((0, 0), |a, (g, n)| (a.0 + (*n >= g.of()) as u32, a.1 + 1));
+                (if of > 1 { format!("{got} of {of}") } else { "On".to_string() }, INK)
+            }
+        };
+        all.push((&o.job.name, key, how, c));
+    }
+    all.sort_by_key(|a| (a.3 != ACCENT, a.1));
+    let first = all.first().map(|a| a.1);
+    let (on, mut done, mut later) = (all.len(), Vec::new(), Vec::new());
+    for (n, j) in JOBS.iter().enumerate().filter(|(n, j)| j.who == who && !jobs.on.iter().any(|o| o.n == Some(*n as u8))) {
+        if jobs.done.contains(&(n as u8)) {
+            done.push((&*j.name, n as u16, "Done".to_string(), DIM));
+        } else {
+            later.push((&*j.name, n as u16, if j.from > level { format!("Level {}", j.from) } else { "Later".into() }, DIM.with_alpha(0.45)));
+        }
+    }
+    let (did, to_come) = (done.len(), later.len());
+    all.extend(later);
+    all.extend(done);
+    let picked = raids.task.filter(|t| all.iter().any(|a| a.1 == *t)).or(first).or(all.first().map(|a| a.1));
+    page.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), column_gap: px(18), justify_content: JustifyContent::Center, ..default() }).with_children(|r| {
+        r.spawn(Node { width: px(430), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(8), min_height: px(0), ..default() }).with_children(|c| {
+            c.spawn(text(format!("{on} on   {to_come} to come   {did} done"), 14.0, DIM));
+            c.spawn((Scroller(SCROLLS[1]), ScrollPosition(Vec2::new(0.0, scrolls.0[SCROLLS[1]])), Node { flex_direction: FlexDirection::Column, row_gap: px(2), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), overflow: Overflow::scroll_y(), ..default() })).with_children(|c| {
+                for (name, key, how, colour) in &all {
+                    let here = Some(*key) == picked;
+                    let faint = *colour == DIM.with_alpha(0.45);
+                    c.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Hide(Press::Task(*key)), Node { flex_shrink: 0.0, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(10), padding: UiRect::axes(px(14), px(9)), border: UiRect::left(px(3)), ..default() }, crate::menu::Rests::one(here))).with_children(|b| {
+                        b.spawn((head(name.to_uppercase(), 17.0, if faint { DIM.with_alpha(0.6) } else if *colour == DIM { DIM } else { INK }), Node { flex_shrink: 1.0, ..default() }));
+                        b.spawn((Text::new(how.to_uppercase()), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(*colour), Node { flex_shrink: 0.0, ..default() }));
+                    });
+                }
+            });
+        });
+        r.spawn(Node { width: px(860), flex_direction: FlexDirection::Column, row_gap: px(14), min_height: px(0), ..default() }).with_children(|c| {
+            let empty = Grid::new(1, 1);
+            let Some(key) = picked else { return };
+            // Them, and what they said.
+            let mut says = |words: &str, faint: bool| {
+                c.spawn((Node { column_gap: px(20), padding: UiRect::all(px(14)), flex_shrink: 0.0, border: UiRect::all(px(1)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.022, 0.02, 0.9)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.06)))).with_children(|r| {
+                    r.spawn((ImageNode { image: art.load(trade::portrait(who as usize)), color: Color::WHITE.with_alpha(if faint { 0.5 } else { 1.0 }), ..default() }, Node { width: px(105), height: px(132), flex_shrink: 0.0, ..default() }));
+                    r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(8), flex_shrink: 1.0, ..default() }).with_children(|t| {
+                        t.spawn((Text::new(PEOPLE[who as usize].name.to_uppercase()), fonts::bold(12.0), LetterSpacing::Px(1.5), TextColor(ACCENT)));
+                        t.spawn((Text::new(words.to_string()), fonts::regular(18.0), TextColor(if faint { DIM } else { INK })));
+                    });
+                });
+            };
+            if let Some((i, o)) = jobs.of(who).find(|(i, o)| o.n.map_or(FRESH + *i as u16, u16::from) == key) {
+                if !o.job.says.is_empty() {
+                    says(&o.job.says, false);
+                }
+                wanted(c, i as u8, o, raids, raids.stash.as_ref().unwrap_or(&empty));
+                c.spawn(text(if o.job.goals.iter().any(|g| matches!(g, Goal::Hand(..))) { "They'll only take what you found in a raid yourself, and brought out." } else { "It counts as soon as you're out, and some of it even if you aren't." }, 14.0, DIM));
+            } else if let Some(j) = JOBS.get(key as usize) {
+                let over = jobs.done.contains(&(key as u8));
+                if over {
+                    says(&j.says, true);
+                }
+                c.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(8), padding: UiRect::all(px(18)), border: UiRect::left(px(3)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.03)), BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.2)))).with_children(|c| {
+                    c.spawn(head(j.name.to_uppercase(), 24.0, DIM));
+                    if over {
+                        for g in j.goals.iter() {
+                            c.spawn(text(g.says(), 15.0, DIM));
+                        }
+                        c.spawn(text("Done, and paid for.", 15.0, ACCENT));
+                    } else if j.from > level {
+                        c.spawn(text(format!("They'll ask you at level {}. You're level {level}.", j.from), 15.0, INK));
+                    } else {
+                        c.spawn(text("They'll ask when you've done what's before it.", 15.0, INK));
+                    }
+                });
+            }
+        });
+    });
+}
+
 /// One thing a trader wants, how far you are with it, and what it's worth to them.
-fn wanted(p: &mut ChildSpawnerCommands, n: u8, o: &On, raids: &Raids, stash: &Grid) {
+pub fn wanted(p: &mut ChildSpawnerCommands, n: u8, o: &On, raids: &Raids, stash: &Grid) {
     let text = |s: String, size: f32, c: Color| (Text::new(s), fonts::regular(size), TextColor(c));
     let edge = if o.ready() { ACCENT } else { Color::srgba(1.0, 1.0, 1.0, 0.2) };
-    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(6), padding: UiRect::all(px(14)), border: UiRect::left(px(3)), margin: UiRect::bottom(px(8)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)), BorderColor::all(edge))).with_children(|c| {
+    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(6), padding: UiRect::all(px(14)), border: UiRect::left(px(3)), margin: UiRect::bottom(px(8)), flex_shrink: 0.0, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.016)), BorderColor::all(edge))).with_children(|c| {
         c.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|r| {
             r.spawn((Text::new(o.job.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 20.0), LetterSpacing::Px(1.5), TextColor(if o.over { DIM } else { INK })));
             if o.over {
@@ -299,16 +383,13 @@ fn wanted(p: &mut ChildSpawnerCommands, n: u8, o: &On, raids: &Raids, stash: &Gr
         if o.over {
             return;
         }
-        if !o.job.says.is_empty() {
-            c.spawn(text(format!("\"{}\"", o.job.says), 14.0, DIM));
-        }
         for (g, (goal, got)) in o.job.goals.iter().zip(&o.got).enumerate() {
             c.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(10), ..default() }).with_children(|r| {
                 let all = *got >= goal.of();
                 r.spawn((text(goal.says(), 15.0, if all { DIM } else { INK }), Node { flex_shrink: 1.0, ..default() }));
                 r.spawn(Node { align_items: AlignItems::Center, column_gap: px(10), flex_shrink: 0.0, ..default() }).with_children(|r| {
                     r.spawn(text(format!("{got} of {}", goal.of()), 14.0, if all { ACCENT } else { DIM }));
-                    if let (Goal::Hand(..), false) = (goal, all) {
+                    if let (Goal::Hand(..) | Goal::Gun(..), false) = (goal, all) {
                         press(r, "HAND OVER", (!Jobs::could(goal, stash, &raids.found).is_empty()).then_some(Press::Job(Do::Hand(n, g as u8))));
                     }
                 });

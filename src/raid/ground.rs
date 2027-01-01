@@ -81,6 +81,17 @@ impl Exit {
     }
 }
 
+/// Somewhere in it that people get sent to.
+#[derive(Deserialize, Debug)]
+pub struct Sight {
+    pub name: String,
+    pub at: Vec2,
+}
+
+/// How near one you have to be to have been there, and to have something happen there.
+pub const THERE: f32 = 12.0;
+pub const ROUND_IT: f32 = 130.0;
+
 /// Somewhere to go on a raid.
 #[derive(Deserialize, Debug)]
 pub struct Ground {
@@ -95,6 +106,9 @@ pub struct Ground {
     #[serde(skip)]
     pub ins: Vec<Vec2>,
     pub outs: Vec<Exit>,
+    /// Where the traders send people. (What they've been told to do goes by the number: only ever add
+    /// to the end.)
+    pub sights: Vec<Sight>,
 }
 
 /// Every one of them. The server and the game go by the same list, by number.
@@ -107,6 +121,9 @@ pub static GROUNDS: LazyLock<Vec<Ground>> = LazyLock::new(|| {
             if let How::Switch(s) = &mut e.how {
                 *s = clear(*s);
             }
+        }
+        for s in &mut g.sights {
+            s.at = clear(s.at);
         }
     }
     all
@@ -173,6 +190,12 @@ impl Ground {
     /// The way out that `p` is standing at.
     pub fn at_exit(&self, p: Vec2) -> Option<usize> {
         self.outs.iter().position(|e| e.at.distance(p) < NEAR)
+    }
+
+    /// The sight something happened near, if it was near one.
+    pub fn sight(&self, p: Vec2) -> Option<u8> {
+        let (d, n) = self.sights.iter().enumerate().map(|(n, s)| (s.at.distance(p), n as u8)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        (d < ROUND_IT).then_some(n)
     }
 
     pub fn switch(&self, n: usize) -> Option<Vec2> {
@@ -246,6 +269,20 @@ mod tests {
                     let near = mine.iter().map(|e| e.at.distance(g.way_in(from))).fold(f32::MAX, f32::min);
                     assert!(near > 250.0, "{} from {from}: one's only {near} m off", g.name);
                 }
+            }
+        }
+    }
+
+    /// Where people are sent is in it, not in the water or a wall, and nowhere near the next one.
+    #[test]
+    fn theres_somewhere_to_be_sent_in_every_one() {
+        for g in GROUNDS.iter() {
+            assert!(g.sights.len() >= 8, "{}", g.name);
+            for (n, s) in g.sights.iter().enumerate() {
+                assert!(g.holds(s.at) && g.to_edge(s.at) > 30.0, "{}: {} is past the edge", g.name, s.name);
+                assert!(is_clear(s.at), "{}: {} is in something", g.name, s.name);
+                assert_eq!(g.sight(s.at), Some(n as u8));
+                assert!(g.sights[..n].iter().all(|b| b.name != s.name && b.at.distance(s.at) > 30.0), "{}: {}", g.name, s.name);
             }
         }
     }

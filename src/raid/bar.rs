@@ -8,6 +8,7 @@ use super::{
     after_page::{Page, Tap},
     flea::MARKET,
     flea_page, guild_page,
+    mates_page,
     hideout::Doing,
     hideout_page::{Press, Until, needs_line},
     stall_page,
@@ -28,20 +29,24 @@ pub enum To {
     /// (Your stash and what you've on, which is the menu's to open.)
     Character,
     Traders,
+    Story,
     Market,
+    Friends,
     Guild,
     Health,
 }
 
 impl To {
-    const ALL: [(To, &'static str); 7] = [(To::Front, "Main menu"), (To::Hideout, "Hideout"), (To::Character, "Character"), (To::Traders, "Traders"), (To::Market, "Market"), (To::Guild, "Guild"), (To::Health, "Health")];
+    const ALL: [(To, &'static str); 9] = [(To::Front, "Main menu"), (To::Hideout, "Hideout"), (To::Character, "Character"), (To::Traders, "Traders"), (To::Story, "Story"), (To::Market, "Market"), (To::Friends, "Friends"), (To::Guild, "Guild"), (To::Health, "Health")];
 }
 
 /// Which of them's up.
 fn at(raids: &Raids) -> To {
     match () {
-        _ if matches!(raids.page, Some(Page::Mend(_) | Page::Record(_))) => To::Character,
+        _ if matches!(raids.page, Some(Page::Mend(_) | Page::Record(_) | Page::Table(_))) => To::Character,
+        _ if matches!(raids.page, Some(Page::Story(_))) => To::Story,
         _ if raids.page.is_some() => To::Health,
+        _ if raids.pals.is_some() => To::Friends,
         _ if raids.stand.up => To::Market,
         _ if raids.at.is_some() => To::Traders,
         _ if raids.board.is_some() => To::Guild,
@@ -51,8 +56,8 @@ fn at(raids: &Raids) -> To {
 }
 
 /// Shut whatever's up.
-fn clear(raids: &mut Raids) {
-    (raids.page, raids.at, raids.board, raids.doing_up, raids.looking, raids.lift, raids.choosing) = (None, None, None, None, None, None, None);
+pub fn clear(raids: &mut Raids) {
+    (raids.page, raids.at, raids.board, raids.pals, raids.doing_up, raids.looking, raids.lift, raids.choosing) = (None, None, None, None, None, None, None, None);
     raids.stand.up = false;
 }
 
@@ -64,7 +69,9 @@ pub fn pressed(to: To, line: Option<&Line>, raids: &mut Raids, scrolls: &mut Scr
         To::Hideout => super::lair::walk_in(raids),
         To::Traders => raids.at = Some(stall_page::ALL),
         To::Market => flea_page::pressed(flea_page::Tap::Open, line, raids, scrolls),
+        To::Friends => mates_page::pressed(mates_page::Tap::Open, line, raids, scrolls),
         To::Guild => guild_page::pressed(guild_page::Tap::Open, line, raids, scrolls),
+        To::Story => raids.page = Some(Page::Story(None)),
         To::Health => raids.page = Some(Page::Health),
     }
 }
@@ -82,14 +89,16 @@ pub fn draw(root: &mut ChildSpawnerCommands, raids: &Raids) {
             // Something waiting for you there.
             let (say, much) = match to {
                 To::Traders if raids.owed() => ("!".to_string(), true),
+                To::Story if raids.told() => ("!".to_string(), true),
                 To::Health if raids.parcels() > 0 => (raids.parcels().to_string(), true),
                 To::Health => (String::new(), !raids.cond.at(raids.now(), &raids.hide.at(raids.now()).good()).well()),
+                To::Friends => { let n = raids.mates.waiting() + raids.unread.len(); (n.to_string(), n > 0) }
                 To::Guild => (raids.circle.asked.len().to_string(), !raids.circle.asked.is_empty()),
                 _ => (String::new(), false),
             };
             let go = if to == To::Character { Btn::Stash } else { Btn::Hide(Press::Bar(to)) };
             r.spawn((Node { border: UiRect::top(px(2)), ..default() }, BorderColor::all(if on { ACCENT } else { Color::NONE }))).with_children(|r| {
-                r.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, go, Node { min_width: px(150), padding: UiRect::horizontal(px(18)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(8), ..default() }, BackgroundColor(Color::NONE))).with_children(|b| {
+                r.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, go, Node { min_width: px(128), padding: UiRect::horizontal(px(14)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(8), ..default() }, BackgroundColor(Color::NONE))).with_children(|b| {
                     b.spawn((Text::new(name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(1.5), TextColor(if on { ACCENT } else { INK.with_alpha(0.85) })));
                     if much {
                         b.spawn((Node { min_width: px(if say.is_empty() { 8.0 } else { 18.0 }), height: px(if say.is_empty() { 8.0 } else { 18.0 }), border_radius: BorderRadius::all(px(9)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::srgb(0.72, 0.30, 0.22)))).with_child((Text::new(say), fonts::bold(12.0), TextColor(INK)));
@@ -110,6 +119,15 @@ fn news(raids: &Raids) -> Vec<(String, Option<u64>, Press)> {
         if done > 0 {
             all.push((format!("{} owes you for {}", p.name, if done == 1 { "a task".into() } else { format!("{done} tasks") }), None, Press::Stall(n as u8)));
         }
+    }
+    for who in &raids.mates.invites {
+        all.push((format!("{who} wants you in their squad"), None, Press::Bar(To::Friends)));
+    }
+    for who in &raids.mates.asking {
+        all.push((format!("{who} would like to be friends"), None, Press::Bar(To::Friends)));
+    }
+    if raids.told() {
+        all.push(("There's more to hear of the Line".into(), None, Press::Bar(To::Story)));
     }
     for p in &raids.cover.parcels {
         let what = match p.who {
@@ -162,7 +180,7 @@ mod tests {
         let (mut raids, mut scrolls) = (Raids::default(), Scrolls::default());
         for (to, _) in To::ALL {
             pressed(to, None, &mut raids, &mut scrolls);
-            let up = [raids.page.is_some(), raids.stand.up, raids.at.is_some(), raids.board.is_some()].into_iter().filter(|u| *u).count();
+            let up = [raids.page.is_some(), raids.stand.up, raids.at.is_some(), raids.board.is_some(), raids.pals.is_some()].into_iter().filter(|u| *u).count();
             assert_eq!(up, !matches!(to, To::Front | To::Hideout | To::Character) as usize, "{to:?}");
         }
     }

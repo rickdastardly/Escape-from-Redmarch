@@ -254,11 +254,23 @@ pub struct Kill {
     pub scav: bool,
     /// One of the ones with a name.
     pub chief: bool,
+    /// Somebody who'd come for what you had, and wasn't a player: how good they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<u16>,
     pub with: ItemId,
     pub part: Part,
     pub far: f32,
     /// Seconds into it.
     pub at: u32,
+    /// The place anybody's likely to be sent to that it was near (its number, ground.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sight: Option<u8>,
+}
+
+impl Kill {
+    pub fn of(name: &str, scav: bool, chief: bool) -> Self {
+        Self { name: name.into(), scav, chief, rival: None, with: ItemId::Hatchet, part: Part::Chest, far: 0.0, at: 0, sight: None }
+    }
 }
 
 /// What experience was for.
@@ -407,7 +419,7 @@ mod tests {
 
     #[test]
     fn running_straight_out_again_is_worth_little() {
-        let k = Kill { name: "Somebody".into(), scav: false, chief: false, with: ItemId::Rifle, part: Part::Head, far: 40.0, at: 60 };
+        let k = Kill { with: ItemId::Rifle, part: Part::Head, far: 40.0, at: 60, ..Kill::of("Somebody", false, false) };
         let sum = |a: &(Vec<(For, u32)>, bool)| a.0.iter().map(|x| x.1).sum::<u32>();
         let ran = learned(&[], 1, 100, 200, true, 0.0);
         assert!(ran.1 && sum(&ran) < 50);

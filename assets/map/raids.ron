@@ -19,6 +19,13 @@
             (name: "Scavs' Track", at: (-7560, 1130), how: Open, who: Some(Scav)),
             (name: "Quarry Cellars", at: (-7180, -1060), how: Open, who: Some(Scav)),
         ],
+        sights: [
+            (name: "the works station", at: (-6949, 99)), (name: "the gasholders", at: (-6799, 246)), (name: "the cooling towers", at: (-6945, 274)),
+            (name: "the water tower", at: (-7141, 242)), (name: "the Charcoal Mill", at: (-7153, -446)),
+            (name: "the Ironmaster's House", at: (-6630, -334)), (name: "St Barbara's", at: (-6188, -26)), (name: "Depot Twelve", at: (-6884, 713)),
+            (name: "the crane at Ironstone Cut", at: (-6667, 576)), (name: "Cinder Mast", at: (-7443, -146)),
+            (name: "Slagton church", at: (-6986, 1217)),
+        ],
     ),
     (
         name: "Port Merrow", about: "Painted houses round a deep harbour, with Gullhaven across the bay.",
@@ -36,6 +43,12 @@
             (name: "Netherquay Lift", at: (6140, 1580), how: Switch((6756, 462))),
             (name: "Cove Path", at: (6260, 160), how: Open, who: Some(Scav)),
             (name: "The Dunes", at: (7600, 2200), how: Open, who: Some(Scav)),
+        ],
+        sights: [
+            (name: "the middle quay", at: (7025, 946)), (name: "the west crane", at: (6755, 1027)), (name: "the lighthouse", at: (7251, 1033)),
+            (name: "the Harbour Hall", at: (6869, 917)), (name: "the harbour church", at: (7143, 906)), (name: "the Customs Post", at: (6755, 424)),
+            (name: "the Mariners' Chapel", at: (7079, 99)), (name: "Coast Mast", at: (6759, 1817)), (name: "Gullhaven church", at: (7170, 2209)),
+            (name: "the Container Pound", at: (6328, 583)),
         ],
     ),
     (
@@ -55,6 +68,11 @@
             (name: "Bell Lane", at: (-450, -7700), how: Open, who: Some(Scav)),
             (name: "Scavs' Hedge", at: (1080, -6330), how: Open, who: Some(Scav)),
         ],
+        sights: [
+            (name: "the cathedral market", at: (-40, -6923)), (name: "the north gate", at: (37, -7149)), (name: "the south gate", at: (-40, -6765)),
+            (name: "the Hermitage", at: (410, -6531)), (name: "St Orrin's Rest", at: (-335, -7455)), (name: "the Abbey Mill", at: (-1030, -7157)),
+            (name: "the Cloister Garden", at: (644, -6730)), (name: "the Watchtower Post", at: (832, -7236)), (name: "Vesper", at: (-343, -6428)),
+        ],
     ),
     (
         name: "Fort Aldous", about: "A ring of barracks and the Garrison's keep. Bring armour.",
@@ -72,6 +90,11 @@
             (name: "Chapel Gate", at: (7580, -7340), how: Needs([CrateKey, BoltCutters])),
             (name: "Rubbish Tip", at: (7820, -7180), how: Open, who: Some(Scav)),
             (name: "Ration Ditch", at: (5870, -6330), how: Open, who: Some(Scav)),
+        ],
+        sights: [
+            (name: "the keep", at: (6820, -6650)), (name: "the Parade Yard", at: (7498, -7376)), (name: "the Garrison Chapel", at: (7424, -7040)),
+            (name: "Signal Hill", at: (7393, -6421)), (name: "the Palisade Mill", at: (6283, -6853)), (name: "Battery Point", at: (5989, -6714)),
+            (name: "the Redoubt", at: (7271, -6026)), (name: "Rampart Quarry", at: (7022, -7265)), (name: "the Colonel's Farm", at: (5967, -7029)),
         ],
     ),
     (
@@ -91,6 +114,12 @@
             (name: "Scavs' Steps", at: (-6350, -7580), how: Open, who: Some(Scav)),
             (name: "Orchard Wall", at: (-6300, -5720), how: Open, who: Some(Scav)),
         ],
+        sights: [
+            (name: "the fountain", at: (-6897, -6641)), (name: "the clock tower", at: (-6887, -6544)),
+            (name: "the sports ground", at: (-6604, -6524)), (name: "St Helen's Well", at: (-6526, -5894)),
+            (name: "the Limewood Mill", at: (-7376, -6973)), (name: "the Rose Garden", at: (-7239, -7211)),
+            (name: "the Bath House", at: (-6294, -5728)), (name: "Highgate Post", at: (-6921, -5589)), (name: "Wellside", at: (-6325, -6591)),
+        ],
     ),
     (
         name: "Varnholt", about: "Tower blocks, tram lines and flat wind. Long shots down every street.",
@@ -108,6 +137,12 @@
             (name: "Relay Gate", at: (-740, 7740), how: Needs([CrateKey, BoltCutters])),
             (name: "Tram Tunnel", at: (650, 7860), how: Open, who: Some(Scav)),
             (name: "Drainage Ditch", at: (-960, 7300), how: Open, who: Some(Scav)),
+        ],
+        sights: [
+            (name: "the workers' monument", at: (98, 6880)), (name: "the boiler chimney", at: (334, 7002)),
+            (name: "the water tower", at: (-133, 7012)), (name: "the Transformer Post", at: (311, 6183)),
+            (name: "the Collective Farm", at: (-324, 6464)), (name: "the Freight Pound", at: (1168, 6445)), (name: "the Clay Pit", at: (-118, 6209)),
+            (name: "St Varn's", at: (833, 6966)), (name: "the Board Mill", at: (-798, 6567)), (name: "the playing field", at: (99, 7046)),
         ],
     ),
     (
@@ -127,6 +162,12 @@
             (name: "Reed Beds", at: (-7650, 5980), how: Open, who: Some(Scav)),
             (name: "Peat Cutters' Path", at: (-7200, 7780), how: Open, who: Some(Scav)),
         ],
+        sights: [
+            (name: "the drowned station", at: (-6884, 6874)), (name: "the clock tower", at: (-6851, 6743)), (name: "St Guthric's", at: (-7383, 5874)),
+            (name: "the Drowned Chapel", at: (-6649, 7450)), (name: "the Pumping Post", at: (-5760, 7128)),
+            (name: "the Schoolhouse", at: (-6611, 5770)), (name: "the Shelled Manor", at: (-6489, 6335)), (name: "the Osier Mill", at: (-6680, 6125)),
+            (name: "Eel Landing", at: (-7272, 7194)),
+        ],
     ),
     (
         name: "The Weald", about: "Oak woods so deep the maps gave up, round the town of Elderholt.",
@@ -144,6 +185,11 @@
             (name: "Keeper's Gate", at: (3180, 3130), how: Needs([CrateKey, BoltCutters])),
             (name: "Poachers' Run", at: (4900, 4480), how: Open, who: Some(Scav)),
             (name: "Badger Holt", at: (2920, 4260), how: Open, who: Some(Scav)),
+        ],
+        sights: [
+            (name: "Elderholt church", at: (3985, 3797)), (name: "Forest Mast", at: (4600, 4242)), (name: "the Elder Mill", at: (3170, 3323)),
+            (name: "the Loggers' Yard", at: (3049, 4477)), (name: "the Timber Yard", at: (4288, 4905)), (name: "Charcoal End", at: (4869, 3341)),
+            (name: "Foresters' Row", at: (3828, 3097)), (name: "the pumps at Deepley Fuel", at: (3645, 4352)),
         ],
     ),
     (
@@ -163,6 +209,11 @@
             (name: "Sheep Creep", at: (3020, -4560), how: Open, who: Some(Scav)),
             (name: "Shepherd's Hole", at: (4060, -2400), how: Open, who: Some(Scav)),
         ],
+        sights: [
+            (name: "Harrock church", at: (3635, -3402)), (name: "the Packhorse Market", at: (4401, -3280)), (name: "Fell Farm", at: (3292, -4660)),
+            (name: "the Larch Mill", at: (2878, -3882)), (name: "Windle", at: (3750, -3954)), (name: "the pumps at Topley Fuel", at: (3449, -2374)),
+            (name: "Cairn Farm", at: (3712, -2747)), (name: "Lambhill", at: (3843, -4559)),
+        ],
     ),
     (
         name: "Barrowgate", about: "Old streets among older graves. Somebody's always digging.",
@@ -181,6 +232,11 @@
             (name: "Grave Robbers' Cut", at: (-3000, -2280), how: Open, who: Some(Scav)),
             (name: "Bluestone Ledge", at: (-4560, -3680), how: Open, who: Some(Scav)),
         ],
+        sights: [
+            (name: "Barrowgate church", at: (-3419, -3359)), (name: "St Wystan's", at: (-2571, -3749)), (name: "Depot Six", at: (-4614, -3141)),
+            (name: "the Ring", at: (-2755, -4373)), (name: "the Fold", at: (-3105, -2737)), (name: "the Drovers' Market", at: (-4447, -3206)),
+            (name: "Standing Low", at: (-3781, -2269)), (name: "Longstone Farm", at: (-3595, -4537)),
+        ],
     ),
     (
         name: "Grindle", about: "The mill town. Wheat up to the walls, and lanes you can't see over.",
@@ -198,6 +254,11 @@
             (name: "Mill Yard Gate", at: (-2800, 2640), how: Needs([CrateKey, BoltCutters])),
             (name: "Hedge Gap", at: (-4000, 4560), how: Open, who: Some(Scav)),
             (name: "Threshers' Track", at: (-3300, 2420), how: Open, who: Some(Scav)),
+        ],
+        sights: [
+            (name: "Grindle church", at: (-3657, 3492)), (name: "the Hedgerow Mill", at: (-3066, 3932)), (name: "Harvest Farm", at: (-2570, 3477)),
+            (name: "Barleyfold", at: (-3937, 2733)), (name: "Plough End", at: (-3644, 4092)), (name: "the pumps at Harvest Fuel", at: (-4085, 3536)),
+            (name: "Wheatcroft", at: (-4512, 3407)), (name: "Stookley", at: (-3049, 4504)),
         ],
     ),
 ]
