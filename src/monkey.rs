@@ -43,9 +43,9 @@ pub fn by_rote() -> bool {
     dry().is_some() || serving()
 }
 
-/// Whether the game is playing itself, with nothing drawn.
+/// Whether the game is playing itself, with nothing drawn (unless it's to be looked at: HOLDOUT_DRAWN).
 pub fn blind() -> bool {
-    asked().is_some() || dry().is_some_and(|d| d.1 != "see") || serving()
+    asked().is_some() || dry().is_some_and(|d| d.1 != "see" && std::env::var_os("HOLDOUT_DRAWN").is_none()) || serving()
 }
 
 /// The plugins, without a window or a graphics card if this is a monkey's run.
@@ -62,8 +62,8 @@ impl Plugin for MonkeyPlugin {
     fn build(&self, app: &mut App) {
         let (run, dry) = (asked(), dry());
         if !blind() {
-            if (crate::raid::OPEN || crate::raid::owner()) && dry.is_some_and(|d| d.0 == "raid") {
-                crate::raid::trial(app, "see");
+            if (crate::raid::OPEN || crate::raid::owner()) && let Some((_, how)) = dry.filter(|d| d.0 == "raid") {
+                crate::raid::trial(app, &how);
             }
             return;
         }

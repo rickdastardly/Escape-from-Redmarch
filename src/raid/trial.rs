@@ -319,6 +319,14 @@ fn attend(
             walk(&mut send, k, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y), to.y), 2.0);
         }
         Doing::Sitting => {
+            // Back a few steps from whoever they came with, and a look at them.
+            if let (Some((false, _)), Some((_, them))) = (&k.pal, friend) {
+                let way = (them - at).with_y(0.0);
+                if t > 3.0 && !walk(&mut send, k, &mut p, them - way.normalize_or(Vec3::X) * 4.0, 1.2) {
+                    return;
+                }
+                (p.yaw, p.pitch) = ((-way.x).atan2(-way.z), -0.05);
+            }
             if t % 20.0 < dt {
                 let them: Vec<_> = others.iter().filter(|(_, s, t)| s.afar.is_some_and(|a| a.id != 0) && !s.dead && t.translation.y > -1000.0).map(|(_, s, t)| (s.side, t.translation.distance(at) as u32, s.weapon, s.speed as u32)).collect();
                 info!("RAID {} about: {them:?}", them.len());
