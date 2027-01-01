@@ -30,6 +30,10 @@ pub enum Page {
     Mend(Option<u32>),
     /// Everything you've done, or what you've been given for it (record.rs).
     Record(bool),
+    /// How everybody's doing, by what (table.rs).
+    Table(super::table::By),
+    /// The story, and the part of it to look at if it isn't the one you're on (tale.rs).
+    Story(Option<u8>),
 }
 
 /// Something pressed on one.
@@ -48,7 +52,12 @@ const LINE: Color = Color::srgba(1.0, 1.0, 1.0, 0.09);
 pub fn pressed(t: Tap, line: Option<&Line>, raids: &mut Raids) {
     raids.said = None;
     match t {
-        Tap::Open(p) => raids.page = Some(p),
+        Tap::Open(p) => {
+            raids.page = Some(p);
+            if let (Page::Table(by), Some(l)) = (p, line) {
+                ask(l, &Ask::Table(by));
+            }
+        }
         Tap::Next => {
             raids.page = match raids.page {
                 Some(Page::Went(0)) => Some(Page::Went(if raids.last.as_ref().is_some_and(|l| l.killed.is_empty()) { 2 } else { 1 })),
@@ -75,7 +84,7 @@ fn label(s: &str, c: Color) -> impl Bundle {
 }
 
 /// A panel in the middle of the screen, and what's along the bottom of it.
-fn sheet(root: &mut ChildSpawnerCommands, wide: f32, f: impl FnOnce(&mut ChildSpawnerCommands), foot: impl FnOnce(&mut ChildSpawnerCommands)) {
+pub fn sheet(root: &mut ChildSpawnerCommands, wide: f32, f: impl FnOnce(&mut ChildSpawnerCommands), foot: impl FnOnce(&mut ChildSpawnerCommands)) {
     root.spawn((Node { width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.86)))).with_children(|p| {
         p.spawn((
             Node { width: px(wide), max_height: percent(92), flex_direction: FlexDirection::Column, padding: UiRect::all(px(32)), row_gap: px(10), border: UiRect::all(px(1)), ..default() },
@@ -107,11 +116,21 @@ fn clock(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
+/// What they were. (Nobody's told a rival was a player who wasn't.)
+fn kind(k: &Kill) -> String {
+    match k.rival {
+        _ if k.chief => "Boss".into(),
+        _ if k.scav => "Scav".into(),
+        Some(l) => format!("Rival, {l}"),
+        None => "Player".into(),
+    }
+}
+
 fn how_far(k: &Kill) -> String {
     format!("{}, {}, {:.0} m", k.with.def().name, k.part.label().to_lowercase(), k.far)
 }
 
-pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, portrait: Option<&crate::figure::Portrait>, on: Page, down: f32) {
+pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, portrait: Option<&crate::figure::Portrait>, art: &AssetServer, on: Page, down: f32) {
     let now = raids.now();
     let hide = raids.hide.at(now);
     let empty = Grid::new(1, 1);
@@ -120,7 +139,8 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, por
         (Page::Went(n @ 0..=2), Some(last)) => went(root, raids, last, n, down),
         (Page::Went(_), _) | (Page::Health, _) => health(root, raids, &hide, inv, stash, on, down),
         (Page::Parcels, _) => parcels(root, raids, now, down),
-        (Page::Record(feats), _) => super::record::page(root, raids, &hide, inv, portrait, feats, down),
+        (Page::Record(_) | Page::Table(_), _) => super::record::page(root, raids, &hide, inv, portrait, on, down),
+        (Page::Story(one), _) => super::tale::page(root, raids, art, one, down),
         (Page::Mend(one), _) => super::mend::page(root, raids, &hide, inv, stash, one, down),
     }
 }
@@ -143,10 +163,10 @@ fn went(root: &mut ChildSpawnerCommands, raids: &Raids, last: &Result, n: u8, do
                 p.spawn(Node { height: px(6), ..default() });
                 p.spawn(label("Killed by", ACCENT));
                 title(p, &k.name.to_uppercase(), 30.0, INK);
-                p.spawn(text(how_far(k), 15.0, DIM));
+                p.spawn(text(format!("{}. {}", if k.rival.is_some() { format!("{}, not a player", kind(k).replace(", ", ", level ")) } else { kind(k) }, how_far(k)), 15.0, DIM));
             }
             p.spawn(Node { column_gap: px(44), margin: UiRect::top(px(10)), ..default() }).with_children(|r| {
-                for (what, n) in [("Time", clock(last.secs)), ("Players", last.kills.to_string()), ("Scavs", last.scavs.to_string()), ("Worth", if out { last.worth.to_string() } else { "-".into() })] {
+                for (what, n) in [("Time", clock(last.secs)), ("Rivals", last.kills.to_string()), ("Scavs", last.scavs.to_string()), ("Worth", if out { last.worth.to_string() } else { "-".into() })] {
                     r.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                         c.spawn(label(what, DIM));
                         title(c, &n, 30.0, INK);
@@ -161,7 +181,7 @@ fn went(root: &mut ChildSpawnerCommands, raids: &Raids, last: &Result, n: u8, do
                     row(p, |r| {
                         cell(r, 60.0, clock(k.at), 14.0, DIM);
                         cell(r, 230.0, k.name.clone(), 16.0, if k.chief { ACCENT } else { INK });
-                        cell(r, 90.0, if k.chief { "Boss" } else if k.scav { "Scav" } else { "Player" }, 14.0, DIM);
+                        cell(r, 90.0, kind(k), 14.0, DIM);
                         r.spawn(text(how_far(k), 14.0, if k.part == Part::Head { ACCENT } else { INK }));
                     });
                 }

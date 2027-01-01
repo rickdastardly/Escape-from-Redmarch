@@ -1141,7 +1141,8 @@ pub(crate) fn names(
     mut tags: Query<(Entity, &NameTag, &mut Node, &mut Visibility, &mut TextColor)>,
 ) {
     let Ok((camera, eye)) = cam.single() else { return };
-    for (n, f) in &friends.them {
+    // (On a raid, only your squad's have one.)
+    for (n, f) in friends.them.iter().filter(|f| !f.1.name.is_empty()) {
         if !tags.iter().any(|t| t.1.0 == *n) {
             commands.spawn((NameTag(*n), Text::new(f.name.clone()), crate::hud::font(15.0), TextColor(Color::WHITE), Node { position_type: PositionType::Absolute, ..default() }, Visibility::Hidden, Pickable::IGNORE));
         }

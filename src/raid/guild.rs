@@ -218,7 +218,7 @@ impl Task {
     pub fn says(&self) -> String {
         match self.aim {
             Aim::Scavs => format!("Kill {} scavs", self.need),
-            Aim::Players => format!("Kill {} other players", self.need),
+            Aim::Players => format!("Kill {} rivals", self.need),
             Aim::Bosses => format!("Kill {} of the ones with names", self.need),
             Aim::Out => format!("Get out alive {} times", self.need),
             Aim::Worth => format!("Carry out {} notes' worth", self.need),

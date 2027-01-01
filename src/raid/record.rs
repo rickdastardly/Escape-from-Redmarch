@@ -6,7 +6,7 @@
 use super::{
     End, Raids, Result,
     after::{Kill, level},
-    after_page::Tap,
+    after_page::{Page, Tap},
     hideout::{Hideout, Spot},
     jobs::Jobs,
     market::{Dealings, STALLS, TRUST},
@@ -191,7 +191,7 @@ use Rank::*;
 pub const FEATS: &[Feat] = &[
     feat("out", "In One Piece", "Get out of a raid", Common, |_, w| (w.out, 1)),
     feat("scavs", "Pest Control", "Kill 25 scavs", Common, |r, _| (r.scavs, 25)),
-    feat("player", "Nothing Personal", "Kill another player", Common, |r, _| (r.players, 1)),
+    feat("player", "Nothing Personal", "Kill a rival", Common, |r, _| (r.players, 1)),
     feat("scav_out", "Nobody Special", "Get out as a scav", Common, |r, _| (r.scav.1, 1)),
     feat("worth", "Worth the Walk", "Bring out 10,000 notes' worth, all told", Common, |r, _| (r.worth.min(10_000) as u32, 10_000)),
     feat("build", "A Roof of Sorts", "Put five things in your hideout", Common, |_, w| (w.hide.up.iter().filter(|u| u.1 > 0).count() as u32, 5)),
@@ -202,7 +202,7 @@ pub const FEATS: &[Feat] = &[
     feat("streak", "Charmed", "Get out of five raids in a row", Rare, |r, _| (r.streak.1, 5)),
     feat("far", "Long Division", "Kill somebody from 200 metres", Rare, |r, _| (r.farthest.0 as u32, 200)),
     feat("heads", "Above the Collar", "Kill 50 with shots to the head", Rare, |r, _| (r.heads, 50)),
-    feat("players", "Occupational Hazard", "Kill 25 other players", Rare, |r, _| (r.players, 25)),
+    feat("players", "Occupational Hazard", "Kill 25 rivals", Rare, |r, _| (r.players, 25)),
     feat("chief", "Under New Management", "Kill a boss", Rare, |r, _| (r.chiefs.len() as u32, 1)),
     feat("most", "Busy Afternoon", "Kill eight in one raid", Rare, |r, _| (r.most, 8)),
     feat("best", "Heavy Pockets", "Bring 5,000 notes' worth out of one raid", Rare, |r, _| (r.best, 5_000)),
@@ -219,7 +219,7 @@ pub const FEATS: &[Feat] = &[
     feat("palace", "Palace", "Build everything there is in your hideout, as good as it gets", Legend, |_, w| (Spot::ALL.into_iter().filter(|s| w.hide.level(*s) as usize >= s.steps().len()).count() as u32, Spot::ALL.len() as u32)),
     feat("rowan_all", "Rowan's Favourite", "Finish every one of Rowan's tasks", Legend, |_, w| (w.deals.done as u32, super::errands::TASKS.len() as u32)),
     feat("trust_all", "Everybody's Friend", "Have every trader trust you completely", Legend, |_, w| (trusted(w), STALLS.len() as u32)),
-    feat("players_250", "Last One Standing", "Kill 250 other players", Legend, |r, _| (r.players, 250)),
+    feat("players_250", "Last One Standing", "Kill 250 rivals", Legend, |r, _| (r.players, 250)),
     feat("outs_500", "Part of the Furniture", "Get out of 500 raids", Legend, |_, w| (w.out, 500)),
     feat("million", "Seven Figures", "Bring out a million notes' worth, all told", Legend, |r, _| (r.worth.min(1_000_000) as u32, 1_000_000)),
     feat("level", "Old Hand", "Reach level 40", Legend, |_, w| (w.level, 40)),
@@ -264,23 +264,23 @@ fn spell(secs: u64) -> String {
 }
 
 /// Everything about you in figures, and what you've been given for it.
-pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, hide: &Hideout, inv: &Inventory, portrait: Option<&crate::figure::Portrait>, feats: bool, down: f32) {
+pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, hide: &Hideout, inv: &Inventory, portrait: Option<&crate::figure::Portrait>, up: Page, down: f32) {
     let r = &raids.record;
     let who = Who { out: raids.tally[1], level: level(raids.xp).0, hide, deals: &raids.deals, jobs: &raids.jobs, skills: &raids.skills, guild: raids.circle.guild.is_some() };
     root.spawn((Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, padding: UiRect::axes(px(48), px(26)), row_gap: px(14), ..default() }, BackgroundColor(Color::srgba(0.01, 0.012, 0.01, 0.88)))).with_children(|page| {
         page.spawn(Node { column_gap: px(6), flex_shrink: 0.0, align_items: AlignItems::End, ..default() }).with_children(|t| {
-            for (on, s) in [(false, "OVERALL".to_string()), (true, format!("ACHIEVEMENTS  {}/{}", r.feats.len(), FEATS.len()))] {
-                let now = on == feats;
+            for (to, s) in [(Page::Record(false), "OVERALL".to_string()), (Page::Record(true), format!("ACHIEVEMENTS  {}/{}", r.feats.len(), FEATS.len())), (Page::Table(default()), "EVERYBODY".to_string())] {
+                let now = std::mem::discriminant(&to) == std::mem::discriminant(&up) && (to == up || matches!(to, Page::Table(_)));
                 t.spawn((Node { border: UiRect::bottom(px(2)), ..default() }, BorderColor::all(if now { ACCENT } else { Color::NONE }))).with_children(|b| {
-                    b.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Between(Tap::Open(super::after_page::Page::Record(on))), BackgroundColor(Color::NONE), BorderColor::all(Color::NONE), Node { padding: UiRect::axes(px(20), px(6)), border: UiRect::all(px(1)), ..default() })).with_child((Text::new(s), fonts::title(26.0), LetterSpacing::Px(2.0), TextColor(if now { INK } else { DIM })));
+                    b.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Between(Tap::Open(to)), BackgroundColor(Color::NONE), BorderColor::all(Color::NONE), Node { padding: UiRect::axes(px(20), px(6)), border: UiRect::all(px(1)), ..default() })).with_child((Text::new(s), fonts::title(26.0), LetterSpacing::Px(2.0), TextColor(if now { INK } else { DIM })));
                 });
             }
         });
         page.spawn(Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), column_gap: px(28), ..default() }).with_children(|two| {
-            if feats {
-                all_feats(two, r, &who, raids.now(), down);
-            } else {
-                overall(two, raids, r, &who, inv, portrait);
+            match up {
+                Page::Table(_) => super::table::page(two, raids),
+                Page::Record(true) => all_feats(two, r, &who, raids.now(), down),
+                _ => overall(two, raids, r, &who, inv, portrait),
             }
         });
         page.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|b| big_button(b, "BACK", Btn::Between(Tap::Shut)));
@@ -318,7 +318,7 @@ fn overall(two: &mut ChildSpawnerCommands, raids: &Raids, r: &Record, who: &Who,
             ("On average", if went + r.scav.0 == 0 { "-".into() } else { spell(r.secs / (went + r.scav.0) as u64) }),
         ]),
         ("Fighting", vec![
-            ("Players killed", grouped(r.players as u64)),
+            ("Rivals killed", grouped(r.players as u64)),
             ("Scavs killed", grouped(r.scavs as u64)),
             ("Bosses killed", format!("{} of {CITIES}", r.chiefs.len())),
             ("Kills to a death", if deaths == 0 { grouped(kills as u64) } else { format!("{:.1}", kills as f32 / deaths as f32) }),
@@ -420,7 +420,7 @@ mod tests {
     use super::*;
 
     fn kill(scav: bool, chief: bool, with: ItemId, part: Part, far: f32) -> Kill {
-        Kill { name: "Somebody".into(), scav, chief, with, part, far, at: 9 }
+        Kill { with, part, far, at: 9, ..Kill::of("Somebody", scav, chief) }
     }
 
     #[test]

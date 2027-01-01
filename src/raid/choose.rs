@@ -7,6 +7,8 @@ use super::{
     Ask, Raids, after, ask,
     ground::{GROUNDS, Ground},
     hideout_page::{Until, needs_line},
+    kits,
+    mates, mates_page,
     rules::As,
 };
 use crate::{
@@ -28,8 +30,13 @@ pub enum Pick {
     On,
     Back,
     Go(As),
+    /// You're ready to go in when whoever leads your squad does, or you aren't.
+    Ready(bool),
     /// Never mind.
     Stay,
+    /// One of your kits, to look at, and something to be done about one.
+    Look(u8),
+    Kit(kits::Do),
 }
 
 /// The steps, in order.
@@ -59,7 +66,9 @@ const BAD: Color = Color::srgb(0.80, 0.42, 0.34);
 
 pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
     raids.said = None;
-    let (map, is) = raids.choosing.unwrap_or((raids.on.first().map_or(0, |o| o.map), As::Yourself));
+    // (Where your squad's going, if you've one and somebody else has picked.)
+    let led = raids.mates.to.filter(|_| !raids.mates.leads(&raids.name));
+    let (map, is) = raids.choosing.or(led).unwrap_or((raids.on.first().map_or(0, |o| o.map), As::Yourself));
     match p {
         Pick::Open => (raids.choosing, raids.step) = (Some((map, is)), Step::Who),
         Pick::Who(is) => raids.choosing = Some((map, is)),
@@ -73,12 +82,35 @@ pub fn pressed(p: Pick, line: Option<&Line>, raids: &mut Raids) {
             raids.choosing = Some((map, is));
             super::enter(line, raids, map, is);
         }
+        Pick::Ready(on) => {
+            if let Some(l) = line {
+                ask(l, &Ask::Mates(mates::Do::Ready(on)));
+            }
+        }
+        Pick::Look(n) => raids.kit = if raids.kit == Some(n) { None } else { Some(n) },
+        Pick::Kit(d) => {
+            if matches!(d, kits::Do::Forget(_)) {
+                raids.kit = None;
+            }
+            if let Some(l) = line {
+                ask(l, &Ask::Kit(d));
+            }
+        }
         Pick::Stay => {
             raids.waiting = false;
             if let Some(l) = line {
                 ask(l, &Ask::Stay);
             }
         }
+    }
+    // Everybody you're leading hears where to, as soon as you've got as far as that.
+    if let (Some((map, is)), Some(l)) = (raids.choosing, line)
+        && raids.step != Step::Who
+        && raids.mates.squad.len() > 1
+        && raids.mates.leads(&raids.name)
+        && raids.mates.to != Some((map, is))
+    {
+        ask(l, &Ask::Mates(mates::Do::Where(map, is)));
     }
 }
 
@@ -125,7 +157,12 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As),
             Step::Who => who(p, raids, is, inv, art, portrait),
             Step::Where => place(p, raids, map, is, sheets, materials),
             Step::Insure => _ = p.spawn(panel(Node { width: px(980), ..default() })).with_children(|p| super::after_page::insurance(p, raids, inv, stash)),
-            Step::Ready => ready(p, raids, g, map, is, inv, sheets, materials),
+            Step::Ready => {
+                ready(p, raids, g, map, is, inv, sheets, materials);
+                if is == As::Yourself {
+                    yours(p, raids, inv, stash);
+                }
+            }
         });
         if let Some(s) = &raids.said {
             page.spawn(small(s.clone(), ACCENT));
@@ -134,7 +171,16 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, (map, is): (u8, As),
             r.spawn(Node { width: px(150), ..default() }).with_children(|r| go(r, "BACK", false, Some(Pick::Back)));
             let wait = is == As::Scav && raids.scav_at > raids.now();
             r.spawn(Node { width: px(330), ..default() }).with_children(|r| match raids.step {
-                Step::Ready => go(r, "GO IN", true, (!wait).then_some(Pick::Go(is))),
+                // (Somebody else takes you in, if you're in their squad.)
+                Step::Ready if !raids.mates.leads(&raids.name) => {
+                    let on = raids.mates.squad.iter().any(|m| m.name == raids.name && m.ready);
+                    go(r, if on { "NOT READY" } else { "READY" }, !on, Some(Pick::Ready(!on)));
+                }
+                Step::Ready => {
+                    let (ready, of) = raids.mates.ready();
+                    let label = if of == 0 { "GO IN".to_string() } else if ready == of { "GO IN TOGETHER".into() } else if ready == 0 { "GO IN BY YOURSELF".into() } else { format!("GO IN WITH {ready} OF {of}") };
+                    go(r, &label, true, (!wait).then_some(Pick::Go(is)));
+                }
                 _ => go(r, "NEXT", true, (!wait).then_some(Pick::On)),
             });
             r.spawn(Node { width: px(150), ..default() });
@@ -227,18 +273,36 @@ fn place(page: &mut ChildSpawnerCommands, raids: &Raids, map: u8, is: As, sheets
                 Interaction::default(),
                 bevy::ui::FocusPolicy::Block,
                 Btn::Raid(Pick::Map(n as u8)),
-                Node { padding: UiRect::axes(px(12), px(9)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
-                BackgroundColor(Color::NONE),
+                Node { padding: UiRect::axes(px(12), px(9)), border: UiRect::left(px(3)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
+                crate::menu::Rests::one(n == map as usize),
             ))
             .with_children(|b| {
                 b.spawn((Text::new(o.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 23.0), LetterSpacing::Px(1.5), TextColor(if n == map as usize { ACCENT } else { INK })));
-                b.spawn((Text::new(on.map_or(format!("{} MIN", o.mins), |n| format!("{n} IN THERE"))), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(if on.is_some() { ACCENT } else { DIM })));
+                b.spawn(Node { align_items: AlignItems::Center, column_gap: px(8), ..default() }).with_children(|b| {
+                    // So many things to do there.
+                    let to_do = if is == As::Yourself { raids.jobs.there(n as u8).len() } else { 0 };
+                    if to_do > 0 {
+                        b.spawn((Node { min_width: px(18), height: px(18), border_radius: BorderRadius::all(px(9)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, BackgroundColor(super::sights::TINT.with_alpha(0.85)))).with_child((Text::new(to_do.to_string()), fonts::bold(12.0), TextColor(Color::srgb(0.05, 0.05, 0.03))));
+                    }
+                    b.spawn((Text::new(on.map_or(format!("{} MIN", o.mins), |n| format!("{n} IN THERE"))), fonts::bold(11.0), LetterSpacing::Px(1.0), TextColor(if on.is_some() { ACCENT } else { DIM })));
+                });
             });
         }
     });
     chart(page, g, MAP, sheets, materials);
     page.spawn(panel(Node { flex_grow: 1.0, flex_basis: px(0), max_width: px(520), ..default() })).with_children(|p| {
         about(p, raids, g, map);
+        let to_do = if is == As::Yourself { raids.jobs.there(map) } else { Vec::new() };
+        if !to_do.is_empty() {
+            p.spawn((Text::new("WHAT YOU'VE TO DO THERE"), fonts::bold(13.0), LetterSpacing::Px(1.5), TextColor(super::sights::TINT), Node { margin: UiRect::top(px(8)), ..default() }));
+            let place = format!(", in {}", g.name);
+            for t in to_do.iter().take(7) {
+                p.spawn(small(t.says().replace(&place, ""), INK));
+            }
+            if to_do.len() > 7 {
+                p.spawn(small(format!("And {} more", to_do.len() - 7), DIM));
+            }
+        }
         p.spawn((Text::new("WAYS OUT"), fonts::bold(13.0), LetterSpacing::Px(1.5), TextColor(ACCENT), Node { margin: UiRect::top(px(8)), ..default() }));
         for e in g.outs.iter().filter(|e| e.who.is_none_or(|w| w == is)) {
             p.spawn(Node { column_gap: px(8), ..default() }).with_children(|r| {
@@ -260,7 +324,7 @@ fn chart(p: &mut ChildSpawnerCommands, g: &Ground, size: f32, sheets: &Sheets, m
 fn about(p: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8) {
     p.spawn(big(&g.name, 40.0, INK));
     p.spawn(small(g.about.clone(), INK.with_alpha(0.85)));
-    p.spawn(small(format!("{} minutes, up to {} people, about {} scavs", g.mins, g.most, g.scavs), DIM));
+    p.spawn(small(format!("{} minutes, up to {} of you and your rivals, about {} scavs", g.mins, g.most, g.scavs), DIM));
     // (If there's more than one, the newest: that's the one you could go in.)
     let left = |w: &super::Now| w.left.unwrap_or(f32::MAX);
     if let Some(w) = raids.on.iter().filter(|w| w.map == map && w.ready).max_by(|a, b| left(a).total_cmp(&left(b))) {
@@ -300,14 +364,74 @@ pub(super) fn checks(inv: &Inventory) -> Vec<(&'static str, String, bool)> {
     all
 }
 
+/// What you've had on before, to put back on.
+fn yours(page: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, stash: &Grid) {
+    page.spawn(panel(Node { width: px(320), flex_shrink: 0.0, row_gap: px(6), ..default() })).with_children(|p| {
+        p.spawn(big("Kits", 40.0, INK));
+        if raids.kits.is_empty() {
+            p.spawn(small("Keep what you've on now as a kit, and next time you can put all of it back on out of your stash at once.", DIM));
+        }
+        for (n, k) in raids.kits.iter().enumerate() {
+            let on = raids.kit == Some(n as u8);
+            p.spawn((Interaction::default(), bevy::ui::FocusPolicy::Block, Btn::Raid(Pick::Look(n as u8)), Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, height: px(50), flex_shrink: 0.0, padding: UiRect::horizontal(px(10)), border: UiRect::left(px(3)), ..default() }, crate::menu::Rests::one(on))).with_children(|r| {
+                r.spawn((Text::new(k.name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(1.2), TextColor(INK)));
+                if let Some(w) = k.worn.iter().find(|w| w.0 == Slot::Primary).or(k.worn.first()) {
+                    r.spawn(Node::default()).with_children(|r| thumb(r, &Item::new(w.1, 1), 38.0, false));
+                }
+            });
+            if !on {
+                continue;
+            }
+            let n = n as u8;
+            let short = k.short(inv, stash);
+            let (buy, cost, none) = k.plan(inv, stash, &raids.deals, raids.hide.level(super::hideout::Spot::Intel), raids.now());
+            p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), padding: UiRect::new(px(13), px(0), px(2), px(8)), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                if short.is_empty() {
+                    p.spawn(small("You've everything for it.", GOOD));
+                } else {
+                    let all: Vec<String> = short.iter().take(6).map(|(id, n)| if *n > 1 { format!("{n} x {}", id.def().name) } else { id.def().name.into() }).collect();
+                    let more = if short.len() > 6 { format!(", and {} more", short.len() - 6) } else { String::new() };
+                    p.spawn(small(format!("Short of: {}{more}", all.join(", ")), BAD));
+                    if !none.is_empty() && !buy.is_empty() {
+                        p.spawn(small(format!("Nobody'll sell you {} of those.", if none.len() == 1 { "one".to_string() } else { none.len().to_string() }), DIM));
+                    }
+                }
+                go(p, "PUT ON", short.is_empty(), Some(Pick::Kit(kits::Do::Wear(n, false))));
+                if !buy.is_empty() {
+                    let has = super::hideout::have(crate::items::ItemId::Cash, inv, stash) >= cost;
+                    go(p, &format!("BUY THE REST FOR {cost}"), has, has.then_some(Pick::Kit(kits::Do::Wear(n, true))));
+                }
+                p.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
+                    r.spawn(Node { flex_grow: 1.0, flex_basis: px(0), flex_direction: FlexDirection::Column, ..default() }).with_children(|r| go(r, "SAVE OVER", false, Some(Pick::Kit(kits::Do::Keep(Some(n))))));
+                    r.spawn(Node { flex_grow: 1.0, flex_basis: px(0), flex_direction: FlexDirection::Column, ..default() }).with_children(|r| go(r, "FORGET", false, Some(Pick::Kit(kits::Do::Forget(n)))));
+                });
+            });
+        }
+        if raids.kits.len() < kits::MOST {
+            p.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::top(px(6)), ..default() }).with_children(|p| go(p, "KEEP WHAT I HAVE ON", false, Some(Pick::Kit(kits::Do::Keep(None)))));
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ready(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8, is: As, inv: &Inventory, sheets: &Sheets, materials: &mut Assets<MapMaterial>) {
-    page.spawn(panel(Node { width: px(500), ..default() })).with_children(|p| {
+    page.spawn(panel(Node { width: px(460), flex_shrink: 0.0, ..default() })).with_children(|p| {
         about(p, raids, g, map);
-        chart(p, g, 460.0, sheets, materials);
+        chart(p, g, 420.0, sheets, materials);
     });
-    page.spawn(panel(Node { width: px(700), ..default() })).with_children(|p| {
-        if let Some(g) = raids.circle.guild.as_ref().filter(|g| is == As::Yourself && g.who.len() > 1) {
+    page.spawn(panel(Node { width: px(680), ..default() })).with_children(|p| {
+        p.spawn(Node { column_gap: px(6), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() }).with_children(|r| {
+            for (n, m) in raids.mates.squad.iter().enumerate() {
+                mates_page::chip(r, m, n == 0);
+            }
+            if raids.mates.squad.len() < mates::SQUAD {
+                super::hideout_page::press(r, if raids.mates.squad.is_empty() { "GO WITH FRIENDS" } else { "SQUAD" }, Some(super::hideout_page::Press::Mates(mates_page::Tap::Open)));
+            }
+        });
+        if let Some(s) = mates_page::off_to(&raids.mates, &raids.name).filter(|_| !raids.mates.leads(&raids.name)) {
+            p.spawn(small(s, if raids.mates.to == Some((map, is)) { DIM } else { ACCENT }));
+        }
+        if let Some(g) = raids.circle.guild.as_ref().filter(|g| raids.mates.squad.is_empty() && is == As::Yourself && g.who.len() > 1) {
             p.spawn(small(format!("Go in within a minute of somebody else from {} and you'll start beside them.", g.name), ACCENT));
         }
         if is == As::Scav {
@@ -316,7 +440,11 @@ fn ready(page: &mut ChildSpawnerCommands, raids: &Raids, g: &Ground, map: u8, is
             return;
         }
         p.spawn(big("What you're taking", 40.0, INK));
-        for (of, what, will) in checks(inv) {
+        let to_leave = raids.jobs.there(map).into_iter().filter_map(|t| if let super::jobs::Goal::Leave(_, _, id) = t { Some(id) } else { None }).map(|id| {
+            let has = inv.count(id) > 0;
+            ("To leave there", format!("{}{}", id.def().name, if has { "" } else { ": you've none on you" }), has)
+        });
+        for (of, what, will) in checks(inv).into_iter().chain(to_leave) {
             p.spawn((Node { column_gap: px(12), align_items: AlignItems::Center, min_height: px(34), padding: UiRect::horizontal(px(10)), flex_shrink: 0.0, border: UiRect::left(px(2)), ..default() }, BorderColor::all(if will { GOOD } else { BAD }), BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.03)))).with_children(|r| {
                 r.spawn((small(of, DIM), Node { width: px(150), flex_shrink: 0.0, ..default() }));
                 r.spawn(small(what, if will { INK } else { BAD }));

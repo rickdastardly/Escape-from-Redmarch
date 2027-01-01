@@ -293,7 +293,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, scr
                 });
             });
             r.spawn(Node { column_gap: px(18), align_items: AlignItems::Center, margin: UiRect::bottom(px(6)), ..default() }).with_children(|r| {
-                r.spawn(text(format!("Thought of at {}", stars(raids.flea.stars)), 14.0, DIM));
+                r.spawn(text(format!("Your rating {}", stars(raids.flea.stars)), 14.0, DIM));
                 r.spawn(desk::head(format!("{money} NOTES"), 20.0, INK));
                 press(r, "BACK", Some(Press::Flea(Tap::Shut)));
             });
@@ -326,7 +326,7 @@ fn shelves(p: &mut ChildSpawnerCommands, raids: &Raids, scrolls: &Scrolls) {
             .with_child(if s.name.is_empty() { text("Type to look for something", 15.0, DIM) } else { text(format!("{}|", s.name), 15.0, INK) });
         p.spawn((Scroller(6), ScrollPosition(Vec2::new(0.0, scrolls.0[6])), Node { flex_direction: FlexDirection::Column, row_gap: px(1), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), overflow: Overflow::scroll_y(), ..default() })).with_children(|p| {
             let line = |p: &mut ChildSpawnerCommands, name: String, n: usize, now: bool, deep: bool, t: Tap| {
-                p.spawn((tap(t), Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(8), flex_shrink: 0.0, padding: UiRect::new(px(if deep { 24.0 } else { 8.0 }), px(8), px(3), px(3)), border: UiRect::left(px(3)), ..default() })).with_children(|r| {
+                p.spawn((tap(t), crate::menu::Rests::one(now), Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: px(8), flex_shrink: 0.0, padding: UiRect::new(px(if deep { 24.0 } else { 8.0 }), px(8), px(3), px(3)), border: UiRect::left(px(3)), ..default() })).with_children(|r| {
                     let c = if now { ACCENT } else if n == 0 { DIM.with_alpha(0.3) } else if deep { DIM } else { INK };
                     if deep { r.spawn(text(name, 13.5, c)) } else { r.spawn(desk::head(name.to_uppercase(), 17.0, c)) };
                     r.spawn(text(n.to_string(), 12.5, DIM));
@@ -414,11 +414,11 @@ fn offers(p: &mut ChildSpawnerCommands, raids: &Raids, stash: &Grid, money: u32,
                         r.spawn(col(3, true)).with_child((Until(l.until, ""), Text::default(), fonts::regular(13.5), TextColor(DIM)));
                         r.spawn(col(4, true)).with_children(|c| {
                             star(c, l.item.id, &f.wish);
-                            match shy {
+                            c.spawn(Node { min_width: px(112), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|c| match shy {
                                 Some((_, rank)) => _ = c.spawn(text(format!("Loyalty {}", NUMERALS[(rank as usize - 1).min(3)]), 13.0, DIM)),
                                 None if own => press(c, "TAKE DOWN", Some(Press::Flea(Tap::Pull(l.n)))),
                                 None => press(c, if taking.is_some() { "NOT THAT" } else { "BUY" }, (l.each() <= money).then_some(Press::Flea(Tap::Take(l.n)))),
-                            }
+                            });
                         });
                     });
                     let Some((_, many)) = taking else { return };

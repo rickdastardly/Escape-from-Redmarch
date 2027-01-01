@@ -81,11 +81,19 @@ Online's still locked while there's more to do. This is what's been added to it,
 - **A new trading screen.** What they have is on the left, the deal's in the middle and your stash is on the right, all as pictures. Pick several things to sell at once.
 - **Swaps.** Some things go for goods and not money. They're in with the rest, with what's wanted marked on them.
 - **Loyalty.** Online, a trader opens up their better stock when you've reached a level and done enough for them. Every job done counts.
-- **31 jobs from eight traders,** each leading to the next, with guns and gear for doing them. Rowan's are another matter.
+- **96 jobs from eight traders,** up to level 38, with two from each of them on at a time and guns and gear for doing them. Rowan's are another matter.
+- **They send you places.** Go and look at something, leave something where it'll be found, fetch something back, clear people out of somewhere, or stay in until it's dull. There are 99 places they might mean, marked on your map, listed when you go in and with something there to see when you get to them.
+- **Crispin wants guns built.** Seven orders, each for a gun with four particular parts on it.
 - **Three fresh ones every day** and a long one every week.
 - **They only take what you found in a raid yourself.**
+- **A proper list of them.** What's on, what's still to come and at what level, and what you've done, with whichever you pick beside it.
 - **The new guns are in the shops,** with whoever deals in that sort of thing, and their magazines and rounds are too.
 - **So are the 28 newest and their parts,** online: AK parts with one, shotgun parts with another, sights with a third, and the better ones once they know you. Five guns and most of the armour-piercing rounds aren't sold at all. You'll have to find those.
+
+**The Line**
+
+- **A story of its own for online.** Your hideout belonged to somebody. Thirteen parts, told by the people you already deal with, through all eleven cities, on a page of its own along the bottom.
+- **It can end three ways,** and you only get to pick one.
 
 **The market**
 
@@ -97,13 +105,27 @@ Online's still locked while there's more to do. This is what's been added to it,
 **Getting about**
 
 - **A bar along the bottom** of every online page: main menu, hideout, character, traders, market, guild and health. It shows where there's something for you.
+- **Kits.** Keep what you've on as a kit, up to six of them. Before the next raid, one press puts all of it back on out of your stash, magazines filled, and another buys whatever's missing first.
+- **It says what you've to do in each city** while you're choosing one, and tells you if you've forgotten the thing you were meant to leave there.
 - **Going in, a step at a time.** Who's going, where to, insuring it, and a last look at what you're taking. It tells you if you've no armour, no medicine or hardly any rounds.
 - **What's waiting for you** is on the front page: tasks to be paid for, things that are made, building that's done and parcels that are back.
 - **The front page is the new main menu's twin,** with you standing beside it in what you've got on and the gun you're carrying.
 - **Your tasks, your skills and the gun bench** are all there from the character page, without going into a raid.
 
+**Friends and squads**
+
+- **Friends.** Ask somebody by the name they sign in with. You can see who's about and who's out on a raid, and talk to them from the hideout.
+- **Squads of up to five.** Whoever leads picks the city. Everybody else says when they're ready, and then you all go in together and start side by side, with each other's names over your heads.
+- **Talk to your squad, your guild or one friend.** None of it's kept: what's been said is gone when the server's started again.
+- **Hear nothing more from somebody** with one press, if you'd rather not.
+
+**How everybody's doing**
+
+- **A table of everybody who's been on a raid,** next to your own overall page. Press the top of a column to put it in order of level, raids, how many they got out of, kills, best run or what they've brought out. You're picked out in it, and shown underneath if you're further down.
+
 **Raids**
 
+- **Rivals.** You're not the only one who's come for what's there. Up to a dozen of you go into every city, and whatever places aren't taken by players are taken by rivals: on their own, in pairs or in threes, with a level, a kit to match and a name. They go from house to house, take what's worth taking, fight anybody they meet, come to supply drops, patch themselves up and leave by the same ways out as you. Kill one and what they'd found is yours, with their dog tag. The page afterwards says they were rivals and not players, and the more of you there are, the fewer of them.
 - **Three more places to go:** Harrock, Barrowgate and Grindle, each with its own ways in and out. That's all eleven cities.
 - **More than one raid at a time.** If the one that's on is for another city, or it's too late to join, you get one of your own and don't wait for theirs to finish. The map says which cities somebody's in and how long they've left.
 - **If your line drops,** come back within a minute and you're where you were. If a raid ever falls over, everybody in it's sent home with everything they had on them.

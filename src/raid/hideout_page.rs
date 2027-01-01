@@ -33,11 +33,15 @@ pub enum Press {
     Flea(super::flea_page::Tap),
     /// Show what the trader wants, or your stash. Something about one of those.
     Wants(bool),
+    /// One of those, to look at.
+    Task(u16),
     Job(super::jobs::Do),
     /// Doing it up (decor_page.rs).
     DoUp(super::decor_page::Tap),
     /// The guild (guild_page.rs).
     Guild(super::guild_page::Tap),
+    /// Friends and your squad (mates_page.rs).
+    Mates(super::mates_page::Tap),
     /// Somewhere else, off the bar along the bottom.
     Bar(super::bar::To),
 }
@@ -138,8 +142,10 @@ pub fn pressed(p: Press, line: Option<&Line>, raids: &mut Raids, inv: &Inventory
         Press::Bar(to) => super::bar::pressed(to, line, raids, scrolls),
         Press::Flea(t) => super::flea_page::pressed(t, line, raids, scrolls),
         Press::Wants(on) => raids.wants = on,
+        Press::Task(n) => raids.task = Some(n),
         Press::DoUp(t) => super::decor_page::pressed(t, line, raids, inv, scrolls),
         Press::Guild(t) => super::guild_page::pressed(t, line, raids, scrolls),
+        Press::Mates(t) => super::mates_page::pressed(t, line, raids, scrolls),
         Press::Job(d) => {
             if let Some(l) = line {
                 super::ask(l, &super::Ask::Job(d));
@@ -305,8 +311,7 @@ pub fn page(root: &mut ChildSpawnerCommands, raids: &Raids, inv: &Inventory, on:
                     bevy::ui::FocusPolicy::Block,
                     Btn::Hide(Press::Look(s)),
                     Node { padding: UiRect::axes(px(12), px(3)), border: UiRect::left(px(3)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() },
-                    BorderColor::all(Color::NONE),
-                    BackgroundColor(Color::NONE),
+                    crate::menu::Rests::one(s == on),
                 ))
                 .with_children(|b| {
                     b.spawn((Text::new(s.name().to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 17.0), LetterSpacing::Px(1.2), TextColor(if s == on { ACCENT } else if level > 0 { INK } else { DIM })));

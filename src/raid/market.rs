@@ -186,7 +186,7 @@ pub const STALLS: &[Stall] = &[
 
 /// Before somebody will trust you further: the level you've got to, and how you stand with them, in
 /// hundredths. With Rowan it's tasks done.
-pub const TRUST: [(u32, u16); 3] = [(4, 5), (10, 13), (18, 25)];
+pub const TRUST: [(u32, u16); 3] = [(5, 15), (12, 40), (20, 80)];
 pub const TASKS_FOR: [u32; 3] = [3, 6, 10];
 pub const NUMERALS: [&str; 4] = ["I", "II", "III", "IV"];
 
@@ -329,7 +329,7 @@ mod tests {
     fn it_takes_a_level_and_a_few_jobs_to_be_trusted() {
         let mut d = Dealings { level: 50, ..Default::default() };
         assert_eq!(d.trust(0), 1);
-        for (n, rank) in [(5, 2), (8, 3), (11, 3), (1, 4)] {
+        for (n, rank) in [(14, 1), (1, 2), (25, 3), (39, 3), (1, 4)] {
             d.thanked(0, n);
             assert_eq!(d.trust(0), rank);
         }

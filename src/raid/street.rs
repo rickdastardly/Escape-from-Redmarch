@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn turning_on_them_costs_more_than_a_few_quiet_runs() {
-        let k = |scav, chief| Kill { name: "Somebody".into(), scav, chief, with: ItemId::Rifle, part: Part::Chest, far: 10.0, at: 0 };
+        let k = |scav, chief| Kill::of("Somebody", scav, chief);
         let quiet = after(0, &[], true);
         assert!(quiet > 0 && after(quiet, &[k(true, false)], true) < 0);
         assert!(after(0, &[k(false, false)], true) > quiet);

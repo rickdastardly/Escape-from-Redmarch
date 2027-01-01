@@ -91,6 +91,8 @@ pub struct Scav {
     stung: (u32, f32),
     /// Goes where you go.
     pub follows: bool,
+    /// How fast they go about when there's nobody to fight, if they've somewhere to be (0 if not).
+    pub pace: f32,
     /// Where they live. They'll fight for it, but they've work to do: they don't go looking for one.
     pub keeps: Option<Vec3>,
     /// Holding this place: they fight from cover no further than this from here.
@@ -139,7 +141,7 @@ pub struct Scav {
     /// In a fight with friends about: works round to your side instead of facing you.
     flank: f32,
     /// Dressings left, and seconds of putting one on still to go.
-    meds: u8,
+    pub meds: u8,
     heal_t: f32,
     /// Seconds of rushing you left: they heard you change magazines.
     rush: f32,
@@ -336,6 +338,7 @@ impl Scav {
             riled: 0.0,
             stung: (0, 0.0),
             foe: None,
+            pace: 0.0,
             follows: false,
             keeps: None,
             holds: None,
@@ -913,7 +916,7 @@ pub fn spawn_for(commands: &mut Commands, a: &ScavAssets, terrain: &Terrain, at:
 
 /// The rest of what they've got on, each dressed out of whatever came their way: better things on
 /// those who came for a fight.
-fn attire(s: &mut Scav, raid: bool, cap: bool, rng: &mut impl Rng) {
+pub fn attire(s: &mut Scav, raid: bool, cap: bool, rng: &mut impl Rng) {
     use crate::gear::{any, issue};
     let mut chance = |p: f32| rng.random::<f32>() < p;
     let (new_vest, new_hat, hat, rig, pack) = (chance(0.6), chance(0.6), !cap && chance(0.5), chance(if raid { 0.85 } else { 0.55 }), chance(0.75));
@@ -1364,7 +1367,7 @@ fn act(
         let mut want = Vec3::ZERO;
         // Where that's towards, if it's a place and not only a direction.
         let mut going: Option<Vec3> = None;
-        let mut speed = 1.5;
+        let mut speed = if s.pace > 0.0 { s.pace } else { 1.5 };
         let mut face: Option<Vec3> = None;
         // Guards keep within a few steps of whoever they're guarding.
         let ward = match s.role {
@@ -1509,7 +1512,7 @@ fn act(
                 let flat = to_player.with_y(0.0).normalize_or_zero();
                 let aside = Vec3::new(-flat.z, 0.0, flat.x);
                 // Soldiers, chiefs and raiders have been taught this. The rest have picked it up.
-                let trained = s.role != Role::Scav || s.raid || s.chief.is_some() || matches!(s.side, Side::Garrison);
+                let trained = s.role != Role::Scav || s.raid || s.chief.is_some() || matches!(s.side, Side::Garrison | Side::Rival(_));
                 let covered = skill.team && crossing.iter().any(|c| c.0 != e && c.1 == s.side);
                 // Shot at, they don't stand there: a quick step out of the way, gun still up.
                 s.dash.1 -= dt;

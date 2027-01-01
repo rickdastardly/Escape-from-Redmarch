@@ -529,6 +529,7 @@ fn gather(
         // (Nothing of your own world's in there, and nobody's marked: only the ways out.)
         marks.spots.clear();
         marks.all.extend(crate::raid::ways::marks(&raids).into_iter().map(|(at, name, tint)| still(Icon::Flag, at, tint, 19.0, true, name)));
+        marks.all.extend(crate::raid::sights::marks(&raids).into_iter().map(|(at, name, tint)| still(Icon::Task, at, tint, 19.0, true, name)));
         marks.all.extend(flags.0.iter().map(|f| still(Icon::Flag, *f, BLUE, 16.0, true, "")));
         return;
     }

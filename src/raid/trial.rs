@@ -4,6 +4,8 @@
 //! `raid,scavs` is one that goes after whoever lives there, and through their pockets.
 //! `raid,ann` and `raid,bo` stay out of them: they trade, build, start a guild and call on each other
 //! (evening.rs).
+//! `raid,doer` does whatever it's been sent there to do (sights.rs) and then leaves by the way out in
+//! HOLDOUT_WAY, by its number, switch and all.
 //! `raid,see` is drawn, for having a look: the page for choosing, going in, the nearest way out, the map.
 
 use super::*;
@@ -19,6 +21,12 @@ enum Doing {
     Leaving,
     Hunting,
     Robbing,
+    /// Only there to see what goes on.
+    Sitting,
+    /// What the traders want.
+    Errands,
+    /// Off to the switch for the way out.
+    Switching,
     Done,
 }
 
@@ -27,6 +35,13 @@ struct Trial {
     hunter: bool,
     /// After scavs, not people.
     scavs: bool,
+    /// Going in to stand about.
+    sits: bool,
+    /// Going in for the traders, and out by this one.
+    does: bool,
+    way: Option<u8>,
+    /// In a squad with somebody, and whether it's them who's leading (`HOLDOUT_SQUAD=lead:bo`, `with:ann`).
+    pal: Option<(bool, String)>,
     doing: Doing,
     since: std::time::Instant,
     beat: std::time::Instant,
@@ -58,7 +73,7 @@ pub fn plugin(app: &mut App, how: &str) {
         return;
     }
     let now = std::time::Instant::now();
-    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO, seen: None })
+    app.insert_resource(Trial { hunter: how != "runner", scavs: how == "scavs", sits: how == "sit", does: how == "doer", way: std::env::var("HOLDOUT_WAY").ok().and_then(|v| v.parse().ok()), pal: std::env::var("HOLDOUT_SQUAD").ok().and_then(|v| v.split_once(':').map(|(how, who)| (how == "lead", who.to_string()))), doing: Doing::Dialling, since: now, beat: now, said: 0.0, raids: 0, route: default(), dull: Vec::new(), aim: None, opened: 0.0, had: Vec::new(), shots: 0, from: Vec3::ZERO, seen: None })
         .add_systems(First, attend.after(bevy::ecs::message::MessageUpdateSystems));
 }
 
@@ -88,13 +103,13 @@ fn attend(
     mut k: ResMut<Trial>,
     line: Option<Res<Line>>,
     (mut raids, mut kept, mut menu, mut mode, mut looting): (ResMut<Raids>, ResMut<Kept>, ResMut<Menu>, ResMut<UiMode>, ResMut<Looting>),
-    (mut inv, body): (ResMut<Inventory>, Res<Body>),
+    (mut inv, body, pals): (ResMut<Inventory>, Res<Body>, Res<crate::coop::Friends>),
     mut you: Query<(&mut Player, &Transform), Without<Scav>>,
     others: Query<(Entity, &Scav, &Transform)>,
     mut boxes: Query<(Entity, &mut LootBox, &GlobalTransform, Option<&Stocked>, Option<&RaidBag>, Has<Locked>, Has<StashBox>)>,
     (terrain, colliders, mut nav): (Option<Res<Terrain>>, Res<Colliders>, ResMut<Nav>),
     (window, trees): (Query<Entity, With<bevy::window::PrimaryWindow>>, Query<(Entity, &ResourceNode, &Transform), (With<Planted>, Without<Depleted>)>),
-    (mut send, binds, mut arm): (Send, Res<Binds>, ResMut<crate::grenade::Arm>),
+    (mut send, binds, mut arm, hands): (Send, Res<Binds>, ResMut<crate::grenade::Arm>, Res<crate::weapons::Hands>),
     mut end: MessageWriter<AppExit>,
 ) {
     // No faster than somebody with a screen would see it.
@@ -115,9 +130,9 @@ fn attend(
     }
     if t > k.said {
         k.said = t + 5.0;
-        info!("RAID {:?} {t:.0} s, at {:.1?}, health {:.0}, {} things, line {:?}, them {:.1?}, {:?} {:?}", k.doing, at.to_array(), body.overall(), inv.pockets.items.len(), raids.link, friend.map(|f| f.1.to_array()), *mode, menu.screen);
+        info!("RAID {:?} {t:.0} s, at {:.1?}, health {:.0}, {} things, line {:?}, them {:.1?}, with {:.0?}, {:?} {:?}", k.doing, at.to_array(), body.overall(), inv.pockets.items.len(), raids.link, friend.map(|f| f.1.to_array()), pals.standing().iter().filter(|s| !s.0.is_empty()).map(|s| (s.0, s.1.map(|a| a.distance(at)))).collect::<Vec<_>>(), *mode, menu.screen);
     }
-    if t > 600.0 {
+    if t > if matches!(k.doing, Doing::Sitting | Doing::Leaving) { 3600.0 } else { 600.0 } {
         error!("RAID stuck {:?}", k.doing);
         end.write(AppExit::error());
         return;
@@ -139,7 +154,7 @@ fn attend(
         }
         return;
     }
-    if !raids.inside && matches!(k.doing, Doing::Looting | Doing::Cutting | Doing::Hunting | Doing::Robbing) {
+    if !raids.inside && matches!(k.doing, Doing::Looting | Doing::Cutting | Doing::Hunting | Doing::Robbing | Doing::Sitting | Doing::Errands | Doing::Switching) {
         info!("RAID over: {:?}", raids.last);
         k.had.clear();
         k.go(Doing::Home);
@@ -194,9 +209,14 @@ fn attend(
                 k.raids += 1;
                 k.from = at;
                 info!("RAID in {}, ways out {:?}, {} things to search about", raids.ground().name, raids.ways, boxes.iter().filter(|b| b.3.is_some()).count());
-                k.go(if k.hunter { Doing::Hunting } else if k.raids == 1 { Doing::Looting } else { Doing::Leaving });
+                k.go(if k.sits { Doing::Sitting } else if k.does { Doing::Errands } else if k.hunter { Doing::Hunting } else if k.raids == 1 { Doing::Looting } else { Doing::Leaving });
             } else if !raids.inside && !raids.waiting && t > k.opened {
                 k.opened = t + 5.0;
+                if let Some((leads, who)) = &k.pal
+                    && !together(&mut raids, line.as_deref(), *leads, who)
+                {
+                    return;
+                }
                 if let Some(s) = &raids.said {
                     info!("RAID told: {s}");
                 }
@@ -292,12 +312,55 @@ fn attend(
             if !k.hunter && k.raids == 2 && t < 60.0 {
                 return;
             }
-            let Some(to) = raids.ways.iter().filter(|w| w.stands == rules::Stands::Open).map(|w| w.at()).min_by(|a, b| a.distance(at.xz()).total_cmp(&b.distance(at.xz()))) else { return };
+            if t % 20.0 < dt {
+                info!("RAID ways out {:?}", raids.ways);
+            }
+            let Some(to) = raids.ways.iter().filter(|w| k.way.map_or(w.stands == rules::Stands::Open, |n| w.n == n)).map(|w| w.at()).min_by(|a, b| a.distance(at.xz()).total_cmp(&b.distance(at.xz()))) else { return };
             walk(&mut send, k, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y), to.y), 2.0);
+        }
+        Doing::Sitting => {
+            // Back a few steps from whoever they came with, and a look at them.
+            if let (Some((false, _)), Some((_, them))) = (&k.pal, friend) {
+                let way = (them - at).with_y(0.0);
+                if t > 3.0 && !walk(&mut send, k, &mut p, them - way.normalize_or(Vec3::X) * 4.0, 1.2) {
+                    return;
+                }
+                (p.yaw, p.pitch) = ((-way.x).atan2(-way.z), -0.05);
+            }
+            if t % 20.0 < dt {
+                let them: Vec<_> = others.iter().filter(|(_, s, t)| s.afar.is_some_and(|a| a.id != 0) && !s.dead && t.translation.y > -1000.0).map(|(_, s, t)| (s.side, t.translation.distance(at) as u32, s.weapon, s.speed as u32)).collect();
+                info!("RAID {} about: {them:?}", them.len());
+            }
+        }
+        Doing::Errands => {
+            // (Not all the way across the city.)
+            let all = raids.errands();
+            let near = all.iter().filter(|e| e.1.distance(at.xz()) < 400.0).min_by(|a, b| a.1.distance(at.xz()).total_cmp(&b.1.distance(at.xz())));
+            let key = Held::Key(binds.key(Action::Interact));
+            let Some((g, to)) = near.copied() else {
+                info!("RAID done {:?}, left {:?}", raids.did, all.iter().map(|a| a.0).collect::<Vec<_>>());
+                send.set(key, false, w);
+                k.go(if k.way.is_some_and(|n| raids.ground().switch(n as usize).is_some()) { Doing::Switching } else { Doing::Leaving });
+                return;
+            };
+            let there = walk(&mut send, k, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y), to.y), 1.3);
+            if t % 5.0 < dt {
+                info!("RAID off to {:?}, {:.0} m: {:?}, busy {:?}", g, to.distance(at.xz()), raids.nudge, raids.busy);
+            }
+            send.set(key, there && raids.busy.is_none() && t.fract() < 0.3, w);
+        }
+        Doing::Switching => {
+            let Some(to) = k.way.and_then(|n| raids.ground().switch(n as usize)) else { return };
+            let there = walk(&mut send, k, &mut p, Vec3::new(to.x, terrain.height(to.x, to.y), to.y), 1.5);
+            send.set(Held::Key(binds.key(Action::Interact)), there && t.fract() < 0.3, w);
+            if there && raids.ways.iter().any(|w| Some(w.n) == k.way && w.stands == rules::Stands::Open) {
+                info!("RAID it's on");
+                k.go(Doing::Leaving);
+            }
         }
         Doing::Hunting => {
             // (With one down, there's no waiting about for the rest.)
-            let down = k.scavs && boxes.iter().any(|b| b.4.is_some() && b.1.name != crate::drops::LOOSE);
+            let down = k.scavs && std::env::var_os("HOLDOUT_MAD").is_none() && boxes.iter().any(|b| b.4.is_some() && b.1.name != crate::drops::LOOSE && b.1.name != crate::airdrop::NAME);
             let Some((_, them)) = friend.filter(|_| !down) else {
                 if k.shots > 0 && (down || t > 5.0) && boxes.iter().any(|b| b.4.is_some() && b.1.name != crate::drops::LOOSE) {
                     k.go(Doing::Robbing);
@@ -318,7 +381,8 @@ fn attend(
             k.seen = Some(them);
             send.set(Held::Key(binds.key(Action::Sprint)), them.distance(at) > 25.0, w);
             let eye = at + Vec3::Y * 1.6;
-            let to = them + Vec3::Y * 1.2 - eye;
+            // (Plates stop most of what's aimed lower, and a boss has the best there are.)
+            let to = them + Vec3::Y * if std::env::var_os("HOLDOUT_MAD").is_some() { 1.7 } else { 1.2 } - eye;
             let clear = colliders.raycast(eye, to.normalize(), to.length() - 0.6).is_none();
             // Anything to throw goes first, from far enough off.
             let beat = t % 3.0;
@@ -332,15 +396,19 @@ fn attend(
                 return;
             }
             if !clear || to.length() > if k.scavs { 45.0 } else { 18.0 } {
-                walk(&mut send, k, &mut p, them, 6.0);
+                // (Round the corner after them, if that's where they are.)
+                walk(&mut send, k, &mut p, them, if clear { 6.0 } else { 0.8 });
                 return;
             }
             walk(&mut send, k, &mut p, at, 1.0);
             p.yaw = (-to.x).atan2(-to.z);
             p.pitch = to.y.atan2(to.xz().length());
             let empty = inv.hand_item().is_some_and(|i| i.loaded == 0);
-            send.set(Held::Key(binds.key(Action::Reload)), empty && t.fract() < 0.2, w);
-            let pull = !empty && (t * 2.0).fract() < 0.3;
+            if t % 5.0 < dt {
+                info!("RAID shooting at {:.0} m with {:?}, {:?} in it, jammed {}", to.length(), inv.hand_item().map(|i| i.id), inv.hand_item().map(|i| i.loaded), hands.jam);
+            }
+            send.set(Held::Key(binds.key(Action::Reload)), (empty || hands.jam) && t.fract() < 0.2, w);
+            let pull = !empty && !hands.jam && (t * 2.0).fract() < 0.3;
             if pull && k.opened == 0.0 {
                 k.shots += 1;
             }
@@ -550,6 +618,63 @@ fn at_home(file: String) -> impl FnMut(ResMut<Raids>, ResMut<Kept>, ResMut<Menu>
     }
 }
 
+/// Make friends with somebody, and get the two of you into a squad and ready. True when it's for this
+/// one to take them in.
+fn together(raids: &mut Raids, line: Option<&Line>, leads: bool, who: &str) -> bool {
+    use mates::{Do, With};
+    let Some(line) = line else { return false };
+    let m = &raids.mates;
+    let is = |n: &str| n.eq_ignore_ascii_case(who);
+    let friends = m.friends.iter().any(|f| is(&f.name));
+    let ready = m.squad.iter().skip(1).any(|s| s.ready);
+    let all = match (leads, friends) {
+        (true, false) => vec![Do::Ask(who.into())],
+        (true, true) if m.squad.len() < 2 => vec![Do::Bring(who.into())],
+        (true, true) if !ready => vec![Do::Say(With::Squad, "ready?".into())],
+        (true, true) => return true,
+        (false, false) => m.asking.iter().filter(|n| is(n)).map(|n| Do::Answer(n.clone(), true)).collect(),
+        (false, true) if m.squad.is_empty() => m.invites.iter().filter(|n| is(n)).map(|n| Do::Join(n.clone(), true)).collect(),
+        (false, true) if !ready => vec![Do::Ready(true), Do::Say(With::Squad, "right behind you".into())],
+        _ => Vec::new(),
+    };
+    info!("RAID squad of {}, {:?}, off to {:?}: {all:?}", m.squad.len(), raids.talk.iter().map(|s| (s.from.as_str(), s.words.as_str())).collect::<Vec<_>>(), m.to);
+    for d in all {
+        ask(line, &Ask::Mates(d));
+    }
+    false
+}
+
+/// People you know, some of them in your squad, and what they've been saying.
+fn some_friends(raids: &mut Raids, now: u64) {
+    use guild::Here;
+    use mates::{Friend, Mate, Said, With};
+    let one = |name: &str, level, here| Friend { name: name.into(), level, here };
+    raids.mates = mates::Mine {
+        friends: vec![one("Wick", 14, Here::In), one("Tolley", 22, Here::In), one("Marram", 9, Here::Raid), one("Dunmarrow", 31, Here::Off), one("Hesk", 5, Here::Off)],
+        asking: vec!["Pell".into()],
+        asked: vec!["Orrick".into()],
+        squad: [(raids.name.as_str(), 11, false), ("Wick", 14, true), ("Tolley", 22, false)].map(|(n, level, ready)| Mate { name: n.into(), level, here: Here::In, ready }).into(),
+        to: Some((2, rules::As::Yourself)),
+        brought: vec!["Marram".into()],
+        invites: vec!["Hesk".into()],
+        shut: Vec::new(),
+    };
+    let me = raids.name.clone();
+    let said = |with: With, from: &str, words: &str, ago: u64| Said { with, from: from.into(), words: words.into(), at: now - ago };
+    let wick = || With::One("Wick".into());
+    raids.talk = vec![
+        said(wick(), "Wick", "you about tonight?", 2600),
+        said(wick(), &me, "give me ten minutes, I'm still mending", 2500),
+        said(wick(), "Wick", "Saint Orrin then. I've to leave something at the cathedral and I'd sooner not go on my own, there were three of them up on the walls last time.", 900),
+        said(wick(), "Wick", "bring a helmet", 890),
+        said(With::Squad, "Wick", "everybody got water?", 200),
+        said(With::Squad, "Tolley", "two bottles", 150),
+        said(With::Squad, &me, "ready when you are", 40),
+        said(With::Guild, "Tolley", "we're four short on the relay", 5000),
+    ];
+    raids.unread = vec![With::Guild];
+}
+
 /// A guild that's so far on, with so many in it. You're the first.
 fn some_guild(level: u8, many: u8, now: u64) -> guild::Guild {
     use guild::{Here, Member, Rank, Wing};
@@ -590,7 +715,7 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
     use after::{Condition, For, Kill, Parcel};
     use after_page::Page;
     let now = raids.now();
-    let kill = |name: &str, scav, chief, with, part, far, at| Kill { name: name.into(), scav, chief, with, part, far, at };
+    let kill = |name: &str, scav, chief, with, part, far, at| Kill { with, part, far, at, ..Kill::of(name, scav, chief) };
     raids.xp = 60_000;
     raids.tally = [14, 8, 11];
     let mut stash = Grid::new(9, 28);
@@ -638,9 +763,14 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         raids.record.feats.push((f.into(), now - 90_000 * raids.record.feats.len() as u64));
     }
     // (One thing up at a time.)
-    (raids.page, raids.at, raids.board, raids.choosing, raids.waiting, raids.stand.up) = (None, None, None, None, false, false);
+    (raids.page, raids.at, raids.board, raids.pals, raids.choosing, raids.waiting, raids.stand.up) = (None, None, None, None, None, false, false);
+    raids.mates = default();
     match what {
         "front" => raids.last = None,
+        "front-squad" => {
+            raids.last = None;
+            some_friends(raids, now);
+        }
         "won" | "kills" | "learned" | "hurt" => {
             raids.last = Some(went(End::Out, None));
             raids.page = Some(Page::Went(["won", "kills", "learned", "hurt"].iter().position(|w| *w == what).unwrap_or(0) as u8));
@@ -653,9 +783,26 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
         "who" | "scav" | "where" | "insure" | "ready" | "finding" => {
             (raids.page, raids.waiting) = (None, what == "finding");
             raids.choosing = Some((2, if what == "scav" { rules::As::Scav } else { rules::As::Yourself }));
+            if what == "ready" {
+                some_friends(raids, now);
+                let mut on = Inventory::starter();
+                raids.kits = vec![kits::Kit::of(&on)];
+                let _ = on.equip(crate::items::Slot::Primary, Item::new(ItemId::M4, 1));
+                let _ = on.equip(crate::items::Slot::Head, Item::new(ItemId::SteelHelmet, 1));
+                raids.kits.push(kits::Kit::of(&on));
+                raids.kit = Some(1);
+            }
             raids.step = match what { "where" => choose::Step::Where, "insure" => choose::Step::Insure, "ready" => choose::Step::Ready, _ => choose::Step::Who };
         }
         "overall" | "feats" => raids.page = Some(Page::Record(what == "feats")),
+        "everybody" => {
+            use table::{By, Row};
+            let names = ["Oldcastle", "Marram", "Wick", "Tolley", "Dunmarrow", "Hesk", "Pell", "Orrick", "Reave", "Sallow", "Bracken", "Fenn", "Garrod", "Ember", "Thistle", "Corbel", "Lapwing", "Moss"];
+            let mut all: Vec<Row> = names.iter().zip(1u32..).map(|(n, i)| Row { name: n.to_string(), tag: ["KRW", "", "SBN"][i as usize % 3].into(), xp: 900_000 / (i * i), raids: 300 / i + 3, out: 170 / i + 1, kills: 700 / i, streak: 1 + 15 / i, worth: 2_600_000 / (i as u64 * 2) }).collect();
+            all.push(Row { name: raids.name.clone(), xp: 1500, raids: 14, out: 8, kills: 11, streak: 3, worth: 5210, ..default() });
+            raids.table = table::shown(all.iter(), By::Level, &raids.name.clone());
+            raids.page = Some(Page::Table(By::Level));
+        }
         "repairs" => {
             for (i, k) in [0.62, 0.41, 0.88].into_iter().enumerate() {
                 let at = [ItemId::Rifle, ItemId::PlateCarrier, ItemId::Aks74u][i];
@@ -688,7 +835,21 @@ fn pretend(raids: &mut Raids, what: &str) -> bool {
             raids.flea.mine = raids.flea.lots.iter().filter(|l| l.stall.is_none()).take(2).cloned().collect();
             raids.flea.lots.iter_mut().for_each(|l| l.until = l.until.max(now + 40_000));
         }
+        "friends" | "squad" | "guildchat" => {
+            some_friends(raids, now);
+            let with = match what { "friends" => mates::With::One("Wick".into()), "squad" => mates::With::Squad, _ => mates::With::Guild };
+            raids.pals = Some(mates_page::Open::to(with, "by the gate in five"));
+        }
         "jobs" => (raids.at, raids.wants) = (Some(1), true),
+        // `story`, or `story-N` for having been told N parts of it, and `story-15`: how it ended.
+        w if w == "story" || w.starts_with("story-") => {
+            let n = w.split_once('-').and_then(|(_, n)| n.parse::<u8>().ok()).unwrap_or(5);
+            raids.jobs.on.retain(|o| o.n.and_then(tale::find).is_none());
+            raids.jobs.done.retain(|n| tale::find(*n).is_none());
+            raids.jobs.done.extend((0..n).filter(|k| n < 13 || *k < 12 || *k == 14).map(|k| tale::FIRST + k));
+            raids.jobs.settle(now, 40, 7);
+            raids.page = Some(Page::Story(None));
+        }
         "traders" => raids.at = Some(stall_page::ALL),
         // `trade-1-b3-m2-s0`: with somebody, and then what's pressed: theirs, more of it, yours.
         w if w.starts_with("trade-") => {

@@ -205,8 +205,7 @@ fn tab(p: &mut ChildSpawnerCommands, name: &str, note: &str, on: bool, t: Tab) {
         bevy::ui::FocusPolicy::Block,
         Btn::Hide(Press::Guild(Tap::Tab(t))),
         Node { padding: UiRect::axes(px(10), px(4)), border: UiRect::left(px(3)), justify_content: JustifyContent::SpaceBetween, ..default() },
-        BorderColor::all(Color::NONE),
-        BackgroundColor(Color::NONE),
+        crate::menu::Rests::one(on),
     ))
     .with_children(|r| {
         r.spawn((Text::new(name.to_uppercase()), fonts::with(&fonts::TITLE_MEDIUM, 18.0), LetterSpacing::Px(1.0), TextColor(if on { ACCENT } else { INK })));
